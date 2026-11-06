@@ -42,11 +42,11 @@ Full descriptors for the sub-agents are located in [`.agents/agents/`](./.agents
 The allowed communication graph between agents is strictly hub-and-spoke / hierarchical around the Analyst and Tech Lead:
 
 ```text
-                                     [ Domain Expert ]
-                                     (Running & Biomechanics)
-                                             ^
-                                             |
-                                             v
+                                                     [ Domain Expert ]
+                                                  (Running & Biomechanics)
+                                                             ^
+                                                             |
+                                                             v
 [ Physical Human ] <--- (escalation) --- [ User ] <---> [ Analyst ] <---> [ Tech Lead ] <---> [ Developer ]
 ```
 
