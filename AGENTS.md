@@ -8,7 +8,7 @@ This project (**RunAnalyzer**) is developed entirely via **VibeCoding** using a 
 
 1. **English-Only Project Files**: All project files, documentation (`docs/`), agent descriptors (`.agents/`), source code (`lib/`, `web/`), tests (`test/`), code comments, and commit messages **must be written strictly in English**.
 2. **Continuous Requirement Persistence (Memory Rule)**: Every new project requirement, constraint, convention, or agent detail provided in future interactions **must be immediately saved and persisted** in the appropriate project file (`AGENTS.md` for global/process rules, `.agents/agents/*.md` for agent rules/skills, `docs/01-product/prd.md` for functional requirements, or `docs/02-architecture/tech-spec.md` for technical constraints) so that it is permanently retained across all future iterations and sub-agent invocations.
-3. **File-Based Single Source of Truth (`docs/`) & Phase Checkpoints**: Agents do not rely solely on ephemeral conversation memory. Every decision, requirement, technical specification, task, and review must be tracked in Markdown files inside `docs/`. Each workflow phase concludes with a disk checkpoint (`docs/00-project-status.md`) so the context can be compacted (`/compact`) or resumed across sessions without losing state.
+3. **File-Based Single Source of Truth (`docs/`), Phase Checkpoints & Auto Git-Sync**: Agents do not rely solely on ephemeral conversation memory. Every decision, requirement, technical specification, task, and review must be tracked in Markdown files inside `docs/`. Each workflow phase (and any requirement/rule update) concludes with a disk checkpoint (`docs/00-project-status.md`) followed by an **automatic `git commit` and `git push origin main`** (see [`.agents/skills/git-sync/SKILL.md`](./.agents/skills/git-sync/SKILL.md)) so the user never has to manually ask to commit and push, and the context can be compacted (`/compact`) or resumed across sessions without losing state.
 4. **Role Isolation**: Each sub-agent operates strictly within the boundaries of its role and responsibilities.
 5. **Technology Stack & Zero-Host-Pollution Rule (100% Dockerized Flutter Web)**:
    - **RunAnalyzer v1** is developed in **Dart / Flutter targeting Web (Flutter Web)** following standard Flutter directory conventions (`lib/`, `test/`, `web/`).
@@ -55,5 +55,17 @@ The allowed communication graph between agents is strictly hub-and-spoke / hiera
 - The **Analyst** is the central mastermind: speaks with the **User** (needs & demos), the **Domain Expert** (domain consulting & pre-demo validation), and the **Tech Lead** (UX, functional priorities, and development handoff).
 - The **Tech Lead** speaks with the **Analyst** and with the **Developer** (spec assignment and Code Review).
 - The **Developer** interfaces **only** with the **Tech Lead**.
+
+### The 2 Iterative Loops of the Workflow
+
+The development lifecycle is governed by **2 distinct iterative loops**:
+
+1. **Loop 1 — Development & Code Review Loop (`Tech Lead` ↔ `Developer`)**:
+   - During development, the **Tech Lead** assigns technical tasks to the **Developer** and performs meticulous Code Reviews (`lib/`, `test/`, Clean Code, Docker execution).
+   - If the **Tech Lead** requests changes (`CHANGES_REQUESTED`), the work loops directly between **Tech Lead** and **Developer** until the increment is technically `APPROVED`.
+2. **Loop 2 — Domain & Client Review Loop (`Analyst` ↔ `Domain Expert` & `User`)**:
+   - Once **Loop 1** is approved by the Tech Lead, the **Analyst** drives the two-stage validation loop:
+     - **Pre-Demo Domain Review (`Analyst` ↔ `Domain Expert`)**: The Domain Expert validates the calculations and charts. If `CORRECTIONS_REQUIRED`, the Analyst sends the fixes back to the Tech Lead (re-entering **Loop 1**) and re-submits to the Domain Expert until `APPROVED_FOR_DEMO`.
+     - **Client Demo & Validation (`Analyst` ↔ `User`)**: Once approved by the Domain Expert, the Analyst demos the increment to the User. If the User requests changes or new features, the Analyst updates/prioritizes the requirements and hands them back to the Tech Lead (triggering a new cycle through **Loop 1** and **Loop 2**) until the User validates the work.
 
 To start or resume the multi-agent cycle, refer to the dedicated skill in [`.agents/skills/software-house-workflow/SKILL.md`](./.agents/skills/software-house-workflow/SKILL.md) and the current status in [`docs/00-project-status.md`](./docs/00-project-status.md).
