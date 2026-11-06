@@ -1,26 +1,23 @@
 ---
 name: git-sync
 description: >-
-  Automatically stages, commits using Conventional Commits format, and pushes all
-  workspace changes to origin/main. Use this skill automatically at the end of every
-  workflow phase checkpoint, after persisting new project requirements/rules, or whenever
-  a logical unit of work is completed, so the user never has to manually ask to commit and push.
+  Stages, commits using Conventional Commits format in English, and pushes all workspace
+  changes to origin/main. Trigger this skill ONLY when explicitly requested or invoked by
+  the human user (never automatically).
 ---
 
-# Git Sync Skill (Auto-Commit & Push)
+# Git Sync Skill (Manual Trigger Only)
 
-This skill standardizes and automates committing and pushing project changes to the remote GitHub repository (`origin/main`) so the user never has to manually type "commit and push".
+This skill standardizes staging, committing, and pushing project changes to the remote GitHub repository (`origin/main`) when explicitly requested by the human user.
 
-## When to Trigger
+## Trigger Rule (Strict)
 
-1. **Automatically after any Requirement or Rule Update**: Whenever `AGENTS.md`, `.agents/`, or `docs/` are updated with new user requirements or project rules.
-2. **Automatically at Every Workflow Phase Checkpoint**: At the end of Phases 1, 2, 3, 4, and 5 in `software-house-workflow`.
-3. **On Demand**: Whenever the user asks to sync, save, or checkpoint the repository.
+- **Manual Human Invocation Only**: Never execute `git commit` or `git push` automatically. Run this skill **only** when the human user explicitly invokes it (e.g., via `/git-sync` or by asking to sync).
 
 ## Execution Steps
 
 1. **Check Status & Diff**:
-   Run `git status --short` and `git diff` to inspect all modified and untracked files. If there are no changes, stop.
+   Run `git status --short` and `git diff` to inspect all modified and untracked files. If there are no changes, inform the user and stop.
 2. **Stage All Relevant Changes**:
    Run `git add .` (verifying via `.gitignore` that no temporary or secret files are staged).
 3. **Commit with Conventional Commits**:

@@ -31,7 +31,7 @@ The workflow is structured around **2 explicit iterative loops**:
 - **LOOP 1 (Development & Code Review Loop)**: `Tech Lead` ↔ `Developer` (iterates until all technical, test, and Clean Code requirements are met).
 - **LOOP 2 (Domain & User Review Loop)**: `Analyst` ↔ `Domain Expert` (pre-demo scientific check) followed by `Analyst` ↔ `User` (client demo & feedback). Any rejection or change request in Loop 2 feeds back through the `Analyst` to the `Tech Lead`, re-triggering **Loop 1** until both the `Domain Expert` and the `User` validate the increment.
 
-Every iteration (Sprint / Milestone) strictly follows this sequence, with a **mandatory disk checkpoint + automatic Git commit & push** ([`git-sync`](../git-sync/SKILL.md)) at the end of every phase:
+Every iteration (Sprint / Milestone) strictly follows this sequence, with a **mandatory disk checkpoint** at the end of every phase (note: never run `git commit` / `git push` automatically; wait for the human user to invoke [`git-sync`](../git-sync/SKILL.md)):
 
 ### Phase 1: Discovery, Domain Consulting & Prioritization (`User` ↔ `Analyst` ↔ `Domain Expert`)
 1. The **Analyst** interviews the **User** (or receives their initial request).
