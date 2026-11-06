@@ -1,0 +1,30 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.vscode/
+.idea/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Logs & Temp
+*.log
+tmp/
+temp/
+
+# Build / Dependencies (Flutter, Dart & Docker)
+dist/
+build/
+out/
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+pubspec.lock
+coverage/
+.flutter-plugins
+.flutter-plugins-dependencies
