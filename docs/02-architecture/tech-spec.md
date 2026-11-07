@@ -9,9 +9,10 @@ Based on the development team's expertise and agreement with the User:
 
 - **Application Framework & Language**: **Flutter & Dart** (standard Flutter layout: `lib/`, `test/`, `web/`).
 - **Target Platform (v1.0)**: **Flutter Web** (Browser-based application; client-side `.fit` and `.zip` archive processing).
-- **Development & Build Environment**: **100% Dockerized (Zero Host Pollution)**
+- **Development & Build Environment**: **100% Dockerized (Zero Host Pollution) + Shell Script Automation (`scripts/`)**
   - No SDKs, compilers, or dependencies may ever be installed on the native host machine.
-  - All CLI operations (`flutter`, `dart`, `pub`, tests, builds, dev server) must be executed via Docker containers (`docker run`, `docker exec`, `docker compose`).
+  - All CLI operations (`flutter`, `dart`, `pub`, tests, builds, dev server, diagnostic exports, screenshot generation) must be executed via Docker containers (`docker run`, `docker exec`, `docker compose`).
+  - All recurring Docker commands must be encapsulated in clean, self-documented, and parameterized `sh`/`bash` scripts inside [`scripts/`](../../scripts/) so neither the Developer nor the Tech Lead has to type complex terminal commands manually.
 - **Final Deliverable**: A production-ready **Docker container** packaging the built Flutter Web application (e.g., multi-stage `Dockerfile`: Flutter Web build stage -> lightweight static web server stage), ready for deployment once the project is completed.
 
 ## 2. Evidence-Based Validation Artifacts (For Domain Expert & Client Demos)
