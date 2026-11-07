@@ -1,0 +1,154 @@
+import 'package:flutter/material.dart';
+import '../../domain/models/analyzed_activity.dart';
+import '../../domain/models/runner_profile.dart';
+import '../theme/lab_theme.dart';
+
+class ActivityBanner extends StatelessWidget {
+  final AnalyzedActivity activity;
+
+  const ActivityBanner({super.key, required this.activity});
+
+  @override
+  Widget build(BuildContext context) {
+    final raw = activity.rawActivity;
+    final distKm = (activity.totalDistanceM / 1000.0).toStringAsFixed(2);
+    final activeMin = (activity.totalActiveSec / 60.0).toStringAsFixed(1);
+    final paceStr = _formatPace(activity.avgPaceSecPerKm);
+    final gapStr = _formatPace(activity.avgGapPaceSecPerKm);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+      decoration: const BoxDecoration(
+        color: LabTheme.cardSurface,
+        border: Border(bottom: BorderSide(color: LabTheme.border, width: 1)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: LabTheme.primaryCyan.withOpacity(0.15),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: const Text(
+                  'RUNNING SESSION',
+                  style: TextStyle(
+                    color: LabTheme.primaryCyan,
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 0.8,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                raw.fileName,
+                style: const TextStyle(
+                  color: LabTheme.textPrimary,
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                '•  ${raw.records.isNotEmpty ? raw.records.first.timestamp.toLocal().toString().split('.')[0] : ''}',
+                style: const TextStyle(color: LabTheme.textMuted, fontSize: 12),
+              ),
+              const Spacer(),
+              // Hardware Sensor Badges
+              Wrap(
+                spacing: 6,
+                children: [
+                  _sensorBadge(activity.profile.watchModel, Icons.watch),
+                  _sensorBadge(activity.profile.hrSensorModel, Icons.monitor_heart),
+                  _sensorBadge(activity.profile.sensorTier.shortBadge, Icons.accessibility_new, isTier: true),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          // Macro Metrics Ribbon
+          Wrap(
+            spacing: 24,
+            runSpacing: 10,
+            children: [
+              _metricCallout('Distance', '$distKm km', Icons.straighten),
+              _metricCallout('Active Time', '$activeMin min', Icons.timer),
+              _metricCallout('Avg Pace', paceStr, Icons.speed),
+              _metricCallout('Grade-Adjusted (GAP)', gapStr, Icons.landscape),
+              _metricCallout('Elevation', '+${activity.elevationGainM.toStringAsFixed(0)}m / -${activity.elevationLossM.toStringAsFixed(0)}m', Icons.trending_up),
+              if (activity.avgHeartRateBpm != null)
+                _metricCallout('Avg HR', '${activity.avgHeartRateBpm!.toStringAsFixed(0)} bpm', Icons.favorite),
+              if (activity.avgPowerWatts != null)
+                _metricCallout('Avg Power', '${activity.avgPowerWatts!.toStringAsFixed(0)} W', Icons.bolt),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _sensorBadge(String label, IconData icon, {bool isTier = false}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: isTier ? LabTheme.optimalGreenBg.withOpacity(0.3) : LabTheme.cardSurfaceLight,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: isTier ? LabTheme.optimalGreen.withOpacity(0.5) : LabTheme.border,
+          width: 0.8,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12, color: isTier ? LabTheme.optimalGreen : LabTheme.textSecondary),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+              color: isTier ? LabTheme.optimalGreen : LabTheme.textSecondary,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _metricCallout(String label, String value, IconData icon) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: LabTheme.primaryCyan.withOpacity(0.8)),
+        const SizedBox(width: 6),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label.toUpperCase(),
+              style: const TextStyle(color: LabTheme.textMuted, fontSize: 9.5, letterSpacing: 0.5),
+            ),
+            Text(
+              value,
+              style: const TextStyle(color: LabTheme.textPrimary, fontSize: 13, fontWeight: FontWeight.bold),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  static String _formatPace(double secPerKm) {
+    if (secPerKm <= 0.0 || secPerKm.isNaN || secPerKm.isInfinite) return '-';
+    final totalSec = secPerKm.round();
+    final m = totalSec ~/ 60;
+    final s = totalSec % 60;
+    return '$m:${s.toString().padLeft(2, '0')} /km';
+  }
+}

@@ -1,0 +1,188 @@
+import 'coaching_insight.dart';
+import 'raw_fit_activity.dart';
+import 'runner_profile.dart';
+import 'sample_point.dart';
+import 'split_summary.dart';
+
+class PaceBucketSummary {
+  final String label; // e.g. "5:15 - 5:30"
+  final double minPaceSecPerKm;
+  final double maxPaceSecPerKm;
+  final int sampleCount;
+  final double avgSpeedMs;
+  final double avgCadenceSpm;
+  final double theoreticalCadenceSpm; // SPM_ref(v)
+  final double avgStanceTimeMs;
+  final double theoreticalStanceTimeMs; // tc,ref(v)
+  final double avgStepLengthM;
+  final double avgVerticalOscillationCm;
+  final double avgVerticalRatioPercent;
+  final double avgLegStiffnessKNm;
+
+  const PaceBucketSummary({
+    required this.label,
+    required this.minPaceSecPerKm,
+    required this.maxPaceSecPerKm,
+    required this.sampleCount,
+    required this.avgSpeedMs,
+    required this.avgCadenceSpm,
+    required this.theoreticalCadenceSpm,
+    required this.avgStanceTimeMs,
+    required this.theoreticalStanceTimeMs,
+    required this.avgStepLengthM,
+    required this.avgVerticalOscillationCm,
+    required this.avgVerticalRatioPercent,
+    required this.avgLegStiffnessKNm,
+  });
+}
+
+class AnalyzedActivity {
+  final RawFitActivity rawActivity;
+  final RunnerProfile profile;
+  final List<SamplePoint> samples;
+  final List<SplitSummary> autoKmSplits;
+  final List<SplitSummary> garminLaps;
+  final HealthPillarScores healthScores;
+  final List<CoachingStrength> coachingStrengths;
+  final List<CoachingPrescription> coachingPrescriptions;
+  final List<PaceBucketSummary> paceBuckets;
+
+  // Macro Summary Aggregates
+  final double totalDistanceM;
+  final double totalElapsedSec;
+  final double totalActiveSec;
+  final double avgSpeedMs;
+  final double avgPaceSecPerKm;
+  final double avgGapSpeedMs;
+  final double avgGapPaceSecPerKm;
+  final double normalizedGradedSpeedMs; // v_NGP
+  final double elevationGainM;
+  final double elevationLossM;
+
+  final double? avgHeartRateBpm;
+  final double? maxHeartRateBpm;
+  final double? avgPowerWatts;
+  final double? maxPowerWatts;
+  final double? normalizedPowerWatts;
+  final double? avgCadenceSpm;
+  final double? maxCadenceSpm;
+  final double? avgStepLengthM;
+  final double? avgVerticalOscillationCm;
+  final double? avgVerticalRatioPercent;
+  final double? avgStanceTimeMs;
+  final double? avgFlightTimeMs;
+  final double? avgStepDutyFactorPercent;
+  final double? avgStrideDutyFactor;
+  final double? avgStanceTimeBalancePercent;
+  final double? avgContactTimeAsymmetryMs;
+
+  final double? peakForceN;
+  final double? peakForceBw;
+  final double? verticalStiffnessKNm;
+  final double? massNormalizedVerticalStiffness;
+  final double? legStiffnessKNm;
+  final double? massNormalizedLegStiffness;
+  final double? sensorVerticalStiffnessKNm;
+
+  final double? runningEffectiveness;
+  final double? runningEffectivenessGap;
+  final double? specificMechanicalCostJPerKgPerM;
+  final double? stanceElasticFractionPercent;
+  final double? propulsionEfficiencyRatio;
+  final double? dimensionlessLegStiffness;
+  final double? overstridingRiskIndex;
+
+  // Durability & Decoupling
+  final double? aerobicDecouplingPaHrPercent;
+  final double? aerobicDecouplingPwHrPercent;
+  final double? efGapHalf1;
+  final double? efGapHalf2;
+  final double? efPowerHalf1;
+  final double? efPowerHalf2;
+
+  // Biomechanical Fatigue Drift (T1 vs T3 Iso-Pace)
+  final double? biomechanicalFatigueDriftIndex; // BFDI 0..100
+  final double? fatigueDriftLegStiffnessPercent; // Δk_leg %
+  final double? fatigueDriftGctPercent; // Δt_c %
+  final double? fatigueDriftVrPercent; // ΔVR %
+  final double? fatigueDriftAsymmetryShiftPercent; // Δ|AI_GCT|
+
+  // T1 & T3 Centroids for Scatter Plot
+  final double? t1GctMs;
+  final double? t1LegStiffnessKNm;
+  final double? t3GctMs;
+  final double? t3LegStiffnessKNm;
+
+  const AnalyzedActivity({
+    required this.rawActivity,
+    required this.profile,
+    required this.samples,
+    required this.autoKmSplits,
+    required this.garminLaps,
+    required this.healthScores,
+    required this.coachingStrengths,
+    required this.coachingPrescriptions,
+    required this.paceBuckets,
+    required this.totalDistanceM,
+    required this.totalElapsedSec,
+    required this.totalActiveSec,
+    required this.avgSpeedMs,
+    required this.avgPaceSecPerKm,
+    required this.avgGapSpeedMs,
+    required this.avgGapPaceSecPerKm,
+    required this.normalizedGradedSpeedMs,
+    required this.elevationGainM,
+    required this.elevationLossM,
+    this.avgHeartRateBpm,
+    this.maxHeartRateBpm,
+    this.avgPowerWatts,
+    this.maxPowerWatts,
+    this.normalizedPowerWatts,
+    this.avgCadenceSpm,
+    this.maxCadenceSpm,
+    this.avgStepLengthM,
+    this.avgVerticalOscillationCm,
+    this.avgVerticalRatioPercent,
+    this.avgStanceTimeMs,
+    this.avgFlightTimeMs,
+    this.avgStepDutyFactorPercent,
+    this.avgStrideDutyFactor,
+    this.avgStanceTimeBalancePercent,
+    this.avgContactTimeAsymmetryMs,
+    this.peakForceN,
+    this.peakForceBw,
+    this.verticalStiffnessKNm,
+    this.massNormalizedVerticalStiffness,
+    this.legStiffnessKNm,
+    this.massNormalizedLegStiffness,
+    this.sensorVerticalStiffnessKNm,
+    this.runningEffectiveness,
+    this.runningEffectivenessGap,
+    this.specificMechanicalCostJPerKgPerM,
+    this.stanceElasticFractionPercent,
+    this.propulsionEfficiencyRatio,
+    this.dimensionlessLegStiffness,
+    this.overstridingRiskIndex,
+    this.aerobicDecouplingPaHrPercent,
+    this.aerobicDecouplingPwHrPercent,
+    this.efGapHalf1,
+    this.efGapHalf2,
+    this.efPowerHalf1,
+    this.efPowerHalf2,
+    this.biomechanicalFatigueDriftIndex,
+    this.fatigueDriftLegStiffnessPercent,
+    this.fatigueDriftGctPercent,
+    this.fatigueDriftVrPercent,
+    this.fatigueDriftAsymmetryShiftPercent,
+    this.t1GctMs,
+    this.t1LegStiffnessKNm,
+    this.t3GctMs,
+    this.t3LegStiffnessKNm,
+  });
+
+  List<SamplePoint> get activeSamples => samples.where((s) => s.isRunningActive).toList();
+  List<SamplePoint> get steadyCardioSamples => samples.where((s) => s.isSteadyCardioValid).toList();
+
+  double? get avgRightStanceTimeBalancePercent =>
+      avgStanceTimeBalancePercent != null ? 100.0 - avgStanceTimeBalancePercent! : null;
+}

@@ -1,0 +1,138 @@
+class SamplePoint {
+  final int index;
+  final DateTime timestamp;
+  final double elapsedSec;
+  final double distanceM;
+  final double speedMs;
+  final double paceSecPerKm;
+  final double altitudeM;
+  final double gradePercent;
+  final double? heartRateBpm;
+  final double? cadenceSpm;
+  final double? powerWatts;
+  final double? verticalOscillationMm;
+  final double? stanceTimeMs;
+  final double? flightTimeMs;
+  final double? stepPeriodMs;
+  final double? aerialToContactRatio;
+  final double? stepDutyFactorPercent;
+  final double? strideDutyFactor;
+  final double? stanceTimeBalancePercent; // % Left
+  final double? rightStanceTimeBalancePercent; // % Right
+  final double? contactTimeAsymmetryMs;
+  final double? asymmetryIndexPercent;
+  final double? stepLengthMm;
+  final double? heightNormalizedStepLength;
+  final double? legNormalizedStepLength;
+  final double? verticalRatioPercent;
+  final double? peakForceN;
+  final double? peakForceBw;
+  final double? stanceCoMDisplacementM;
+  final double? legCompressionM;
+  final double? verticalStiffnessKNm;
+  final double? massNormalizedVerticalStiffness;
+  final double? legStiffnessKNm;
+  final double? massNormalizedLegStiffness;
+  final double? sensorVerticalStiffnessKNm;
+  final double? gradeCostFactor;
+  final double? gapSpeedMs;
+  final double? gapPaceSecPerKm;
+  final double? runningEffectiveness;
+  final double? gradeAdjustedRunningEffectiveness;
+  final double? specificMechanicalCostJPerKgPerM;
+  final double? stanceElasticFractionPercent;
+  final double? propulsionEfficiencyRatio;
+  final double? dimensionlessLegStiffness;
+  final double? referenceCadenceSpm;
+  final double? stanceExcursionRatio;
+  final double? overstridingRiskIndex;
+  final double? efficiencyFactorGap;
+  final double? efficiencyFactorPower;
+
+  // Validity flags
+  final bool isValidSample;
+  final bool isRunningActive;
+  final bool isSteadyCardioValid;
+
+  // Smoothed streams (15s/30s rolling averages)
+  final double? smoothedSpeedMs;
+  final double? smoothedPaceSecPerKm;
+  final double? smoothedHeartRateBpm;
+  final double? smoothedPowerWatts;
+  final double? smoothedCadenceSpm;
+  final double? smoothedVerticalOscillationMm;
+  final double? smoothedStanceTimeMs;
+  final double? smoothedLegStiffnessKNm;
+  final double? smoothedEfGap;
+  final double? smoothedEfPower;
+  final double? smoothedOri;
+
+  const SamplePoint({
+    required this.index,
+    required this.timestamp,
+    required this.elapsedSec,
+    required this.distanceM,
+    required this.speedMs,
+    required this.paceSecPerKm,
+    required this.altitudeM,
+    required this.gradePercent,
+    this.heartRateBpm,
+    this.cadenceSpm,
+    this.powerWatts,
+    this.verticalOscillationMm,
+    this.stanceTimeMs,
+    this.flightTimeMs,
+    this.stepPeriodMs,
+    this.aerialToContactRatio,
+    this.stepDutyFactorPercent,
+    this.strideDutyFactor,
+    this.stanceTimeBalancePercent,
+    this.rightStanceTimeBalancePercent,
+    this.contactTimeAsymmetryMs,
+    this.asymmetryIndexPercent,
+    this.stepLengthMm,
+    this.heightNormalizedStepLength,
+    this.legNormalizedStepLength,
+    this.verticalRatioPercent,
+    this.peakForceN,
+    this.peakForceBw,
+    this.stanceCoMDisplacementM,
+    this.legCompressionM,
+    this.verticalStiffnessKNm,
+    this.massNormalizedVerticalStiffness,
+    this.legStiffnessKNm,
+    this.massNormalizedLegStiffness,
+    this.sensorVerticalStiffnessKNm,
+    this.gradeCostFactor,
+    this.gapSpeedMs,
+    this.gapPaceSecPerKm,
+    this.runningEffectiveness,
+    this.gradeAdjustedRunningEffectiveness,
+    this.specificMechanicalCostJPerKgPerM,
+    this.stanceElasticFractionPercent,
+    this.propulsionEfficiencyRatio,
+    this.dimensionlessLegStiffness,
+    this.referenceCadenceSpm,
+    this.stanceExcursionRatio,
+    this.overstridingRiskIndex,
+    this.efficiencyFactorGap,
+    this.efficiencyFactorPower,
+    this.isValidSample = true,
+    this.isRunningActive = true,
+    this.isSteadyCardioValid = false,
+    this.smoothedSpeedMs,
+    this.smoothedPaceSecPerKm,
+    this.smoothedHeartRateBpm,
+    this.smoothedPowerWatts,
+    this.smoothedCadenceSpm,
+    this.smoothedVerticalOscillationMm,
+    this.smoothedStanceTimeMs,
+    this.smoothedLegStiffnessKNm,
+    this.smoothedEfGap,
+    this.smoothedEfPower,
+    this.smoothedOri,
+  });
+
+  double? get verticalOscillationCm => verticalOscillationMm != null ? verticalOscillationMm! / 10.0 : null;
+  double? get stepLengthM => stepLengthMm != null ? stepLengthMm! / 1000.0 : null;
+}

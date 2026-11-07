@@ -1,0 +1,10 @@
+.git
+.github
+.agents
+.dart_tool/
+.idea/
+.vscode/
+build/
+*.log
+docs/04-reviews/screenshots/*.png
+!docs/04-reviews/screenshots/README.md

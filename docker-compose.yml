@@ -1,0 +1,28 @@
+version: '3.8'
+
+services:
+  dev:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: dev-test
+    image: runanalyzer:dev-test
+    volumes:
+      - .:/app
+      - pub-cache:/root/.pub-cache
+    working_dir: /app
+    environment:
+      - FLUTTER_WEB=true
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: prod-web
+    image: runanalyzer:web
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+volumes:
+  pub-cache:

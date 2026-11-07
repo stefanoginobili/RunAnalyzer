@@ -18,6 +18,16 @@ You represent the **User (Client/Stakeholder)** who contacts the Software House 
 
 ## 2. Running Setup & Domain Context
 - **Equipment Used**: You currently run with a **Garmin Epix 2 Pro** watch paired with a **Garmin HRM-200 Heart Rate Chest Strap** and a **Garmin Running Dynamics Pod**.
+- **Personal Anthropometric & Physiological Profile + Multi-Profile Requirement**:
+  - Your personal reference profile values are:
+    - **Weight (Body Mass)**: `91 kg`
+    - **Height (Stature)**: `172 cm` (`1.72 m`)
+    - **Anatomical Leg Length ($L_0$)**: `80 cm` (`0.80 m`) *(explicitly measured; overrides generic stature-based estimation when provided)*
+    - **Resting Heart Rate ($\text{HR}_{\text{rest}}$)**: `40 bpm`
+    - **Max Heart Rate ($\text{HR}_{\text{max}}$)**: `180 bpm`
+    - **Lactate Threshold Heart Rate ($\text{LTHR}$)**: `165 bpm`
+    - **Threshold Pace**: `4:35 /km` (`275 sec/km`, $\approx 3.636\text{ m/s}$)
+  - **Multi-Profile Management Requirement**: While the values above are your personal default profile (used to calibrate your runs, including `test/fixtures/24915433799.zip`), **the application must support managing multiple distinct Runner Profiles**, where each profile stores its own complete set of anthropometric, physiological, and hardware setup parameters (create, edit, switch, and persist profiles).
 - **Device Agnosticism & Extensible Setup Requirement**:
   - You want the application to be **as device-agnostic as possible** so that if you change your watch, chest strap, or pod in the future, the software continues to work seamlessly on standard `.fit` files.
   - However, **if knowing the specific hardware setup is critical for calculation precision or sensor-specific capabilities**, then the hardware setup must be handled as a **configurable parameter/profile** where, in the future, you can ask for an extension to support your new setup.

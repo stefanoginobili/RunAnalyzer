@@ -1,0 +1,241 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:run_analyzer/state/app_controller.dart';
+import 'package:run_analyzer/ui/dashboard_screen.dart';
+import 'package:run_analyzer/ui/header/profile_manager_modal.dart';
+import 'package:run_analyzer/ui/theme/lab_theme.dart';
+import 'package:run_analyzer/ui/tier1_executive/health_score_panel.dart';
+import 'package:run_analyzer/ui/tier1_executive/kpi_cards_grid.dart';
+import 'package:run_analyzer/ui/tier1_executive/virtual_coach_panel.dart';
+import 'package:run_analyzer/ui/tier2_timeseries/synchronized_explorer_chart.dart';
+import 'package:run_analyzer/ui/tier3_correlations/aerobic_decoupling_chart.dart';
+import 'package:run_analyzer/ui/tier3_correlations/fatigue_drift_radar_chart.dart';
+import 'package:run_analyzer/ui/tier3_correlations/gait_duty_ribbon_chart.dart';
+import 'package:run_analyzer/ui/tier3_correlations/gct_asymmetry_chart.dart';
+import 'package:run_analyzer/ui/tier3_correlations/pace_bucket_profile_chart.dart';
+import 'package:run_analyzer/ui/tier3_correlations/stiffness_scatter_chart.dart';
+import 'package:run_analyzer/ui/tier4_splits/splits_heatmap_table.dart';
+
+void main() {
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+
+    // Load TrueType fonts from Flutter SDK or system so numbers and labels render crisp & readable
+    final fontDir = Directory('/sdks/flutter/bin/cache/artifacts/material_fonts');
+    if (fontDir.existsSync()) {
+      final robotoLoader = FontLoader('Roboto');
+      for (final name in ['Roboto-Regular.ttf', 'Roboto-Bold.ttf', 'Roboto-Medium.ttf']) {
+        final f = File('${fontDir.path}/$name');
+        if (f.existsSync()) {
+          robotoLoader.addFont(Future.value(ByteData.view(f.readAsBytesSync().buffer)));
+        }
+      }
+      await robotoLoader.load();
+
+      final iconFile = File('${fontDir.path}/MaterialIcons-Regular.otf');
+      if (iconFile.existsSync()) {
+        final iconLoader = FontLoader('MaterialIcons');
+        iconLoader.addFont(Future.value(ByteData.view(iconFile.readAsBytesSync().buffer)));
+        await iconLoader.load();
+      }
+    } else {
+      final sysFontDir = Directory('/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF');
+      if (sysFontDir.existsSync()) {
+        final robotoLoader = FontLoader('Roboto');
+        for (final name in ['Roboto-Regular.ttf', 'Roboto-Bold.ttf', 'Roboto-Medium.ttf']) {
+          final f = File('${sysFontDir.path}/$name');
+          if (f.existsSync()) {
+            robotoLoader.addFont(Future.value(ByteData.view(f.readAsBytesSync().buffer)));
+          }
+        }
+        await robotoLoader.load();
+      }
+    }
+  });
+
+  group('Visual Golden Screenshot Suite (Crisp PNG Renderings)', () {
+    late AppController controller;
+
+    setUp(() async {
+      controller = AppController();
+      await controller.profileRepo.initialize();
+
+      final zipFile = File('test/fixtures/24915433799.zip');
+      expect(zipFile.existsSync(), isTrue);
+      final bytes = zipFile.readAsBytesSync();
+      controller.ingestAndAnalyzeBytes(bytes, '24915433799.zip');
+      expect(controller.analyzedActivity, isNotNull);
+    });
+
+    Future<void> captureWidget({
+      required WidgetTester tester,
+      required Widget widget,
+      required String outputPath,
+      required Size size,
+    }) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final key = GlobalKey();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: LabTheme.darkTheme,
+          home: Scaffold(
+            backgroundColor: LabTheme.background,
+            body: Center(
+              child: RepaintBoundary(
+                key: key,
+                child: SizedBox(
+                  width: size.width,
+                  height: size.height,
+                  child: widget,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.runAsync(() async {
+        final element = key.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+        if (element == null) {
+          throw StateError('RenderRepaintBoundary not found for $outputPath');
+        }
+        final ui.Image image = await element.toImage(pixelRatio: 1.0);
+        final ByteData? byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+        final Uint8List pngBytes = byteData!.buffer.asUint8List();
+
+        final file = File(outputPath);
+        file.parent.createSync(recursive: true);
+        file.writeAsBytesSync(pngBytes);
+        expect(file.existsSync(), isTrue);
+        expect(file.lengthSync(), greaterThan(1000));
+      });
+    }
+
+    testWidgets('01: Full Dashboard Overview', (tester) async {
+      await captureWidget(
+        tester: tester,
+        widget: DashboardScreen(controller: controller),
+        outputPath: 'docs/04-reviews/screenshots/01-full-dashboard-overview.png',
+        size: const Size(1600, 1200),
+      );
+    });
+
+    testWidgets('02: Tier 1 Executive and Virtual Coach', (tester) async {
+      final act = controller.analyzedActivity!;
+      await captureWidget(
+        tester: tester,
+        widget: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              HealthScorePanel(scores: act.healthScores),
+              const SizedBox(height: 16),
+              KpiCardsGrid(activity: act),
+              const SizedBox(height: 16),
+              VirtualCoachPanel(
+                strengths: act.coachingStrengths,
+                prescriptions: act.coachingPrescriptions,
+              ),
+            ],
+          ),
+        ),
+        outputPath: 'docs/04-reviews/screenshots/02-tier1-executive-and-coach.png',
+        size: const Size(1400, 1850),
+      );
+    });
+
+    testWidgets('03: Tier 2 Timeseries Explorer', (tester) async {
+      final act = controller.analyzedActivity!;
+      await captureWidget(
+        tester: tester,
+        widget: Padding(
+          padding: const EdgeInsets.all(20),
+          child: SynchronizedExplorerChart(activity: act, controller: controller),
+        ),
+        outputPath: 'docs/04-reviews/screenshots/03-tier2-timeseries-explorer.png',
+        size: const Size(1400, 720),
+      );
+    });
+
+    testWidgets('04: Tier 3 Stiffness and Gait Charts', (tester) async {
+      final act = controller.analyzedActivity!;
+      await captureWidget(
+        tester: tester,
+        widget: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              StiffnessScatterChart(activity: act),
+              const SizedBox(height: 16),
+              GaitDutyRibbonChart(activity: act),
+            ],
+          ),
+        ),
+        outputPath: 'docs/04-reviews/screenshots/04-tier3-stiffness-and-gait-charts.png',
+        size: const Size(1400, 850),
+      );
+    });
+
+    testWidgets('05: Tier 3 Asymmetry Decoupling Fatigue', (tester) async {
+      final act = controller.analyzedActivity!;
+      await captureWidget(
+        tester: tester,
+        widget: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              GctAsymmetryChart(activity: act),
+              const SizedBox(height: 16),
+              AerobicDecouplingChart(activity: act),
+              const SizedBox(height: 16),
+              PaceBucketProfileChart(activity: act),
+              const SizedBox(height: 16),
+              FatigueDriftRadarChart(activity: act),
+            ],
+          ),
+        ),
+        outputPath: 'docs/04-reviews/screenshots/05-tier3-asymmetry-decoupling-fatigue.png',
+        size: const Size(1400, 1500),
+      );
+    });
+
+    testWidgets('06: Tier 4 Splits Heatmap Table', (tester) async {
+      final act = controller.analyzedActivity!;
+      await captureWidget(
+        tester: tester,
+        widget: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: SplitsHeatmapTable(activity: act, controller: controller),
+        ),
+        outputPath: 'docs/04-reviews/screenshots/06-tier4-splits-heatmap-table.png',
+        size: const Size(1400, 1250),
+      );
+    });
+
+    testWidgets('07: Profile Manager Modal', (tester) async {
+      await captureWidget(
+        tester: tester,
+        widget: Center(
+          child: ProfileManagerModal(controller: controller),
+        ),
+        outputPath: 'docs/04-reviews/screenshots/07-profile-manager-modal.png',
+        size: const Size(1000, 800),
+      );
+    });
+  });
+}
