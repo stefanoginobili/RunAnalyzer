@@ -2,7 +2,7 @@
   "metadata": {
     "fileName": "24915433799_ACTIVITY.fit",
     "fileSizeBytes": 429930,
-    "parsedAt": "2026-11-07T15:08:38.207517Z",
+    "parsedAt": "2026-11-07T17:50:59.044528Z",
     "totalRecords": 9068,
     "activeSamplesCount": 9012,
     "steadyCardioSamplesCount": 8413,
@@ -49,18 +49,18 @@
     "maxHr": 180,
     "lthr": 165,
     "thresholdPaceSecPerKm": 275.0,
-    "rFtpWatts": 340.0,
+    "rFtpWatts": null,
     "watchModel": "Garmin Epix 2 Pro",
     "hrSensorModel": "Garmin HRM-200 Chest Strap",
     "dynamicsSensorModel": "Garmin Running Dynamics Pod",
     "sensorTier": "Tier 1 — Waist / Pelvic CoM (Gold Standard)"
   },
   "healthScores": {
-    "overall": 81,
-    "springMassElasticity": 70,
-    "gaitPropulsionEconomy": 75,
-    "bilateralSymmetry": 90,
-    "cardiovascularNeuromuscularDurability": 90
+    "overall": 84,
+    "springMassElasticity": 81,
+    "gaitPropulsionEconomy": 85,
+    "bilateralSymmetry": 84,
+    "cardiovascularNeuromuscularDurability": 86
   },
   "runWideSummary": {
     "totalDistanceM": 28900.38,
@@ -266,26 +266,36 @@
       "p95": "11.24"
     },
     "overstridingRiskIndex": {
-      "mean": "27.33",
+      "mean": "14.81",
       "min": "0.00",
       "max": "100.00",
-      "p5": "14.48",
-      "p50": "26.65",
-      "p95": "41.08"
+      "p5": "2.33",
+      "p50": "12.20",
+      "p95": "35.11"
     }
   },
+  "sessionRunType": {
+    "active": "longRun",
+    "activeDisplayName": "Long Endurance Run (LL)",
+    "autoDetected": "longRun",
+    "isManualOverride": false
+  },
   "metricStatusZones": {
+    "power": "Optimal",
     "cadence": "Optimal",
     "groundContactTime": "Monitor",
     "flightTime": "Optimal",
     "stepDutyFactor": "Monitor",
     "verticalRatio": "Optimal",
     "verticalOscillation": "Optimal",
-    "normalizedLegStiffness": "Monitor",
+    "legStiffness": "Optimal",
+    "normalizedLegStiffness": "Optimal",
     "normalizedVerticalStiffness": "Optimal",
     "gctBalance": "Optimal",
-    "runningEffectiveness": "Action Needed",
-    "overstridingRiskIndex": "Monitor"
+    "runningEffectiveness": "Optimal",
+    "overstridingRiskIndex": "Optimal",
+    "aerobicDecoupling": "Optimal",
+    "bfdi": "Optimal"
   },
   "durabilityAndFatigue": {
     "aerobicDecouplingPaHrPercent": 4.202614822515128,
@@ -520,7 +530,7 @@
       "vrPct": 8.210804953560363,
       "gctBalL": 49.86260061919506,
       "kLeg": 10.646923594836299,
-      "ori": 30.61876160990714
+      "ori": 27.758381639276145
     },
     {
       "split": 2,
@@ -540,7 +550,7 @@
       "vrPct": 8.112163009404386,
       "gctBalL": 49.7792163009405,
       "kLeg": 10.054208674703261,
-      "ori": 33.60192998955067
+      "ori": 29.189187093578415
     },
     {
       "split": 3,
@@ -560,7 +570,7 @@
       "vrPct": 8.136646153846149,
       "gctBalL": 49.76633846153849,
       "kLeg": 10.777546212758246,
-      "ori": 27.855752307692292
+      "ori": 20.347815541062392
     },
     {
       "split": 4,
@@ -580,7 +590,7 @@
       "vrPct": 7.849999999999993,
       "gctBalL": 49.28190769230775,
       "kLeg": 10.901476321002557,
-      "ori": 26.586682051282047
+      "ori": 17.44499416739125
     },
     {
       "split": 5,
@@ -600,7 +610,7 @@
       "vrPct": 7.676479750778805,
       "gctBalL": 49.26532710280375,
       "kLeg": 11.036968116533597,
-      "ori": 26.712650051921063
+      "ori": 17.569317545588184
     },
     {
       "split": 6,
@@ -620,7 +630,7 @@
       "vrPct": 7.458769716088323,
       "gctBalL": 49.13517350157729,
       "kLeg": 11.393227127445417,
-      "ori": 22.558936908517342
+      "ori": 13.364392458447616
     },
     {
       "split": 7,
@@ -640,7 +650,7 @@
       "vrPct": 6.800543130990403,
       "gctBalL": 48.59725239616613,
       "kLeg": 10.729587847396859,
-      "ori": 27.340297124600642
+      "ori": 11.687015854741047
     },
     {
       "split": 8,
@@ -660,7 +670,7 @@
       "vrPct": 6.56125806451612,
       "gctBalL": 49.00577419354838,
       "kLeg": 10.136862480469311,
-      "ori": 31.487220430107516
+      "ori": 16.855156065207126
     },
     {
       "split": 9,
@@ -680,7 +690,7 @@
       "vrPct": 6.581073825503346,
       "gctBalL": 49.23651006711409,
       "kLeg": 10.643012916203583,
-      "ori": 27.352311521252776
+      "ori": 13.294133504553704
     },
     {
       "split": 10,
@@ -700,7 +710,7 @@
       "vrPct": 6.496402640264016,
       "gctBalL": 49.666435643564384,
       "kLeg": 10.457946887616394,
-      "ori": 29.391765126512635
+      "ori": 14.266131884275016
     },
     {
       "split": 11,
@@ -720,7 +730,7 @@
       "vrPct": 6.253999999999991,
       "gctBalL": 48.147033333333326,
       "kLeg": 10.701259614250493,
-      "ori": 26.44033555555553
+      "ori": 10.436076776785585
     },
     {
       "split": 12,
@@ -740,7 +750,7 @@
       "vrPct": 6.293636363636357,
       "gctBalL": 48.81824915824916,
       "kLeg": 10.308074084360651,
-      "ori": 32.2816094276094
+      "ori": 17.24070432335356
     },
     {
       "split": 13,
@@ -760,7 +770,7 @@
       "vrPct": 6.226138613861369,
       "gctBalL": 48.24033003300331,
       "kLeg": 10.537504037960653,
-      "ori": 29.482247524752474
+      "ori": 14.79390383573676
     },
     {
       "split": 14,
@@ -780,7 +790,7 @@
       "vrPct": 6.264566666666655,
       "gctBalL": 49.03973333333341,
       "kLeg": 10.471970727483919,
-      "ori": 29.462217222222236
+      "ori": 14.257812772564353
     },
     {
       "split": 15,
@@ -800,7 +810,7 @@
       "vrPct": 6.356776315789454,
       "gctBalL": 49.33894736842109,
       "kLeg": 10.244567870610881,
-      "ori": 31.421498355263136
+      "ori": 17.727210634392417
     },
     {
       "split": 16,
@@ -820,7 +830,7 @@
       "vrPct": 6.383717948717932,
       "gctBalL": 49.115576923076915,
       "kLeg": 10.891581227658381,
-      "ori": 26.454061965811952
+      "ori": 14.910195040313187
     },
     {
       "split": 17,
@@ -840,7 +850,7 @@
       "vrPct": 6.244253968253954,
       "gctBalL": 48.61311111111114,
       "kLeg": 11.011932098909954,
-      "ori": 25.139313227513203
+      "ori": 10.99136352359467
     },
     {
       "split": 18,
@@ -860,7 +870,7 @@
       "vrPct": 6.507120743034046,
       "gctBalL": 49.20315789473684,
       "kLeg": 11.224057880603786,
-      "ori": 24.32062899896799
+      "ori": 9.696893962951167
     },
     {
       "split": 19,
@@ -880,7 +890,7 @@
       "vrPct": 6.327307692307675,
       "gctBalL": 49.19884244372994,
       "kLeg": 11.46936826918557,
-      "ori": 22.174873931623907
+      "ori": 8.017646701999878
     },
     {
       "split": 20,
@@ -900,7 +910,7 @@
       "vrPct": 6.216081504702181,
       "gctBalL": 48.68438871473349,
       "kLeg": 11.007874286703238,
-      "ori": 25.84128892371994
+      "ori": 11.944872661170857
     },
     {
       "split": 21,
@@ -920,7 +930,7 @@
       "vrPct": 6.445922330097078,
       "gctBalL": 49.242394822006474,
       "kLeg": 11.118840317100723,
-      "ori": 25.829790183387264
+      "ori": 12.301757262422157
     },
     {
       "split": 22,
@@ -940,7 +950,7 @@
       "vrPct": 6.352594936708849,
       "gctBalL": 49.68351265822784,
       "kLeg": 11.138385882906674,
-      "ori": 25.688406118143455
+      "ori": 11.634982025492143
     },
     {
       "split": 23,
@@ -960,7 +970,7 @@
       "vrPct": 6.017689655172402,
       "gctBalL": 49.71906896551723,
       "kLeg": 10.76070844459042,
-      "ori": 28.811315517241383
+      "ori": 14.911527355596053
     },
     {
       "split": 24,
@@ -980,7 +990,7 @@
       "vrPct": 5.962060810810802,
       "gctBalL": 49.11817567567565,
       "kLeg": 10.534680212917527,
-      "ori": 27.109395270270255
+      "ori": 11.027752012277096
     },
     {
       "split": 25,
@@ -1000,7 +1010,7 @@
       "vrPct": 6.385993485342011,
       "gctBalL": 49.78495114006512,
       "kLeg": 10.893169929626875,
-      "ori": 28.363791530944624
+      "ori": 15.08928945383347
     },
     {
       "split": 26,
@@ -1020,7 +1030,7 @@
       "vrPct": 6.243612903225787,
       "gctBalL": 48.69861290322577,
       "kLeg": 10.296965800588541,
-      "ori": 29.585575806451597
+      "ori": 14.683959412564755
     },
     {
       "split": 27,
@@ -1040,7 +1050,7 @@
       "vrPct": 6.448566878980879,
       "gctBalL": 49.513566878980924,
       "kLeg": 11.06706854207906,
-      "ori": 24.979880573248394
+      "ori": 10.814915182404238
     },
     {
       "split": 28,
@@ -1060,7 +1070,7 @@
       "vrPct": 6.898157894736836,
       "gctBalL": 50.16198830409354,
       "kLeg": 11.588025983881778,
-      "ori": 22.696342592592565
+      "ori": 13.278374219974996
     },
     {
       "split": 29,
@@ -1080,62 +1090,30 @@
       "vrPct": 6.639446366781996,
       "gctBalL": 50.14923875432532,
       "kLeg": 11.355180735886753,
-      "ori": 23.82122664359861
+      "ori": 12.930153573838055
     }
   ],
-  "virtualCoachPrescriptions": [
-    {
-      "ruleId": "rule1_overstriding",
-      "title": "Overstriding & Braking Mechanics Detected",
-      "severity": "Monitor",
-      "diagnosis": "Your step length is disproportionately long for your current pace while your cadence is low. This means your foot is touching down too far in front of your hips (Center of Mass), creating a mechanical braking impulse on every step that lengthens Ground Contact Time and increases load on the shins, knees (patellofemoral joint), and hamstrings.",
-      "mentalCues": [
-        "Put your feet down underneath your hips, not out in front of your chest.",
-        "Think \"quick, light taps\" like running over hot coals or thin ice.",
-        "Lead forward from your ankles and sternum, letting your feet kiss the ground behind your knee line."
-      ],
-      "correctiveDrills": [
-        "Metronome +5% Cadence Progression: Increase cadence by just +5% (+8 spm) at the same pace for 3 x 3 min intervals during easy runs.",
-        "Wall Lean / Falling Starts (4 x 20 m): Initiate forward propulsion from ankle dorsiflexion rather than reaching with the swing leg.",
-        "Fast-Leg / Low-Knee Claw Drill (3 x 30 m): Pull the foot actively backward prior to ground contact (hamstring pawing pre-activation)."
-      ]
-    },
-    {
-      "ruleId": "rule3_collapsing_leg_spring",
-      "title": "Compliant / Collapsing Mid-Stance Leg Spring",
-      "severity": "Monitor",
-      "diagnosis": "During stance (or in the final third of your run), your leg spring is yielding too much under load—Ground Contact Time rises while Flight Time shrinks. Instead of snapping back like a stiff carbon leaf spring via the Achilles tendon, your ankle and knee flex excessively at mid-stance, forcing your muscles to burn extra oxygen to lift you back up.",
-      "mentalCues": [
-        "Pre-tense your ankle just before your foot touches the ground (dorsiflexion pre-activation).",
-        "Think \"pop off the pavement\"—spend as little time on the ground as possible without bouncing high.",
-        "Stand tall through your hips at mid-stance; don't let your pelvis sink."
-      ],
-      "correctiveDrills": [
-        "Ankle Ankling & Double-Contact Pogo Jumps (3 x 15 reps): Train stretch-shortening cycle (SSC) reflex stiffness in the soleus/gastrocnemius-Achilles complex.",
-        "Heavy Slow Resistance (HSR) Bent-Knee (Soleus) & Straight-Leg Calf Raises (3 x 8–10 reps with 3s eccentric): Soleus supports up to 6–8x body weight during mid-stance and prevents GCT collapse under fatigue."
-      ]
-    },
-    {
-      "ruleId": "rule5_cardiac_drift",
-      "title": "Aerobic Decoupling & Cardiovascular Drift (Pw:Hr 8.3%)",
-      "severity": "Action Needed",
-      "diagnosis": "In the second half of your run, your Heart Rate climbed significantly relative to your Grade-Adjusted Pace/Power (efficiency dropped by 8.3%). Your cardiovascular system had to pump more times per minute to produce the exact same mechanical output. This points to aerobic base fatigue (glycogen depletion in Type I slow-twitch fibers recruiting less-efficient Type IIa fibers) and/or dehydration-induced plasma volume loss.",
-      "mentalCues": [
-        "Start the first 20% of your run 5–8 sec/km more conservatively to preserve slow-twitch fiber economy.",
-        "Hydrate proactively on runs > 50 min (especially in warmer temperatures).",
-        "When HR climbs late in the run, relax your shoulders, jaw, and hands and shorten your stride slightly rather than muscling through."
-      ],
-      "correctiveDrills": [
-        "Extend Zone 2 Aerobic Volume: Build mitochondrial capillary density with steady runs kept strictly below your aerobic threshold (LT1 ~ 75–80% HR_max) until decoupling stays < 3.5%.",
-        "Progression Long Runs: Practice holding form stiffness (k_leg) during the final 15 min of long runs."
-      ]
-    }
-  ],
+  "virtualCoachPrescriptions": [],
   "coachingStrengths": [
+    {
+      "title": "High Achilles Tendon Elasticity",
+      "description": "Your leg spring behaves like a resilient carbon spring, returning substantial elastic strain energy on every contact.",
+      "highlight": "0.119 kN/m/kg"
+    },
+    {
+      "title": "Compact Non-Braking Footstrike",
+      "description": "You land closely beneath your hips, avoiding excessive anterior foot placement and braking transients.",
+      "highlight": "ORI 15 / 100"
+    },
     {
       "title": "Economical Vertical Ratio",
       "description": "Minimal vertical displacement is wasted relative to forward step progression, conserving carbohydrate fuel.",
       "highlight": "6.7% VR"
+    },
+    {
+      "title": "Solid Aerobic Cardiovascular Durability",
+      "description": "Minimal cardiac drift between the first and second half of your run confirms well-developed slow-twitch mitochondrial density.",
+      "highlight": "Pa:Hr 4.2%"
     }
   ]
 }

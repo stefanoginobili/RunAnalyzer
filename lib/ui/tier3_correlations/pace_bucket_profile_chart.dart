@@ -2,22 +2,43 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../domain/models/analyzed_activity.dart';
+import '../../domain/models/app_locale.dart';
+import '../../domain/services/chart_reading_guide_builder.dart';
+import '../../l10n/app_strings.dart';
 import '../common/section_card.dart';
 import '../theme/lab_theme.dart';
 
 class PaceBucketProfileChart extends StatelessWidget {
   final AnalyzedActivity activity;
+  final AppLocale locale;
 
-  const PaceBucketProfileChart({super.key, required this.activity});
+  const PaceBucketProfileChart({
+    super.key,
+    required this.activity,
+    this.locale = AppLocale.en,
+  });
 
   @override
   Widget build(BuildContext context) {
     final buckets = activity.paceBuckets;
     if (buckets.isEmpty) return const SizedBox.shrink();
 
+    final s = AppStrings.of(locale);
+    final isIt = s.isIt;
+    final guide = const ChartReadingGuideBuilder().buildGuide(
+      chartId: 'chart6_pace_buckets',
+      profile: activity.profile,
+      runType: activity.sessionRunType,
+      locale: locale,
+      isHillyCourse: activity.isHillyCourse,
+    );
+
     return SectionCard(
-      title: 'Tier 3 — Chart 6: Speed-Stratified Biomechanical Profile',
-      subtitle: 'Biomechanical fingerprint across 0:15/km pace buckets vs theoretical optimal cadence SPM_ref(v)',
+      title: s.chart6Title,
+      subtitle: s.chart6Subtitle,
+      tierBadge: 'TIER 3 • CHART 6',
+      readingGuide: guide,
+      locale: locale,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -35,14 +56,14 @@ class PaceBucketProfileChart extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 16,
+            runSpacing: 6,
             children: [
-              _legendBar(LabTheme.primaryCyan, 'Actual Step Cadence (SPM)'),
-              const SizedBox(width: 16),
-              _legendLine(LabTheme.actionRed, 'Theoretical SPM_ref(v) = 152 + 6.5v'),
-              const SizedBox(width: 16),
-              _legendLine(LabTheme.optimalGreen, 'Mean GCT (ms)'),
+              _legendBar(LabTheme.primaryCyan, isIt ? 'Cadenza Passo Effettiva (SPM)' : 'Actual Step Cadence (SPM)'),
+              _legendLine(LabTheme.actionRed, isIt ? 'SPM_ref(v) Teorica' : 'Theoretical SPM_ref(v) = 152 + 6.5v'),
+              _legendLine(LabTheme.optimalGreen, isIt ? 'TCS Medio (ms)' : 'Mean GCT (ms)'),
             ],
           ),
         ],

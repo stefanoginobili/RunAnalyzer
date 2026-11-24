@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+
 import '../../domain/models/runner_profile.dart';
+import '../../l10n/app_strings.dart';
 import '../../state/app_controller.dart';
 import '../theme/lab_theme.dart';
 
@@ -24,24 +26,35 @@ class _ProfileManagerModalState extends State<ProfileManagerModal> {
   late TextEditingController _maxHrCtrl;
   late TextEditingController _lthrCtrl;
   late TextEditingController _paceCtrl;
+  late TextEditingController _rftpCtrl;
   late SensorPlacementTier _tier;
 
   @override
   void initState() {
     super.initState();
     _selectedProfile = widget.controller.activeProfile;
-    _initControllers(_selectedProfile);
+    _nameCtrl = TextEditingController();
+    _weightCtrl = TextEditingController();
+    _heightCtrl = TextEditingController();
+    _legCtrl = TextEditingController();
+    _restHrCtrl = TextEditingController();
+    _maxHrCtrl = TextEditingController();
+    _lthrCtrl = TextEditingController();
+    _paceCtrl = TextEditingController();
+    _rftpCtrl = TextEditingController();
+    _syncControllersFromProfile(_selectedProfile);
   }
 
-  void _initControllers(RunnerProfile p) {
-    _nameCtrl = TextEditingController(text: p.name);
-    _weightCtrl = TextEditingController(text: p.weightKg.toStringAsFixed(1));
-    _heightCtrl = TextEditingController(text: p.heightCm.toStringAsFixed(0));
-    _legCtrl = TextEditingController(text: p.explicitLegLengthCm?.toStringAsFixed(1) ?? '');
-    _restHrCtrl = TextEditingController(text: p.restingHr.toString());
-    _maxHrCtrl = TextEditingController(text: p.maxHr.toString());
-    _lthrCtrl = TextEditingController(text: p.lthr.toString());
-    _paceCtrl = TextEditingController(text: p.thresholdPaceSecPerKm.toStringAsFixed(0));
+  void _syncControllersFromProfile(RunnerProfile p) {
+    _nameCtrl.text = p.name;
+    _weightCtrl.text = p.weightKg.toStringAsFixed(1);
+    _heightCtrl.text = p.heightCm.toStringAsFixed(0);
+    _legCtrl.text = p.explicitLegLengthCm?.toStringAsFixed(1) ?? '';
+    _restHrCtrl.text = p.restingHr.toString();
+    _maxHrCtrl.text = p.maxHr.toString();
+    _lthrCtrl.text = p.lthr.toString();
+    _paceCtrl.text = _formatPace(p.thresholdPaceSecPerKm);
+    _rftpCtrl.text = p.rFtpWatts != null ? p.rFtpWatts!.toStringAsFixed(0) : '';
     _tier = p.sensorTier;
   }
 
@@ -55,320 +68,351 @@ class _ProfileManagerModalState extends State<ProfileManagerModal> {
     _maxHrCtrl.dispose();
     _lthrCtrl.dispose();
     _paceCtrl.dispose();
+    _rftpCtrl.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: LabTheme.background,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: LabTheme.border, width: 1.2),
-      ),
-      child: Container(
-        width: 820,
-        height: 600,
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Modal Header
-            Row(
-              children: [
-                const Icon(Icons.manage_accounts, color: LabTheme.primaryCyan, size: 24),
-                const SizedBox(width: 10),
-                const Text(
-                  'RUNNER & HARDWARE PROFILE MANAGER',
-                  style: TextStyle(
-                    color: LabTheme.textPrimary,
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 0.5,
-                  ),
-                ),
-                const Spacer(),
-                if (widget.controller.rawActivity != null)
-                  TextButton.icon(
-                    icon: const Icon(Icons.file_download, size: 16, color: LabTheme.primaryCyan),
-                    label: const Text('Import from Loaded FIT', style: TextStyle(color: LabTheme.primaryCyan, fontSize: 12)),
-                    onPressed: () async {
-                      await widget.controller.importProfileFromFit();
-                      setState(() {
-                        _selectedProfile = widget.controller.activeProfile;
-                        _initControllers(_selectedProfile);
-                      });
-                    },
-                  ),
-                IconButton(
-                  icon: const Icon(Icons.close, color: LabTheme.textSecondary),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-              ],
-            ),
-            const Divider(color: LabTheme.border, height: 24),
+    final s = AppStrings.of(widget.controller.locale);
 
-            // Main 2-column layout (Profile List on left, Form on right)
-            Expanded(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Left: Profile List & Actions
-                  SizedBox(
-                    width: 260,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return ListenableBuilder(
+      listenable: widget.controller,
+      builder: (context, _) {
+        final profiles = widget.controller.profiles;
+
+        return Dialog(
+          backgroundColor: LabTheme.background,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: const BorderSide(color: LabTheme.border, width: 1.2),
+          ),
+          child: Container(
+            width: 860,
+            height: 620,
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Modal Header
+                Row(
+                  children: [
+                    const Icon(Icons.manage_accounts, color: LabTheme.primaryCyan, size: 24),
+                    const SizedBox(width: 10),
+                    Text(
+                      s.profileModalTitle,
+                      style: const TextStyle(
+                        color: LabTheme.textPrimary,
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                    const Spacer(),
+                    if (widget.controller.rawActivity != null)
+                      TextButton.icon(
+                        icon: const Icon(Icons.file_download, size: 16, color: LabTheme.primaryCyan),
+                        label: Text(s.importFromFitBtn, style: const TextStyle(color: LabTheme.primaryCyan, fontSize: 12)),
+                        onPressed: () async {
+                          await widget.controller.importProfileFromFit();
+                          setState(() {
+                            _selectedProfile = widget.controller.activeProfile;
+                            _syncControllersFromProfile(_selectedProfile);
+                          });
+                        },
+                      ),
+                    const SizedBox(width: 10),
+                    IconButton(
+                      icon: const Icon(Icons.close, color: LabTheme.textSecondary),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                const Divider(color: LabTheme.border, height: 1),
+                const SizedBox(height: 16),
+
+                // Main Content (Master-Detail)
+                Expanded(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Left: Profile List (30% width)
+                      SizedBox(
+                        width: 250,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const Text('SAVED PROFILES', style: TextStyle(color: LabTheme.textMuted, fontSize: 11, fontWeight: FontWeight.bold)),
-                            IconButton(
-                              tooltip: 'Create New Profile',
-                              icon: const Icon(Icons.add_circle, color: LabTheme.primaryCyan, size: 20),
+                            ElevatedButton.icon(
+                              icon: const Icon(Icons.add, size: 16),
+                              label: Text(s.newProfileBtn),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: LabTheme.primaryCyan.withOpacity(0.15),
+                                foregroundColor: LabTheme.primaryCyan,
+                                elevation: 0,
+                                side: const BorderSide(color: LabTheme.primaryCyan, width: 1),
+                              ),
                               onPressed: _createNewProfile,
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Expanded(
-                          child: ListView.separated(
-                            itemCount: widget.controller.profiles.length,
-                            separatorBuilder: (_, __) => const SizedBox(height: 6),
-                            itemBuilder: (ctx, idx) {
-                              final p = widget.controller.profiles[idx];
-                              final isSelected = p.id == _selectedProfile.id;
-                              final isActive = p.id == widget.controller.activeProfile.id;
+                            const SizedBox(height: 12),
+                            Expanded(
+                              child: ListView.separated(
+                                itemCount: profiles.length,
+                                separatorBuilder: (_, __) => const SizedBox(height: 6),
+                                itemBuilder: (ctx, i) {
+                                  final p = profiles[i];
+                                  final isSel = p.id == _selectedProfile.id;
+                                  final isActive = p.id == widget.controller.activeProfile.id;
 
-                              return InkWell(
-                                onTap: () {
-                                  setState(() {
-                                    _selectedProfile = p;
-                                    _initControllers(p);
-                                  });
-                                },
-                                borderRadius: BorderRadius.circular(8),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                  decoration: BoxDecoration(
-                                    color: isSelected ? LabTheme.cardSurfaceLight : LabTheme.cardSurface,
+                                  return InkWell(
+                                    onTap: () {
+                                      setState(() {
+                                        _selectedProfile = p;
+                                        _syncControllersFromProfile(p);
+                                      });
+                                    },
                                     borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(
-                                      color: isSelected ? LabTheme.primaryCyan : LabTheme.border,
-                                      width: isSelected ? 1.4 : 0.8,
-                                    ),
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                      decoration: BoxDecoration(
+                                        color: isSel ? LabTheme.cardSurfaceLight : Colors.transparent,
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(
+                                          color: isSel ? LabTheme.primaryCyan : LabTheme.border.withOpacity(0.5),
+                                          width: isSel ? 1.2 : 0.8,
+                                        ),
+                                      ),
+                                      child: Row(
                                         children: [
                                           Expanded(
-                                            child: Text(
-                                              p.name,
-                                              style: TextStyle(
-                                                color: isSelected ? LabTheme.primaryCyan : LabTheme.textPrimary,
-                                                fontWeight: FontWeight.bold,
-                                                fontSize: 12.5,
-                                              ),
-                                              overflow: TextOverflow.ellipsis,
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  p.name,
+                                                  style: TextStyle(
+                                                    color: isSel ? LabTheme.primaryCyan : LabTheme.textPrimary,
+                                                    fontSize: 12.5,
+                                                    fontWeight: isSel ? FontWeight.bold : FontWeight.w500,
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 2),
+                                                Text(
+                                                  '${p.weightKg.toStringAsFixed(0)}kg • ${p.heightCm.toStringAsFixed(0)}cm • ${p.sensorTier.shortBadge}',
+                                                  style: const TextStyle(color: LabTheme.textMuted, fontSize: 10),
+                                                ),
+                                              ],
                                             ),
                                           ),
                                           if (isActive)
                                             Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                               decoration: BoxDecoration(
-                                                color: LabTheme.optimalGreenBg.withOpacity(0.5),
+                                                color: LabTheme.optimalGreenBg.withOpacity(0.3),
                                                 borderRadius: BorderRadius.circular(4),
                                               ),
-                                              child: const Text('ACTIVE', style: TextStyle(color: LabTheme.optimalGreen, fontSize: 8.5, fontWeight: FontWeight.bold)),
+                                              child: Text(
+                                                s.statusOptimal.toUpperCase(),
+                                                style: const TextStyle(
+                                                  color: LabTheme.optimalGreen,
+                                                  fontSize: 8.5,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
                                             ),
                                         ],
                                       ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        '${p.weightKg.toStringAsFixed(0)}kg • ${p.heightCm.toStringAsFixed(0)}cm • L0: ${p.effectiveLegLengthM.toStringAsFixed(2)}m',
-                                        style: const TextStyle(color: LabTheme.textMuted, fontSize: 10.5),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  const VerticalDivider(color: LabTheme.border, width: 32),
-
-                  // Right: Profile Edit Form
-                  Expanded(
-                    child: Form(
-                      key: _formKey,
-                      child: SingleChildScrollView(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            TextFormField(
-                              controller: _nameCtrl,
-                              decoration: const InputDecoration(labelText: 'Profile Name'),
-                              style: const TextStyle(color: LabTheme.textPrimary, fontSize: 13),
-                            ),
-                            const SizedBox(height: 14),
-
-                            // Row: Weight & Height
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: TextFormField(
-                                    controller: _weightCtrl,
-                                    decoration: const InputDecoration(labelText: 'Body Mass (kg)'),
-                                    keyboardType: TextInputType.number,
-                                  ),
-                                ),
-                                const SizedBox(width: 14),
-                                Expanded(
-                                  child: TextFormField(
-                                    controller: _heightCtrl,
-                                    decoration: const InputDecoration(labelText: 'Height (cm)'),
-                                    keyboardType: TextInputType.number,
-                                  ),
-                                ),
-                                const SizedBox(width: 14),
-                                Expanded(
-                                  child: TextFormField(
-                                    controller: _legCtrl,
-                                    decoration: const InputDecoration(
-                                      labelText: 'Leg Length L0 (cm)',
-                                      hintText: 'Blank = Winter 0.53*H',
                                     ),
-                                    keyboardType: TextInputType.number,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 14),
-
-                            // Physiological Anchors
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: TextFormField(
-                                    controller: _restHrCtrl,
-                                    decoration: const InputDecoration(labelText: 'Resting HR (bpm)'),
-                                    keyboardType: TextInputType.number,
-                                  ),
-                                ),
-                                const SizedBox(width: 14),
-                                Expanded(
-                                  child: TextFormField(
-                                    controller: _maxHrCtrl,
-                                    decoration: const InputDecoration(labelText: 'Max HR (bpm)'),
-                                    keyboardType: TextInputType.number,
-                                  ),
-                                ),
-                                const SizedBox(width: 14),
-                                Expanded(
-                                  child: TextFormField(
-                                    controller: _lthrCtrl,
-                                    decoration: const InputDecoration(labelText: 'LTHR (bpm)'),
-                                    keyboardType: TextInputType.number,
-                                  ),
-                                ),
-                                const SizedBox(width: 14),
-                                Expanded(
-                                  child: TextFormField(
-                                    controller: _paceCtrl,
-                                    decoration: const InputDecoration(labelText: 'Threshold Pace (s/km)'),
-                                    keyboardType: TextInputType.number,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 18),
-
-                            // Hardware Sensor Tier Dropdown
-                            const Text('SENSOR HARDWARE PLACEMENT TIER', style: TextStyle(color: LabTheme.textMuted, fontSize: 11, fontWeight: FontWeight.bold)),
-                            const SizedBox(height: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12),
-                              decoration: BoxDecoration(
-                                color: LabTheme.cardSurfaceLight,
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: LabTheme.border),
+                                  );
+                                },
                               ),
-                              child: DropdownButtonHideUnderline(
-                                child: DropdownButton<SensorPlacementTier>(
-                                  value: _tier,
-                                  isExpanded: true,
-                                  dropdownColor: LabTheme.cardSurfaceLight,
-                                  items: SensorPlacementTier.values.map((t) {
-                                    return DropdownMenuItem(value: t, child: Text(t.displayName, style: const TextStyle(fontSize: 12.5)));
-                                  }).toList(),
-                                  onChanged: (val) {
-                                    if (val != null) setState(() => _tier = val);
-                                  },
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 24),
-
-                            // Action Buttons
-                            Row(
-                              children: [
-                                ElevatedButton.icon(
-                                  icon: const Icon(Icons.check, size: 16),
-                                  label: const Text('Save & Apply Live'),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: LabTheme.optimalGreen,
-                                    foregroundColor: Colors.black,
-                                  ),
-                                  onPressed: _saveAndApply,
-                                ),
-                                const SizedBox(width: 10),
-                                OutlinedButton.icon(
-                                  icon: const Icon(Icons.copy, size: 16),
-                                  label: const Text('Duplicate'),
-                                  onPressed: () async {
-                                    final dup = await widget.controller.duplicateProfile(_selectedProfile.id);
-                                    if (dup != null && mounted) {
-                                      setState(() {
-                                        _selectedProfile = dup;
-                                        _initControllers(dup);
-                                      });
-                                    }
-                                  },
-                                ),
-                                const Spacer(),
-                                if (widget.controller.profiles.length > 1)
-                                  IconButton(
-                                    tooltip: 'Delete Profile',
-                                    icon: const Icon(Icons.delete_outline, color: LabTheme.actionRed),
-                                    onPressed: () async {
-                                      await widget.controller.deleteProfile(_selectedProfile.id);
-                                      if (mounted) {
-                                        setState(() {
-                                          _selectedProfile = widget.controller.activeProfile;
-                                          _initControllers(_selectedProfile);
-                                        });
-                                      }
-                                    },
-                                  ),
-                              ],
                             ),
                           ],
                         ),
                       ),
-                    ),
+                      const SizedBox(width: 24),
+                      Container(width: 1, color: LabTheme.border),
+                      const SizedBox(width: 24),
+
+                      // Right: Profile Form Details (70% width)
+                      Expanded(
+                        child: SingleChildScrollView(
+                          child: Form(
+                            key: _formKey,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                // Name Field
+                                TextFormField(
+                                  controller: _nameCtrl,
+                                  decoration: InputDecoration(
+                                    labelText: s.profileNameLabel,
+                                    prefixIcon: const Icon(Icons.person, size: 18),
+                                  ),
+                                ),
+                                const SizedBox(height: 14),
+
+                                // Anthropometrics
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextFormField(
+                                        controller: _weightCtrl,
+                                        decoration: InputDecoration(labelText: s.weightLabel),
+                                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 14),
+                                    Expanded(
+                                      child: TextFormField(
+                                        controller: _heightCtrl,
+                                        decoration: InputDecoration(labelText: s.heightLabel),
+                                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 14),
+                                    Expanded(
+                                      child: TextFormField(
+                                        controller: _legCtrl,
+                                        decoration: InputDecoration(labelText: s.legLengthLabel),
+                                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 14),
+
+                                // Physiological Anchors
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextFormField(
+                                        controller: _restHrCtrl,
+                                        decoration: InputDecoration(labelText: s.restingHrLabel),
+                                        keyboardType: TextInputType.number,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 14),
+                                    Expanded(
+                                      child: TextFormField(
+                                        controller: _maxHrCtrl,
+                                        decoration: InputDecoration(labelText: s.maxHrLabel),
+                                        keyboardType: TextInputType.number,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 14),
+                                    Expanded(
+                                      child: TextFormField(
+                                        controller: _lthrCtrl,
+                                        decoration: InputDecoration(labelText: s.lthrLabel),
+                                        keyboardType: TextInputType.number,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 14),
+                                    Expanded(
+                                      child: TextFormField(
+                                        controller: _paceCtrl,
+                                        decoration: InputDecoration(labelText: s.thresholdPaceLabel),
+                                        keyboardType: TextInputType.text,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 14),
+
+                                // Optional Threshold Power (rFTPw)
+                                TextFormField(
+                                  controller: _rftpCtrl,
+                                  decoration: InputDecoration(
+                                    labelText: s.rftpWattsLabel,
+                                    prefixIcon: const Icon(Icons.bolt, size: 18),
+                                  ),
+                                  keyboardType: TextInputType.number,
+                                ),
+                                const SizedBox(height: 18),
+
+                                // Hardware Sensor Tier Dropdown
+                                Text(s.sensorTierLabel, style: const TextStyle(color: LabTheme.textMuted, fontSize: 11, fontWeight: FontWeight.bold)),
+                                const SizedBox(height: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                                  decoration: BoxDecoration(
+                                    color: LabTheme.cardSurfaceLight,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(color: LabTheme.border),
+                                  ),
+                                  child: DropdownButtonHideUnderline(
+                                    child: DropdownButton<SensorPlacementTier>(
+                                      value: _tier,
+                                      isExpanded: true,
+                                      dropdownColor: LabTheme.cardSurfaceLight,
+                                      items: SensorPlacementTier.values.map((t) {
+                                        return DropdownMenuItem(value: t, child: Text(t.displayName, style: const TextStyle(fontSize: 12.5)));
+                                      }).toList(),
+                                      onChanged: (val) {
+                                        if (val != null) setState(() => _tier = val);
+                                      },
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 24),
+
+                                // Action Buttons
+                                Row(
+                                  children: [
+                                    ElevatedButton.icon(
+                                      icon: const Icon(Icons.check, size: 16),
+                                      label: Text(s.saveAndApplyBtn),
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: LabTheme.optimalGreen,
+                                        foregroundColor: Colors.black,
+                                      ),
+                                      onPressed: _saveAndApply,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    OutlinedButton.icon(
+                                      icon: const Icon(Icons.copy, size: 16),
+                                      label: Text(s.duplicateBtn),
+                                      onPressed: () async {
+                                        final dup = await widget.controller.duplicateProfile(_selectedProfile.id);
+                                        if (dup != null && mounted) {
+                                          setState(() {
+                                            _selectedProfile = dup;
+                                            _syncControllersFromProfile(dup);
+                                          });
+                                        }
+                                      },
+                                    ),
+                                    const Spacer(),
+                                    if (profiles.length > 1)
+                                      IconButton(
+                                        tooltip: s.deleteProfileTooltip,
+                                        icon: const Icon(Icons.delete_outline, color: LabTheme.actionRed),
+                                        onPressed: () async {
+                                          await widget.controller.deleteProfile(_selectedProfile.id);
+                                          if (mounted) {
+                                            setState(() {
+                                              _selectedProfile = widget.controller.activeProfile;
+                                              _syncControllersFromProfile(_selectedProfile);
+                                            });
+                                          }
+                                        },
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -376,7 +420,7 @@ class _ProfileManagerModalState extends State<ProfileManagerModal> {
     final newId = 'profile-${DateTime.now().millisecondsSinceEpoch}';
     final newProfile = RunnerProfile(
       id: newId,
-      name: 'New Custom Runner',
+      name: 'Custom Runner',
       weightKg: 70.0,
       heightCm: 175.0,
       restingHr: 50,
@@ -391,35 +435,65 @@ class _ProfileManagerModalState extends State<ProfileManagerModal> {
     await widget.controller.createProfile(newProfile);
     setState(() {
       _selectedProfile = newProfile;
-      _initControllers(newProfile);
+      _syncControllersFromProfile(newProfile);
     });
   }
 
   void _saveAndApply() async {
-    final double weight = double.tryParse(_weightCtrl.text) ?? _selectedProfile.weightKg;
-    final double height = double.tryParse(_heightCtrl.text) ?? _selectedProfile.heightCm;
-    final double? leg = _legCtrl.text.trim().isNotEmpty ? double.tryParse(_legCtrl.text) : null;
-    final int restHr = int.tryParse(_restHrCtrl.text) ?? _selectedProfile.restingHr;
-    final int maxHr = int.tryParse(_maxHrCtrl.text) ?? _selectedProfile.maxHr;
-    final int lthr = int.tryParse(_lthrCtrl.text) ?? _selectedProfile.lthr;
-    final double pace = double.tryParse(_paceCtrl.text) ?? _selectedProfile.thresholdPaceSecPerKm;
+    final double weight = _parseNormalizedDouble(_weightCtrl.text, _selectedProfile.weightKg);
+    final double height = _parseNormalizedDouble(_heightCtrl.text, _selectedProfile.heightCm);
+    final double? leg = _legCtrl.text.trim().isNotEmpty ? _parseNormalizedDouble(_legCtrl.text, 0.0) : null;
+    final int restHr = int.tryParse(_restHrCtrl.text.trim()) ?? _selectedProfile.restingHr;
+    final int maxHr = int.tryParse(_maxHrCtrl.text.trim()) ?? _selectedProfile.maxHr;
+    final int lthr = int.tryParse(_lthrCtrl.text.trim()) ?? _selectedProfile.lthr;
+    final double pace = _parsePaceInput(_paceCtrl.text, _selectedProfile.thresholdPaceSecPerKm);
+    final double? rftp = _rftpCtrl.text.trim().isNotEmpty ? _parseNormalizedDouble(_rftpCtrl.text, 0.0) : null;
 
     final updated = _selectedProfile.copyWith(
       name: _nameCtrl.text.trim().isNotEmpty ? _nameCtrl.text.trim() : _selectedProfile.name,
       weightKg: weight,
       heightCm: height,
-      explicitLegLengthCm: leg,
-      clearExplicitLegLength: leg == null,
+      explicitLegLengthCm: (leg != null && leg > 0.0) ? leg : null,
+      clearExplicitLegLength: leg == null || leg <= 0.0,
       restingHr: restHr,
       maxHr: maxHr,
       lthr: lthr,
       thresholdPaceSecPerKm: pace,
+      rFtpWatts: (rftp != null && rftp > 0.0) ? rftp : null,
+      clearRFtpWatts: rftp == null || rftp <= 0.0,
       sensorTier: _tier,
     );
 
-    await widget.controller.saveProfile(updated);
-    await widget.controller.selectProfile(updated.id);
+    await widget.controller.saveAndActivateProfile(updated);
     if (!mounted) return;
     Navigator.of(context).pop();
+  }
+
+  double _parseNormalizedDouble(String text, double fallback) {
+    final clean = text.trim().replaceAll(',', '.');
+    return double.tryParse(clean) ?? fallback;
+  }
+
+  double _parsePaceInput(String text, double fallback) {
+    final clean = text.trim();
+    if (clean.contains(':')) {
+      final parts = clean.split(':');
+      if (parts.length == 2) {
+        final m = int.tryParse(parts[0].trim()) ?? 0;
+        final s = double.tryParse(parts[1].trim().replaceAll(',', '.')) ?? 0.0;
+        if (m > 0 || s > 0) return (m * 60.0) + s;
+      }
+    }
+    final parsed = double.tryParse(clean.replaceAll(',', '.'));
+    if (parsed != null && parsed > 0.0) return parsed;
+    return fallback;
+  }
+
+  static String _formatPace(double secPerKm) {
+    if (secPerKm <= 0.0 || secPerKm.isNaN || secPerKm.isInfinite) return '4:35';
+    final totalSec = secPerKm.round();
+    final m = totalSec ~/ 60;
+    final s = totalSec % 60;
+    return '$m:${s.toString().padLeft(2, '0')}';
   }
 }

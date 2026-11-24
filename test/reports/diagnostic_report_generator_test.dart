@@ -51,6 +51,9 @@ void main() {
     expect(mdStr, contains('Garmin Running Dynamics Pod (Waist CoM Tier 1)'));
     expect(mdStr, contains('Garmin HRM-200 Chest Strap'));
     expect(mdStr, contains('Garmin Epix 2 Pro'));
+    expect(mdStr, contains('Long Endurance Run (LL)'));
     expect(jsonStr, contains('metricStatusZones'));
+    expect(jsonStr, contains('sessionRunType'));
+    expect(jsonStr, contains('longRun'));
   });
 }

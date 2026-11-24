@@ -1,11 +1,14 @@
 import 'dart:math' as math;
 
 import '../models/analyzed_activity.dart';
+import '../models/app_locale.dart';
 import '../models/raw_fit_activity.dart';
 import '../models/runner_profile.dart';
 import '../models/sample_point.dart';
+import '../models/session_run_type.dart';
 import 'biomechanics_engine.dart';
 import 'durability_engine.dart';
+import 'run_type_detector.dart';
 import 'signal_cleaner.dart';
 import 'split_calculator.dart';
 import 'threshold_evaluator.dart';
@@ -18,6 +21,7 @@ class ActivityAnalyzer {
   final SplitCalculator _splitCalculator;
   final ThresholdEvaluator _thresholdEvaluator;
   final VirtualCoach _virtualCoach;
+  final RunTypeDetector _runTypeDetector;
 
   const ActivityAnalyzer({
     SignalCleaner signalCleaner = const SignalCleaner(),
@@ -26,22 +30,56 @@ class ActivityAnalyzer {
     SplitCalculator splitCalculator = const SplitCalculator(),
     ThresholdEvaluator thresholdEvaluator = const ThresholdEvaluator(),
     VirtualCoach virtualCoach = const VirtualCoach(),
+    RunTypeDetector runTypeDetector = const RunTypeDetector(),
   })  : _signalCleaner = signalCleaner,
         _biomechanicsEngine = biomechanicsEngine,
         _durabilityEngine = durabilityEngine,
         _splitCalculator = splitCalculator,
         _thresholdEvaluator = thresholdEvaluator,
-        _virtualCoach = virtualCoach;
+        _virtualCoach = virtualCoach,
+        _runTypeDetector = runTypeDetector;
 
-  AnalyzedActivity analyze(RawFitActivity rawActivity, RunnerProfile profile) {
+  AnalyzedActivity analyze(
+    RawFitActivity rawActivity,
+    RunnerProfile profile, {
+    SessionRunType? manualRunType,
+    AppLocale locale = AppLocale.en,
+  }) {
     final cleaned = _signalCleaner.cleanRecords(rawActivity.records);
 
+    // Preliminary pass with default/fallback run type to detect actual run type
+    final prelimSamples = <SamplePoint>[];
+    SamplePoint? prevP;
+    for (final c in cleaned) {
+      final s = _biomechanicsEngine.computeSamplePoint(
+        cleaned: c,
+        profile: profile,
+        runType: manualRunType ?? SessionRunType.easyAerobic,
+        previousSample: prevP,
+      );
+      prelimSamples.add(s);
+      prevP = s;
+    }
+    final prelimActive = prelimSamples.where((s) => s.isRunningActive).toList();
+    final prelimLaps = _splitCalculator.computeGarminLaps(prelimSamples, rawActivity.laps);
+
+    final autoDetectedRunType = _runTypeDetector.detectDefaultRunType(
+      raw: rawActivity,
+      activeSamples: prelimActive,
+      laps: prelimLaps,
+      profile: profile,
+    );
+    final activeRunType = manualRunType ?? autoDetectedRunType;
+    final isManualOverride = manualRunType != null;
+
+    // Full pass with calibrated activeRunType
     final initialSamples = <SamplePoint>[];
     SamplePoint? prev;
     for (final c in cleaned) {
       final s = _biomechanicsEngine.computeSamplePoint(
         cleaned: c,
         profile: profile,
+        runType: activeRunType,
         previousSample: prev,
       );
       initialSamples.add(s);
@@ -84,6 +122,9 @@ class ActivityAnalyzer {
       if (dz < 0) loss += dz.abs();
     }
 
+    final totalDistKm = totalDist / 1000.0;
+    final isHillyCourse = totalDistKm > 1.0 ? (gain / totalDistKm >= 8.0) : false;
+
     final avgHr = _mean(active.map((s) => s.heartRateBpm));
     final maxHr = _max(active.map((s) => s.heartRateBpm));
 
@@ -122,37 +163,53 @@ class ActivityAnalyzer {
     final avgKLegDim = _mean(active.map((s) => s.dimensionlessLegStiffness));
     final avgOri = _mean(active.map((s) => s.overstridingRiskIndex));
 
-    // Health Pillar Scores
+    final isStryd = profile.sensorTier == SensorPlacementTier.tier3Footpod;
+
+    // Health Pillar Scores (calibrated to profile + activeRunType)
     final healthScores = _thresholdEvaluator.computeHealthScores(
+      profile: profile,
+      runType: activeRunType,
       normKLeg: avgNormKLeg,
       normKVert: avgNormKVert,
       sefPct: avgSef,
       dfPct: avgDf,
       gctMs: avgGct,
       tfMs: avgTf,
+      spm: avgCad,
       vrPct: avgVr,
       reGap: avgReGap,
       ori: avgOri,
       bLPct: avgGctBal,
+      deltaTcLR: avgDeltaTcLR,
       deltaAsymShift: fatigueDrift.deltaAsymmetryShift,
       decouplingPaHr: decoupling.paHrPercent,
       decouplingPwHr: decoupling.pwHrPercent,
       bfdi: fatigueDrift.bfdi,
       avgSpeedMs: avgSpeed,
+      isStrydPower: isStryd,
     );
 
     // Coaching Strengths & 3-Layer Prescriptions
     final strengths = _virtualCoach.evaluateStrengths(
+      profile: profile,
+      runType: activeRunType,
+      locale: locale,
       bLPct: avgGctBal,
       normKLeg: avgNormKLeg,
       decouplingPaHr: decoupling.paHrPercent,
       ori: avgOri,
       vrPct: avgVr,
       reGap: avgReGap,
+      isStrydPower: isStryd,
     );
 
-    final refSpm = 152.0 + (6.5 * avgSpeed);
+    final l0 = profile.effectiveLegLengthM > 0.1 ? profile.effectiveLegLengthM : 0.80;
+    final refSpm = (152.0 + (6.5 * avgSpeed)) * math.sqrt(0.85 / l0) + activeRunType.coefficients.cadenceShiftSpm;
     final prescriptions = _virtualCoach.evaluateRules(
+      profile: profile,
+      runType: activeRunType,
+      locale: locale,
+      isHillyCourse: isHillyCourse,
       ori: avgOri,
       spm: avgCad,
       refSpm: refSpm,
@@ -171,6 +228,9 @@ class ActivityAnalyzer {
     return AnalyzedActivity(
       rawActivity: rawActivity,
       profile: profile,
+      sessionRunType: activeRunType,
+      autoDetectedRunType: autoDetectedRunType,
+      isRunTypeManualOverride: isManualOverride,
       samples: samples,
       autoKmSplits: autoSplits,
       garminLaps: garminLaps,

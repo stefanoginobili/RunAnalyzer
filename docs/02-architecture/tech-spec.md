@@ -238,3 +238,226 @@ All 7 charts specified in the PRD and Domain Guidelines are implemented using mo
      - `05-tier3-asymmetry-decoupling-fatigue.png`
      - `06-tier4-splits-heatmap-table.png`
      - `07-profile-manager-modal.png`
+
+
+---
+
+## 5. Sprint 2 (v1.1 Evolution) — Architecture & Technical Specifications
+
+> **Author**: `tech-lead`  
+> **Status**: `APPROVED_FOR_DEVELOPMENT`  
+> **Scope**: `US-10` (Bilingual `en`/`it` Localization), `US-11` (`SessionRunType` Auto-Detector & Dynamic Profile+Run-Type Target Engine), `US-12` (Tier 4 18-Column Scientific Tooltips), `US-13` (Non-Blocking Trackpad Scroll Over Tooltips), `US-14` (Reactive UI Auto-Refresh on File Upload & Profile CRUD).
+
+### 5.1 Bilingual Localization Architecture (`en` / `it`) (`US-10`)
+
+To keep dependencies zero-bloat (KISS/YAGNI) while guaranteeing 100% reactive bilingual switching across all UI widgets, charts, tooltips, and coaching rules (Strategic Foresight), localization is implemented in pure Dart/Flutter without external codegen:
+
+1. **Core Models & Dictionary (`lib/domain/models/app_locale.dart` & `lib/l10n/app_strings.dart`)**:
+   - `enum AppLocale { en, it }` placed in `lib/domain/models/app_locale.dart` (Pure Dart — zero Flutter UI imports) so both `lib/domain/services/` (`VirtualCoach`, `ThresholdEvaluator`, `SplitTooltipBuilder`, `DiagnosticExporter`) and `lib/ui/` can format localized scientific strings and coaching prescriptions deterministically.
+   - `AppStrings` (`lib/l10n/app_strings.dart`): Strongly-typed, exhaustive bilingual dictionary providing instant synchronous lookups (`AppStrings.of(AppLocale locale)`) for:
+     - Top Control Bar, Language Switcher (`EN` | `IT`), Session Run-Type Selector labels & badges (`Auto-Detected` / `Rilevato Automaticamente`, `Manual Override` / `Selezionato Manualmente`, `Reset to Auto` / `Ripristina Auto`).
+     - Activity Banner labels, Sensor Hardware Badges, and Confidence Tier descriptions.
+     - Tier 1 Health Score Panel, 4 Pillar names (`Spring-Mass Elasticity` / `Elasticità Massa-Molla`, etc.), Status Badges (`Optimal` / `Ottimale`, `Monitor` / `Monitorare`, `Action Needed` / `Intervento Richiesto`), all 16 KPI Card titles, formulas, subtitles, and explanations.
+     - Tier 1 Virtual Running Coach: Biomechanical Strengths and all 5 Rules (Layer 1 Diagnosis, Layer 2 In-Run Mental Cues, Layer 3 Corrective Drills) in both English (§4.2) and Italian (§5.7.C).
+     - Tier 2 & Tier 3: All 7 Chart titles, subtitles, axis labels, mode toggles, in-canvas legends, and crosshair readouts (§5.7.B).
+     - Tier 4 (`Chart 7B`): All 18 column headers and 3-section scientific tooltip templates (§5.6).
+     - Profile Manager Modal: All form labels, hints, buttons, and validation messages.
+2. **Startup Locale Resolution & Persistence (`AppController` + `StorageAdapter`)**:
+   - Persistence key in `localStorage`: `'run_analyzer.preferred_locale_v1'` (`'en'` or `'it'`).
+   - Startup resolution order in `AppController.initialize()`:
+     1. Read `await storage.getString('run_analyzer.preferred_locale_v1')`. If `'it'` or `'en'`, activate it.
+     2. Otherwise, inspect `PlatformDispatcher.instance.locale.languageCode.toLowerCase()` (injected cleanly via an optional `systemLanguageCode` parameter for deterministic unit/widget testing). If it starts with `'it'`, select `AppLocale.it`; otherwise default to `AppLocale.en`.
+   - `AppController.setLocale(AppLocale locale)` updates `_locale`, persists `'en'`/`'it'` to `'run_analyzer.preferred_locale_v1'`, re-runs `reanalyze()` so domain-generated coaching prescriptions/strengths reflect the active language, increments `analysisRevision`, and calls `notifyListeners()`.
+
+---
+
+### 5.2 `SessionRunType` Taxonomy, Auto-Detection & Dynamic Target Engine (`US-11`)
+
+All mathematical models from Domain Guidelines §5.1–§5.5 are implemented in `lib/domain/` (100% Pure Dart):
+
+1. **`SessionRunType` Enum (`lib/domain/models/session_run_type.dart`)**:
+   - Values: `recovery`, `easyAerobic`, `longRun`, `marathonSteady`, `tempoThreshold`, `intervalSpeed`.
+   - Exposes localized labels (`label(AppLocale)`), short codes, physiological domain descriptions, and the exact **Master Run-Type Scaling Coefficient Matrix (`RunTypeCoefficients`)** from Domain Guidelines §5.2.1:
+     - `ifMin`, `ifMax`, `ifMid`, `deltaIfWarn`
+     - `hrMinFactor`, `hrMaxFactor`, `deltaHrWarn`
+     - `powerMinFactor`, `powerMaxFactor`
+     - `cadenceShiftSpm` ($\Delta\text{SPM}_{RT}$)
+     - `gctAllowanceMs` ($\Delta t_{c,RT}$)
+     - `dfOptMax`, `dfWarnMax`
+     - `flightOptMinMs`, `flightWarnMinMs`
+     - `normKLegOptMin`, `normKLegOptMax`, `normKLegWarnMin`
+     - `normKVertOptMin`, `normKVertOptMax`
+     - `vrOptMax`, `vrWarnMax`
+     - `decouplingOptMax`, `decouplingWarnMax`
+     - `bfdiOptMax`, `bfdiWarnMax`
+
+2. **Deterministic Auto-Detection Service (`lib/domain/services/run_type_detector.dart`)**:
+   - `SessionRunType detectDefaultRunType(RawFitActivity raw, List<SamplePoint> activeSamples, List<SplitSummary> laps, RunnerProfile profile)` implements the exact 2-step feature vector & 6-rule ordered decision tree from Domain Guidelines §5.1.2:
+     - Computes $T_{\min}$, $D_{\text{km}}$, $\overline{v}_{\text{GAP}}$, $v_{\text{NGP}}$, $IF_{\text{GAP}} = \overline{v}_{\text{GAP}} / v_{\text{LT}}$, $VI = v_{\text{NGP}} / \overline{v}_{\text{GAP}}$, $R_{\text{HR}} = \overline{\text{HR}} / \text{LTHR}$, 30s rolling speed $CV_v = \sigma(v_{30\text{s}}) / \mu(v_{30\text{s}})$, 95th-percentile speed ratio $IF_{p95} = v_{p95} / v_{\text{LT}}$, and bimodal work/rest lap count.
+     - Evaluates top-to-bottom: `intervalSpeed` $\rightarrow$ `longRun` $\rightarrow$ `tempoThreshold` $\rightarrow$ `marathonSteady` $\rightarrow$ `recovery` $\rightarrow$ `easyAerobic`.
+     - Deterministically classifies `test/fixtures/24915433799.zip` with the Default Reference Profile ($v_{\text{LT}} = 3.6364\text{ m/s}$, $\text{LTHR} = 165\text{ bpm}$) as `SessionRunType.longRun` ($D_{\text{km}} = 28.90 \ge 16.0$, $T_{\min} = 150.2 \ge 75.0$, $IF_{\text{GAP}} = 0.873 < 0.96$).
+   - **Auto vs. Manual Override State in `AppController`**:
+     - `SessionRunType _activeRunType` + `SessionRunType _autoDetectedRunType` + `bool _isRunTypeManualOverride = false`.
+     - Loading a new activity resets `_isRunTypeManualOverride = false` and uses `_autoDetectedRunType`.
+     - Editing/switching a profile while `_isRunTypeManualOverride == false` re-evaluates `detectDefaultRunType` against the new profile's $v_{\text{LT}}$ and $\text{LTHR}$.
+     - User can manually select any `SessionRunType` (`setManualRunType(SessionRunType)`) or click `resetRunTypeToAuto()`.
+
+3. **Dynamic Profile + Run-Type Target Engine (`lib/domain/services/threshold_evaluator.dart` & `lib/domain/models/dynamic_target_band.dart`)**:
+   - Upgrades `ThresholdEvaluator` and `BiomechanicsEngine` to accept `(RunnerProfile profile, SessionRunType runType, {required bool isStrydPower})` and compute all equations in Domain Guidelines §5.3–§5.5:
+     - **Anthropometric Scaling Factors**: $\alpha_{L_0} = \sqrt{0.85 / L_0}$ and $\beta_{L_0} = \sqrt{L_0 / 0.85}$ (for Default Profile $L_0 = 0.80\text{ m}$: $\alpha_{L_0} = 1.0308$, $\beta_{L_0} = 0.9701$).
+     - **Target Pace & GAP Band (§5.3.1)**: $v_{\text{opt}} \in [IF_{\min} v_{\text{LT}}, IF_{\max} v_{\text{LT}}]$, $\text{Pace}_{\text{opt}} \in [\text{Pace}_{\text{LT}} / IF_{\max}, \text{Pace}_{\text{LT}} / IF_{\min}]$.
+     - **Target HR Band (§5.3.2)**: $\text{HR}_{\text{opt}} \in [\text{round}(h_{\min}\text{LTHR}), \min(\text{HR}_{\max}, \text{round}(h_{\max}\text{LTHR}))]$.
+     - **Sensor-Aware Power & $RE_{\text{GAP}}$ / $C_{\text{mech}}$ (§5.3.3)**:
+       - $P_{\text{LT}} = \text{rFTPw} ?? (c_{\text{sensor}} \cdot m \cdot v_{\text{LT}})$ where $c_{\text{sensor}} = 1.32\text{ J/kg/m}$ for Garmin Native Power ($P_{\text{LT}} = 436.8\text{ W}$ for Default Profile) and $1.04\text{ J/kg/m}$ for Stryd.
+       - Garmin Native Power $RE_{\text{GAP}}$ thresholds: `Optimal` $\ge 0.73\text{ kg/N}$ ($\ge 0.74$ for `marathonSteady`, $\ge 0.75$ for `tempoThreshold`/`intervalSpeed`), `Monitor` $0.67\text{–}0.73\text{ kg/N}$, `Action Needed` $< 0.67\text{ kg/N}$.
+     - **Anthropometric & Run-Type Scaled Cadence & Step Length (§5.3.4)**:
+       - $\text{SPM}_{\text{ref}}(v, L_0, RT) = (152.0 + 6.5 v)\sqrt{0.85 / L_0} + \Delta\text{SPM}_{RT}$.
+       - `Optimal`: $[\text{SPM}_{\text{ref}} - 5.0, \text{SPM}_{\text{ref}} + 12.0]$; `Monitor`: $[\text{SPM}_{\text{ref}} - 11.0, \text{SPM}_{\text{ref}} - 5.0) \cup (\text{SPM}_{\text{ref}} + 12.0, \text{SPM}_{\text{ref}} + 18.0]$.
+       - $L_{\text{step,ref}}(v, L_0, RT) = 60 v / \text{SPM}_{\text{ref}}(v, L_0, RT)$; `Optimal`: $[0.92 L_{\text{step,ref}}, 1.05 L_{\text{step,ref}}]$.
+     - **Ground Contact Time, Flight Time & Duty Factor (§5.3.5)**:
+       - $t_{c,\text{ref}}(v, L_0) = (325.0 - 24.0 v)\sqrt{L_0 / 0.85}$.
+       - `Optimal`: $t_c \le t_{c,\text{ref}} + \Delta t_{c,RT}$; `Monitor`: $(t_{c,\text{ref}} + \Delta t_{c,RT}, t_{c,\text{ref}} + \Delta t_{c,RT} + 18.0\text{ ms}]$.
+     - **Mass & Run-Type Scaled Stiffness ($k_{\text{leg}}, k_{\text{vert}}$) & $F_{\max}$ (§5.3.6)**:
+       - $k_{\text{leg,opt}} \in [m \cdot \tilde{k}_{\min}(RT), m \cdot \tilde{k}_{\max}(RT)]$, $k_{\text{leg,warn,min}} = m \cdot \tilde{k}_{\text{warn,min}}(RT)$.
+     - **Leg-Length Scaled Vertical Oscillation ($\Delta y$), Vertical Ratio ($\text{VR}\%$) & Calibrated $\text{ORI}$ (§5.3.7)**:
+       - $\Delta y_{\text{opt,max}} = 9.2 (L_0 / 0.85)\text{ cm}$, $\Delta y_{\text{warn,max}} = 10.8 (L_0 / 0.85)\text{ cm}$.
+       - Calibrated $\text{ORI}$ uses $Z_{\text{cad}} = \max(0, (\text{SPM}_{\text{ref}}(v, L_0, RT) - \text{SPM}) / 15.0)$, $Z_{\text{step}} = \max(0, ((L_{\text{step}}/L_0) - (0.58 + 0.22 v)) / 0.30)$, and $Z_{\text{df}} = \max(0, (DF_{\text{step}} - (DF_{\text{opt,max}}(RT) + 6.0 - 2.0 v)) / 10.0)$ (producing $\text{ORI} \approx 12.4$ `Optimal` on `24915433799.zip` under `longRun`).
+     - **Hilly-Course Durability Weighting & Dynamic 4-Pillar Health Scores (§5.3.8 & §5.4)**:
+       - Implements continuous piece-wise linear sub-score interpolation $S(M_j; \mathcal{P}, RT) \in [20, 100]$ (`Optimal` $\rightarrow [80, 100]$, `Monitor` $\rightarrow [55, 79]$, `Action Needed` $\rightarrow [20, 54]$) and exact Pillar weights ($S_{\text{spring}}, S_{\text{economy}}, S_{\text{symmetry}}, S_{\text{durability}}, S_{\text{overall}}$) from §5.4.
+       - In `VirtualCoach.evaluateRules`, Rule 1–5 triggers use the dynamic `(profile, runType)` thresholds (and on hilly courses with elevation gain $\ge 8\text{ m/km}$, Rule 5 evaluates $Pa:Hr\%$ against $Dec_{\text{opt,max}}(RT)$ as primary indicator so `24915433799.zip` at $Pa:Hr = 4.20\% \le 5.0\%$ is recognized as `Optimal` for `longRun`).
+
+---
+
+### 5.3 Tier 4 (`Chart 7B`) 18-Column Header Scientific Tooltips (`US-12`)
+
+1. **Specification Builder (`lib/domain/services/split_tooltip_builder.dart`)**:
+   - Pure-Dart service generating an immutable list of 18 `SplitColumnTooltipSpec` objects (`columnIndex`, `shortHeaderLabel`, `fullTitle`, `whatItIs`, `runningImpact`, `dynamicTarget`) in the active `AppLocale` (`en` or `it`).
+   - Populates all template placeholders from Domain Guidelines §5.6 (`{N}`, `{RunTypeLabel}`, `{T1_end}`, `{T3_start}`, `{TotalDistanceKm}`, `{ProfileName}`, `{PaceLT}`, `{PaceOptFast}`, `{PaceOptSlow}`, `{IF_min_pct}`, `{IF_max_pct}`, `{HR_min_pct}`, `{HR_max_pct}`, `{LTHR}`, `{HROptMin}`, `{HROptMax}`, `{MassKg}`, `{PowerOptMin}`, `{PowerOptMax}`, `{WkgOptMin}`, `{WkgOptMax}`, `{SensorPowerType}`, `{REOptMin}`, `{REWarnMin}`, `{L0_cm}`, `{SplitPace}`, `{CadOptMin}`, `{CadOptMax}`, `{CadRef}`, `{StepOptMin}`, `{StepOptMax}`, `{StepRef}`, `{GCTOptMax}`, `{GCTWarnMax}`, `{FlightOptMin}`, `{FlightWarnMin}`, `{DFOptMax}`, `{DFWarnMax}`, `{VOOptMax}`, `{VOWarnMax}`, `{VROptMax}`, `{VRWarnMax}`, `{KlegOptMin}`, `{KlegOptMax}`, `{NormKlegMin}`, `{NormKlegMax}`) using the live `AnalyzedActivity`, `RunnerProfile`, and `SessionRunType`.
+2. **All 18 Table Cells Color-Tinted by Dynamic Thresholds**:
+   - Upgrades `SplitsHeatmapTable` so all speed/intensity-evaluatable columns (`Pace`, `GAP`, `HR`, `Power`, `RE_GAP`, `Cadence`, `Step Length`, `GCT`, `Flight Time`, `Duty Factor`, `Vert. Osc.`, `Vert. Ratio`, `L/R Bal`, `k_leg`, `ORI`) are dynamically evaluated per split speed $v_{\text{split}}$ (or $v_{\text{GAP,split}}$) against $(\mathcal{P}, RT)$.
+
+---
+
+### 5.4 Non-Blocking Tooltip Overlay & Trackpad Scroll Fix (`US-13`)
+
+1. **Replacement of Blocking Material `Tooltip` (`lib/ui/common/metric_tooltip.dart`)**:
+   - Replaces Flutter's `Tooltip` widget with `MetricTooltip` / `ScientificHeaderTooltip` backed by `CompositedTransformTarget` + `OverlayPortal` + `CompositedTransformFollower`.
+   - **Strict Pointer Transparency**: The floating popover card inside the `OverlayPortal.overlayChildBuilder` is wrapped in `IgnorePointer(ignoring: true)`. Because the overlay ignores all pointer hit-tests, two-finger trackpad scroll (`PointerScrollEvent`) and mouse-wheel signals pass straight through to the underlying `SingleChildScrollView` in `DashboardScreen`.
+   - **Zero Gesture Arena Contention**: The trigger widget uses a pure `MouseRegion` (`onEnter` / `onExit`) plus an optional tap toggle on the `ⓘ` icon without registering any vertical drag recognizer.
+   - **Viewport Edge Clamping**: Automatically flips above/below or shifts horizontally so 3-section scientific tooltips on rightmost columns (`k_leg`, `ORI`) never clip off-screen.
+
+---
+
+### 5.5 Deterministic Reactive UI Auto-Refresh Fix (`US-14`)
+
+1. **Monotonic `analysisRevision` Counter in `AppController`**:
+   - Adds `int _analysisRevision = 0; int get analysisRevision => _analysisRevision;` to `AppController`.
+   - Incremented on every `ingestAndAnalyzeBytes`, `reanalyze`, `selectProfile`, `saveProfile`, `createProfile`, `duplicateProfile`, `deleteProfile`, `importProfileFromFit`, `setManualRunType`, `resetRunTypeToAuto`, and `setLocale`.
+2. **Chart `CustomPainter.shouldRepaint` & Widget Keying**:
+   - `DashboardScreen` keys the analytical content subtree with `ValueKey('dashboard-rev-${controller.analysisRevision}-${controller.locale.name}')`.
+   - Every `CustomPainter` (`_ExplorerChartPainter`, `_ScatterPainter`, `_GaitDutyPainter`, `_SplitAsymmetryPainter`, `_DecouplingPainter`, `_PaceBucketPainter`, `_RadarPainter`) explicitly compares `oldDelegate.activity != activity` (and `oldDelegate.locale != locale` / `oldDelegate.activeSamples != activeSamples`) in `shouldRepaint`.
+3. **`ProfileManagerModal` Reactive Refactor (`lib/ui/header/profile_manager_modal.dart`)**:
+   - Wraps the modal body in `ListenableBuilder(listenable: widget.controller, ...)` so profile list changes reflect immediately.
+   - Reuses and updates existing `TextEditingController.text` values via a safe `_syncControllersFromProfile(RunnerProfile p)` helper instead of leaking un-disposed controllers on every selection change.
+   - Normalizes comma decimal separators (`_weightCtrl.text.replaceAll(',', '.')`) and supports both `mm:ss` (`4:35`) and seconds (`275`) in the Threshold Pace input field so user edits never silently fail `double.tryParse`.
+   - Clicking **Save & Apply Live** updates and selects the profile atomically in a single `saveAndActivateProfile(updated)` call on `AppController`, triggers `reanalyze()`, increments `analysisRevision`, and immediately repaints all 4 dashboard tiers behind and upon closing the dialog.
+4. **Hardened Web File Picker (`lib/platform/file_picker_adapter_web.dart`)**:
+   - Handles `Uint8List`, `ByteBuffer`, `List<int>`, and JS `ArrayBuffer` results reliably, defers `uploadInput.remove()` until after the `Completer` resolves, and ensures `AppController.pickAndLoadFile()` always triggers `ingestAndAnalyzeBytes` $\rightarrow$ `detectDefaultRunType` $\rightarrow$ `analysisRevision++` $\rightarrow$ `notifyListeners()`.
+
+
+---
+
+## 6. Sprint 3 (`v1.2 Evolution`) Architecture — 3-Zone Threshold Transparency, Chart Reading Guides & UX Polish (`US-15` – `US-19`)
+
+### 6.1 Unified 3-Zone (`Optimal` / `Monitor` / `Action Needed`) + Calibration Drivers Tooltip Architecture (`US-15`, `US-16`)
+
+1. **Newly Formalized 3-Zone Evaluators in `ThresholdEvaluator` (`lib/domain/services/threshold_evaluator.dart`)**:
+   - **Peak Vertical Ground Reaction Force ($F_{\max}$ in $\text{N}$ and $\text{BW}$, Domain Guidelines §6.1.1)**:
+     - $\text{BW}_{\text{opt,min}} = 1.75$, $\text{BW}_{\text{opt,max}}(RT) = 2.45 + 0.10 \cdot IF_{\text{mid}}(RT)$.
+     - $\text{BW}_{\text{warn,min}} = 1.55$, $\text{BW}_{\text{warn,max}}(RT) = \text{BW}_{\text{opt,max}}(RT) + 0.22$.
+     - Force in Newtons scales via $F_{\max,\text{zone}} = m \cdot 9.80665 \cdot \text{BW}_{\text{zone}}$.
+     - Adds `DynamicTargetBand getPeakForceBwBand(SessionRunType runType)`, `DynamicTargetBand getPeakForceNBand(RunnerProfile profile, SessionRunType runType)`, and `MetricStatusZone evaluatePeakForceBw(double bw, SessionRunType runType)`.
+   - **Stance Elastic Fraction ($\text{SEF}\%$, Domain Guidelines §6.1.1)**:
+     - $\text{SEF}_{\text{opt,min}}(RT) = 84.0 - 6.0 \cdot \max(0.0, IF_{\text{mid}}(RT) - 0.80)$, $\text{SEF}_{\text{opt,max}} = 95.5\%$.
+     - $\text{SEF}_{\text{warn,min}}(RT) = \text{SEF}_{\text{opt,min}}(RT) - 6.0\%$, $\text{SEF}_{\text{warn,max}} = 97.5\%$.
+     - Adds `DynamicTargetBand getSefBand(SessionRunType runType)` and `MetricStatusZone evaluateStanceElasticFraction(double sefPct, SessionRunType runType)`.
+
+2. **Rich 3-Zone Tooltip Specification Model (`lib/domain/services/kpi_tooltip_builder.dart` & `SplitColumnTooltipSpec`)**:
+   - Introduces an immutable pure-Dart `MetricTooltipSpec` (used by all **5 Health Score / Pillar gauges** in `HealthScorePanel` and all **16 KPI cards** in `KpiCardsGrid`) and upgrades `SplitColumnTooltipSpec` (used by all **18 columns** in `SplitsHeatmapTable`):
+     - `String title` (and `shortHeaderLabel` for table columns)
+     - `String? formula`
+     - `String whatItIs` (`1. WHAT IT IS` / `1. COS'È`)
+     - `String runningImpact` (`2. RUNNING IMPACT` / `2. IMPATTO SULLA CORSA`)
+     - `String optimalRange` (🟢 `Optimal` / `Ottimale` exact dynamic range)
+     - `String monitorRange` (🟡 `Monitor` / `Monitorare` exact dynamic range)
+     - `String actionNeededRange` (🔴 `Action Needed` / `Intervento Richiesto` exact dynamic range)
+     - `String calibrationDrivers` (⚙️ `Determined by` / `Determinato da`: explicit profile & session parameters driving the calculation)
+     - Retains a computed `String get dynamicTarget` getter combining `optimalRange`, `monitorRange`, `actionNeededRange`, and `calibrationDrivers` for backward compatibility with existing unit tests.
+
+3. **Pure-Dart Tier 1 Tooltip Builder (`lib/domain/services/kpi_tooltip_builder.dart`)**:
+   - `KpiTooltipBuilder` generates localized (`en`/`it`) `MetricTooltipSpec` instances for:
+     - **Overall Biomechanical Health Score** + **4 Pillars** (`springMass`, `economy`, `symmetry`, `durability`) with their exact sub-metric weightings and `80–100` (`Optimal`), `65–79` (`Monitor`), `< 65` (`Action Needed`) bands (§6.1.2).
+     - **All 16 Tier 1 KPI Cards** (`1.1 k_leg`, `1.2 k_vert`, `1.3 Peak vGRF`, `1.4 SEF`, `2.1 Cadence`, `2.2 GCT`, `2.3 Flight Time`, `2.4 Step Duty Factor`, `3.1 Step Length`, `3.2 Vertical Ratio`, `3.3 ORI`, `3.4 RE_GAP`, `4.1 GCT Balance`, `4.2 Aerobic Decoupling`, `4.3 BFDI`, `4.4 Fatigue Asymmetry Shift`) matching the exact equations and worked numbers in Domain Guidelines §6.1.2.
+
+---
+
+### 6.2 `UnconstrainedBox` + Viewport-Clamped 340px Tooltip Layout Fix (`US-16`)
+
+1. **Root-Cause Elimination in `MetricTooltip` & `ScientificHeaderTooltip` (`lib/ui/common/metric_tooltip.dart`)**:
+   - Inside `OverlayPortal.overlayChildBuilder`, `CompositedTransformFollower` passes the target widget's layout size (`leaderSize`) as tight/bounded constraints to its child. When the target is a narrow `DataColumn` header (`40–60px`), any child `Container(width: 320)` is squashed to `40–60px`.
+   - **Mandatory Layout Structure**:
+     ```dart
+     CompositedTransformFollower(
+       link: _layerLink,
+       showWhenUnlinked: false,
+       targetAnchor: targetAnchor,
+       followerAnchor: followerAnchor,
+       offset: clampedOffset,
+       child: IgnorePointer(
+         ignoring: true,
+         child: UnconstrainedBox(
+           alignment: Alignment.topLeft,
+           child: SizedBox(
+             width: 340,
+             child: ScientificTooltipCard(...),
+           ),
+         ),
+       ),
+     )
+     ```
+   - Because `UnconstrainedBox` strips the narrow `leaderSize` constraint from `CompositedTransformFollower` and `SizedBox(width: 340)` supplies an exact `340px` tight width to `ScientificTooltipCard`, every `Text(..., softWrap: true)` inside the tooltip wraps cleanly across multiple lines with zero horizontal compression or clipping.
+2. **Dynamic Viewport Edge Clamping**:
+   - Before showing/building the follower, inspect the trigger's `RenderBox` global position (`box.localToGlobal(Offset.zero)`) and `MediaQuery.sizeOf(context)`:
+     - Compute horizontal shift `dx` so `globalX + dx` stays within `[12.0, viewportWidth - 352.0]`.
+     - Compute vertical anchor (`above` vs `below`) so tooltips near the bottom of the viewport flip upward automatically if needed.
+
+---
+
+### 6.3 Educational "How to Read This Chart" System (`US-17`)
+
+1. **Domain Model & Builder (`lib/domain/services/chart_reading_guide_builder.dart`)**:
+   - Pure-Dart `ChartReadingGuideSpec` model containing:
+     - `String chartId` (`tier1_health`, `tier1_coach`, `chart1_explorer`, `chart2_stiffness`, `chart3_gait_duty`, `chart4_asymmetry`, `chart5_decoupling`, `chart6_pace_buckets`, `chart7a_radar`, `chart7b_splits_table`)
+     - `String tierBadge` (e.g., `'TIER 1 • PANEL 1A'`, `'TIER 2 • CHART 1'`, `'TIER 3 • CHART 2'`, `'TIER 4 • CHART 7B'`)
+     - `String title`
+     - `String whatItShows` (`1. WHAT IT SHOWS` / `1. COSA RIPORTA`)
+     - `String howToReadIt` (`2. HOW TO READ IT` / `2. COME LEGGERLO`)
+     - `String targetAndInterpretation` (`3. TARGET & INTERPRETATION` / `3. VALORI TARGET E INTERPRETAZIONE`)
+   - `ChartReadingGuideBuilder` interpolates the live `RunnerProfile` ($m, L_0, \text{LTHR}$) and `SessionRunType` thresholds (`{KlegOptMin}`, `{KlegOptMax}`, `{GCTOptMax}`, `{HROptMin}`, `{HROptMax}`, `{DFOptMax}`, `{FlightOptMin}`, `{DecOptMax}`, `{DecWarnMax}`, `{BFDIOptMax}`, `{BFDIWarnMax}`) into all 10 guides from Domain Guidelines §6.3 in both `en` and `it`.
+2. **`ChartInfoTooltip` Integration in `SectionCard` (`lib/ui/common/section_card.dart`)**:
+   - `SectionCard` accepts optional `String? tierBadge` and `ChartReadingGuideSpec? readingGuide`.
+   - Renders a subtle interactive pill button (`ⓘ How to read` / `ⓘ Come leggere`) right next to the section title that triggers a `360px`-wide non-blocking (`IgnorePointer` + `UnconstrainedBox`) 3-section reading guide popover.
+
+---
+
+### 6.4 Uniform 4-Tier Visual Hierarchy (`US-18`) & Header Dropdown Sizing (`US-19`)
+
+1. **Uniform `TierSectionHeader` Banners (`lib/ui/common/section_card.dart` & `lib/ui/dashboard_screen.dart`)**:
+   - `DashboardScreen` renders 4 consistent `TierSectionHeader` dividers above each tier in `en` and `it`:
+     - **`TIER 1`** — *Executive Summary, 16 KPIs & Virtual Running Coach* / *Sintesi Esecutiva, 16 KPI & Virtual Running Coach*
+     - **`TIER 2`** — *Synchronized Multi-Stream Telemetry Explorer (Chart 1)* / *Esploratore Telemetria Sincronizzata Multi-Traccia (Grafico 1)*
+     - **`TIER 3`** — *Biomechanical Correlations, Symmetry & Durability Suite (Charts 2–7A)* / *Correlazioni Biomeccaniche, Simmetria & Durabilità (Grafici 2–7A)*
+     - **`TIER 4`** — *Granular Per-Kilometer & Per-Lap Biomechanical Matrix (Chart 7B)* / *Matrice Biomeccanica Granulare per Chilometro e Lap (Tabella 7B)*
+   - Every `SectionCard` also displays its `tierBadge` pill (`TIER 1 • PANEL 1A`, `TIER 1 • PANEL 1B`, `TIER 2 • CHART 1`, `TIER 3 • CHART 2` ... `TIER 3 • CHART 7A`, `TIER 4 • CHART 7B`).
+2. **Untruncated Dropdown Menus in `TopControlBar` (`lib/ui/header/top_control_bar.dart`, `US-19`)**:
+   - Both `DropdownButton<SessionRunType>` and `DropdownButton<String>` (Runner Profile) remove `ConstrainedBox` and `TextOverflow.ellipsis` from `DropdownMenuItem` children so open popup items display their full labels without truncation, while using `selectedItemBuilder` with a clean `ConstrainedBox(maxWidth: 220)` for the closed header bar button.

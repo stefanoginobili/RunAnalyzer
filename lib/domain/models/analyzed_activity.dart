@@ -2,6 +2,7 @@ import 'coaching_insight.dart';
 import 'raw_fit_activity.dart';
 import 'runner_profile.dart';
 import 'sample_point.dart';
+import 'session_run_type.dart';
 import 'split_summary.dart';
 
 class PaceBucketSummary {
@@ -39,6 +40,10 @@ class PaceBucketSummary {
 class AnalyzedActivity {
   final RawFitActivity rawActivity;
   final RunnerProfile profile;
+  final SessionRunType sessionRunType;
+  final SessionRunType autoDetectedRunType;
+  final bool isRunTypeManualOverride;
+
   final List<SamplePoint> samples;
   final List<SplitSummary> autoKmSplits;
   final List<SplitSummary> garminLaps;
@@ -116,6 +121,9 @@ class AnalyzedActivity {
   const AnalyzedActivity({
     required this.rawActivity,
     required this.profile,
+    required this.sessionRunType,
+    required this.autoDetectedRunType,
+    this.isRunTypeManualOverride = false,
     required this.samples,
     required this.autoKmSplits,
     required this.garminLaps,
@@ -182,6 +190,8 @@ class AnalyzedActivity {
 
   List<SamplePoint> get activeSamples => samples.where((s) => s.isRunningActive).toList();
   List<SamplePoint> get steadyCardioSamples => samples.where((s) => s.isSteadyCardioValid).toList();
+
+  bool get isHillyCourse => (elevationGainM / (totalDistanceM > 0 ? (totalDistanceM / 1000.0) : 1.0)) >= 8.0;
 
   double? get avgRightStanceTimeBalancePercent =>
       avgStanceTimeBalancePercent != null ? 100.0 - avgStanceTimeBalancePercent! : null;

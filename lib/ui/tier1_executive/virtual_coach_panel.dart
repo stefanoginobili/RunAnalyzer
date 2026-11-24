@@ -1,5 +1,11 @@
 import 'package:flutter/material.dart';
+
+import '../../domain/models/app_locale.dart';
 import '../../domain/models/coaching_insight.dart';
+import '../../domain/models/runner_profile.dart';
+import '../../domain/models/session_run_type.dart';
+import '../../domain/services/chart_reading_guide_builder.dart';
+import '../../l10n/app_strings.dart';
 import '../common/section_card.dart';
 import '../common/status_badge.dart';
 import '../theme/lab_theme.dart';
@@ -7,26 +13,47 @@ import '../theme/lab_theme.dart';
 class VirtualCoachPanel extends StatelessWidget {
   final List<CoachingStrength> strengths;
   final List<CoachingPrescription> prescriptions;
+  final RunnerProfile profile;
+  final SessionRunType runType;
+  final bool isHillyCourse;
+  final AppLocale locale;
 
-  const VirtualCoachPanel({
+  VirtualCoachPanel({
     super.key,
     required this.strengths,
     required this.prescriptions,
-  });
+    RunnerProfile? profile,
+    this.runType = SessionRunType.longRun,
+    this.isHillyCourse = false,
+    this.locale = AppLocale.en,
+  }) : profile = profile ?? RunnerProfile.defaultReferenceProfile();
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(locale);
+    const guideBuilder = ChartReadingGuideBuilder();
+    final guide = guideBuilder.buildGuide(
+      chartId: 'tier1_coach',
+      profile: profile,
+      runType: runType,
+      locale: locale,
+      isHillyCourse: isHillyCourse,
+    );
+
     return SectionCard(
-      title: '3-Layer Virtual Running Coach',
-      subtitle: 'Clinical diagnosis, real-time in-run mental cues, and corrective drills derived from your telemetry',
+      title: s.virtualCoachTitle,
+      subtitle: s.virtualCoachSubtitle,
+      tierBadge: 'TIER 1 • PANEL 1B',
+      readingGuide: guide,
+      locale: locale,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // Strengths Section
           if (strengths.isNotEmpty) ...[
-            const Text(
-              'BIOMECHANICAL STRENGTHS',
-              style: TextStyle(
+            Text(
+              s.biomechanicalStrengths,
+              style: const TextStyle(
                 color: LabTheme.optimalGreen,
                 fontSize: 11,
                 fontWeight: FontWeight.bold,
@@ -37,7 +64,7 @@ class VirtualCoachPanel extends StatelessWidget {
             Wrap(
               spacing: 8,
               runSpacing: 8,
-              children: strengths.map((s) => _strengthBadge(s)).toList(),
+              children: strengths.map((st) => _strengthBadge(st)).toList(),
             ),
             const SizedBox(height: 18),
             const Divider(color: LabTheme.border),
@@ -45,9 +72,9 @@ class VirtualCoachPanel extends StatelessWidget {
           ],
 
           // Prescriptions Section
-          const Text(
-            'COACHING PRESCRIPTIONS & ACTION PLAN',
-            style: TextStyle(
+          Text(
+            s.correctivePrescriptions,
+            style: const TextStyle(
               color: LabTheme.primaryCyan,
               fontSize: 11,
               fontWeight: FontWeight.bold,
@@ -63,14 +90,14 @@ class VirtualCoachPanel extends StatelessWidget {
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: LabTheme.optimalGreen.withOpacity(0.4)),
               ),
-              child: const Row(
+              child: Row(
                 children: [
-                  Icon(Icons.check_circle, color: LabTheme.optimalGreen, size: 20),
-                  SizedBox(width: 10),
+                  const Icon(Icons.check_circle, color: LabTheme.optimalGreen, size: 20),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'Outstanding mechanics! All evaluated biomechanical parameters fall squarely within optimal laboratory thresholds.',
-                      style: TextStyle(color: LabTheme.textPrimary, fontSize: 13),
+                      s.noPrescriptionsNeeded,
+                      style: const TextStyle(color: LabTheme.textPrimary, fontSize: 13),
                     ),
                   ),
                 ],
@@ -82,14 +109,14 @@ class VirtualCoachPanel extends StatelessWidget {
               physics: const NeverScrollableScrollPhysics(),
               itemCount: prescriptions.length,
               separatorBuilder: (_, __) => const SizedBox(height: 14),
-              itemBuilder: (ctx, idx) => _prescriptionCard(prescriptions[idx]),
+              itemBuilder: (ctx, idx) => _prescriptionCard(prescriptions[idx], s),
             ),
         ],
       ),
     );
   }
 
-  Widget _strengthBadge(CoachingStrength s) {
+  Widget _strengthBadge(CoachingStrength st) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
@@ -103,7 +130,7 @@ class VirtualCoachPanel extends StatelessWidget {
           const Icon(Icons.verified, size: 14, color: LabTheme.optimalGreen),
           const SizedBox(width: 6),
           Text(
-            '${s.title} (${s.metricHighlight})',
+            '${st.title} (${st.metricHighlight})',
             style: const TextStyle(
               color: LabTheme.textPrimary,
               fontSize: 11.5,
@@ -115,7 +142,7 @@ class VirtualCoachPanel extends StatelessWidget {
     );
   }
 
-  Widget _prescriptionCard(CoachingPrescription p) {
+  Widget _prescriptionCard(CoachingPrescription p, AppStrings s) {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -134,7 +161,7 @@ class VirtualCoachPanel extends StatelessWidget {
           // Header: Status Badge + Title
           Row(
             children: [
-              StatusBadge(zone: p.severity),
+              StatusBadge(zone: p.severity, locale: locale),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -167,9 +194,9 @@ class VirtualCoachPanel extends StatelessWidget {
                     TextSpan(
                       style: const TextStyle(fontFamily: 'Roboto'),
                       children: [
-                        const TextSpan(
-                          text: 'Diagnosis: ',
-                          style: TextStyle(color: LabTheme.primaryCyan, fontWeight: FontWeight.bold, fontSize: 12, fontFamily: 'Roboto'),
+                        TextSpan(
+                          text: '${s.diagnosisLabel}: ',
+                          style: const TextStyle(color: LabTheme.primaryCyan, fontWeight: FontWeight.bold, fontSize: 12, fontFamily: 'Roboto'),
                         ),
                         TextSpan(
                           text: p.diagnosis,
@@ -185,9 +212,9 @@ class VirtualCoachPanel extends StatelessWidget {
           const SizedBox(height: 10),
 
           // Layer 2: In-Run Mental Cues
-          const Text(
-            'LAYER 2 — IN-RUN MENTAL CUES:',
-            style: TextStyle(color: LabTheme.textMuted, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 0.5),
+          Text(
+            s.inRunCuesLabel,
+            style: const TextStyle(color: LabTheme.textMuted, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 0.5),
           ),
           const SizedBox(height: 4),
           Column(
@@ -212,9 +239,9 @@ class VirtualCoachPanel extends StatelessWidget {
           const SizedBox(height: 6),
 
           // Layer 3: Corrective Drills & Strength
-          const Text(
-            'LAYER 3 — CORRECTIVE DRILLS & STRENGTH PRESCRIPTIONS:',
-            style: TextStyle(color: LabTheme.textMuted, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 0.5),
+          Text(
+            s.correctiveDrillsLabel,
+            style: const TextStyle(color: LabTheme.textMuted, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 0.5),
           ),
           const SizedBox(height: 4),
           Column(

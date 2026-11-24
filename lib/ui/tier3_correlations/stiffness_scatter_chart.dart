@@ -2,34 +2,54 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../domain/models/analyzed_activity.dart';
+import '../../domain/models/app_locale.dart';
+import '../../domain/services/chart_reading_guide_builder.dart';
+import '../../l10n/app_strings.dart';
 import '../common/section_card.dart';
 import '../theme/lab_theme.dart';
 
 class StiffnessScatterChart extends StatefulWidget {
   final AnalyzedActivity activity;
+  final AppLocale locale;
 
-  const StiffnessScatterChart({super.key, required this.activity});
+  const StiffnessScatterChart({
+    super.key,
+    required this.activity,
+    this.locale = AppLocale.en,
+  });
 
   @override
   State<StiffnessScatterChart> createState() => _StiffnessScatterChartState();
 }
 
 class _StiffnessScatterChartState extends State<StiffnessScatterChart> {
-  int _mode = 0; // 0: GCT vs Leg Stiffness, 1: Cadence vs GCT, 2: Pace vs Vertical Ratio, 3: Grade vs Stiffness
+  int _mode = 0; // 0: GCT vs Leg Stiffness, 1: Cadence vs GCT, 2: Pace vs Vertical Ratio
 
   @override
   Widget build(BuildContext context) {
     final act = widget.activity;
+    final s = AppStrings.of(widget.locale);
+    final isIt = s.isIt;
+    final guide = const ChartReadingGuideBuilder().buildGuide(
+      chartId: 'chart2_stiffness',
+      profile: act.profile,
+      runType: act.sessionRunType,
+      locale: widget.locale,
+      isHillyCourse: act.isHillyCourse,
+    );
 
     return SectionCard(
-      title: 'Tier 3 — Chart 2: Spring-Mass Quadrant & Fatigue Vector',
-      subtitle: 'Inverted GCT X-axis vs Leg Stiffness with Early (T1) vs Late (T3) Centroids & Fatigue Vector',
+      title: s.chart2Title,
+      subtitle: s.chart2Subtitle,
+      tierBadge: 'TIER 3 • CHART 2',
+      readingGuide: guide,
+      locale: widget.locale,
       trailing: Wrap(
         spacing: 6,
         children: [
-          _modeButton(0, 'GCT vs Stiffness'),
-          _modeButton(1, 'Cadence vs GCT'),
-          _modeButton(2, 'Pace vs VR'),
+          _modeButton(0, isIt ? 'TCS vs Rigidezza' : 'GCT vs Stiffness'),
+          _modeButton(1, isIt ? 'Cadenza vs TCS' : 'Cadence vs GCT'),
+          _modeButton(2, isIt ? 'Passo vs VR' : 'Pace vs VR'),
         ],
       ),
       child: Column(
@@ -49,14 +69,14 @@ class _StiffnessScatterChartState extends State<StiffnessScatterChart> {
             ),
           ),
           const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 16,
+            runSpacing: 6,
             children: [
-              _legendDot(LabTheme.optimalGreen, 'Early Run T1 Centroid (Fresh)'),
-              const SizedBox(width: 16),
-              _legendDot(LabTheme.actionRed, 'Late Run T3 Centroid (Fatigued)'),
-              const SizedBox(width: 16),
-              _legendDot(LabTheme.primaryCyan, '-> Fatigue Drift Vector'),
+              _legendDot(LabTheme.optimalGreen, isIt ? 'Centroide Inizio T1 (Fresco)' : 'Early Run T1 Centroid (Fresh)'),
+              _legendDot(LabTheme.actionRed, isIt ? 'Centroide Fine T3 (Affaticato)' : 'Late Run T3 Centroid (Fatigued)'),
+              _legendDot(LabTheme.primaryCyan, isIt ? '-> Vettore Deriva da Fatica' : '-> Fatigue Drift Vector'),
             ],
           ),
         ],
@@ -64,24 +84,21 @@ class _StiffnessScatterChartState extends State<StiffnessScatterChart> {
     );
   }
 
-  Widget _modeButton(int modeIdx, String label) {
-    final isSelected = _mode == modeIdx;
-    return InkWell(
-      onTap: () => setState(() => _mode = modeIdx),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: isSelected ? LabTheme.primaryCyan.withOpacity(0.2) : LabTheme.cardSurfaceLight,
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: isSelected ? LabTheme.primaryCyan : LabTheme.border),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 10.5,
-            color: isSelected ? LabTheme.primaryCyan : LabTheme.textSecondary,
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-          ),
+  Widget _modeButton(int mode, String label) {
+    final isSel = _mode == mode;
+    return OutlinedButton(
+      onPressed: () => setState(() => _mode = mode),
+      style: OutlinedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        backgroundColor: isSel ? LabTheme.primaryCyan.withOpacity(0.15) : Colors.transparent,
+        side: BorderSide(color: isSel ? LabTheme.primaryCyan : LabTheme.border),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: isSel ? LabTheme.primaryCyan : LabTheme.textSecondary,
+          fontSize: 11,
+          fontWeight: isSel ? FontWeight.bold : FontWeight.normal,
         ),
       ),
     );
@@ -117,94 +134,104 @@ class _ScatterPainter extends CustomPainter {
     final w = size.width;
     final h = size.height;
 
-    // Draw background grid
+    // Background Grid
     final gridPaint = Paint()
       ..color = LabTheme.border.withOpacity(0.3)
       ..strokeWidth = 0.8;
     for (int i = 1; i <= 4; i++) {
-      canvas.drawLine(Offset(0, (h / 5) * i), Offset(w, (h / 5) * i), gridPaint);
-      canvas.drawLine(Offset((w / 5) * i, 0), Offset((w / 5) * i, h), gridPaint);
+      final y = (h / 5) * i;
+      canvas.drawLine(Offset(0, y), Offset(w, y), gridPaint);
+    }
+    for (int i = 1; i <= 6; i++) {
+      final x = (w / 7) * i;
+      canvas.drawLine(Offset(x, 0), Offset(x, h), gridPaint);
     }
 
-    // Coordinates mapping
-    final xVals = <double>[];
-    final yVals = <double>[];
+    // Determine X and Y streams based on mode
+    List<double?> xList;
+    List<double?> yList;
+    bool invertX = false;
 
-    for (final s in active) {
-      if (mode == 0) {
-        if (s.stanceTimeMs != null && s.legStiffnessKNm != null) {
-          xVals.add(s.stanceTimeMs!);
-          yVals.add(s.legStiffnessKNm!);
-        }
-      } else if (mode == 1) {
-        if (s.cadenceSpm != null && s.stanceTimeMs != null) {
-          xVals.add(s.cadenceSpm!);
-          yVals.add(s.stanceTimeMs!);
-        }
-      } else {
-        if (s.paceSecPerKm > 0 && s.verticalRatioPercent != null) {
-          xVals.add(s.paceSecPerKm);
-          yVals.add(s.verticalRatioPercent!);
-        }
+    if (mode == 0) {
+      // GCT (inverted) vs Leg Stiffness
+      xList = active.map((s) => s.stanceTimeMs).toList();
+      yList = active.map((s) => s.legStiffnessKNm).toList();
+      invertX = true;
+    } else if (mode == 1) {
+      // Cadence vs GCT
+      xList = active.map((s) => s.cadenceSpm).toList();
+      yList = active.map((s) => s.stanceTimeMs).toList();
+      invertX = false;
+    } else {
+      // Pace vs Vertical Ratio
+      xList = active.map((s) => s.paceSecPerKm).toList();
+      yList = active.map((s) => s.verticalRatioPercent).toList();
+      invertX = false;
+    }
+
+    final validPairs = <math.Point<double>>[];
+    for (int i = 0; i < active.length; i++) {
+      final x = xList[i];
+      final y = yList[i];
+      if (x != null && y != null && x > 0 && y > 0) {
+        validPairs.add(math.Point(x, y));
       }
     }
+    if (validPairs.isEmpty) return;
 
-    if (xVals.isEmpty || yVals.isEmpty) return;
-
+    final xVals = validPairs.map((p) => p.x);
+    final yVals = validPairs.map((p) => p.y);
     final minX = xVals.reduce(math.min);
     final maxX = xVals.reduce(math.max);
     final minY = yVals.reduce(math.min);
     final maxY = yVals.reduce(math.max);
 
-    final xRange = math.max(0.1, maxX - minX);
-    final yRange = math.max(0.1, maxY - minY);
+    final rangeX = math.max(1.0, maxX - minX);
+    final rangeY = math.max(1.0, maxY - minY);
 
-    final dotPaint = Paint()..color = LabTheme.primaryCyan.withOpacity(0.35);
+    final dotPaint = Paint()..style = PaintingStyle.fill;
 
-    // Plot scatter points
-    for (int i = 0; i < xVals.length; i++) {
-      double normX;
-      if (mode == 0) {
-        // Invert GCT X-axis: shorter contact is to the right
-        normX = 1.0 - ((xVals[i] - minX) / xRange);
-      } else {
-        normX = (xVals[i] - minX) / xRange;
-      }
-      final normY = (yVals[i] - minY) / yRange;
+    // Draw active sample dots (downsampled if very large)
+    final step = math.max(1, validPairs.length ~/ 600);
+    for (int i = 0; i < validPairs.length; i += step) {
+      final p = validPairs[i];
+      double normX = (p.x - minX) / rangeX;
+      if (invertX) normX = 1.0 - normX;
+      final normY = (p.y - minY) / rangeY;
 
-      final px = 20 + normX * (w - 40);
-      final py = h - 20 - normY * (h - 40);
+      final px = 30 + normX * (w - 60);
+      final py = (h - 25) - normY * (h - 50);
 
-      canvas.drawCircle(Offset(px, py), 2.5, dotPaint);
+      // Color by speed
+      final speed = active[i].speedMs;
+      dotPaint.color = _speedColor(speed).withOpacity(0.5);
+      canvas.drawCircle(Offset(px, py), 2.2, dotPaint);
     }
 
-    // T1 and T3 Centroids + Fatigue Vector Arrow (Mode 0)
-    if (mode == 0 &&
-        activity.t1GctMs != null &&
-        activity.t1LegStiffnessKNm != null &&
-        activity.t3GctMs != null &&
-        activity.t3LegStiffnessKNm != null) {
-      final t1NormX = 1.0 - ((activity.t1GctMs! - minX) / xRange).clamp(0.0, 1.0);
-      final t1NormY = ((activity.t1LegStiffnessKNm! - minY) / yRange).clamp(0.0, 1.0);
-      final p1 = Offset(20 + t1NormX * (w - 40), h - 20 - t1NormY * (h - 40));
+    // Draw T1 and T3 Centroids + Fatigue Vector if in mode 0
+    if (mode == 0 && activity.t1GctMs != null && activity.t3GctMs != null &&
+        activity.t1LegStiffnessKNm != null && activity.t3LegStiffnessKNm != null) {
+      final t1X = activity.t1GctMs!;
+      final t1Y = activity.t1LegStiffnessKNm!;
+      final t3X = activity.t3GctMs!;
+      final t3Y = activity.t3LegStiffnessKNm!;
 
-      final t3NormX = 1.0 - ((activity.t3GctMs! - minX) / xRange).clamp(0.0, 1.0);
-      final t3NormY = ((activity.t3LegStiffnessKNm! - minY) / yRange).clamp(0.0, 1.0);
-      final p2 = Offset(20 + t3NormX * (w - 40), h - 20 - t3NormY * (h - 40));
+      double nT1X = (t1X - minX) / rangeX;
+      if (invertX) nT1X = 1.0 - nT1X;
+      final nT1Y = (t1Y - minY) / rangeY;
+      final p1 = Offset(30 + nT1X * (w - 60), (h - 25) - nT1Y * (h - 50));
 
-      // Draw Fatigue Vector Arrow from T1 to T3
+      double nT3X = (t3X - minX) / rangeX;
+      if (invertX) nT3X = 1.0 - nT3X;
+      final nT3Y = (t3Y - minY) / rangeY;
+      final p2 = Offset(30 + nT3X * (w - 60), (h - 25) - nT3Y * (h - 50));
+
+      // Fatigue Vector Arrow (Cyan)
       final arrowPaint = Paint()
         ..color = LabTheme.primaryCyan
-        ..strokeWidth = 3.0
+        ..strokeWidth = 2.5
         ..style = PaintingStyle.stroke;
       canvas.drawLine(p1, p2, arrowPaint);
-
-      // Arrow head
-      final angle = math.atan2(p2.dy - p1.dy, p2.dx - p1.dx);
-      final arrowHead1 = Offset(p2.dx - 10 * math.cos(angle - 0.5), p2.dy - 10 * math.sin(angle - 0.5));
-      final arrowHead2 = Offset(p2.dx - 10 * math.cos(angle + 0.5), p2.dy - 10 * math.sin(angle + 0.5));
-      canvas.drawLine(p2, arrowHead1, arrowPaint);
-      canvas.drawLine(p2, arrowHead2, arrowPaint);
 
       // Centroid T1 circle (Green)
       canvas.drawCircle(p1, 7, Paint()..color = LabTheme.optimalGreen);
@@ -214,6 +241,12 @@ class _ScatterPainter extends CustomPainter {
       canvas.drawCircle(p2, 7, Paint()..color = LabTheme.actionRed);
       canvas.drawCircle(p2, 7, Paint()..color = Colors.white..style = PaintingStyle.stroke..strokeWidth = 1.5);
     }
+  }
+
+  Color _speedColor(double v) {
+    if (v >= 3.8) return LabTheme.primaryCyan;
+    if (v >= 3.2) return LabTheme.accentIndigo;
+    return LabTheme.textMuted;
   }
 
   @override

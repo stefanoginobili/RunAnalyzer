@@ -99,18 +99,28 @@ class DiagnosticExporter {
         'dimensionlessLegStiffness': _stats(active.map((s) => s.dimensionlessLegStiffness)),
         'overstridingRiskIndex': _stats(active.map((s) => s.overstridingRiskIndex)),
       },
+      'sessionRunType': {
+        'active': a.sessionRunType.name,
+        'activeDisplayName': a.sessionRunType.displayName,
+        'autoDetected': a.autoDetectedRunType.name,
+        'isManualOverride': a.isRunTypeManualOverride,
+      },
       'metricStatusZones': {
-        'cadence': const ThresholdEvaluator().evaluateCadence(a.avgCadenceSpm ?? 175.0, a.avgSpeedMs).displayName,
-        'groundContactTime': const ThresholdEvaluator().evaluateGct(a.avgStanceTimeMs ?? 250.0, a.avgSpeedMs).displayName,
-        'flightTime': const ThresholdEvaluator().evaluateFlightTime(a.avgFlightTimeMs ?? 80.0).displayName,
-        'stepDutyFactor': const ThresholdEvaluator().evaluateDutyFactor(a.avgStepDutyFactorPercent ?? 75.0).displayName,
-        'verticalRatio': const ThresholdEvaluator().evaluateVerticalRatio(a.avgVerticalRatioPercent ?? 7.0).displayName,
-        'verticalOscillation': const ThresholdEvaluator().evaluateVerticalOscillation(a.avgVerticalOscillationCm ?? 7.5).displayName,
-        'normalizedLegStiffness': const ThresholdEvaluator().evaluateNormalizedLegStiffness(a.massNormalizedLegStiffness ?? 0.12).displayName,
-        'normalizedVerticalStiffness': const ThresholdEvaluator().evaluateNormalizedVerticalStiffness(a.massNormalizedVerticalStiffness ?? 0.35).displayName,
+        'power': const ThresholdEvaluator().evaluatePower(a.avgPowerWatts ?? 250.0, p, a.sessionRunType, isStrydPower: p.sensorTier == SensorPlacementTier.tier3Footpod).displayName,
+        'cadence': const ThresholdEvaluator().evaluateCadence(a.avgCadenceSpm ?? 175.0, a.avgSpeedMs, p, a.sessionRunType).displayName,
+        'groundContactTime': const ThresholdEvaluator().evaluateGct(a.avgStanceTimeMs ?? 250.0, a.avgSpeedMs, p, a.sessionRunType).displayName,
+        'flightTime': const ThresholdEvaluator().evaluateFlightTime(a.avgFlightTimeMs ?? 80.0, a.sessionRunType).displayName,
+        'stepDutyFactor': const ThresholdEvaluator().evaluateDutyFactor(a.avgStepDutyFactorPercent ?? 75.0, a.sessionRunType).displayName,
+        'verticalRatio': const ThresholdEvaluator().evaluateVerticalRatio(a.avgVerticalRatioPercent ?? 7.0, a.sessionRunType).displayName,
+        'verticalOscillation': const ThresholdEvaluator().evaluateVerticalOscillation(a.avgVerticalOscillationCm ?? 7.5, p, a.sessionRunType).displayName,
+        'legStiffness': const ThresholdEvaluator().evaluateLegStiffness(a.legStiffnessKNm ?? 10.0, p, a.sessionRunType).displayName,
+        'normalizedLegStiffness': const ThresholdEvaluator().evaluateNormalizedLegStiffness(a.massNormalizedLegStiffness ?? 0.12, a.sessionRunType).displayName,
+        'normalizedVerticalStiffness': const ThresholdEvaluator().evaluateNormalizedVerticalStiffness(a.massNormalizedVerticalStiffness ?? 0.35, a.sessionRunType).displayName,
         'gctBalance': const ThresholdEvaluator().evaluateGctBalance(a.avgStanceTimeBalancePercent ?? 50.0).displayName,
-        'runningEffectiveness': const ThresholdEvaluator().evaluateRunningEffectiveness(a.runningEffectivenessGap ?? 0.75).displayName,
+        'runningEffectiveness': const ThresholdEvaluator().evaluateRunningEffectiveness(a.runningEffectivenessGap ?? 0.75, a.sessionRunType, isStrydPower: p.sensorTier == SensorPlacementTier.tier3Footpod).displayName,
         'overstridingRiskIndex': const ThresholdEvaluator().evaluateOri(a.overstridingRiskIndex ?? 25.0).displayName,
+        'aerobicDecoupling': const ThresholdEvaluator().evaluateAerobicDecoupling(a.aerobicDecouplingPaHrPercent ?? 0.0, a.sessionRunType, isHillyCourse: a.isHillyCourse).displayName,
+        'bfdi': const ThresholdEvaluator().evaluateBfdi(a.biomechanicalFatigueDriftIndex ?? 0.0, a.sessionRunType).displayName,
       },
       'durabilityAndFatigue': {
         'aerobicDecouplingPaHrPercent': a.aerobicDecouplingPaHrPercent,
@@ -187,7 +197,8 @@ class DiagnosticExporter {
     buf.writeln();
     buf.writeln('> **Generated**: ${DateTime.now().toUtc().toIso8601String()}  ');
     buf.writeln('> **Activity File**: `${raw.fileName}` (${(raw.fileSizeBytes / 1024).toStringAsFixed(1)} KB)  ');
-    buf.writeln('> **Active Runner Profile**: `${p.name}` (mass=${p.weightKg} kg, height=${p.heightCm} cm, L0=${p.effectiveLegLengthM.toStringAsFixed(2)} m)');
+    buf.writeln('> **Active Runner Profile**: `${p.name}` (mass=${p.weightKg} kg, height=${p.heightCm} cm, L0=${p.effectiveLegLengthM.toStringAsFixed(2)} m)  ');
+    buf.writeln('> **Session Run Type**: `${a.sessionRunType.displayName}` (Auto-detected: `${a.autoDetectedRunType.displayName}`, Manual Override: ${a.isRunTypeManualOverride})');
     buf.writeln();
 
     buf.writeln('---');
@@ -233,25 +244,25 @@ class DiagnosticExporter {
 
     _writeMetricRow(buf, 'Pace', 'Running Pace', _stats(a.activeSamples.map((s) => s.paceSecPerKm), isPace: true), 'Optimal');
     _writeMetricRow(buf, 'Pace', 'Grade-Adjusted Pace (GAP)', _stats(a.activeSamples.map((s) => s.gapPaceSecPerKm), isPace: true), 'Optimal');
-    _writeMetricRow(buf, 'Physiology', 'Heart Rate (bpm)', _stats(a.activeSamples.map((s) => s.heartRateBpm)), 'Optimal');
-    _writeMetricRow(buf, 'Power', 'Running Power (W)', _stats(a.activeSamples.map((s) => s.powerWatts)), 'Optimal');
-    _writeMetricRow(buf, 'Economy', 'Running Effectiveness (RE_GAP)', _stats(a.activeSamples.map((s) => s.gradeAdjustedRunningEffectiveness)), evaluator.evaluateRunningEffectiveness(a.runningEffectivenessGap ?? 0.75).displayName);
+    _writeMetricRow(buf, 'Physiology', 'Heart Rate (bpm)', _stats(a.activeSamples.map((s) => s.heartRateBpm)), evaluator.evaluateHeartRate(a.avgHeartRateBpm ?? 150.0, p, a.sessionRunType).displayName);
+    _writeMetricRow(buf, 'Power', 'Running Power (W)', _stats(a.activeSamples.map((s) => s.powerWatts)), evaluator.evaluatePower(a.avgPowerWatts ?? 250.0, p, a.sessionRunType, isStrydPower: p.sensorTier == SensorPlacementTier.tier3Footpod).displayName);
+    _writeMetricRow(buf, 'Economy', 'Running Effectiveness (RE_GAP)', _stats(a.activeSamples.map((s) => s.gradeAdjustedRunningEffectiveness)), evaluator.evaluateRunningEffectiveness(a.runningEffectivenessGap ?? 0.75, a.sessionRunType, isStrydPower: p.sensorTier == SensorPlacementTier.tier3Footpod).displayName);
     _writeMetricRow(buf, 'Economy', 'Specific Mech. Cost (J/kg/m)', _stats(a.activeSamples.map((s) => s.specificMechanicalCostJPerKgPerM)), 'Optimal');
-    _writeMetricRow(buf, 'Temporal', 'Cadence (spm)', _stats(a.activeSamples.map((s) => s.cadenceSpm)), evaluator.evaluateCadence(a.avgCadenceSpm ?? 175.0, v).displayName);
-    _writeMetricRow(buf, 'Temporal', 'Ground Contact Time (ms)', _stats(a.activeSamples.map((s) => s.stanceTimeMs)), evaluator.evaluateGct(a.avgStanceTimeMs ?? 250.0, v).displayName);
-    _writeMetricRow(buf, 'Temporal', 'Flight Time (ms)', _stats(a.activeSamples.map((s) => s.flightTimeMs)), evaluator.evaluateFlightTime(a.avgFlightTimeMs ?? 80.0).displayName);
-    _writeMetricRow(buf, 'Temporal', 'Step Duty Factor (%)', _stats(a.activeSamples.map((s) => s.stepDutyFactorPercent)), evaluator.evaluateDutyFactor(a.avgStepDutyFactorPercent ?? 75.0).displayName);
+    _writeMetricRow(buf, 'Temporal', 'Cadence (spm)', _stats(a.activeSamples.map((s) => s.cadenceSpm)), evaluator.evaluateCadence(a.avgCadenceSpm ?? 175.0, v, p, a.sessionRunType).displayName);
+    _writeMetricRow(buf, 'Temporal', 'Ground Contact Time (ms)', _stats(a.activeSamples.map((s) => s.stanceTimeMs)), evaluator.evaluateGct(a.avgStanceTimeMs ?? 250.0, v, p, a.sessionRunType).displayName);
+    _writeMetricRow(buf, 'Temporal', 'Flight Time (ms)', _stats(a.activeSamples.map((s) => s.flightTimeMs)), evaluator.evaluateFlightTime(a.avgFlightTimeMs ?? 80.0, a.sessionRunType).displayName);
+    _writeMetricRow(buf, 'Temporal', 'Step Duty Factor (%)', _stats(a.activeSamples.map((s) => s.stepDutyFactorPercent)), evaluator.evaluateDutyFactor(a.avgStepDutyFactorPercent ?? 75.0, a.sessionRunType).displayName);
     _writeMetricRow(buf, 'Spring-Mass', 'Peak vGRF (N)', _stats(a.activeSamples.map((s) => s.peakForceN)), 'Optimal');
     _writeMetricRow(buf, 'Spring-Mass', 'Peak vGRF (BW)', _stats(a.activeSamples.map((s) => s.peakForceBw)), 'Optimal');
-    _writeMetricRow(buf, 'Spring-Mass', 'Leg Stiffness k_leg (kN/m)', _stats(a.activeSamples.map((s) => s.legStiffnessKNm)), evaluator.evaluateNormalizedLegStiffness(a.massNormalizedLegStiffness ?? 0.12).displayName);
-    _writeMetricRow(buf, 'Spring-Mass', 'Norm. Leg Stiffness (kN/m/kg)', _stats(a.activeSamples.map((s) => s.massNormalizedLegStiffness)), evaluator.evaluateNormalizedLegStiffness(a.massNormalizedLegStiffness ?? 0.12).displayName);
-    _writeMetricRow(buf, 'Spring-Mass', 'Vertical Stiffness k_vert (kN/m)', _stats(a.activeSamples.map((s) => s.verticalStiffnessKNm)), evaluator.evaluateNormalizedVerticalStiffness(a.massNormalizedVerticalStiffness ?? 0.35).displayName);
+    _writeMetricRow(buf, 'Spring-Mass', 'Leg Stiffness k_leg (kN/m)', _stats(a.activeSamples.map((s) => s.legStiffnessKNm)), evaluator.evaluateLegStiffness(a.legStiffnessKNm ?? 10.0, p, a.sessionRunType).displayName);
+    _writeMetricRow(buf, 'Spring-Mass', 'Norm. Leg Stiffness (kN/m/kg)', _stats(a.activeSamples.map((s) => s.massNormalizedLegStiffness)), evaluator.evaluateNormalizedLegStiffness(a.massNormalizedLegStiffness ?? 0.12, a.sessionRunType).displayName);
+    _writeMetricRow(buf, 'Spring-Mass', 'Vertical Stiffness k_vert (kN/m)', _stats(a.activeSamples.map((s) => s.verticalStiffnessKNm)), evaluator.evaluateNormalizedVerticalStiffness(a.massNormalizedVerticalStiffness ?? 0.35, a.sessionRunType).displayName);
     _writeMetricRow(buf, 'Spatial', 'Step Length (m)', _stats(a.activeSamples.map((s) => s.stepLengthM)), 'Optimal');
-    _writeMetricRow(buf, 'Spatial', 'Vertical Oscillation (cm)', _stats(a.activeSamples.map((s) => s.verticalOscillationCm)), evaluator.evaluateVerticalOscillation(a.avgVerticalOscillationCm ?? 7.5).displayName);
-    _writeMetricRow(buf, 'Spatial', 'Vertical Ratio (%)', _stats(a.activeSamples.map((s) => s.verticalRatioPercent)), evaluator.evaluateVerticalRatio(a.avgVerticalRatioPercent ?? 7.0).displayName);
+    _writeMetricRow(buf, 'Spatial', 'Vertical Oscillation (cm)', _stats(a.activeSamples.map((s) => s.verticalOscillationCm)), evaluator.evaluateVerticalOscillation(a.avgVerticalOscillationCm ?? 7.5, p, a.sessionRunType).displayName);
+    _writeMetricRow(buf, 'Spatial', 'Vertical Ratio (%)', _stats(a.activeSamples.map((s) => s.verticalRatioPercent)), evaluator.evaluateVerticalRatio(a.avgVerticalRatioPercent ?? 7.0, a.sessionRunType).displayName);
     _writeMetricRow(buf, 'Spatial', 'Overstriding Risk Index (ORI)', _stats(a.activeSamples.map((s) => s.overstridingRiskIndex)), evaluator.evaluateOri(a.overstridingRiskIndex ?? 25.0).displayName);
     _writeMetricRow(buf, 'Symmetry', 'GCT Balance (% Left)', _stats(a.activeSamples.map((s) => s.stanceTimeBalancePercent)), evaluator.evaluateGctBalance(a.avgStanceTimeBalancePercent ?? 50.0).displayName);
-    _writeMetricRow(buf, 'Symmetry', 'Contact Time Delta (ms)', _stats(a.activeSamples.map((s) => s.contactTimeAsymmetryMs)), evaluator.evaluateAsymmetryShift((a.avgContactTimeAsymmetryMs ?? 0.0) / 10.0).displayName);
+    _writeMetricRow(buf, 'Symmetry', 'Contact Time Delta (ms)', _stats(a.activeSamples.map((s) => s.contactTimeAsymmetryMs)), evaluator.evaluateContactTimeAsymmetry(a.avgContactTimeAsymmetryMs ?? 0.0).displayName);
     buf.writeln();
 
     buf.writeln('---');

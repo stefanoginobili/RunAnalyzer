@@ -1,15 +1,24 @@
 import 'package:flutter/material.dart';
+
 import '../../domain/models/analyzed_activity.dart';
+import '../../domain/models/app_locale.dart';
 import '../../domain/models/runner_profile.dart';
+import '../../l10n/app_strings.dart';
 import '../theme/lab_theme.dart';
 
 class ActivityBanner extends StatelessWidget {
   final AnalyzedActivity activity;
+  final AppLocale locale;
 
-  const ActivityBanner({super.key, required this.activity});
+  const ActivityBanner({
+    super.key,
+    required this.activity,
+    this.locale = AppLocale.en,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(locale);
     final raw = activity.rawActivity;
     final distKm = (activity.totalDistanceM / 1000.0).toStringAsFixed(2);
     final activeMin = (activity.totalActiveSec / 60.0).toStringAsFixed(1);
@@ -25,7 +34,10 @@ class ActivityBanner extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 10,
+            runSpacing: 6,
             children: [
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -33,9 +45,9 @@ class ActivityBanner extends StatelessWidget {
                   color: LabTheme.primaryCyan.withOpacity(0.15),
                   borderRadius: BorderRadius.circular(6),
                 ),
-                child: const Text(
-                  'RUNNING SESSION',
-                  style: TextStyle(
+                child: Text(
+                  s.runningSession,
+                  style: const TextStyle(
                     color: LabTheme.primaryCyan,
                     fontSize: 10,
                     fontWeight: FontWeight.bold,
@@ -43,7 +55,6 @@ class ActivityBanner extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 10),
               Text(
                 raw.fileName,
                 style: const TextStyle(
@@ -52,12 +63,11 @@ class ActivityBanner extends StatelessWidget {
                   fontWeight: FontWeight.bold,
                 ),
               ),
-              const SizedBox(width: 10),
               Text(
                 '•  ${raw.records.isNotEmpty ? raw.records.first.timestamp.toLocal().toString().split('.')[0] : ''}',
                 style: const TextStyle(color: LabTheme.textMuted, fontSize: 12),
               ),
-              const Spacer(),
+              const SizedBox(width: 14),
               // Hardware Sensor Badges
               Wrap(
                 spacing: 6,
@@ -75,15 +85,15 @@ class ActivityBanner extends StatelessWidget {
             spacing: 24,
             runSpacing: 10,
             children: [
-              _metricCallout('Distance', '$distKm km', Icons.straighten),
-              _metricCallout('Active Time', '$activeMin min', Icons.timer),
-              _metricCallout('Avg Pace', paceStr, Icons.speed),
-              _metricCallout('Grade-Adjusted (GAP)', gapStr, Icons.landscape),
-              _metricCallout('Elevation', '+${activity.elevationGainM.toStringAsFixed(0)}m / -${activity.elevationLossM.toStringAsFixed(0)}m', Icons.trending_up),
+              _metricCallout(s.distance, '$distKm km', Icons.straighten),
+              _metricCallout(s.activeTime, '$activeMin min', Icons.timer),
+              _metricCallout(s.avgPace, paceStr, Icons.speed),
+              _metricCallout(s.gradeAdjustedGap, gapStr, Icons.landscape),
+              _metricCallout(s.elevation, '+${activity.elevationGainM.toStringAsFixed(0)}m / -${activity.elevationLossM.toStringAsFixed(0)}m', Icons.trending_up),
               if (activity.avgHeartRateBpm != null)
-                _metricCallout('Avg HR', '${activity.avgHeartRateBpm!.toStringAsFixed(0)} bpm', Icons.favorite),
+                _metricCallout(s.avgHr, '${activity.avgHeartRateBpm!.toStringAsFixed(0)} bpm', Icons.favorite),
               if (activity.avgPowerWatts != null)
-                _metricCallout('Avg Power', '${activity.avgPowerWatts!.toStringAsFixed(0)} W', Icons.bolt),
+                _metricCallout(s.avgPower, '${activity.avgPowerWatts!.toStringAsFixed(0)} W', Icons.bolt),
             ],
           ),
         ],

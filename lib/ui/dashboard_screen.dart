@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/app_strings.dart';
 import '../state/app_controller.dart';
+import 'common/section_card.dart';
 import 'header/activity_banner.dart';
 import 'header/top_control_bar.dart';
 import 'theme/lab_theme.dart';
@@ -27,34 +29,37 @@ class DashboardScreen extends StatelessWidget {
       listenable: controller,
       builder: (context, _) {
         final act = controller.analyzedActivity;
+        final locale = controller.locale;
+        final s = AppStrings.of(locale);
 
         return Scaffold(
+          key: ValueKey('dashboard-rev-${controller.analysisRevision}-${locale.name}'),
           body: Column(
             children: [
               // Persistent Top Control Bar
               TopControlBar(controller: controller),
 
               // Activity Banner
-              if (act != null) ActivityBanner(activity: act),
+              if (act != null) ActivityBanner(activity: act, locale: locale),
 
               // Main Dashboard Scrollable Area
               Expanded(
                 child: controller.isLoading
-                    ? const Center(
+                    ? Center(
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            CircularProgressIndicator(color: LabTheme.primaryCyan),
-                            SizedBox(height: 16),
+                            const CircularProgressIndicator(color: LabTheme.primaryCyan),
+                            const SizedBox(height: 16),
                             Text(
-                              'Analyzing Activity Telemetry & Spring-Mass Dynamics...',
-                              style: TextStyle(color: LabTheme.primaryCyan, fontSize: 13),
+                              s.loadingTitle,
+                              style: const TextStyle(color: LabTheme.primaryCyan, fontSize: 13),
                             ),
                           ],
                         ),
                       )
                     : (act == null
-                        ? _buildEmptyState()
+                        ? _buildEmptyState(s)
                         : SingleChildScrollView(
                             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
                             child: Column(
@@ -64,35 +69,69 @@ class DashboardScreen extends StatelessWidget {
                                   _buildErrorBanner(controller.errorMessage!),
 
                                 // TIER 1: Executive & Virtual Coach
-                                HealthScorePanel(scores: act.healthScores),
+                                TierSectionHeader(
+                                  tierNumber: 'TIER 1',
+                                  title: s.tier1HeaderTitle,
+                                  subtitle: s.tier1HeaderSubtitle,
+                                ),
+                                const SizedBox(height: 12),
+                                HealthScorePanel(
+                                  scores: act.healthScores,
+                                  locale: locale,
+                                  profile: act.profile,
+                                  runType: act.sessionRunType,
+                                  isHillyCourse: act.isHillyCourse,
+                                ),
                                 const SizedBox(height: 16),
-                                KpiCardsGrid(activity: act),
+                                KpiCardsGrid(activity: act, locale: locale),
                                 const SizedBox(height: 16),
                                 VirtualCoachPanel(
                                   strengths: act.coachingStrengths,
                                   prescriptions: act.coachingPrescriptions,
+                                  locale: locale,
+                                  profile: act.profile,
+                                  runType: act.sessionRunType,
+                                  isHillyCourse: act.isHillyCourse,
                                 ),
-                                const SizedBox(height: 20),
+                                const SizedBox(height: 24),
 
                                 // TIER 2: Time-Series Explorer (Chart 1)
+                                TierSectionHeader(
+                                  tierNumber: 'TIER 2',
+                                  title: s.tier2HeaderTitle,
+                                  subtitle: s.tier2HeaderSubtitle,
+                                ),
+                                const SizedBox(height: 12),
                                 SynchronizedExplorerChart(activity: act, controller: controller),
-                                const SizedBox(height: 20),
+                                const SizedBox(height: 24),
 
                                 // TIER 3: Biomechanical Correlations & Durability Suite
-                                StiffnessScatterChart(activity: act),
+                                TierSectionHeader(
+                                  tierNumber: 'TIER 3',
+                                  title: s.tier3HeaderTitle,
+                                  subtitle: s.tier3HeaderSubtitle,
+                                ),
+                                const SizedBox(height: 12),
+                                StiffnessScatterChart(activity: act, locale: locale),
                                 const SizedBox(height: 16),
-                                GaitDutyRibbonChart(activity: act),
+                                GaitDutyRibbonChart(activity: act, locale: locale),
                                 const SizedBox(height: 16),
-                                GctAsymmetryChart(activity: act),
+                                GctAsymmetryChart(activity: act, locale: locale),
                                 const SizedBox(height: 16),
-                                AerobicDecouplingChart(activity: act),
+                                AerobicDecouplingChart(activity: act, locale: locale),
                                 const SizedBox(height: 16),
-                                PaceBucketProfileChart(activity: act),
+                                PaceBucketProfileChart(activity: act, locale: locale),
                                 const SizedBox(height: 16),
-                                FatigueDriftRadarChart(activity: act),
-                                const SizedBox(height: 20),
+                                FatigueDriftRadarChart(activity: act, locale: locale),
+                                const SizedBox(height: 24),
 
                                 // TIER 4: Splits & Lap Heatmap Table (Chart 7b)
+                                TierSectionHeader(
+                                  tierNumber: 'TIER 4',
+                                  title: s.tier4HeaderTitle,
+                                  subtitle: s.tier4HeaderSubtitle,
+                                ),
+                                const SizedBox(height: 12),
                                 SplitsHeatmapTable(activity: act, controller: controller),
                                 const SizedBox(height: 32),
                               ],
@@ -106,7 +145,7 @@ class DashboardScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildEmptyState() {
+  Widget _buildEmptyState(AppStrings s) {
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 640),
@@ -119,20 +158,20 @@ class DashboardScreen extends StatelessWidget {
                 _buildErrorBanner(controller.errorMessage!),
               Icon(Icons.directions_run, size: 64, color: LabTheme.primaryCyan.withOpacity(0.4)),
               const SizedBox(height: 16),
-              const Text(
-                'NO ACTIVITY LOADED',
-                style: TextStyle(color: LabTheme.textPrimary, fontSize: 18, fontWeight: FontWeight.bold),
+              Text(
+                s.noActivityTitle,
+                style: const TextStyle(color: LabTheme.textPrimary, fontSize: 18, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 8),
-              const Text(
-                'Upload a Garmin .FIT or .ZIP file, or load the built-in reference workout to begin.',
+              Text(
+                s.noActivitySubtitle,
                 textAlign: TextAlign.center,
-                style: TextStyle(color: LabTheme.textSecondary, fontSize: 13),
+                style: const TextStyle(color: LabTheme.textSecondary, fontSize: 13),
               ),
               const SizedBox(height: 20),
               ElevatedButton.icon(
                 icon: const Icon(Icons.flash_on),
-                label: const Text('Load Sample Run (24915433799.zip)'),
+                label: Text(s.loadSampleActivityBtn),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: LabTheme.primaryCyan,
                   foregroundColor: Colors.black,

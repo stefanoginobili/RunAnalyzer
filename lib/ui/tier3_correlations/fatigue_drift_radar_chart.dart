@@ -2,25 +2,45 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../domain/models/analyzed_activity.dart';
+import '../../domain/models/app_locale.dart';
+import '../../domain/services/chart_reading_guide_builder.dart';
+import '../../l10n/app_strings.dart';
 import '../common/section_card.dart';
 import '../theme/lab_theme.dart';
 
 class FatigueDriftRadarChart extends StatelessWidget {
   final AnalyzedActivity activity;
+  final AppLocale locale;
 
-  const FatigueDriftRadarChart({super.key, required this.activity});
+  const FatigueDriftRadarChart({
+    super.key,
+    required this.activity,
+    this.locale = AppLocale.en,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(locale);
+    final isIt = s.isIt;
     final bfdi = activity.biomechanicalFatigueDriftIndex ?? 0.0;
     final dKLeg = activity.fatigueDriftLegStiffnessPercent ?? 0.0;
     final dGct = activity.fatigueDriftGctPercent ?? 0.0;
     final dVr = activity.fatigueDriftVrPercent ?? 0.0;
     final dAsym = activity.fatigueDriftAsymmetryShiftPercent ?? 0.0;
+    final guide = const ChartReadingGuideBuilder().buildGuide(
+      chartId: 'chart7a_radar',
+      profile: activity.profile,
+      runType: activity.sessionRunType,
+      locale: locale,
+      isHillyCourse: activity.isHillyCourse,
+    );
 
     return SectionCard(
-      title: 'Tier 3 — Chart 7a: Biomechanical Fatigue Drift Radar & Centroids',
-      subtitle: 'Hexagonal multi-axis radar comparing Early Run (T1: 10–35%) vs Final Third (T3: 70–95%) form decay',
+      title: s.chart7aTitle,
+      subtitle: s.chart7aSubtitle,
+      tierBadge: 'TIER 3 • CHART 7A',
+      readingGuide: guide,
+      locale: locale,
       trailing: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(
@@ -68,6 +88,7 @@ class FatigueDriftRadarChart extends StatelessWidget {
                       dVr: dVr,
                       dAsym: dAsym,
                       bfdi: bfdi,
+                      isIt: isIt,
                     ),
                   ),
                 );
@@ -78,9 +99,9 @@ class FatigueDriftRadarChart extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              _legendDot(LabTheme.optimalGreen, 'T1: Early Run Fresh Polygon'),
+              _legendDot(LabTheme.optimalGreen, isIt ? 'T1: Poligono Inizio Corsa (Fresco)' : 'T1: Early Run Fresh Polygon'),
               const SizedBox(width: 18),
-              _legendDot(LabTheme.actionRed, 'T3: Late Run Fatigued Polygon'),
+              _legendDot(LabTheme.actionRed, isIt ? 'T3: Poligono Fine Corsa (Affaticato)' : 'T3: Late Run Fatigued Polygon'),
             ],
           ),
         ],
@@ -122,8 +143,9 @@ class _RadarPainter extends CustomPainter {
   final double dVr;
   final double dAsym;
   final double bfdi;
+  final bool isIt;
 
-  static const List<String> axisLabels = [
+  static const List<String> axisLabelsEn = [
     'Leg Stiffness',
     'Flight Time',
     'GCT Economy',
@@ -132,12 +154,22 @@ class _RadarPainter extends CustomPainter {
     'Aerobic Econ.',
   ];
 
+  static const List<String> axisLabelsIt = [
+    'Rigidezza Arto',
+    'Tempo Volo',
+    'Economia TCS',
+    'Economia Vert.',
+    'Simmetria',
+    'Econ. Aerobica',
+  ];
+
   _RadarPainter({
     required this.dKLeg,
     required this.dGct,
     required this.dVr,
     required this.dAsym,
     required this.bfdi,
+    this.isIt = false,
   });
 
   @override
@@ -177,7 +209,8 @@ class _RadarPainter extends CustomPainter {
       canvas.drawLine(center, pt, gridPaint);
 
       final labelPt = Offset(center.dx + (radius + 16) * math.cos(angle), center.dy + (radius + 16) * math.sin(angle));
-      final tp = TextPainter(text: TextSpan(text: axisLabels[i], style: textStyle), textDirection: TextDirection.ltr)..layout();
+      final labels = isIt ? axisLabelsIt : axisLabelsEn;
+      final tp = TextPainter(text: TextSpan(text: labels[i], style: textStyle), textDirection: TextDirection.ltr)..layout();
       tp.paint(canvas, Offset(labelPt.dx - tp.width / 2, labelPt.dy - tp.height / 2));
     }
 

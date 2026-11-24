@@ -2,23 +2,44 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../domain/models/analyzed_activity.dart';
+import '../../domain/models/app_locale.dart';
 import '../../domain/models/split_summary.dart';
+import '../../domain/services/chart_reading_guide_builder.dart';
+import '../../l10n/app_strings.dart';
 import '../common/section_card.dart';
 import '../theme/lab_theme.dart';
 
 class GaitDutyRibbonChart extends StatelessWidget {
   final AnalyzedActivity activity;
+  final AppLocale locale;
 
-  const GaitDutyRibbonChart({super.key, required this.activity});
+  const GaitDutyRibbonChart({
+    super.key,
+    required this.activity,
+    this.locale = AppLocale.en,
+  });
 
   @override
   Widget build(BuildContext context) {
     final splits = activity.autoKmSplits;
     if (splits.isEmpty) return const SizedBox.shrink();
 
+    final s = AppStrings.of(locale);
+    final isIt = s.isIt;
+    final guide = const ChartReadingGuideBuilder().buildGuide(
+      chartId: 'chart3_gait_duty',
+      profile: activity.profile,
+      runType: activity.sessionRunType,
+      locale: locale,
+      isHillyCourse: activity.isHillyCourse,
+    );
+
     return SectionCard(
-      title: 'Tier 3 — Chart 3: Gait Phase & Duty Factor Ribbon',
-      subtitle: 'Stacked Stance Phase (tc ms) vs Flight Phase (tf ms) across kilometer splits with ORI trend',
+      title: s.chart3Title,
+      subtitle: s.chart3Subtitle,
+      tierBadge: 'TIER 3 • CHART 3',
+      readingGuide: guide,
+      locale: locale,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -39,11 +60,11 @@ class GaitDutyRibbonChart extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              _legendBox(LabTheme.accentIndigo.withOpacity(0.8), 'Stance Phase (t_c ms)'),
+              _legendBox(LabTheme.accentIndigo.withOpacity(0.8), isIt ? 'Fase di Contatto (t_c ms)' : 'Stance Phase (t_c ms)'),
               const SizedBox(width: 16),
-              _legendBox(LabTheme.primaryCyan.withOpacity(0.7), 'Flight Phase (t_f ms)'),
+              _legendBox(LabTheme.primaryCyan.withOpacity(0.7), isIt ? 'Fase di Volo (t_f ms)' : 'Flight Phase (t_f ms)'),
               const SizedBox(width: 16),
-              _legendLine(LabTheme.actionRed, 'Overstriding Risk (ORI)'),
+              _legendLine(LabTheme.actionRed, isIt ? 'Rischio Overstriding (ORI)' : 'Overstriding Risk (ORI)'),
             ],
           ),
         ],
@@ -66,7 +87,7 @@ class GaitDutyRibbonChart extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(width: 14, height: 2, color: color),
+        Container(width: 16, height: 2.5, color: color),
         const SizedBox(width: 5),
         Text(text, style: const TextStyle(color: LabTheme.textSecondary, fontSize: 11)),
       ],
@@ -81,50 +102,63 @@ class _GaitDutyPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (splits.isEmpty) return;
-
     final w = size.width;
     final h = size.height;
     final n = splits.length;
+    if (n == 0) return;
 
-    final barWidth = math.min(36.0, (w - 60) / (n * 1.5));
-    final spacing = (w - 60 - (n * barWidth)) / math.max(1, n - 1);
-
-    const maxMs = 400.0; // Max vertical scale for step period (GCT + Flight)
-
-    for (int i = 0; i < n; i++) {
-      final s = splits[i];
-      final gct = s.avgStanceTimeMs ?? 240.0;
-      final tf = s.avgFlightTimeMs ?? 100.0;
-
-      final x = 30 + i * (barWidth + spacing);
-
-      // Heights
-      final gctHeight = (gct / maxMs) * (h - 40);
-      final tfHeight = (tf / maxMs) * (h - 40);
-
-      // Stance bar (bottom)
-      final gctRect = Rect.fromLTWH(x, h - 30 - gctHeight, barWidth, gctHeight);
-      final gctPaint = Paint()..color = LabTheme.accentIndigo.withOpacity(0.85);
-      canvas.drawRRect(RRect.fromRectAndRadius(gctRect, const Radius.circular(3)), gctPaint);
-
-      // Flight bar (stacked on top of stance)
-      final tfRect = Rect.fromLTWH(x, h - 30 - gctHeight - tfHeight, barWidth, tfHeight);
-      final tfPaint = Paint()..color = LabTheme.primaryCyan.withOpacity(0.75);
-      canvas.drawRRect(RRect.fromRectAndRadius(tfRect, const Radius.circular(3)), tfPaint);
-
-      // Label below bar
-      final textPainter = TextPainter(
-        text: TextSpan(text: '${s.splitIndex}k', style: const TextStyle(color: LabTheme.textMuted, fontSize: 10, fontFamily: 'Roboto')),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      textPainter.paint(canvas, Offset(x + (barWidth / 2) - (textPainter.width / 2), h - 20));
+    // Background Grid
+    final gridPaint = Paint()
+      ..color = LabTheme.border.withOpacity(0.3)
+      ..strokeWidth = 0.8;
+    for (int i = 1; i <= 4; i++) {
+      final y = (h / 5) * i;
+      canvas.drawLine(Offset(0, y), Offset(w, y), gridPaint);
     }
 
-    // Overlay ORI trendline
+    final barWidth = math.max(6.0, (w - 60) / n - 4.0);
+    const spacing = 4.0;
+
+    final stancePaint = Paint()..color = LabTheme.accentIndigo.withOpacity(0.85);
+    final flightPaint = Paint()..color = LabTheme.primaryCyan.withOpacity(0.75);
+
+    // 1. Draw Stance vs Flight stacked bars
+    for (int i = 0; i < n; i++) {
+      final s = splits[i];
+      final tc = s.avgStanceTimeMs ?? 250.0;
+      final tf = s.avgFlightTimeMs ?? 80.0;
+      final totalStep = tc + tf;
+
+      final normTc = (tc / totalStep).clamp(0.0, 1.0);
+      final normTf = (tf / totalStep).clamp(0.0, 1.0);
+
+      final barH = h - 40;
+      final x = 30 + i * (barWidth + spacing);
+
+      // Stance bar (bottom)
+      final tcH = barH * normTc;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(x, (h - 20) - tcH, barWidth, tcH),
+          const Radius.circular(2),
+        ),
+        stancePaint,
+      );
+
+      // Flight bar (top)
+      final tfH = barH * normTf;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(x, (h - 20) - tcH - tfH, barWidth, tfH),
+          const Radius.circular(2),
+        ),
+        flightPaint,
+      );
+    }
+
+    // 2. Draw continuous ORI trend line
     final oriPath = Path();
     bool started = false;
-
     for (int i = 0; i < n; i++) {
       final ori = splits[i].avgOverstridingRiskIndex ?? 20.0;
       final x = 30 + i * (barWidth + spacing) + (barWidth / 2);
@@ -141,7 +175,7 @@ class _GaitDutyPainter extends CustomPainter {
 
     final oriPaint = Paint()
       ..color = LabTheme.actionRed
-      ..strokeWidth = 2.2
+      ..strokeWidth = 2.0
       ..style = PaintingStyle.stroke;
     canvas.drawPath(oriPath, oriPaint);
 

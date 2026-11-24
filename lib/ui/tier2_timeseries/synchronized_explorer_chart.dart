@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 
 import '../../domain/models/analyzed_activity.dart';
 import '../../domain/models/sample_point.dart';
+import '../../domain/services/chart_reading_guide_builder.dart';
+import '../../l10n/app_strings.dart';
 import '../../state/app_controller.dart';
 import '../common/section_card.dart';
 import '../theme/lab_theme.dart';
@@ -18,24 +20,26 @@ enum ExplorerTrackType {
 }
 
 extension ExplorerTrackTypeExtension on ExplorerTrackType {
-  String get label {
+  String localizedLabel(bool isIt) {
     switch (this) {
       case ExplorerTrackType.paceGap:
-        return 'Pace & GAP';
+        return isIt ? 'Passo & GAP' : 'Pace & GAP';
       case ExplorerTrackType.heartRate:
-        return 'Heart Rate';
+        return isIt ? 'Frequenza Cardiaca' : 'Heart Rate';
       case ExplorerTrackType.powerRe:
-        return 'Power & RE';
+        return isIt ? 'Potenza & RE' : 'Power & RE';
       case ExplorerTrackType.cadenceStep:
-        return 'Cadence & Step';
+        return isIt ? 'Cadenza & Passo' : 'Cadence & Step';
       case ExplorerTrackType.gctFlight:
-        return 'GCT & Flight';
+        return isIt ? 'TCS & Volo' : 'GCT & Flight';
       case ExplorerTrackType.stiffnessVo:
-        return 'Stiffness & Bounce';
+        return isIt ? 'Rigidezza & Rimbalzo' : 'Stiffness & Bounce';
       case ExplorerTrackType.gctBalance:
-        return 'L/R GCT Balance';
+        return isIt ? 'Bilanciamento TCS S/D' : 'L/R GCT Balance';
     }
   }
+
+  String get label => localizedLabel(false);
 }
 
 class SynchronizedExplorerChart extends StatefulWidget {
@@ -63,14 +67,28 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
       return const SizedBox.shrink();
     }
 
+    final s = AppStrings.of(widget.controller.locale);
+    final isIt = s.isIt;
     final hoveredIdx = widget.controller.hoveredSampleIndex;
     final hoveredSample = (hoveredIdx != null && hoveredIdx >= 0 && hoveredIdx < active.length)
         ? active[hoveredIdx]
         : active.last;
 
+    const guideBuilder = ChartReadingGuideBuilder();
+    final guide = guideBuilder.buildGuide(
+      chartId: 'chart1_explorer',
+      profile: widget.controller.activeProfile,
+      runType: widget.controller.activeRunType,
+      locale: widget.controller.locale,
+      isHillyCourse: act.isHillyCourse,
+    );
+
     return SectionCard(
-      title: 'Tier 2 — Chart 1: Synchronized Multi-Metric Time-Series Explorer',
-      subtitle: 'Synchronized crosshair telemetry with elevation backdrop and dual raw / smoothed stream toggles',
+      title: s.chart1Title,
+      subtitle: s.chart1Subtitle,
+      tierBadge: 'TIER 2 • CHART 1',
+      readingGuide: guide,
+      locale: widget.controller.locale,
       trailing: Wrap(
         spacing: 8,
         crossAxisAlignment: WrapCrossAlignment.center,
@@ -88,7 +106,7 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
                 value: _selectedTrack,
                 dropdownColor: LabTheme.cardSurfaceLight,
                 items: ExplorerTrackType.values.map((t) {
-                  return DropdownMenuItem(value: t, child: Text(t.label, style: const TextStyle(fontSize: 11.5)));
+                  return DropdownMenuItem(value: t, child: Text(t.localizedLabel(isIt), style: const TextStyle(fontSize: 11.5)));
                 }).toList(),
                 onChanged: (val) {
                   if (val != null) setState(() => _selectedTrack = val);
@@ -104,7 +122,7 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
               side: const BorderSide(color: LabTheme.border),
             ),
             child: Text(
-              widget.controller.useDistanceXAxis ? 'X: Distance (km)' : 'X: Time (min)',
+              widget.controller.useDistanceXAxis ? 'X: ${s.distanceAxis}' : 'X: ${s.timeAxis}',
               style: const TextStyle(fontSize: 11, color: LabTheme.textSecondary),
             ),
           ),
@@ -116,7 +134,7 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
               side: BorderSide(color: widget.controller.useSmoothedStream ? LabTheme.primaryCyan : LabTheme.border),
             ),
             child: Text(
-              widget.controller.useSmoothedStream ? 'Stream: Smoothed (15s)' : 'Stream: Raw (1 Hz)',
+              widget.controller.useSmoothedStream ? '${s.smoothedStream} (15s)' : s.rawStream,
               style: TextStyle(
                 fontSize: 11,
                 color: widget.controller.useSmoothedStream ? LabTheme.primaryCyan : LabTheme.textSecondary,
@@ -563,6 +581,7 @@ class _ExplorerChartPainter extends CustomPainter {
     return oldDelegate.hoveredIdx != hoveredIdx ||
         oldDelegate.trackType != trackType ||
         oldDelegate.useSmoothed != useSmoothed ||
-        oldDelegate.useDistance != useDistance;
+        oldDelegate.useDistance != useDistance ||
+        oldDelegate.activeSamples != activeSamples;
   }
 }

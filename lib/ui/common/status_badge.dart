@@ -1,15 +1,19 @@
 import 'package:flutter/material.dart';
+
+import '../../domain/models/app_locale.dart';
 import '../../domain/models/coaching_insight.dart';
 import '../theme/lab_theme.dart';
 
 class StatusBadge extends StatelessWidget {
   final MetricStatusZone zone;
   final String? customLabel;
+  final AppLocale locale;
 
   const StatusBadge({
     super.key,
     required this.zone,
     this.customLabel,
+    this.locale = AppLocale.en,
   });
 
   @override
@@ -17,7 +21,23 @@ class StatusBadge extends StatelessWidget {
     Color bg;
     Color fg;
     Color border;
-    final String text = customLabel ?? zone.label;
+
+    String text;
+    if (customLabel != null) {
+      text = customLabel!;
+    } else {
+      switch (zone) {
+        case MetricStatusZone.optimal:
+          text = locale == AppLocale.it ? 'Ottimale' : 'Optimal';
+          break;
+        case MetricStatusZone.monitor:
+          text = locale == AppLocale.it ? 'Monitorare' : 'Monitor';
+          break;
+        case MetricStatusZone.actionNeeded:
+          text = locale == AppLocale.it ? 'Intervento' : 'Action Needed';
+          break;
+      }
+    }
 
     switch (zone) {
       case MetricStatusZone.optimal:

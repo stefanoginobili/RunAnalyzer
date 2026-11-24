@@ -1,19 +1,20 @@
 # RunAnalyzer Biomechanical & Physiological Diagnostic Report
 
-> **Generated**: 2026-11-07T15:08:38.524527Z  
+> **Generated**: 2026-11-07T17:50:59.390850Z  
 > **Activity File**: `24915433799_ACTIVITY.fit` (419.9 KB)  
-> **Active Runner Profile**: `Default Runner (Epix 2 Pro + HRM-200 + RD Pod)` (mass=91.0 kg, height=172.0 cm, L0=0.80 m)
+> **Active Runner Profile**: `Default Runner (Epix 2 Pro + HRM-200 + RD Pod)` (mass=91.0 kg, height=172.0 cm, L0=0.80 m)  
+> **Session Run Type**: `Long Endurance Run (LL)` (Auto-detected: `Long Endurance Run (LL)`, Manual Override: false)
 
 ---
 ## 1. Executive Summary & Health Pillar Scores
 
 | Health Pillar | Score (0-100) | Status |
 | :--- | :---: | :--- |
-| **Overall Biomechanical Health** | **81 / 100** | Optimal (Green) |
-| Spring-Mass Elasticity | 70 / 100 | Monitor (Amber) |
-| Gait & Propulsion Economy | 75 / 100 | Monitor (Amber) |
-| Bilateral Symmetry | 90 / 100 | Optimal (Green) |
-| Cardiovascular & Neuromuscular Durability | 90 / 100 | Optimal (Green) |
+| **Overall Biomechanical Health** | **84 / 100** | Optimal (Green) |
+| Spring-Mass Elasticity | 81 / 100 | Optimal (Green) |
+| Gait & Propulsion Economy | 85 / 100 | Optimal (Green) |
+| Bilateral Symmetry | 84 / 100 | Optimal (Green) |
+| Cardiovascular & Neuromuscular Durability | 86 / 100 | Optimal (Green) |
 
 ---
 ## 2. Telemetry Ingestion, Sensor Discovery & Signal Hygiene
@@ -38,9 +39,9 @@
 | :--- | :--- | :---: | :---: | :---: | :---: |
 | Pace | Running Pace | 5:15 /km | 3:06 /km / 7:40 /km | 4:48 /km / 5:14 /km / 5:41 /km | Optimal |
 | Pace | Grade-Adjusted Pace (GAP) | 5:15 /km | 2:48 /km / 10:17 /km | 4:22 /km / 5:12 /km / 6:13 /km | Optimal |
-| Physiology | Heart Rate (bpm) | 153.57 | 73.00 / 171.00 | 143.00 / 155.00 / 163.00 | Optimal |
+| Physiology | Heart Rate (bpm) | 153.57 | 73.00 / 171.00 | 143.00 / 155.00 / 163.00 | Monitor |
 | Power | Running Power (W) | 395.64 | 223.00 / 803.00 | 339.00 / 391.00 / 466.00 | Optimal |
-| Economy | Running Effectiveness (RE_GAP) | 0.75 | 0.25 / 1.93 | 0.59 / 0.75 / 0.88 | Action Needed |
+| Economy | Running Effectiveness (RE_GAP) | 0.75 | 0.25 / 1.93 | 0.59 / 0.75 / 0.88 | Optimal |
 | Economy | Specific Mech. Cost (J/kg/m) | 1.37 | 0.61 / 2.38 | 1.17 / 1.35 / 1.63 | Optimal |
 | Temporal | Cadence (spm) | 178.39 | 136.00 / 208.00 | 171.00 / 179.00 / 185.00 | Optimal |
 | Temporal | Ground Contact Time (ms) | 259.67 | 197.00 / 437.00 | 242.00 / 259.00 / 278.00 | Monitor |
@@ -48,13 +49,13 @@
 | Temporal | Step Duty Factor (%) | 77.16 | 55.71 / 100.00 | 72.79 / 77.13 / 81.88 | Monitor |
 | Spring-Mass | Peak vGRF (N) | 1819.35 | 1401.79 / 2516.07 | 1712.00 / 1817.36 / 1925.88 | Optimal |
 | Spring-Mass | Peak vGRF (BW) | 2.04 | 1.57 / 2.82 | 1.92 / 2.04 / 2.16 | Optimal |
-| Spring-Mass | Leg Stiffness k_leg (kN/m) | 10.81 | 2.28 / 17.14 | 9.26 / 10.79 / 12.54 | Monitor |
-| Spring-Mass | Norm. Leg Stiffness (kN/m/kg) | 0.12 | 0.03 / 0.19 | 0.10 / 0.12 / 0.14 | Monitor |
+| Spring-Mass | Leg Stiffness k_leg (kN/m) | 10.81 | 2.28 / 17.14 | 9.26 / 10.79 / 12.54 | Optimal |
+| Spring-Mass | Norm. Leg Stiffness (kN/m/kg) | 0.12 | 0.03 / 0.19 | 0.10 / 0.12 / 0.14 | Optimal |
 | Spring-Mass | Vertical Stiffness k_vert (kN/m) | 33.98 | 21.92 / 47.13 | 31.07 / 34.03 / 36.68 | Optimal |
 | Spatial | Step Length (m) | 1.07 | 0.64 / 2.41 | 0.97 / 1.07 / 1.17 | Optimal |
 | Spatial | Vertical Oscillation (cm) | 7.40 | 3.12 / 17.17 | 6.15 / 7.12 / 9.37 | Optimal |
 | Spatial | Vertical Ratio (%) | 6.72 | 3.68 / 11.21 | 5.65 / 6.53 / 8.37 | Optimal |
-| Spatial | Overstriding Risk Index (ORI) | 27.33 | 0.00 / 100.00 | 14.48 / 26.65 / 41.08 | Monitor |
+| Spatial | Overstriding Risk Index (ORI) | 14.81 | 0.00 / 100.00 | 2.33 / 12.20 / 35.11 | Optimal |
 | Symmetry | GCT Balance (% Left) | 49.25 | 41.62 / 57.68 | 47.31 / 49.34 / 51.03 | Optimal |
 | Symmetry | Contact Time Delta (ms) | 5.48 | 0.00 / 43.16 | 0.39 / 4.44 / 14.04 | Monitor |
 
@@ -98,82 +99,43 @@
 
 | Split | Distance | Pace | GAP | Grade | HR | Power | RE | Cadence | Step L | GCT | Flight | DF | Vert Osc | VR | Balance (L/R) | k_leg | ORI |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| 1 km | 0.99 km | 5:25 /km | 5:37 /km | -0.8% | 129 | 403 | 0.67 | 172 | 1.07 | 268 | 81 | 76.8% | 9.0 | 8.2% | 49.9% | 10.65 | 31 |
-| 2 km | 1.00 km | 5:17 /km | 5:38 /km | -1.5% | 146 | 408 | 0.66 | 173 | 1.09 | 270 | 77 | 77.9% | 9.1 | 8.1% | 49.8% | 10.05 | 34 |
-| 3 km | 1.00 km | 5:29 /km | 5:19 /km | 0.5% | 148 | 406 | 0.70 | 174 | 1.05 | 268 | 77 | 77.7% | 8.7 | 8.1% | 49.8% | 10.78 | 28 |
-| 4 km | 1.00 km | 5:27 /km | 5:13 /km | 0.7% | 150 | 406 | 0.72 | 175 | 1.04 | 266 | 76 | 77.8% | 8.3 | 7.8% | 49.3% | 10.90 | 27 |
-| 5 km | 1.00 km | 5:25 /km | 5:11 /km | 0.7% | 152 | 405 | 0.73 | 175 | 1.06 | 263 | 79 | 76.9% | 8.2 | 7.7% | 49.3% | 11.04 | 27 |
-| 6 km | 1.00 km | 5:16 /km | 5:00 /km | 1.0% | 153 | 410 | 0.74 | 177 | 1.06 | 256 | 83 | 75.4% | 8.1 | 7.5% | 49.1% | 11.39 | 23 |
-| 7 km | 1.00 km | 5:16 /km | 4:58 /km | 1.0% | 149 | 406 | 0.76 | 179 | 1.06 | 261 | 74 | 78.0% | 7.4 | 6.8% | 48.6% | 10.73 | 27 |
-| 8 km | 1.00 km | 5:12 /km | 4:36 /km | 2.2% | 157 | 444 | 0.75 | 180 | 1.07 | 267 | 67 | 79.9% | 7.2 | 6.6% | 49.0% | 10.14 | 31 |
-| 9 km | 1.00 km | 4:59 /km | 5:29 /km | -1.9% | 152 | 385 | 0.73 | 179 | 1.11 | 254 | 81 | 75.8% | 7.6 | 6.6% | 49.2% | 10.64 | 27 |
-| 10 km | 1.00 km | 5:09 /km | 5:20 /km | -0.8% | 149 | 395 | 0.72 | 179 | 1.09 | 261 | 74 | 77.8% | 7.3 | 6.5% | 49.7% | 10.46 | 29 |
-| 11 km | 1.00 km | 5:00 /km | 4:58 /km | 0.1% | 152 | 411 | 0.74 | 183 | 1.09 | 253 | 76 | 77.0% | 7.0 | 6.3% | 48.1% | 10.70 | 26 |
-| 12 km | 1.00 km | 4:56 /km | 5:19 /km | -1.4% | 153 | 404 | 0.71 | 183 | 1.11 | 255 | 74 | 77.6% | 7.2 | 6.3% | 48.8% | 10.31 | 32 |
-| 13 km | 1.00 km | 5:04 /km | 4:55 /km | 0.4% | 153 | 411 | 0.76 | 182 | 1.09 | 257 | 74 | 77.8% | 7.0 | 6.2% | 48.2% | 10.54 | 29 |
-| 14 km | 1.00 km | 5:03 /km | 5:33 /km | -2.0% | 151 | 375 | 0.74 | 182 | 1.10 | 257 | 73 | 77.8% | 7.1 | 6.3% | 49.0% | 10.47 | 29 |
-| 15 km | 1.00 km | 5:08 /km | 5:01 /km | 0.4% | 156 | 400 | 0.76 | 178 | 1.10 | 263 | 75 | 77.9% | 7.3 | 6.4% | 49.3% | 10.24 | 31 |
-| 16 km | 1.00 km | 5:13 /km | 4:58 /km | 0.8% | 156 | 395 | 0.79 | 177 | 1.08 | 258 | 81 | 76.3% | 7.2 | 6.4% | 49.1% | 10.89 | 26 |
-| 17 km | 1.00 km | 5:13 /km | 4:57 /km | 0.9% | 156 | 385 | 0.80 | 179 | 1.07 | 257 | 78 | 76.7% | 6.9 | 6.2% | 48.6% | 11.01 | 25 |
-| 18 km | 1.00 km | 5:24 /km | 5:07 /km | 0.9% | 155 | 384 | 0.78 | 179 | 1.04 | 260 | 75 | 77.7% | 6.9 | 6.5% | 49.2% | 11.22 | 24 |
-| 19 km | 1.00 km | 5:17 /km | 5:00 /km | 1.0% | 155 | 384 | 0.79 | 180 | 1.05 | 255 | 78 | 76.5% | 6.8 | 6.3% | 49.2% | 11.47 | 22 |
-| 20 km | 1.00 km | 5:16 /km | 4:42 /km | 2.0% | 157 | 418 | 0.78 | 180 | 1.05 | 259 | 76 | 77.5% | 6.7 | 6.2% | 48.7% | 11.01 | 26 |
-| 21 km | 0.99 km | 5:16 /km | 5:26 /km | -0.8% | 157 | 365 | 0.77 | 179 | 1.06 | 258 | 77 | 77.1% | 7.0 | 6.4% | 49.2% | 11.12 | 26 |
-| 22 km | 1.00 km | 5:17 /km | 5:27 /km | -0.6% | 154 | 371 | 0.75 | 178 | 1.06 | 258 | 78 | 76.7% | 6.9 | 6.4% | 49.7% | 11.14 | 26 |
-| 23 km | 0.99 km | 4:55 /km | 5:06 /km | -0.7% | 158 | 407 | 0.74 | 181 | 1.14 | 250 | 81 | 75.6% | 7.0 | 6.0% | 49.7% | 10.76 | 29 |
-| 24 km | 1.00 km | 4:53 /km | 4:56 /km | -0.2% | 158 | 408 | 0.76 | 183 | 1.12 | 251 | 78 | 76.2% | 6.9 | 6.0% | 49.1% | 10.53 | 27 |
-| 25 km | 1.00 km | 5:13 /km | 5:32 /km | -1.2% | 159 | 380 | 0.72 | 179 | 1.08 | 258 | 78 | 76.8% | 7.1 | 6.4% | 49.8% | 10.89 | 28 |
-| 26 km | 1.00 km | 5:07 /km | 5:31 /km | -1.5% | 157 | 375 | 0.74 | 179 | 1.09 | 261 | 74 | 77.9% | 7.0 | 6.2% | 48.7% | 10.30 | 30 |
-| 27 km | 1.00 km | 5:13 /km | 5:22 /km | -0.5% | 160 | 369 | 0.77 | 179 | 1.07 | 257 | 79 | 76.4% | 7.2 | 6.4% | 49.5% | 11.07 | 25 |
-| 28 km | 1.00 km | 5:43 /km | 5:02 /km | 2.3% | 163 | 383 | 0.79 | 175 | 1.00 | 267 | 76 | 77.9% | 7.0 | 6.9% | 50.2% | 11.59 | 23 |
-| 29 km | 0.89 km | 5:25 /km | 5:06 /km | 1.1% | 161 | 382 | 0.79 | 176 | 1.05 | 260 | 81 | 76.3% | 7.2 | 6.6% | 50.1% | 11.36 | 24 |
+| 1 km | 0.99 km | 5:25 /km | 5:37 /km | -0.8% | 129 | 403 | 0.67 | 172 | 1.07 | 268 | 81 | 76.8% | 9.0 | 8.2% | 49.9% | 10.65 | 28 |
+| 2 km | 1.00 km | 5:17 /km | 5:38 /km | -1.5% | 146 | 408 | 0.66 | 173 | 1.09 | 270 | 77 | 77.9% | 9.1 | 8.1% | 49.8% | 10.05 | 29 |
+| 3 km | 1.00 km | 5:29 /km | 5:19 /km | 0.5% | 148 | 406 | 0.70 | 174 | 1.05 | 268 | 77 | 77.7% | 8.7 | 8.1% | 49.8% | 10.78 | 20 |
+| 4 km | 1.00 km | 5:27 /km | 5:13 /km | 0.7% | 150 | 406 | 0.72 | 175 | 1.04 | 266 | 76 | 77.8% | 8.3 | 7.8% | 49.3% | 10.90 | 17 |
+| 5 km | 1.00 km | 5:25 /km | 5:11 /km | 0.7% | 152 | 405 | 0.73 | 175 | 1.06 | 263 | 79 | 76.9% | 8.2 | 7.7% | 49.3% | 11.04 | 18 |
+| 6 km | 1.00 km | 5:16 /km | 5:00 /km | 1.0% | 153 | 410 | 0.74 | 177 | 1.06 | 256 | 83 | 75.4% | 8.1 | 7.5% | 49.1% | 11.39 | 13 |
+| 7 km | 1.00 km | 5:16 /km | 4:58 /km | 1.0% | 149 | 406 | 0.76 | 179 | 1.06 | 261 | 74 | 78.0% | 7.4 | 6.8% | 48.6% | 10.73 | 12 |
+| 8 km | 1.00 km | 5:12 /km | 4:36 /km | 2.2% | 157 | 444 | 0.75 | 180 | 1.07 | 267 | 67 | 79.9% | 7.2 | 6.6% | 49.0% | 10.14 | 17 |
+| 9 km | 1.00 km | 4:59 /km | 5:29 /km | -1.9% | 152 | 385 | 0.73 | 179 | 1.11 | 254 | 81 | 75.8% | 7.6 | 6.6% | 49.2% | 10.64 | 13 |
+| 10 km | 1.00 km | 5:09 /km | 5:20 /km | -0.8% | 149 | 395 | 0.72 | 179 | 1.09 | 261 | 74 | 77.8% | 7.3 | 6.5% | 49.7% | 10.46 | 14 |
+| 11 km | 1.00 km | 5:00 /km | 4:58 /km | 0.1% | 152 | 411 | 0.74 | 183 | 1.09 | 253 | 76 | 77.0% | 7.0 | 6.3% | 48.1% | 10.70 | 10 |
+| 12 km | 1.00 km | 4:56 /km | 5:19 /km | -1.4% | 153 | 404 | 0.71 | 183 | 1.11 | 255 | 74 | 77.6% | 7.2 | 6.3% | 48.8% | 10.31 | 17 |
+| 13 km | 1.00 km | 5:04 /km | 4:55 /km | 0.4% | 153 | 411 | 0.76 | 182 | 1.09 | 257 | 74 | 77.8% | 7.0 | 6.2% | 48.2% | 10.54 | 15 |
+| 14 km | 1.00 km | 5:03 /km | 5:33 /km | -2.0% | 151 | 375 | 0.74 | 182 | 1.10 | 257 | 73 | 77.8% | 7.1 | 6.3% | 49.0% | 10.47 | 14 |
+| 15 km | 1.00 km | 5:08 /km | 5:01 /km | 0.4% | 156 | 400 | 0.76 | 178 | 1.10 | 263 | 75 | 77.9% | 7.3 | 6.4% | 49.3% | 10.24 | 18 |
+| 16 km | 1.00 km | 5:13 /km | 4:58 /km | 0.8% | 156 | 395 | 0.79 | 177 | 1.08 | 258 | 81 | 76.3% | 7.2 | 6.4% | 49.1% | 10.89 | 15 |
+| 17 km | 1.00 km | 5:13 /km | 4:57 /km | 0.9% | 156 | 385 | 0.80 | 179 | 1.07 | 257 | 78 | 76.7% | 6.9 | 6.2% | 48.6% | 11.01 | 11 |
+| 18 km | 1.00 km | 5:24 /km | 5:07 /km | 0.9% | 155 | 384 | 0.78 | 179 | 1.04 | 260 | 75 | 77.7% | 6.9 | 6.5% | 49.2% | 11.22 | 10 |
+| 19 km | 1.00 km | 5:17 /km | 5:00 /km | 1.0% | 155 | 384 | 0.79 | 180 | 1.05 | 255 | 78 | 76.5% | 6.8 | 6.3% | 49.2% | 11.47 | 8 |
+| 20 km | 1.00 km | 5:16 /km | 4:42 /km | 2.0% | 157 | 418 | 0.78 | 180 | 1.05 | 259 | 76 | 77.5% | 6.7 | 6.2% | 48.7% | 11.01 | 12 |
+| 21 km | 0.99 km | 5:16 /km | 5:26 /km | -0.8% | 157 | 365 | 0.77 | 179 | 1.06 | 258 | 77 | 77.1% | 7.0 | 6.4% | 49.2% | 11.12 | 12 |
+| 22 km | 1.00 km | 5:17 /km | 5:27 /km | -0.6% | 154 | 371 | 0.75 | 178 | 1.06 | 258 | 78 | 76.7% | 6.9 | 6.4% | 49.7% | 11.14 | 12 |
+| 23 km | 0.99 km | 4:55 /km | 5:06 /km | -0.7% | 158 | 407 | 0.74 | 181 | 1.14 | 250 | 81 | 75.6% | 7.0 | 6.0% | 49.7% | 10.76 | 15 |
+| 24 km | 1.00 km | 4:53 /km | 4:56 /km | -0.2% | 158 | 408 | 0.76 | 183 | 1.12 | 251 | 78 | 76.2% | 6.9 | 6.0% | 49.1% | 10.53 | 11 |
+| 25 km | 1.00 km | 5:13 /km | 5:32 /km | -1.2% | 159 | 380 | 0.72 | 179 | 1.08 | 258 | 78 | 76.8% | 7.1 | 6.4% | 49.8% | 10.89 | 15 |
+| 26 km | 1.00 km | 5:07 /km | 5:31 /km | -1.5% | 157 | 375 | 0.74 | 179 | 1.09 | 261 | 74 | 77.9% | 7.0 | 6.2% | 48.7% | 10.30 | 15 |
+| 27 km | 1.00 km | 5:13 /km | 5:22 /km | -0.5% | 160 | 369 | 0.77 | 179 | 1.07 | 257 | 79 | 76.4% | 7.2 | 6.4% | 49.5% | 11.07 | 11 |
+| 28 km | 1.00 km | 5:43 /km | 5:02 /km | 2.3% | 163 | 383 | 0.79 | 175 | 1.00 | 267 | 76 | 77.9% | 7.0 | 6.9% | 50.2% | 11.59 | 13 |
+| 29 km | 0.89 km | 5:25 /km | 5:06 /km | 1.1% | 161 | 382 | 0.79 | 176 | 1.05 | 260 | 81 | 76.3% | 7.2 | 6.6% | 50.1% | 11.36 | 13 |
 
 ---
 ## 7. 3-Layer Virtual Running Coach Prescriptions
 
 ### Confirmed Biomechanical Strengths:
+- **High Achilles Tendon Elasticity** (0.119 kN/m/kg): Your leg spring behaves like a resilient carbon spring, returning substantial elastic strain energy on every contact.
+- **Compact Non-Braking Footstrike** (ORI 15 / 100): You land closely beneath your hips, avoiding excessive anterior foot placement and braking transients.
 - **Economical Vertical Ratio** (6.7% VR): Minimal vertical displacement is wasted relative to forward step progression, conserving carbohydrate fuel.
+- **Solid Aerobic Cardiovascular Durability** (Pa:Hr 4.2%): Minimal cardiac drift between the first and second half of your run confirms well-developed slow-twitch mitochondrial density.
 
-### [Monitor] Overstriding & Braking Mechanics Detected
-
-**1. Plain-Language Diagnosis**:  
-Your step length is disproportionately long for your current pace while your cadence is low. This means your foot is touching down too far in front of your hips (Center of Mass), creating a mechanical braking impulse on every step that lengthens Ground Contact Time and increases load on the shins, knees (patellofemoral joint), and hamstrings.
-
-**2. In-Run Mental Cues**:
-- *"Put your feet down underneath your hips, not out in front of your chest."*
-- *"Think "quick, light taps" like running over hot coals or thin ice."*
-- *"Lead forward from your ankles and sternum, letting your feet kiss the ground behind your knee line."*
-
-**3. Corrective Drills & Strength Prescriptions**:
-- Metronome +5% Cadence Progression: Increase cadence by just +5% (+8 spm) at the same pace for 3 x 3 min intervals during easy runs.
-- Wall Lean / Falling Starts (4 x 20 m): Initiate forward propulsion from ankle dorsiflexion rather than reaching with the swing leg.
-- Fast-Leg / Low-Knee Claw Drill (3 x 30 m): Pull the foot actively backward prior to ground contact (hamstring pawing pre-activation).
-
-### [Monitor] Compliant / Collapsing Mid-Stance Leg Spring
-
-**1. Plain-Language Diagnosis**:  
-During stance (or in the final third of your run), your leg spring is yielding too much under load—Ground Contact Time rises while Flight Time shrinks. Instead of snapping back like a stiff carbon leaf spring via the Achilles tendon, your ankle and knee flex excessively at mid-stance, forcing your muscles to burn extra oxygen to lift you back up.
-
-**2. In-Run Mental Cues**:
-- *"Pre-tense your ankle just before your foot touches the ground (dorsiflexion pre-activation)."*
-- *"Think "pop off the pavement"—spend as little time on the ground as possible without bouncing high."*
-- *"Stand tall through your hips at mid-stance; don't let your pelvis sink."*
-
-**3. Corrective Drills & Strength Prescriptions**:
-- Ankle Ankling & Double-Contact Pogo Jumps (3 x 15 reps): Train stretch-shortening cycle (SSC) reflex stiffness in the soleus/gastrocnemius-Achilles complex.
-- Heavy Slow Resistance (HSR) Bent-Knee (Soleus) & Straight-Leg Calf Raises (3 x 8–10 reps with 3s eccentric): Soleus supports up to 6–8x body weight during mid-stance and prevents GCT collapse under fatigue.
-
-### [Action Needed] Aerobic Decoupling & Cardiovascular Drift (Pw:Hr 8.3%)
-
-**1. Plain-Language Diagnosis**:  
-In the second half of your run, your Heart Rate climbed significantly relative to your Grade-Adjusted Pace/Power (efficiency dropped by 8.3%). Your cardiovascular system had to pump more times per minute to produce the exact same mechanical output. This points to aerobic base fatigue (glycogen depletion in Type I slow-twitch fibers recruiting less-efficient Type IIa fibers) and/or dehydration-induced plasma volume loss.
-
-**2. In-Run Mental Cues**:
-- *"Start the first 20% of your run 5–8 sec/km more conservatively to preserve slow-twitch fiber economy."*
-- *"Hydrate proactively on runs > 50 min (especially in warmer temperatures)."*
-- *"When HR climbs late in the run, relax your shoulders, jaw, and hands and shorten your stride slightly rather than muscling through."*
-
-**3. Corrective Drills & Strength Prescriptions**:
-- Extend Zone 2 Aerobic Volume: Build mitochondrial capillary density with steady runs kept strictly below your aerobic threshold (LT1 ~ 75–80% HR_max) until decoupling stays < 3.5%.
-- Progression Long Runs: Practice holding form stiffness (k_leg) during the final 15 min of long runs.
-
+*All evaluated biomechanical rules are in the Optimal zone. No corrective prescriptions required!*

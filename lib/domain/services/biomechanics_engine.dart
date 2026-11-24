@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import '../models/runner_profile.dart';
 import '../models/sample_point.dart';
+import '../models/session_run_type.dart';
 import 'signal_cleaner.dart';
 
 class BiomechanicsEngine {
@@ -12,6 +13,7 @@ class BiomechanicsEngine {
   SamplePoint computeSamplePoint({
     required CleanedRecordData cleaned,
     required RunnerProfile profile,
+    SessionRunType runType = SessionRunType.easyAerobic,
     SamplePoint? previousSample,
   }) {
     final m = profile.weightKg;
@@ -170,8 +172,11 @@ class BiomechanicsEngine {
       kLegDim = (kLeg * 1000.0 * legLengthM) / (m * g0);
     }
 
-    // Cadence-to-Stride & Overstriding Risk Index (ORI)
-    final refCadence = 152.0 + (6.5 * v);
+    // Cadence-to-Stride & Calibrated Overstriding Risk Index (ORI) (§5.3.4 & §5.3.7)
+    final alphaL0 = legLengthM > 0 ? math.sqrt(0.85 / legLengthM) : 1.0;
+    final dSpmRt = runType.coefficients.cadenceShiftSpm;
+    final refCadence = (152.0 + (6.5 * v)) * alphaL0 + dSpmRt;
+
     double? rStance;
     double? ori;
     if (gctMs != null && legLengthM > 0) {
@@ -181,8 +186,11 @@ class BiomechanicsEngine {
     if (spm != null && effectiveStepLenMm != null && stepDutyFactorPct != null && legLengthM > 0) {
       final stepLenRatio = (effectiveStepLenMm / 1000.0) / legLengthM;
       final zCad = math.max(0.0, (refCadence - spm) / 15.0);
-      final zStep = math.max(0.0, (stepLenRatio - (0.55 + 0.22 * v)) / 0.30);
-      final zDf = math.max(0.0, (stepDutyFactorPct - (82.0 - 4.0 * v)) / 10.0);
+      final zStep = math.max(0.0, (stepLenRatio - (0.58 + 0.22 * v)) / 0.30);
+
+      final dfMaxTarget = runType.coefficients.dfOptMax;
+      final dfRef = dfMaxTarget + 6.0 - (2.0 * v);
+      final zDf = math.max(0.0, (stepDutyFactorPct - dfRef) / 10.0);
 
       ori = math.min(100.0, 100.0 * (0.45 * zCad + 0.35 * zStep + 0.20 * zDf));
     }

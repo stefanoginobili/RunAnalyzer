@@ -5,7 +5,10 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:run_analyzer/domain/models/app_locale.dart';
+import 'package:run_analyzer/domain/services/split_tooltip_builder.dart';
 import 'package:run_analyzer/state/app_controller.dart';
+import 'package:run_analyzer/ui/common/metric_tooltip.dart';
 import 'package:run_analyzer/ui/dashboard_screen.dart';
 import 'package:run_analyzer/ui/header/profile_manager_modal.dart';
 import 'package:run_analyzer/ui/theme/lab_theme.dart';
@@ -235,6 +238,47 @@ void main() {
         ),
         outputPath: 'docs/04-reviews/screenshots/07-profile-manager-modal.png',
         size: const Size(1000, 800),
+      );
+    });
+
+    testWidgets('08: Italian Dashboard Overview', (tester) async {
+      await controller.setLocale(AppLocale.it);
+      await captureWidget(
+        tester: tester,
+        widget: DashboardScreen(controller: controller),
+        outputPath: 'docs/04-reviews/screenshots/08-italian-dashboard-overview.png',
+        size: const Size(1600, 1200),
+      );
+      // Reset back to English
+      await controller.setLocale(AppLocale.en);
+    });
+
+    testWidgets('09: Tier 4 Column Tooltip Preview', (tester) async {
+      final act = controller.analyzedActivity!;
+      const builder = SplitTooltipBuilder();
+      final specs = builder.buildAllTooltips(
+        activity: act,
+        profile: act.profile,
+        runType: act.sessionRunType,
+        locale: AppLocale.en,
+      );
+      final kLegSpec = specs.firstWhere((s) => s.shortHeaderLabel == 'k_leg');
+
+      await captureWidget(
+        tester: tester,
+        widget: Center(
+          child: Container(
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: LabTheme.background,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: LabTheme.border),
+            ),
+            child: ScientificTooltipCard(spec: kLegSpec, locale: AppLocale.en),
+          ),
+        ),
+        outputPath: 'docs/04-reviews/screenshots/09-tier4-column-tooltip-preview.png',
+        size: const Size(600, 500),
       );
     });
   });

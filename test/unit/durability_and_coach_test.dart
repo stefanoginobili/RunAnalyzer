@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:run_analyzer/domain/models/coaching_insight.dart';
+import 'package:run_analyzer/domain/models/runner_profile.dart';
 import 'package:run_analyzer/domain/models/sample_point.dart';
+import 'package:run_analyzer/domain/models/session_run_type.dart';
 import 'package:run_analyzer/domain/services/durability_engine.dart';
 import 'package:run_analyzer/domain/services/split_calculator.dart';
 import 'package:run_analyzer/domain/services/virtual_coach.dart';
@@ -10,6 +12,21 @@ void main() {
   group('DurabilityEngine & VirtualCoach Unit & Counter-Tests', () {
     const durabilityEngine = DurabilityEngine();
     const coach = VirtualCoach();
+    const testProfile = RunnerProfile(
+      id: 'test',
+      name: 'Test Runner',
+      weightKg: 70.0,
+      heightCm: 175.0,
+      restingHr: 50,
+      maxHr: 185,
+      lthr: 165,
+      thresholdPaceSecPerKm: 275.0,
+      watchModel: 'FR965',
+      hrSensorModel: 'HRM-Pro',
+      dynamicsSensorModel: 'RD-Pod',
+      sensorTier: SensorPlacementTier.tier1PelvicCoM,
+    );
+    const testRunType = SessionRunType.easyAerobic;
 
     test('Computes positive Pa:Hr aerobic decoupling when heart rate drifts upward in H2', () {
       final now = DateTime.utc(2026, 11, 6, 8, 0, 0);
@@ -47,6 +64,8 @@ void main() {
 
     test('Rule 1: Triggers overstriding prescription when ORI > 25.0', () {
       final rules = coach.evaluateRules(
+        profile: testProfile,
+        runType: testRunType,
         ori: 45.0, // elevated ORI
         spm: 160.0,
         refSpm: 174.0,
@@ -66,6 +85,8 @@ void main() {
 
     test('Rule 2: Triggers vertical bounce prescription when VR > 8.5% or VO > 9.5 cm', () {
       final rules = coach.evaluateRules(
+        profile: testProfile,
+        runType: testRunType,
         ori: 15.0,
         spm: 175.0,
         refSpm: 174.0,
@@ -84,13 +105,15 @@ void main() {
 
     test('Rule 3: Triggers collapsing leg spring when normalized leg stiffness < 0.13', () {
       final rules = coach.evaluateRules(
+        profile: testProfile,
+        runType: testRunType,
         ori: 15.0,
         spm: 175.0,
         refSpm: 174.0,
         gctMs: 250.0,
         vrPct: 7.8,
         voCm: 7.8,
-        normKLeg: 0.105, // Compliant / collapsing spring
+        normKLeg: 0.09, // Compliant / collapsing spring (< 0.10)
         bLPct: 50.0,
       );
 
@@ -102,6 +125,8 @@ void main() {
 
     test('Rule 4: Triggers asymmetry prescription when |B_L - 50.0| > 0.8%', () {
       final rules = coach.evaluateRules(
+        profile: testProfile,
+        runType: testRunType,
         ori: 15.0,
         spm: 175.0,
         refSpm: 174.0,
@@ -121,6 +146,8 @@ void main() {
 
     test('Rule 5: Triggers cardiac drift prescription when decoupling > 4.5%', () {
       final rules = coach.evaluateRules(
+        profile: testProfile,
+        runType: testRunType,
         ori: 15.0,
         spm: 175.0,
         refSpm: 174.0,
@@ -140,6 +167,8 @@ void main() {
 
     test('Detects biomechanical strengths on optimal inputs', () {
       final strengths = coach.evaluateStrengths(
+        profile: testProfile,
+        runType: testRunType,
         bLPct: 50.1,
         normKLeg: 0.17,
         decouplingPaHr: 2.1,
@@ -158,6 +187,8 @@ void main() {
     test('Rule 5 (CR-05): Evaluates both Pa:Hr and Pw:Hr and triggers on higher decoupling', () {
       // Pa:Hr is 4.2% (Monitor), but Pw:Hr is 8.3% (Action Needed)
       final rules = coach.evaluateRules(
+        profile: testProfile,
+        runType: testRunType,
         ori: 15.0,
         spm: 175.0,
         refSpm: 174.0,

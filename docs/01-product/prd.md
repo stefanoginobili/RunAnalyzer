@@ -140,3 +140,132 @@ All requirements below are in scope for **Sprint 1 (Complete v1 Delivery)** so t
 | `US-07` | **Tier 3 UX: Correlation, Scatter, Asymmetry, Decoupling & Fatigue Charts (Charts 2–7a)** | 1. Renders Chart 2 (Spring-Mass Stiffness vs. GCT Scatter with $T_1 \rightarrow T_3$ Fatigue Vector + switchable correlation pairs), Chart 3 (Gait Phase & Duty Factor Ribbon), Chart 4 (L/R GCT Balance Gauge & Longitudinal Split Drift), Chart 5 (Aerobic Decoupling & EF Half-Split Regression), Chart 6 (Speed-Stratified Pace Bucket Fingerprints), and Chart 7a (Iso-Pace $T_1$ vs. $T_3$ Fatigue Drift Radar/Comparison). | `P0 - Critical` | `READY` |
 | `US-08` | **Tier 4 UX: Per-Kilometer & Lap Biomechanical Heatmap Table (Chart 7b)** | 1. Renders interactive 1 km Split / Garmin Lap table with all 18 biomechanical & physiological columns and speed-contextualized `Optimal`/`Monitor`/`Action Needed` cell highlighting. | `P0 - Critical` | `READY` |
 | `US-09` | **Automated Diagnostic Report & Visual Screenshot Generation (`docs/04-reviews/screenshots/`)** | 1. Generates `diagnostic-report.json` and `diagnostic-report.md` containing full parsed metadata, sensor list, cleaned sample counts, run-wide summary metrics, $T_1$ vs $T_3$ fatigue drift, $H_1$ vs $H_2$ decoupling, 1 km split table, and triggered coaching rules from `test/fixtures/24915433799.zip` using the Default Reference Runner Profile ($91\text{ kg}, 172\text{ cm}, L_0 = 80\text{ cm}$).<br>2. Captures high-resolution screenshots (`*.png`) of all dashboard tiers and charts in Docker for Domain Expert & User validation. | `P0 - Critical` | `READY` |
+
+
+---
+
+## 5. Sprint 2 (v1.1 Evolution) — UX Architecture & Prioritized Functional Requirements (`US-10` – `US-14`)
+
+Following Client validation of v1.0 and Domain Expert scientific calibration (§5 of [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md)), **Sprint 2 (v1.1 Evolution)** upgrades RunAnalyzer with full bilingual localization (`en` / `it`), workout-intent-aware dynamic biomechanical/physiological targets (`SessionRunType` + `RunnerProfile`), interactive 3-part scientific tooltips on all 18 columns of Chart 7B, and two critical UX responsiveness/scrolling fixes.
+
+### 5.1 Sprint 2 UX Architecture Enhancements
+
+1. **Top Navigation Bar — Bilingual Switcher (`EN` | `IT`) & Session Run Type Selector**:
+   - **Segmented Language Pill (`EN` | `IT`)**:
+     - Placed in the Top Control Header next to the Profile Selector.
+     - **Resolution Order on Startup**:
+       1. Read saved user preference from `localStorage` key `run_analyzer.preferred_locale_v1` (`'en'` or `'it'`).
+       2. If no saved key exists, inspect browser/system default language (`PlatformDispatcher.instance.locale.languageCode == 'it' ? 'it' : 'en'`).
+       3. Fallback to `'en'`.
+     - Clicking `EN` or `IT` immediately persists the selection to `localStorage` and re-renders 100% of the UI (Top Header, Hardware Badges, Health Score & 4 Pillar titles, all 16 KPI titles/subtitles/tooltips/status badges, 3-Layer Virtual Coach strengths & prescription cards, all 7 Chart titles/subtitles/axes/legends/crosshairs, Tier 4 18-column headers & tooltips, and the Profile Manager Modal) with zero page reload.
+   - **Interactive Session Run Type (`SessionRunType`) Selector & Auto-Detect Badge**:
+     - Placed prominently in the Top Control Header / Activity Context Bar.
+     - Displays the 6 canonical training categories from Domain Guidelines §5.1.1:
+       - `recovery` (`Recovery Run` / `Corsa Rigenerante (CR)`)
+       - `easy_aerobic` (`Easy Aerobic (CL)` / `Corsa Lenta (CL)`)
+       - `long_run` (`Long Endurance Run (LL)` / `Lungo / Lunghissimo (LL)`)
+       - `marathon_steady` (`Steady / Marathon Pace (RM)` / `Medio / Ritmo Maratona (FM / RM)`)
+       - `tempo_threshold` (`Tempo / Lactate Threshold (CV)` / `Corto Veloce / Soglia (CV / SAN)`)
+       - `interval_speed` (`Intervals / VO2max & Speed` / `Ripetute / VO2max & Velocità`)
+     - **Smart Auto-Detection + Manual Override UX**:
+       - Upon loading any `.fit`/`.zip` activity (or when the active Runner Profile's $v_{\text{LT}}$ / $\text{LTHR}$ changes while in Auto mode), RunAnalyzer runs `detectDefaultRunType` (§5.1.2) and displays a subtle badge: **`Auto-Detected` (`Rilevato Automaticamente`)** (for `24915433799.zip` + Default Profile $\rightarrow$ `long_run`).
+       - Selecting a different Run Type switches the badge to **`Manual Override` (`Selezionato Manualmente`)** with a one-click **`Reset to Auto` (`Ripristina Auto`)** action.
+
+2. **Dynamic Profile + Session Run-Type Target Engine (End-to-End Reactivity)**:
+   - Every target band, status badge (`Optimal` / `Monitor` / `Action Needed` | `Ottimale` / `Monitorare` / `Intervento Richiesto`), 4 Pillar score, Overall Biomechanical Health Score ($0\text{–}100$), Chart reference band, Virtual Coach rule trigger, and Tier 4 table cell color + column header target string is computed dynamically from the tuple $(\mathcal{P}, RT)$ per Domain Guidelines §5.2–§5.5.
+
+3. **Tier 4 (`Chart 7B`) — 18-Column Header Interactive Scientific Tooltips**:
+   - Every column header of Chart 7B features a subtle info icon (`ⓘ`) / hover-focus target that opens a structured 3-section scientific tooltip/popover in the active language (`en` or `it`) per Domain Guidelines §5.6:
+     1. **What It Is (`Cos'è`)**: Concise definition and physical unit.
+     2. **Running Impact (`Impatto sulla Corsa`)**: Biomechanical, metabolic, and injury-risk impact.
+     3. **Your Dynamic Target (`Il Tuo Target Dinamico`)**: Live-interpolated target range for the active `RunnerProfile` ($\mathcal{P}$) and selected `SessionRunType` ($RT$).
+
+4. **Non-Blocking Trackpad / Mouse-Wheel Vertical Page Scrolling**:
+   - Hovering over KPI cards, Pillar gauges, Charts, or Tier 4 column header tooltips must **never** trap or swallow `PointerScrollEvent` (two-finger trackpad scroll or mouse wheel). The primary vertical `CustomScrollView` / `SingleChildScrollView` must scroll smoothly at all times regardless of where the cursor rests.
+
+5. **Immediate Reactive UI Refresh on File Upload & Profile CRUD**:
+   - Uploading a `.fit` or `.zip` file via the file picker/dropzone, clicking `"Load Sample Run"`, or creating/editing/switching/deleting a `RunnerProfile` in the Profile Manager Modal must synchronously notify the state controller and immediately re-render all 4 dashboard tiers without requiring a manual browser refresh or secondary click.
+
+---
+
+### 5.2 Sprint 2 Prioritized User Stories (`US-10` – `US-14`)
+
+| ID | User Story / Functional Requirement | Acceptance Criteria (Functional, Scientific & UX) | Priority | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| `US-10` | **Bilingual Localization (`en` / `it`) with Browser-Locale Auto-Detection & Persistent Switcher** | 1. Top Navigation Bar includes an interactive `EN` \| `IT` language switcher.<br>2. Startup locale resolution: checks saved preference in `localStorage` (`run_analyzer.preferred_locale_v1`); if absent, uses browser default language (`'it'` if browser locale starts with `it`, else `'en'`); persists user selection on toggle.<br>3. Translates 100% of the UI per Domain Guidelines §5.6–§5.7: Top Header, Profile Manager Modal, Run-Type Selector, Health Score & 4 Pillars, all 16 KPI Cards & Tooltips, 3-Layer Virtual Coach Strengths & 5 Rules (Diagnosis, Cues, Drills), all 7 Charts (titles, subtitles, axis labels, legends, tooltips), and Tier 4 Splits Table. | `P0 - Critical` | `READY` |
+| `US-11` | **Session Run Type Selector & Dynamic Profile + Run-Type Calibrated Target Engine** | 1. Implements the 6 `SessionRunType` categories (`recovery`, `easy_aerobic`, `long_run`, `marathon_steady`, `tempo_threshold`, `interval_speed`) and the deterministic `detectDefaultRunType` decision tree (§5.1.2), auto-classifying `24915433799.zip` as `long_run`.<br>2. Top bar selector displays active Run Type, `Auto-Detected` vs. `Manual Override` badge, and one-click reset to auto-detected.<br>3. Implements all mathematical scaling equations in Domain Guidelines §5.2–§5.5 parameterized by both Active Profile $\mathcal{P} = (m, H, L_0, \text{HR}_{\text{rest}}, \text{HR}_{\text{max}}, \text{LTHR}, v_{\text{LT}}, \text{rFTPw})$ and Run Type $RT$.<br>4. Dynamically updates all KPI target ranges & statuses, 4 Pillar scores & Overall Health Score, Chart reference lines/zones, Virtual Coach rules, and Tier 4 cell heatmap coloring whenever Profile or Run Type changes. | `P0 - Critical` | `READY` |
+| `US-12` | **Tier 4 (`Chart 7B`) 18-Column Header Interactive Scientific Tooltips** | 1. All 18 column headers of Chart 7B (`Split #`, `Distance`, `Pace`, `GAP`, `Grade (%)`, `HR (bpm)`, `Power (W)`, `RE (kg/N)`, `Cadence (spm)`, `Step Length (m)`, `GCT (ms)`, `Flight Time (ms)`, `Duty Factor (%)`, `Vert. Osc. (cm)`, `Vert. Ratio (%)`, `GCT Balance (L/R %)`, `Leg Stiffness k_leg (kN/m)`, `ORI`) display an interactive tooltip/popover.<br>2. Each tooltip renders the 3 mandatory sections from Domain Guidelines §5.6 in the active language (`en`/`it`): (1) *What It Is / Cos'è*, (2) *Running Impact / Impatto sulla Corsa*, and (3) *Your Dynamic Target / Il Tuo Target Dinamico* populated with live values for the active Profile + Session Run Type. | `P0 - Critical` | `READY` |
+| `US-13` | **UX Bug Fix #1: Uninterrupted Trackpad & Mouse-Wheel Vertical Scrolling Over Tooltips** | 1. Passing the cursor over any tooltip trigger (KPI cards, Pillar gauges, Tier 4 column headers, or Charts) during two-finger trackpad scrolling or mouse-wheel scrolling never blocks or traps vertical scrolling of the main dashboard.<br>2. Verified via widget/integration scroll propagation test. | `P0 - Critical` | `READY` |
+| `US-14` | **UX Bug Fix #2: Immediate Reactive UI Auto-Refresh on `.fit`/`.zip` Upload & Profile Edit** | 1. Uploading a new `.fit` or `.zip` file immediately parses, auto-detects `SessionRunType`, recomputes all metrics, and updates all 4 dashboard tiers automatically.<br>2. Creating, editing, switching, or deleting a `RunnerProfile` in the Profile Manager immediately recalculates all dependent physics ($F_{\max}, k_{\text{leg}}, k_{\text{vert}}, RE_{\text{GAP}}, \text{ORI}$), dynamic targets, Health Scores, Charts, and Tier 4 table cells/tooltips in real time.<br>3. Verified via automated widget reactivity tests and updated diagnostic/screenshot export (`docs/04-reviews/screenshots/`). | `P0 - Critical` | `READY` |
+
+
+---
+
+## 6. Sprint 3 (v1.2 Evolution) — Full 3-Zone Threshold Transparency, Chart Reading Guides & UX Polish (`US-15` through `US-19`)
+
+### `US-15` — Tier 1 KPI Cards & 4 Health Pillar Gauges: Full Multi-Zone Threshold Breakdown & Calibration Drivers
+- **As a** runner inspecting the 16 KPI cards and the 4 Health Pillar gauges right below `TIER 1`,
+- **I want** the hover tooltip on every KPI card and every Health Pillar gauge to display not only the definition and formula, but also the **complete 3-zone threshold breakdown** (`Optimal / Ottimale`, `Monitor / Monitorare`, `Action Needed / Intervento Richiesto`) and the **Calibration Drivers / Parametri Determinanti** (which profile parameters and session run type determine those thresholds),
+- **So that** I immediately understand why a metric is green, amber, or red and how my weight, leg length, threshold pace, LTHR, or workout type shapes those numbers.
+- **Acceptance Criteria**:
+  1. All **16 KPI cards** in `KpiCardsGrid` (`lib/ui/tier1_executive/kpi_cards_grid.dart`) and the **Overall + 4 Pillar gauges** in `HealthScorePanel` (`lib/ui/tier1_executive/health_score_panel.dart`) use an upgraded rich tooltip showing:
+     - **Header & Formula**
+     - **1. What It Is / Cos'è & Running Impact**
+     - **2. Dynamic Thresholds / Soglie Dinamiche**:
+       - 🟢 `Optimal / Ottimale`: exact dynamic range
+       - 🟡 `Monitor / Monitorare`: exact dynamic range
+       - 🔴 `Action Needed / Intervento`: exact dynamic range
+     - **3. Calibration Drivers / Determinato da**: explicit summary of the active profile/session parameters (e.g. `Body Mass 91 kg, L0=80 cm, Long Endurance Run (LL)`).
+  2. `Peak vGRF` ($F_{\max}$) and `Stance Elastic Fraction` ($\text{SEF}\%$) evaluate against their newly formalized 3-zone equations in `ThresholdEvaluator` (§6.1.1 of `domain-guidelines.md`).
+
+### `US-16` — Tier 4 (Chart 7B) Column Header Tooltips: Multi-Line Text Wrapping Fix & Complete 3-Zone Breakdown
+- **As a** runner inspecting the 18 column header tooltips of the Tier 4 Splits Heatmap Table (`Chart 7B`),
+- **I want** the tooltip text to wrap properly onto multiple lines without ever overflowing or getting cut off, and to display all three threshold bands (`Optimal`, `Monitor`, `Action Needed`) plus the determining profile/session values,
+- **So that** every word of the tooltip is 100% readable and I know the exact boundaries for green, amber, and red cells in that column.
+- **Acceptance Criteria**:
+  1. **Layout & Wrapping Fix**: `ScientificHeaderTooltip` / `ScientificTooltipCard` (`lib/ui/common/metric_tooltip.dart`) explicitly enforces bounded width constraints (`SizedBox(width: 340)` + `softWrap: true`) inside an `UnconstrainedBox` / viewport-clamped follower so `DataTable`'s horizontal `SingleChildScrollView` / `DataColumn` unbounded width never prevents text wrapping or clips the tooltip.
+  2. **Viewport Clamping**: Tooltips near the left or right edge of the viewport dynamically adjust their horizontal follower offset so they never clip outside the browser window.
+  3. **Complete 3-Zone Threshold Breakdown**: Every one of the 18 columns in `SplitTooltipBuilder` (`lib/domain/services/split_tooltip_builder.dart`) displays:
+     - 🟢 `Optimal / Ottimale` range
+     - 🟡 `Monitor / Monitorare` range
+     - 🔴 `Action Needed / Intervento` range
+     - ⚙️ `Determined by / Determinato da` (profile & session parameters).
+
+### `US-17` — Educational "How to Read This Chart" Tooltips on All Charts & Panels
+- **As a** runner exploring the laboratory charts across Tiers 1, 2, 3, and 4,
+- **I want** an interactive info badge (`ⓘ Come leggere / How to read`) on the header of every chart and major panel that explains what the chart displays, how to read its visual elements, and what target patterns to look for,
+- **So that** I can interpret complex biomechanical visualizations (like the Spring-Mass Phase Quadrant, Duty Factor Ribbon, Efficiency Factor Regression, Pace Buckets, and Fatigue Drift Radar) like a sports scientist.
+- **Acceptance Criteria**:
+  1. `SectionCard` (`lib/ui/common/section_card.dart`) supports an optional `ChartReadingGuideSpec? readingGuide` parameter that renders an interactive `ⓘ` info badge (`How to read / Come leggere`) next to the section title.
+  2. Hovering over the badge opens a non-blocking, pointer-transparent (`IgnorePointer`) 3-section educational tooltip (`1. What It Shows / Cosa Riporta`, `2. How to Read It / Come Leggerlo`, `3. Target & Interpretation / Valori Target e Interpretazione`) populated from §6.3 of `domain-guidelines.md` for all **9 SectionCards**:
+     - Tier 1 Panel 1A: Biomechanical & Physiological Health Scores
+     - Tier 1 Panel 1B: 3-Layer Virtual Running Coach
+     - Tier 2 Chart 1: Multi-Stream Synchronized Time-Series Explorer
+     - Tier 3 Chart 2: Spring-Mass Mechanics & Stiffness Quadrant ($k_{\text{leg}}$ vs. GCT)
+     - Tier 3 Chart 3: Gait Phase, Duty Factor Ribbon & Overstriding Trend (ORI)
+     - Tier 3 Chart 4: Left / Right GCT Balance Gauge & Longitudinal Drift
+     - Tier 3 Chart 5: Aerobic Decoupling & Efficiency Factor (EF) Split Regression
+     - Tier 3 Chart 6: Speed-Stratified Biomechanical Profile (Pace Buckets)
+     - Tier 3 Chart 7A: Biomechanical Fatigue Drift Radar (Early T1 vs. Late T3)
+     - Tier 4 Chart 7B: Per-Kilometer / Per-Lap Biomechanical Heatmap Table
+
+### `US-18` — Uniform Section & Tier Naming Hierarchy (`TIER 1`, `TIER 2`, `TIER 3`, `TIER 4`)
+- **As a** user scrolling down the dashboard,
+- **I want** uniform, clearly badged section headers for `TIER 1`, `TIER 2`, `TIER 3`, and `TIER 4` (and consistent numbering on every `SectionCard`),
+- **So that** the visual architecture of the 4-tier laboratory dashboard is immediately clear and consistent.
+- **Acceptance Criteria**:
+  1. Introduce a dedicated uniform `TierSectionBanner` widget (or standardized `TIER X` pill badge in `SectionCard` + major Tier dividers in `DashboardScreen`) so all 4 tiers are explicitly and uniformly labeled in both `en` and `it`:
+     - **`TIER 1`** — *Executive Summary, 16 KPIs & Virtual Running Coach* / *Sintesi Esecutiva, 16 KPI & Virtual Running Coach*
+     - **`TIER 2`** — *Synchronized Multi-Stream Telemetry Explorer (Chart 1)* / *Esploratore Telemetria Sincronizzata Multi-Traccia (Grafico 1)*
+     - **`TIER 3`** — *Biomechanical Correlations, Symmetry & Durability Suite (Charts 2–7A)* / *Correlazioni Biomeccaniche, Simmetria & Durabilità (Grafici 2–7A)*
+     - **`TIER 4`** — *Granular Per-Kilometer & Per-Lap Biomechanical Matrix (Chart 7B)* / *Matrice Biomeccanica Granulare per Chilometro e Lap (Tabella 7B)*
+  2. Every `SectionCard` also displays a uniform `TIER X • CHART Y` badge chip in its header bar.
+
+### `US-19` — Top Control Bar Dropdown Menu Sizing & Full Item Visibility
+- **As a** user interacting with the dropdown menus in the top header bar (`SessionRunType` selector and `RunnerProfile` selector),
+- **I want** all menu options to be completely visible without horizontal truncation (`...`) when the dropdown menu is opened,
+- **So that** I can read the full Italian and English workout names (e.g., *"Lungo / Lunghissimo (LL)"*, *"Corto Veloce / Soglia (CV / SAN)"*, *"Ripetute / VO2max & Velocità"*) and full profile names.
+- **Acceptance Criteria**:
+  1. Remove the overly narrow `ConstrainedBox(constraints: BoxConstraints(maxWidth: 160))` and `ConstrainedBox(constraints: BoxConstraints(maxWidth: 110))` inside the `DropdownMenuItem`s in `TopControlBar` (`lib/ui/header/top_control_bar.dart`) or use `selectedItemBuilder` so that:
+     - When the dropdown popup menu is open, every `DropdownMenuItem` renders its full label without `TextOverflow.ellipsis` truncation;
+     - In the closed top bar, `selectedItemBuilder` (or a wider responsive constraint of `230px` / `210px`) cleanly displays the active selection without crowding the header bar.

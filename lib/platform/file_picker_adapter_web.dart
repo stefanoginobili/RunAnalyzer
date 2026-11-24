@@ -13,10 +13,16 @@ class WebFilePickerAdapter implements FilePickerAdapter {
     uploadInput.style.display = 'none';
     html.document.body?.append(uploadInput);
 
+    void cleanup() {
+      try {
+        uploadInput.remove();
+      } catch (_) {}
+    }
+
     uploadInput.onChange.listen((e) {
       final files = uploadInput.files;
       if (files == null || files.isEmpty) {
-        uploadInput.remove();
+        cleanup();
         if (!completer.isCompleted) completer.complete(null);
         return;
       }
@@ -24,27 +30,26 @@ class WebFilePickerAdapter implements FilePickerAdapter {
       final reader = html.FileReader();
 
       reader.onLoadEnd.listen((e) {
-        uploadInput.remove();
+        cleanup();
         final result = reader.result;
+        Uint8List? bytes;
         if (result is Uint8List) {
-          if (!completer.isCompleted) {
-            completer.complete(PickedActivityFile(name: file.name, bytes: result));
-          }
+          bytes = result;
         } else if (result is ByteBuffer) {
-          if (!completer.isCompleted) {
-            completer.complete(PickedActivityFile(name: file.name, bytes: Uint8List.view(result)));
-          }
+          bytes = Uint8List.view(result);
         } else if (result is List<int>) {
-          if (!completer.isCompleted) {
-            completer.complete(PickedActivityFile(name: file.name, bytes: Uint8List.fromList(result)));
-          }
-        } else {
-          if (!completer.isCompleted) completer.complete(null);
+          bytes = Uint8List.fromList(result);
+        }
+
+        if (bytes != null && !completer.isCompleted) {
+          completer.complete(PickedActivityFile(name: file.name, bytes: bytes));
+        } else if (!completer.isCompleted) {
+          completer.complete(null);
         }
       });
 
       reader.onError.listen((e) {
-        uploadInput.remove();
+        cleanup();
         if (!completer.isCompleted) completer.complete(null);
       });
 
@@ -52,7 +57,7 @@ class WebFilePickerAdapter implements FilePickerAdapter {
     });
 
     uploadInput.click();
-    return completer.future;
+    return completer.future.whenComplete(cleanup);
   }
 }
 
