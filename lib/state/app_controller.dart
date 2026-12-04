@@ -159,7 +159,6 @@ class AppController extends ChangeNotifier {
       }
 
       await profileRepo.initialize();
-      await loadSampleActivity();
     } catch (e) {
       _errorMessage = 'Initialization error: $e';
     } finally {
@@ -458,6 +457,8 @@ class AppController extends ChangeNotifier {
         _activeRunType = _autoDetectedRunType;
       }
       _analysisRevision++;
+      notifyListeners();
+    } else {
       notifyListeners();
     }
   }

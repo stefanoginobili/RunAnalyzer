@@ -153,8 +153,15 @@ class AppStrings {
 
   // Loading & Empty States
   String get loadingTitle => isIt ? 'Analisi Telemetria Corsa & Meccanica Massa-Molla in Corso...' : 'Analyzing Activity Telemetry & Spring-Mass Dynamics...';
-  String get noActivityTitle => isIt ? 'NESSUNA ATTIVITA CARICATA' : 'NO ACTIVITY LOADED';
-  String get noActivitySubtitle => isIt ? 'Carica un file Garmin .FIT o .ZIP, oppure carica l\'uscita di riferimento per iniziare.' : 'Upload a Garmin .FIT or .ZIP file, or load the built-in reference workout to begin.';
+  String get noActivityTitle => isIt ? 'NESSUNA ATTIVITÀ CARICATA' : 'NO ACTIVITY LOADED';
+  String get noActivitySubtitle => isIt
+      ? 'Carica un tuo file attività .FIT o .ZIP per avviare l\'analisi biomeccanica, oppure scegli uno degli allenamenti di esempio.'
+      : 'Upload your .FIT or .ZIP activity file to start biomechanical analysis, or choose one of the built-in sample workouts.';
+  String get emptyStateUploadCta => isIt ? 'Carica file .FIT / .ZIP' : 'Upload .FIT / .ZIP File';
+  String get emptyStateSamplesDivider => isIt ? 'OPPURE SCEGLI UN ALLENAMENTO DI ESEMPIO' : 'OR CHOOSE A SAMPLE WORKOUT';
+  String get emptyStatePrivacyNotice => isIt
+      ? 'Elaborazione 100% locale nel browser — i tuoi file di attività non lasciano mai il tuo dispositivo.'
+      : '100% local browser processing — your activity files never leave your device.';
   String get loadSampleActivityBtn => isIt ? 'Carica Corsa di Prova (24915433799.zip)' : 'Load Sample Run (24915433799.zip)';
 
   // KPI Categories

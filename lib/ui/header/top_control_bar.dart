@@ -190,57 +190,6 @@ class TopControlBar extends StatelessWidget {
           ),
           const SizedBox(width: 12),
 
-          // Dual Samples Dropdown Menu (Untruncated US-19)
-          PopupMenuButton<SampleFixtureId>(
-            key: const ValueKey('samples_menu_button'),
-            enabled: !controller.isLoading,
-            color: LabTheme.cardSurfaceLight,
-            constraints: const BoxConstraints(minWidth: 360, maxWidth: 640),
-            onSelected: (fixture) => controller.loadSampleActivity(fixture),
-            itemBuilder: (context) => [
-              _sampleMenuItem(
-                fixture: SampleFixtureId.longRun24915433799,
-                label: s.sampleLongRunTitle,
-                isActive: controller.activeSampleFixture ==
-                    SampleFixtureId.longRun24915433799,
-              ),
-              _sampleMenuItem(
-                fixture: SampleFixtureId.threshold4x1600m25271317917,
-                label: s.sampleThresholdTitle,
-                isActive: controller.activeSampleFixture ==
-                    SampleFixtureId.threshold4x1600m25271317917,
-              ),
-            ],
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-              decoration: BoxDecoration(
-                color: LabTheme.primaryCyan.withOpacity(0.08),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: LabTheme.primaryCyan, width: 1),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.flash_on,
-                      size: 16, color: LabTheme.primaryCyan),
-                  const SizedBox(width: 5),
-                  Text(
-                    s.samplesMenuBtn,
-                    style: const TextStyle(
-                      color: LabTheme.textPrimary,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(width: 2),
-                  const Icon(Icons.arrow_drop_down,
-                      size: 18, color: LabTheme.primaryCyan),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-
           // Upload FIT/ZIP Button
           ElevatedButton.icon(
             onPressed: controller.isLoading ? null : () => controller.pickAndLoadFile(),
@@ -312,37 +261,6 @@ class TopControlBar extends StatelessWidget {
                 builder: (ctx) => ProfileManagerModal(controller: controller),
               );
             },
-          ),
-        ],
-      ),
-    );
-  }
-
-  PopupMenuItem<SampleFixtureId> _sampleMenuItem({
-    required SampleFixtureId fixture,
-    required String label,
-    required bool isActive,
-  }) {
-    return PopupMenuItem<SampleFixtureId>(
-      value: fixture,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            isActive ? Icons.check_circle : Icons.directions_run,
-            size: 16,
-            color: isActive ? LabTheme.optimalGreen : LabTheme.primaryCyan,
-          ),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              label,
-              style: TextStyle(
-                color: LabTheme.textPrimary,
-                fontSize: 12.5,
-                fontWeight: isActive ? FontWeight.bold : FontWeight.w500,
-              ),
-            ),
           ),
         ],
       ),

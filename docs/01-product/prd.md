@@ -500,3 +500,22 @@ Following Client validation of Sprint 4 (`docs/01-product/feedback-log.md`, 2026
      - `16-sprint5-mid-repeat-split-unified-sync.png` — Mid-repeat `Lap 2` split (`2 x 800 m` at `2.71 km`) synchronized live across Chart 1 vertical dashed markers (`L2`–`L9`), Chart 3/4, and Chart 7B (`Custom Laps (8)` read-only pill, no duplicate toggle).
      - `17-sprint5-context-menu-and-phase-trim.png` — Dark-laboratory right-click context menu & manual `Warm-Up` phase labeling exposing non-intrusive `Apply Phase Trim` on `24915433799.zip`.
      - `18-sprint5-lap-editor-italian-ui.png` — Complete Italian (`IT`) localization (`Editor Taglio e Lap Attività`, `Passo GAP` / `Freq. Cardiaca`, `Lap FIT`, `Auto 1 km`, `Applica Taglio Fasi`, Italian hint bar, and Tier 4 `Sincronizzato con Editor Taglio e Lap`).
+
+---
+
+## 9. Pre-Publication Readiness — Clean Empty Startup State (`US-30`)
+
+In preparation for publishing RunAnalyzer on a client-managed host, the application must launch cleanly without auto-loading any personal/reference activity data.
+
+#### `US-30` — Clean Empty Startup State with Primary Upload CTA, Sample Selection & Local-Processing Privacy Notice
+- **As a** visitor opening a published instance of RunAnalyzer,
+- **I want** the application to start with no activity loaded and present a clear entry screen with a primary `.FIT` / `.ZIP` upload CTA, direct access to the built-in sample workouts, and a local-processing privacy note,
+- **So that** I immediately know how to upload my own run or explore a sample without seeing someone else's workout pre-loaded on screen.
+- **Acceptance Criteria**:
+  1. **No Auto-Load on Startup**: `AppController.initialize()` resolves locale preferences and initializes `ProfileRepository` (leaving the default runner profile unchanged) without automatically loading any `.fit` or `.zip` sample activity (`analyzedActivity == null`).
+  2. **Centered Empty-State Landing Card (`DashboardScreen`)**:
+     - Displays a prominent primary **Upload `.FIT` / `.ZIP` File** CTA button (`Carica file .FIT / .ZIP` in Italian) invoking the file picker for both `.fit` and `.zip` activity files.
+     - Displays secondary buttons for selecting either built-in sample activity (`Long Run — 28.9 km` and `4x1600m Threshold — 12.1 km`). The `Samples ▾` dropdown is removed from `TopControlBar` so the top navigation remains uncluttered and sample selection lives exclusively on the initial landing screen.
+     - Displays a clear bilingual privacy note confirming 100% client-side browser processing (`100% local browser processing — your activity files never leave your device.` / `Elaborazione 100% locale nel browser — i tuoi file di attività non lasciano mai il tuo dispositivo.`).
+  3. **No Close/Reset-to-Empty Action Required**: Once an activity is loaded, users can upload another file directly via `TopControlBar`; no explicit "close activity" button is required.
+  4. **Default Runner Profile Preserved**: Existing default runner profile parameters remain unchanged.

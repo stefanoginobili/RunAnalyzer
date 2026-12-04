@@ -151,62 +151,183 @@ class DashboardScreen extends StatelessWidget {
 
   Widget _buildEmptyState(AppStrings s) {
     return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 640),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (controller.errorMessage != null)
-                _buildErrorBanner(controller.errorMessage!),
-              Icon(Icons.directions_run, size: 64, color: LabTheme.primaryCyan.withOpacity(0.4)),
-              const SizedBox(height: 16),
-              Text(
-                s.noActivityTitle,
-                style: const TextStyle(color: LabTheme.textPrimary, fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                s.noActivitySubtitle,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: LabTheme.textSecondary, fontSize: 13),
-              ),
-              const SizedBox(height: 20),
-              Wrap(
-                alignment: WrapAlignment.center,
-                spacing: 12,
-                runSpacing: 10,
-                children: [
-                  ElevatedButton.icon(
-                    icon: const Icon(Icons.flash_on),
-                    label: Text(s.sampleLongRunTitle),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: LabTheme.primaryCyan,
-                      foregroundColor: Colors.black,
-                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                    ),
-                    onPressed: () => controller.loadSampleActivity(
-                      SampleFixtureId.longRun24915433799,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 36),
+            decoration: BoxDecoration(
+              color: LabTheme.cardSurface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: LabTheme.border, width: 1.2),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (controller.errorMessage != null)
+                  _buildErrorBanner(controller.errorMessage!),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: LabTheme.primaryCyan.withOpacity(0.12),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: LabTheme.primaryCyan.withOpacity(0.5),
+                      width: 1.2,
                     ),
                   ),
-                  OutlinedButton.icon(
-                    icon: const Icon(Icons.timer, color: LabTheme.primaryCyan),
-                    label: Text(
-                      s.sampleThresholdTitle,
-                      style: const TextStyle(color: LabTheme.textPrimary),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      side: const BorderSide(color: LabTheme.primaryCyan),
-                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                    ),
-                    onPressed: () => controller.loadSampleActivity(
-                      SampleFixtureId.threshold4x1600m25271317917,
+                  child: const Icon(
+                    Icons.directions_run,
+                    size: 40,
+                    color: LabTheme.primaryCyan,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  s.noActivityTitle,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: LabTheme.textPrimary,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.8,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  s.noActivitySubtitle,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: LabTheme.textSecondary,
+                    fontSize: 13.5,
+                    height: 1.45,
+                  ),
+                ),
+                const SizedBox(height: 28),
+                ElevatedButton.icon(
+                  key: const ValueKey('empty_state_upload_button'),
+                  icon: const Icon(Icons.upload_file, size: 20),
+                  label: Text(
+                    s.emptyStateUploadCta,
+                    style: const TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.3,
                     ),
                   ),
-                ],
-              ),
-            ],
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: LabTheme.primaryCyan,
+                    foregroundColor: Colors.black,
+                    padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  onPressed: () => controller.pickAndLoadFile(),
+                ),
+                const SizedBox(height: 28),
+                Row(
+                  children: [
+                    const Expanded(child: Divider(color: LabTheme.border, thickness: 1)),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Text(
+                        s.emptyStateSamplesDivider,
+                        style: const TextStyle(
+                          color: LabTheme.textMuted,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.9,
+                        ),
+                      ),
+                    ),
+                    const Expanded(child: Divider(color: LabTheme.border, thickness: 1)),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 12,
+                  runSpacing: 10,
+                  children: [
+                    OutlinedButton.icon(
+                      key: const ValueKey('empty_state_sample_long_run'),
+                      icon: const Icon(Icons.flash_on, size: 17, color: LabTheme.primaryCyan),
+                      label: Text(
+                        s.sampleLongRunTitle,
+                        style: const TextStyle(color: LabTheme.textPrimary, fontSize: 12.5),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: LabTheme.cardSurfaceLight.withOpacity(0.5),
+                        side: const BorderSide(color: LabTheme.borderLight),
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                      onPressed: () => controller.loadSampleActivity(
+                        SampleFixtureId.longRun24915433799,
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      key: const ValueKey('empty_state_sample_threshold'),
+                      icon: const Icon(Icons.timer, size: 17, color: LabTheme.primaryCyan),
+                      label: Text(
+                        s.sampleThresholdTitle,
+                        style: const TextStyle(color: LabTheme.textPrimary, fontSize: 12.5),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: LabTheme.cardSurfaceLight.withOpacity(0.5),
+                        side: const BorderSide(color: LabTheme.borderLight),
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                      onPressed: () => controller.loadSampleActivity(
+                        SampleFixtureId.threshold4x1600m25271317917,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 28),
+                Container(
+                  key: const ValueKey('empty_state_privacy_notice'),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: LabTheme.optimalGreenBg.withOpacity(0.22),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: LabTheme.optimalGreen.withOpacity(0.35),
+                      width: 1,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.lock_outline,
+                        size: 16,
+                        color: LabTheme.optimalGreen,
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          s.emptyStatePrivacyNotice,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: LabTheme.textSecondary,
+                            fontSize: 11.5,
+                            height: 1.35,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

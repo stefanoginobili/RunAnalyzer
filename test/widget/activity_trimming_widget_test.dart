@@ -144,17 +144,14 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('US-19: Untruncated Samples popup menu switches cleanly between 24915433799.zip and 25271317917.zip', (tester) async {
+    testWidgets('US-30: Samples dropdown is removed from TopControlBar while empty state loads 25271317917.zip with auto-trim', (tester) async {
       tester.view.physicalSize = const Size(1600, 1200);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
-      final controller = await createInitializedController(
-        bytes: longRunZipBytes,
-        fileName: '24915433799.zip',
-        fixture: SampleFixtureId.longRun24915433799,
-      );
+      final controller = AppController();
+      await controller.initialize(systemLanguageCode: 'en');
 
       await tester.pumpWidget(
         MaterialApp(
@@ -164,13 +161,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('24915433799'), findsAtLeastNWidgets(1));
+      // Samples dropdown is no longer shown in the TopControlBar
+      expect(find.byKey(const ValueKey('samples_menu_button')), findsNothing);
 
-      // Open Samples dropdown menu
-      await tester.tap(find.byKey(const ValueKey('samples_menu_button')));
-      await tester.pumpAndSettle();
-
-      // Both full untruncated labels are rendered cleanly
+      // Both full untruncated sample labels are rendered cleanly on the empty startup card
       final longRunItem = find.text('Long Run — 28.9 km (24915433799.zip)');
       final thresholdItem = find.text('4x1600m Threshold — 12.1 km (25271317917.zip)');
       expect(longRunItem, findsOneWidget);
@@ -184,6 +178,7 @@ void main() {
       expect(find.textContaining('25271317917'), findsAtLeastNWidgets(1));
       expect(controller.trimMode, equals(TrimMode.autoExplicitFit));
       expect(find.text('FIT Workout Auto-Trim'), findsOneWidget);
+      expect(find.byKey(const ValueKey('samples_menu_button')), findsNothing);
       expect(tester.takeException(), isNull);
     });
 

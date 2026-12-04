@@ -1,9 +1,9 @@
 # Project Status — RunAnalyzer
 
-- **Current Phase**: `06 - Sprint 5 Milestone Complete & Validated (Checkpoint 5)`
-- **Iteration / Sprint**: `Sprint 5 (v1.4 Evolution — Interactive Trim & Lap Editor & Unified Single Source of Truth for Laps & Phases)`
-- **Active Agent**: `None (Milestone Complete)`
-- **Last Updated**: 2026-12-03
+- **Current Phase**: `06 - Pre-Publication Clean Startup Update (v1.4.1 / US-30)`
+- **Iteration / Sprint**: `v1.4.1 Lean Pre-Publication Update (Clean Empty Startup State)`
+- **Active Agent**: `Direct Lean Update`
+- **Last Updated**: 2026-12-04
 
 ---
 
@@ -17,6 +17,14 @@
 | 4. Development & Technical Code Review (Sprint 5) | `COMPLETED` | [`docs/03-tasks/backlog.md`](./03-tasks/backlog.md), [`docs/04-reviews/code-reviews.md`](./04-reviews/code-reviews.md) (`CREV-05: APPROVED`) | `tech-lead` ↔ `developer` |
 | 5. Pre-Demo Domain Review (Sprint 5) | `COMPLETED` | [`docs/04-reviews/domain-reviews.md`](./04-reviews/domain-reviews.md) (`DREV-05: APPROVED_FOR_DEMO`) | `analyst` ↔ `domain-expert` |
 | 6. User Validation & Feedback (Sprint 5) | `COMPLETED` | [`docs/01-product/feedback-log.md`](./01-product/feedback-log.md) (`SPRINT_5_VALIDATED`) | `analyst` ↔ `user` |
+
+---
+
+## v1.4.1 Pre-Publication Clean Startup Update (`US-30`)
+
+- **Startup Behavior**: Removed automatic sample loading from [`lib/state/app_controller.dart`](../lib/state/app_controller.dart) (`initialize()`) so the app launches with `analyzedActivity == null` while preserving locale resolution and the default runner profile. Also fixed `reanalyze()` to call `notifyListeners()` when no activity is loaded so language switching (`EN | IT`) and profile management refresh the empty state immediately.
+- **Empty State & Top Bar UX**: Upgraded [`lib/ui/dashboard_screen.dart`](../lib/ui/dashboard_screen.dart) (`_buildEmptyState`) and [`lib/l10n/app_strings.dart`](../lib/l10n/app_strings.dart) with a centered dark-lab card featuring a primary **Upload `.FIT` / `.ZIP` File** CTA, secondary sample buttons (`Long Run — 28.9 km`, `4x1600m Threshold — 12.1 km`), and a bilingual local-processing privacy notice; removed the redundant `Samples ▾` dropdown from [`lib/ui/header/top_control_bar.dart`](../lib/ui/header/top_control_bar.dart).
+- **Verification**: Added [`test/widget/startup_empty_state_test.dart`](../test/widget/startup_empty_state_test.dart) (`4` new tests); verified `0` `dart analyze` warnings, `104 / 104` passing tests, and clean `prod-web` Docker image build inside Docker.
 
 ---
 
