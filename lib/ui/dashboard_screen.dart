@@ -4,6 +4,7 @@ import '../l10n/app_strings.dart';
 import '../state/app_controller.dart';
 import 'common/section_card.dart';
 import 'header/activity_banner.dart';
+import 'header/activity_trim_panel.dart';
 import 'header/top_control_bar.dart';
 import 'theme/lab_theme.dart';
 import 'tier1_executive/health_score_panel.dart';
@@ -67,6 +68,9 @@ class DashboardScreen extends StatelessWidget {
                               children: [
                                 if (controller.errorMessage != null)
                                   _buildErrorBanner(controller.errorMessage!),
+
+                                // Sprint 4: Collapsible Activity Trimming Panel directly above TIER 1
+                                ActivityTrimPanel(controller: controller),
 
                                 // TIER 1: Executive & Virtual Coach
                                 TierSectionHeader(
@@ -169,15 +173,38 @@ class DashboardScreen extends StatelessWidget {
                 style: const TextStyle(color: LabTheme.textSecondary, fontSize: 13),
               ),
               const SizedBox(height: 20),
-              ElevatedButton.icon(
-                icon: const Icon(Icons.flash_on),
-                label: Text(s.loadSampleActivityBtn),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: LabTheme.primaryCyan,
-                  foregroundColor: Colors.black,
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                ),
-                onPressed: () => controller.loadSampleActivity(),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 12,
+                runSpacing: 10,
+                children: [
+                  ElevatedButton.icon(
+                    icon: const Icon(Icons.flash_on),
+                    label: Text(s.sampleLongRunTitle),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: LabTheme.primaryCyan,
+                      foregroundColor: Colors.black,
+                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                    ),
+                    onPressed: () => controller.loadSampleActivity(
+                      SampleFixtureId.longRun24915433799,
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.timer, color: LabTheme.primaryCyan),
+                    label: Text(
+                      s.sampleThresholdTitle,
+                      style: const TextStyle(color: LabTheme.textPrimary),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      side: const BorderSide(color: LabTheme.primaryCyan),
+                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                    ),
+                    onPressed: () => controller.loadSampleActivity(
+                      SampleFixtureId.threshold4x1600m25271317917,
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

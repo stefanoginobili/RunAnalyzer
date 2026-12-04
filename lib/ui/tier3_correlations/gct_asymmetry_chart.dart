@@ -32,7 +32,7 @@ class GctAsymmetryChart extends StatelessWidget {
     final bR = 100.0 - bL;
     final deltaMs = activity.avgContactTimeAsymmetryMs ?? 0.0;
     final zone = evaluator.evaluateGctBalance(bL);
-    final splits = activity.autoKmSplits;
+    final splits = activity.trimmedLaps;
     final guide = const ChartReadingGuideBuilder().buildGuide(
       chartId: 'chart4_asymmetry',
       profile: activity.profile,
@@ -119,7 +119,9 @@ class GctAsymmetryChart extends StatelessWidget {
           const SizedBox(height: 6),
           Center(
             child: Text(
-              isIt ? 'Barre divergenti per split da 1 km (Centro = 50.0% simmetrico perfetto)' : 'Diverging bars centered at 50.0% perfect balance per 1 km split',
+              isIt
+                  ? 'Barre divergenti per lap (Centro = 50.0% simmetrico perfetto)'
+                  : 'Diverging bars centered at 50.0% perfect balance per lap',
               style: const TextStyle(color: LabTheme.textMuted, fontSize: 10.5),
             ),
           ),
@@ -141,7 +143,7 @@ class _SplitAsymmetryPainter extends CustomPainter {
     final n = splits.length;
     if (n == 0) return;
 
-    final centerY = h / 2.0;
+    final centerY = (h - 18.0) / 2.0;
 
     // Center Reference Line (50.0%)
     final centerPaint = Paint()
@@ -154,6 +156,14 @@ class _SplitAsymmetryPainter extends CustomPainter {
 
     final leftPaint = Paint()..color = LabTheme.primaryCyan.withOpacity(0.85);
     final rightPaint = Paint()..color = LabTheme.accentIndigo.withOpacity(0.85);
+
+    const labelStyle = TextStyle(
+      color: LabTheme.textMuted,
+      fontSize: 9.0,
+      fontWeight: FontWeight.w600,
+      fontFamily: 'Roboto',
+    );
+    double lastRightX = -100.0;
 
     for (int i = 0; i < n; i++) {
       final s = splits[i];
@@ -183,9 +193,24 @@ class _SplitAsymmetryPainter extends CustomPainter {
           rightPaint,
         );
       }
+
+      // Decluttered Unified X-Axis Lap Label (L2, L3* ...)
+      final lapNum = s.originalLapIndex ?? s.splitIndex;
+      final text = 'L$lapNum${s.isPartial ? '*' : ''}';
+      final tp = TextPainter(
+        text: TextSpan(text: text, style: labelStyle),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final centerX = x + (barWidth / 2);
+      final drawX = centerX - (tp.width / 2);
+      if (drawX >= lastRightX + 4.0) {
+        tp.paint(canvas, Offset(drawX, h - 14));
+        lastRightX = drawX + tp.width;
+      }
     }
   }
 
   @override
-  bool shouldRepaint(covariant _SplitAsymmetryPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _SplitAsymmetryPainter oldDelegate) =>
+      oldDelegate.splits != splits;
 }

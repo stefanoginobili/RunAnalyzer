@@ -167,3 +167,99 @@ All rendered screenshots in `docs/04-reviews/screenshots/` were inspected:
 
 #### 4. Verdict
 - **Status**: **`APPROVED_FOR_DEMO`** — Sprint 3 (`RunAnalyzer v1.2`) meets 100% of the biomechanical, physiological, visual, and bilingual specifications and is approved for the Client Demo.
+
+
+---
+
+### Domain Review `DREV-04` — Sprint 4 (`TASK-16` through `TASK-20` — RunAnalyzer v1.3: Activity Trimming, Explicit FIT Auto-Trim, Dual-Signal Heuristic Estimation & Strict Real-Lap Alignment)
+- **Date**: `2026-12-03`
+- **Fixtures Audited**:
+  1. `test/fixtures/25271317917.zip` (`25271317917_ACTIVITY.fit`, `4x1600m Threshold` structured Pace-targeted workout, $12.10\text{ km}$ raw / $7.91\text{ km}$ auto-trimmed core block across `Laps 2–8`)
+  2. `test/fixtures/24915433799.zip` (`24915433799_ACTIVITY.fit`, unstructured $28.90\text{ km}$ Long Run, $9,068$ total records / $9,012$ active running samples)
+- **Active Runner & Hardware Profile**: `Default Runner (Epix 2 Pro + HRM-200 + RD Pod)` ($m = 91.0\text{ kg}$, $H = 172.0\text{ cm}$, $L_0 = 80.0\text{ cm} = 0.80\text{ m}$, $\text{HR}_{\text{rest}} = 40\text{ bpm}$, $\text{HR}_{\max} = 180\text{ bpm}$, $\text{LTHR} = 165\text{ bpm}$, $\text{Threshold Pace} = 4\text{:}35\text{ /km}$ [$v_{\text{LT}} = 3.6364\text{ m/s}$], `Tier 1 — Waist / Pelvic CoM [Gold Standard]`)
+- **Outcome**: **`APPROVED_FOR_DEMO`**
+
+#### 1. Explicit FIT Structured Workout Detection & Downstream Recalculation (`25271317917.zip` — §7.1 & §7.4)
+Verified against `diagnostic-report.md` (Section 8) and Screenshots `10`, `11`, and `14`:
+1. **Explicit FIT Phase Aggregation (`TrimMode.autoExplicitFit`)**:
+   - **Verified**: Extracted `workout.wkt_name = "4x1600m Threshold"` and active `target_type = 0` (`Pace Target` / `Target Passo`), pre-applied automatically on load.
+   - **Verified**: Contiguous leading warm-up excludes `Lap 1` (`0.00 -> 1.91 km`, `10:00`, `intensity = 2`); contiguous trailing cool-down aggregates **both** `Lap 9` (`1.94 km`, `intensity = 3`) and `Lap 10` (`0.34 km`, `intensity = 3`, `session_end` doorstep jog) for `9.82 -> 12.10 km` (`-2.28 km`, `11:43`).
+   - **Verified**: Preserved core block spans **`7.91 / 12.10 km (65%)`** (`37.4 min` active, `Avg Pace 4:35 /km`, `Avg GAP 4:35 /km`, `Avg HR 157 bpm`, `Avg Power 467 W`), passing all §7.1.3 safety guardrails.
+2. **Structured Active-Bout Run-Type Auto-Detection (§7.4.3 Rule 0B)**:
+   - **Verified**: Evaluating active repeats (`Laps 2, 4, 6, 8`: `4:29`, `4:24`, `4:27`, `4:26 /km`, $\overline{v}_{\text{work}} \approx 3.75\text{ m/s} \implies IF_{\text{work}} = 1.032 \in [0.95, 1.04)$; $\overline{\text{HR}}_{\text{work}} = 160.8\text{ bpm} \implies R_{\text{HR,work}} = 0.975$) deterministically classifies the session as **`Tempo / Lactate Threshold (CV)`** (`Corto Veloce / Soglia (CV / SAN)`).
+3. **Adaptive Warm-Up Gate ($G_{\text{eff}}$), `Work-Bout Pa:Hr` & Re-Anchored `T1`/`T3` (§7.4.1–§7.4.2)**:
+   - **Verified**: With the 10-minute FIT warm-up already trimmed, $G_{\text{eff}} = 0\text{ min}$ (preventing double-discard of the opening intervals; vs `9 min` when viewed untrimmed).
+   - **Verified**: Explicit `rest` laps (`Laps 3, 5, 7`) trigger **`Work-Bout Pa:Hr`** isolation, yielding `Pa:Hr = 0.80%` (`EF_GAP: 1.45 -> 1.44 m/beat`) strictly across the active threshold bouts.
+   - **Verified**: Re-anchored `T1`/`T3` yields `BFDI = 28.1 / 100` on the trimmed core (versus `35.2 / 100` untrimmed where warm-up/cool-down contaminated the early/late thirds).
+   - **Verified Biomechanical Coherence**: Threshold-speed mechanics (`Overall Score 70 / 100`, `k_leg 9.90 kN/m` [`Action Needed`], `Cadence 178 spm` vs `Ref 188 spm` [`Monitor`], `ORI 40/100` [`Monitor`]) accurately highlight longer anterior step reach (`1.27–1.30 m` on $L_0 = 0.80\text{ m}$) at threshold velocity under the Morin (2005) spring-mass geometry.
+
+#### 2. Dual-Signal Heuristic Estimation, Anti-Fatigue Guard & Untrimmed Invariance (`24915433799.zip` — §7.2)
+Verified against `diagnostic-report.md` (Sections 1–8) and Screenshot `12`:
+1. **100% Sprint 1–3 Untrimmed Regression Invariance**:
+   - **Verified**: Unstructured `24915433799.zip` loads untrimmed (`0.00 -> 28.90 km`, `9,012` active samples, `Long Endurance Run (LL)`, `Overall 84 / 100` [`81 / 85 / 84 / 86`], `k_leg = 10.81 kN/m`, `k_vert = 33.98 kN/m`, `F_max = 1819 N [2.04 BW]`, `SEF = 89.9%`, `G_eff = 10 min`, `Pa:Hr = 4.20%`, `BFDI = 0.9 / 100`).
+2. **Suggestion-Only Dual-Signal Heuristic (`TrimMode.suggestedHeuristic`) & Anti-Fatigue Guard**:
+   - **Verified**: Surfaces a non-intrusive dismissible banner (`High Confidence`, `Coupled GAP + HR`) suggesting a **`0.00–1.69 km (09:09)`** warm-up trim—accurately detecting that the downhill opening `1.69 km` ran at `5:38 /km` GAP with depressed HR (`129 -> 146 bpm`).
+   - **Verified**: Once applied (`TrimMode.appliedHeuristic`), the Adaptive Warm-Up Gate scales precisely via $\max(0, G_{\text{base}} - \tau_{\text{trimStart}})$ from `10 min` down to **`1 min`**, `Lap 2` is preserved as `Partial (0.00–0.31 km)`, and `BFDI` refines to `0.6 / 100`.
+   - **Verified Anti-Fatigue Guard (`antiFatigueGuardTriggered = true`)**: Laps 28–29 (`5:42 /km` @ `163 bpm`, `5:27 /km` @ `161 bpm`) show peak session HR well above late-core HR and are strictly **rejected** as cool-down, preserving late-run endurance fatigue telemetry intact.
+
+#### 3. Strict Real-Lap Alignment, Partial Laps & Coordinate Re-Zeroing (§7.3)
+Verified against `diagnostic-report.md` (Section 8) and Screenshots `11`, `13`, and `14`:
+1. **Immutable Real Lap Identity & Shifted Coordinates**:
+   - On `25271317917.zip` auto-trim: `Recorded FIT Laps (7)` displays `Lap 2 [Active]` (`0.00 – 1.60 km`) through `Lap 8 [Active]` (`6.31 – 7.91 km`), never renumbering `Lap 2` to `Lap 1`.
+   - On `24915433799.zip` clean `3.00 km` start trim: `Lap 5` retains label `Lap 5` (`1.00–2.00 km`) and `Lap 6` (original `5.00–6.00 km`) shifts cleanly to **`2.00–3.00 km`**.
+2. **Free Manual Mid-Lap Cut & True In-Range Recalculation (`3.40 – 10.50 km`, Screenshot `13`)**:
+   - **Verified**: `Lap 4` (original `3.01–4.00 km`) is retained as **`Lap 4 [Partial]`** (`0.00 – 0.60 km`, `0.60 / 1.00 km`) and `Lap 11` (original `10.01–11.00 km`) as **`Lap 11 [Partial]`** (`6.61 – 7.10 km`, `0.49 / 1.00 km`), while `Laps 5–10` remain `Full` with exact shifted spans.
+   - **Verified**: All 18 columns on `Lap 4 [Partial]` (`GAP 5:15` vs full `5:12`, `HR 149` vs `150`, `Power 400 W` vs `406 W`, `k_leg 10.86` vs `10.90`, `ORI 24` vs `17`) and `Lap 11 [Partial]` (`Pace 4:56` vs full `5:02`, `GAP 5:10` vs `5:00`, `Grade -0.8%` vs `+0.1%`, `GCT 248` vs `253 ms`) are genuinely recomputed from in-range active samples rather than copied from untrimmed FIT lap summaries.
+   - **Verified Dynamic Reclassification**: Trimming to `7.10 km` (`3.40–10.50 km`, `Avg GAP 5:06 /km`, `Avg HR 151.7 bpm`) automatically reclassifies `SessionRunType` from `Long Endurance Run (LL)` to **`Steady / Marathon Pace (RM)`** and drops $G_{\text{eff}}$ to `0 min`.
+
+#### 4. Visual Charts, UI & Bilingual (`EN` / `IT`) Screenshots Verification (`10-*.png` through `14-*.png`)
+All 5 new Sprint 4 screenshots were visually inspected:
+- `10-sprint4-auto-trim-4x1600m-overview.png`: Clean collapsible `Activity Trimming (Warm-Up & Cool-Down)` panel with `FIT Workout Auto-Trim`, `4x1600m Threshold`, `Pace Target` badges, dual GAP+HR sparkline overlaid with color-coded FIT lap phase ribbon (Warm-Up/Active/Rest/Cool-Down), shaded excluded start/end zones, continuous dual sliders, and synchronized `Core: 7.91 / 12.10 km (65%)` banner.
+- `11-sprint4-4x1600m-fit-laps-table.png`: 18-column Tier 4 `Recorded FIT Laps (7)` table showing `Lap 2 [Active]` through `Lap 8 [Active]` with shifted `0.00–7.91 km` spans and threshold-calibrated heatmap cell tinting.
+- `12-sprint4-heuristic-suggestion-longrun.png`: Unstructured `28.90 km` Long Run loaded untrimmed (`100%`, `84 / 100`) with the amber `Trim Suggested` badge and inline `High Confidence` / `Coupled GAP + HR` / `Anti-Fatigue Guard active` suggestion banner (`Apply Suggested Trim` / `Dismiss`).
+- `13-sprint4-manual-midlap-partial-trim.png`: Free-range `Manual Trim` (`3.40 -> 10.50 km`, `7.10 km` core) with amber `Partial` badges on `Lap 4` (`0.00–0.60 km`, `0.60k`) and `Lap 11` (`6.61–7.10 km`, `0.49k`) and intact `Laps 5–10`.
+- `14-sprint4-trimming-italian-ui.png`: Authentic Italian (`IT`) localization across the Top Bar (`Corto Veloce / Soglia`, `Rilevato Automaticamente`, `Esempi`), Activity Banner (`Blocco: 7.91 / 12.10 km`), Trim Panel (`Taglio Attività`, `Taglio Auto Allenamento FIT`, `Target Passo`, `Mostra Intera Attività`), Chart 5 badges (`Soglia Riscaldamento: 0 min (Già Escluso)`, `Pa:Hr Frazioni Attive`), and Chart 7B (`Lap Registrati FIT (7)`, `Attivo` / `Recupero`). *(Minor non-blocking polish note: the two sparkline micro-legend strings `GAP Speed` / `Heart Rate` remain in English in IT view).*
+
+#### 5. Verdict
+- **Status**: **`APPROVED_FOR_DEMO`** — Sprint 4 (`RunAnalyzer v1.3 Evolution`) is 100% scientifically, biomechanically, visually, and linguistically verified against Section 7 and is approved for Client Demo.
+
+
+---
+
+### Domain Review `DREV-05` — Sprint 5 (`TASK-21` through `TASK-25` — RunAnalyzer v1.4: Interactive Trim & Lap Editor, Manual Phase Assignment & Unified Single Source of Truth)
+- **Date**: `2026-12-03`
+- **Fixtures Audited**:
+  1. `test/fixtures/25271317917.zip` (`25271317917_ACTIVITY.fit`, `4x1600m Threshold` structured Pace workout — `FIT Laps`, Scenario A1 mid-repeat `Lap 2` split at `2.71 km`, Scenario A2 `Auto 1 km` unified switch)
+  2. `test/fixtures/24915433799.zip` (`24915433799_ACTIVITY.fit`, unstructured $28.90\text{ km}$ Long Run — Sprint 1–4 untrimmed regression baseline + Scenario B `Lap 1 + Lap 2` merge, manual `Warm-Up` phase tagging, and optional `Apply Phase Trim`)
+- **Active Runner & Hardware Profile**: `Default Runner (Epix 2 Pro + HRM-200 + RD Pod)` ($m = 91.0\text{ kg}$, $H = 172.0\text{ cm}$, $L_0 = 80.0\text{ cm} = 0.80\text{ m}$, $\text{HR}_{\text{rest}} = 40\text{ bpm}$, $\text{HR}_{\max} = 180\text{ bpm}$, $\text{LTHR} = 165\text{ bpm}$, $\text{Threshold Pace} = 4\text{:}35\text{ /km}$, `Tier 1 — Waist / Pelvic CoM [Gold Standard]`)
+- **Outcome**: **`APPROVED_FOR_DEMO`**
+
+#### 1. Editable Lap Partition Invariants & Reset Sources Audit (§8.1)
+Verified against `diagnostic-report.md` (Section 8) and Screenshots `15`–`18`:
+1. **Scenario A1 — Mid-Repeat Split of `Lap 2` at `2.71 km` (`25271317917.zip`, `LapSource.custom`)**:
+   - **Verified**: Original `1.60 km` `Lap 2 [Active]` splits cleanly into two contiguous `0.80 km` `Active` halves inheriting the parent phase:
+     - `Lap 2 [Active]` (`0.00–0.80 km`): `4:28 /km`, `159 bpm`, `515 W`, `RE 0.68`, `181 spm`, `242 ms` GCT, `9.6 cm` V.Osc, `9.56 kN/m` $k_{\text{leg}}$, `ORI 37`.
+     - `Lap 3 [Active]` (`0.80–1.60 km`): `4:30 /km`, `159 bpm`, `497 W`, `RE 0.71`, `182 spm`, `240 ms` GCT, `9.0 cm` V.Osc, `9.64 kN/m` $k_{\text{leg}}$, `ORI 35`.
+   - **Verified Sequential Renumbering & Macro Invariance**: Subsequent laps renumber cleanly (`Lap 4 [Rest]` through `Lap 9 [Active]`, `11` raw / `8` trimmed laps) while untouched laps retain exact numerical values and macro aggregates remain invariant (`7.91 km`, `AvgPace 4:35 /km`, `Work-Bout Pa:Hr = 0.80%`, `BFDI = 28.1 / 100`, `Overall 70 / 100`, `Tempo / Lactate Threshold (CV)`).
+2. **Scenario A2 — `Auto 1 km` Unified Source Switch (`25271317917.zip`, `LapSource.auto1Km`)**:
+   - **Verified**: Full `12.10 km` run partitions into `13` neutral `LapPhase.unknown` `1.00 km` laps (trailing `100 m >= 50 m`), projected onto `[1.91, 9.82] km` as `9` trimmed laps (`Lap 2 Partial [0.00–0.09 km]`, `Laps 3–9 Full [1.00 km]`, `Lap 10 Partial [7.09–7.91 km]`).
+   - **Verified Neutral-Phase Deactivation**: Switching to `Auto 1 km` cleanly disables `Work-Bout Pa:Hr` (`workBout = false`, `Pa:Hr = 1.03%`), preventing false interval isolation on neutral 1 km splits.
+3. **Sprint 1–4 Regression Invariance**:
+   - **Verified**: Untrimmed `24915433799.zip` (`84 / 100`, `k_leg 10.81 kN/m`, `Pa:Hr 4.20%`, `BFDI 0.9 / 100`, `G_eff = 10 min`) and auto-trimmed `25271317917.zip` (`70 / 100`, `7.91 km`, `Laps 2–8`, `Pa:Hr 0.80%`, `G_eff = 0 min`) match previous baselines identically.
+
+#### 2. Manual Phase Assignment, Non-Intrusive Trim Separation & `Apply Phase Trim` (§8.2)
+Verified against `diagnostic-report.md` (Scenario B) and Screenshot `17`:
+- **Scenario B (`24915433799.zip` — Merge `Lap 1 + Lap 2` & Manual `Warm-Up` Phase)**:
+  - **Verified**: Merging `Lap 1` + `Lap 2` (`29 -> 28` raw laps) produces a `2.00 km` `Lap 1` and sequentially renumbers remaining laps (`L1`–`L28`).
+  - **Verified Zero Forced Slider Jump**: Labeling merged `Lap 1` as `Warm-Up` turns `L1` Amber in the top phase ribbon and enables the one-click **`Apply Phase Trim`** button while keeping bottom trim sliders untouched at `28.90 / 28.90 km (100%)`.
+  - **Verified `Apply Phase Trim` Execution**: Clicking `Apply Phase Trim` aligns core to `2.00–28.90 km` (`26.90 km`, `27` trimmed laps `Lap 2`–`Lap 28` re-zeroed from `0.00 km`), keeps `Long Endurance Run (LL)`, computes `Pa:Hr = 4.19%` and `BFDI = 1.7 / 100`, and sets Adaptive Warm-Up Gate cleanly to **`0 min`** ($G_{\text{eff}} = 0.0\text{ s}$ for explicitly trimmed `>= 180 s` Warm-Up).
+
+#### 3. Unified Single Source of Truth Propagation & Bilingual (`EN`/`IT`) Visual Audit (§8.3–§8.4)
+All 4 Sprint 5 Golden PNG screenshots were visually inspected:
+- `15-sprint5-dual-lane-trim-lap-editor.png`: Clean pixel-aligned 3-band `Activity Trim & Lap Editor` separating Top Lane color-coded phase blocks (`L1`–`L10`) & draggable boundary pins, Middle GAP+HR sparkline with vertical dashed lap drop-lines and shaded excluded zones, and Bottom Lane continuous free-range trim sliders, with `FIT Laps` / `Auto 1 km` resets and user hint bar.
+- `16-sprint5-mid-repeat-split-unified-sync.png`: Confirms unified propagation of Scenario A1 (`8` custom laps `L2`–`L9`) across **Tier 2 Chart 1** (faint dashed vertical dividers + non-overlapping top labels `L2`–`L9`), **Tier 3 Chart 3** (8 stacked Stance/Flight bars + ORI curve), **Tier 3 Chart 4** (8 diverging longitudinal L/R asymmetry bars), and **Tier 4 Chart 7B** (redundant split toggle removed; replaced by amber `⇄ Custom Laps (8)` read-only pill + `Synced with Trim & Lap Editor`).
+- `17-sprint5-context-menu-and-phase-trim.png`: Clean dark-laboratory right-click context menu (`Add Lap Marker Here (1.10 km)`, `Set Phase for Lap 1`, `Warm-Up ✓`, `Active`, `Rest`, `Cool-Down`, `Unstructured`), `Custom Laps (28)` badge, `Apply Phase Trim` button, and unmoved `28.90 / 28.90 km (100%)` trim window.
+- `18-sprint5-lap-editor-italian-ui.png`: Authentic Italian (`IT`) localization across the full Sprint 5 editor (`Editor Taglio e Lap Attività`, `Lap FIT (10)`, `Non Tagliata (Corsa Completa)`, `Target Passo`, `Lap FIT`, `Auto 1 km`, `Applica Taglio Fasi`, Italian hint bar, localized sparkline micro-legend `Passo GAP` & `Freq. Cardiaca`, and Tier 4 `⇄ Lap FIT (10)` + `Sincronizzato con Editor Taglio e Lap`).
+
+#### 4. Verdict
+- **Status**: **`APPROVED_FOR_DEMO`** — Sprint 5 (`RunAnalyzer v1.4 Evolution`) meets 100% of Section 8's mathematical, physiological, visual, and bilingual specifications and is approved for Client Demo.

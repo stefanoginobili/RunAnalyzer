@@ -1215,3 +1215,448 @@ Every major panel and chart header across Tiers 1, 2, 3, and 4 must include an i
 - **3. Target & Interpretation / Valori Target e Interpretazione**:
   - `en`: *"🟢 Optimal: Predominantly green rows across steady splits | 🟡 Monitor: Isolated amber cells on steep climbs/descents or final kilometers | 🔴 Action Needed: Clusters of red cells across consecutive splits (use the column header tooltips to see the exact profile and run-type parameters driving each threshold)."*
   - `it`: *"🟢 Ottimale: Righe prevalentemente verdi negli split regolari | 🟡 Monitorare: Celle ambra isolate su salite/discese ripide o negli ultimi chilometri | 🔴 Intervento: Sequenze di celle rosse su più split consecutivi (consulta i tooltip delle singole colonne per i parametri del profilo che determinano ciascuna soglia)."*
+
+
+---
+
+## 7. Sprint 4 (v1.3) — Activity Trimming, Warm-Up/Cool-Down Detection & Trimmed Biomechanical Recalculation
+
+Warm-up jogging and post-workout cool-down phases exhibit deliberately lower velocity, depressed neuromuscular stiffness ($k_{\text{leg}}$), elevated Ground Contact Time ($t_c$), and non-steady-state cardiovascular kinetics ($\dot{V}\text{O}_2$/HR on-transient or parasympathetic recovery). Including these phases in core workout analytics skews session averages, masks true threshold/interval biomechanics, and biases longitudinal fatigue models. Section 7 defines the exact FIT parsing rules, dual-signal physiological estimation algorithms, real-lap alignment invariants, downstream recalculation rules, and bilingual terminology governing **Activity Trimming**.
+
+---
+
+### 7.1 Explicit FIT Structured Workout Detection Rules (`TrimMode.autoExplicitFit`)
+
+When an athlete executes a structured workout sent from Garmin Connect, TrainingPeaks, Final Surge, or similar platforms, the `.fit` file encodes explicit workout architecture and phase tags.
+
+#### 7.1.1 Canonical FIT Messages & Fields for Structured Workout Parsing
+
+| FIT Message | Global Msg # | Field Name | Field # | Raw Type / Scale | Domain Meaning & Sprint 4 Role |
+| :--- | :---: | :--- | :---: | :--- | :--- |
+| **`workout`** | `26` | `wkt_name` | `8` | `string` | Human-readable workout title (e.g., `"4x1600m Threshold"`). |
+| **`workout`** | `26` | `sport` | `4` | `enum` | Sport identifier (`1` = running). |
+| **`workout`** | `26` | `num_valid_steps` | `6` | `uint16` | Number of valid `workout_step` records. |
+| **`workout_step`** | `27` | `message_index` | `254` | `uint16` | 0-based step ID referenced by `lap.wkt_step_index`. |
+| **`workout_step`** | `27` | `duration_type` | `1` | `enum` | `0`=time, `1`=distance, `2/3`=HR, `5`=open, `6–13`=repeat blocks, `28/29`=power. |
+| **`workout_step`** | `27` | `duration_value` | `2` | `uint32` | Step target duration (scale `1000` $\rightarrow\text{s}$) or distance (scale `100` $\rightarrow\text{m}$). |
+| **`workout_step`** | `27` | `target_type` | `3` | `enum` | **Workout Guidance Modality**: `0`=Speed/Pace, `1`=Heart Rate, `2`=Open, `3`=Cadence, `4`=Power, `5`=Grade. |
+| **`workout_step`** | `27` | `target_value` / `custom_target_*_low/high` | `4`, `5`, `6` | `uint32` | Zone ID or explicit lower/upper bounds (Pace: scale `1000` m/s; HR: $>100 \Rightarrow \text{bpm}+100$, $\le 100 \Rightarrow \%\text{HR}_{\max}$; Power: $>1000 \Rightarrow \text{W}+1000$, $\le 1000 \Rightarrow \%\text{FTP}$). |
+| **`workout_step`** | `27` | `intensity` | `7` | `enum` | Canonical phase tag: `0`=`active`, `1`=`rest`, `2`=`warmup`, `3`=`cooldown`, `4`=`recovery`, `5`=`interval`, `6`=`other`. |
+| **`lap`** | `19` | `message_index` | `254` | `uint16` | 0-based lap sequence; immutable display index `originalLapIndex = message_index + 1`. |
+| **`lap`** | `19` | `intensity` | `23` | `enum` | Same FIT `intensity` enum as `workout_step` (`2`=`warmup`, `3`=`cooldown`, `0`=`active`, `1`=`rest`, `4`=`recovery`, `5`=`interval`/auto-lap default). |
+| **`lap`** | `19` | `lap_trigger` | `24` | `enum` | `0`=manual, `1`=time, `2`=distance, `7`=`session_end`, `8`=fitness_equipment. |
+| **`lap`** | `19` | `wkt_step_index` | `71` | `uint16` | Optional foreign key linking the recorded lap directly to `workout_step[message_index]`. |
+
+#### 7.1.2 Modality-Agnostic Target Support (`Pace`, `Heart Rate`, `Power`, `Open`)
+
+- **Phase Detection Independence**: Explicit warm-up/cool-down detection **must depend exclusively on FIT phase `intensity` tags** (`intensity == 2` warmup, `intensity == 3` cooldown) and **must never filter out or assume a specific `target_type`**. Structured workouts guided by **Pace (`target_type = 0`)**, **Heart Rate (`target_type = 1`)**, **Open effort (`target_type = 2`)**, **Cadence (`target_type = 3`)**, or **Running Power (`target_type = 4`)** are all supported identically.
+- **Primary Target Modality Extraction (`WorkoutTargetModality`)**: Inspect all `workout_step` messages where `intensity == 0` (`active`). If all active steps share one `target_type`, tag the session accordingly (`pace`, `heartRate`, `power`, `cadence`, `open`); if multiple target types are combined across active steps, tag as `mixed`. Display this modality badge alongside `wkt_name` in the Trim Bar.
+
+#### 7.1.3 Contiguous Boundary Aggregation & Core-Block Safety Guardrails
+
+Let the chronologically ordered recorded `.fit` laps be $L_1, L_2, \dots, L_K$, each mapped to its exact record-aligned cumulative distance interval $[d_{\text{lapStart},k},\; d_{\text{lapEnd},k}]$ and elapsed timer interval $[\tau_{\text{lapStart},k},\; \tau_{\text{lapEnd},k}]$.
+
+1. **Effective Lap Phase Resolution (`resolveLapPhase(k)`)**:
+   - If `lap[k].intensity` is `2` (`warmup`) or `3` (`cooldown`), use `lap[k].intensity`.
+   - Else if `lap[k].wkt_step_index != null` and `workout_step[wkt_step_index].intensity` is `2` or `3`, inherit that phase intensity.
+   - *Critical Unstructured Guard*: `intensity == 5` (`interval`, the default auto-1km lap tag emitted by Garmin Epix 2 Pro / Forerunner watches on unstructured runs such as `24915433799.zip`) and `null` are **never** treated as explicit warmup or cooldown.
+
+2. **Leading Warm-Up Prefix Aggregation**:
+   - Scan forward $k = 1, 2, \dots, K$ and collect the maximal **contiguous prefix** where `resolveLapPhase(k) == warmup (2)`.
+   - Let $k_{\text{wu}}$ be the index of the final lap in this prefix ($k_{\text{wu}} = 0$ if $L_1$ is not warmup).
+   - Set:
+     $$d_{\text{explicitStart}} = \begin{cases} d_{\text{lapEnd}, k_{\text{wu}}} & \text{if } k_{\text{wu}} \ge 1 \\ 0.0 & \text{if } k_{\text{wu}} = 0 \end{cases}$$
+
+3. **Trailing Cool-Down Suffix Aggregation (Multi-Lap & Trailing Jog Handling)**:
+   - Scan backward $k = K, K-1, \dots, 1$ and collect the maximal **contiguous suffix** where `resolveLapPhase(k) == cooldown (3)`.
+   - **Post-Cooldown Trailing Micro-Lap Rule**: Athletes frequently finish the programmed cool-down step and jog an extra $50\text{–}450\text{ m}$ back to their doorstep before stopping the watch, generating a final lap $L_K$ with `lap_trigger == 7` (`session_end`) and `wkt_step_index == null`.
+     - If $L_K$ itself carries `intensity == 3` (as in `25271317917.zip` Lap 10), the contiguous suffix rule automatically aggregates both Lap 9 and Lap 10.
+     - If $L_K$ has `lap_trigger == 7` (`session_end`), `wkt_step_index == null`, `intensity` $\notin \{0, 1, 2, 3\}$, duration $< 180\text{ s}$ (or distance $< 500\text{ m}$), **and** $L_{K-1}$ has `resolveLapPhase(K-1) == cooldown (3)`, absorb $L_K$ into the trailing cool-down suffix so no dangling jog sliver remains.
+   - Let $k_{\text{cd}}$ be the index of the first lap in the trailing cool-down suffix ($k_{\text{cd}} = K + 1$ if none).
+   - Set:
+     $$d_{\text{explicitEnd}} = \begin{cases} d_{\text{lapStart}, k_{\text{cd}}} & \text{if } k_{\text{cd}} \le K \\ D_{\text{raw,total}} & \text{if } k_{\text{cd}} = K + 1 \end{cases}$$
+
+4. **Core-Block Preservation Safety Guardrail**:
+   Explicit FIT detection is accepted (`hasExplicitFitTrim = true`) **if and only if** all of the following hold:
+   - At least one boundary was detected: $(k_{\text{wu}} \ge 1) \;\lor\; (k_{\text{cd}} \le K)$;
+   - At least one core lap remains between them: $k_{\text{wu}} < k_{\text{cd}} - 1$;
+   - Preserved core distance satisfies $D_{\text{core}} = d_{\text{explicitEnd}} - d_{\text{explicitStart}} \ge \max\big(400\text{ m},\; 0.15 \cdot D_{\text{raw,total}}\big)$;
+   - Preserved active duration satisfies $T_{\text{core}} \ge 120\text{ s}$.
+   - If the guardrail fails (e.g., a malformed file where every lap is marked `warmup`), discard explicit detection and load as `TrimMode.untrimmed`.
+
+5. **Application Policy (`Auto-Applied`)**:
+   - When `hasExplicitFitTrim == true`, RunAnalyzer **automatically pre-applies** $[d_{\text{explicitStart}}, d_{\text{explicitEnd}}]$ upon file load (`TrimMode.autoExplicitFit`), displaying the detected FIT badge, workout name, target modality, and one-click **`View Full Activity`** / **`Re-Apply FIT Trim`** controls while keeping both free-range sliders unlocked for manual adjustment.
+
+#### 7.1.4 Empirical Verification on Real Fixture `test/fixtures/25271317917.zip`
+
+- **Embedded FIT Metadata**: `workout.wkt_name = "4x1600m Threshold"`, `num_valid_steps = 5`, active steps use `target_type = 0` (**Pace**, `3.448–3.846 m/s` = `4:20–4:50 /km`).
+- **Leading Warm-Up**: `Lap 1` (`1910.0 m`, `600.0 s`, `5:14 /km`, `HR 137 bpm`, `intensity = 2`, `wkt_step_index = 0`) $\implies d_{\text{explicitStart}} = 1910.0\text{ m}$ (`1.91 km`).
+- **Trailing Cool-Down**: `Lap 9` (`1930.0 m`, `600.0 s`, `5:11 /km`, `HR 150 bpm`, `intensity = 3`, `wkt_step_index = 4`) + `Lap 10` (`350.0 m`, `102.9 s`, `4:53 /km`, `HR 161 bpm`, `intensity = 3`, `trigger = session_end`, `wkt_step_index = null`) $\implies$ contiguous suffix = `Laps 9–10` (`2280.0 m` / `2.28 km`, `702.9 s`) $\implies d_{\text{explicitEnd}} = 9820.0\text{ m}$ (`9.82 km`).
+- **Preserved Core Block**: `Laps 2–8` (`4x1600m` active + `3 min` rest) = **`7.91 km`** ($65.4\%$ of $12.10\text{ km}$ raw distance). Guardrail passes; pre-applied automatically as `TrimMode.autoExplicitFit`.
+
+---
+
+### 7.2 Algorithmic Warm-Up & Cool-Down Estimation for Unstructured Runs (`TrimMode.suggestedHeuristic`)
+
+When no explicit FIT structured warm-up/cool-down metadata is present (e.g., `24915433799.zip` or free-run GPS sessions), RunAnalyzer executes a **Dual-Signal Physiological + Kinematic Estimator** combining **Grade-Adjusted Velocity ($v_{\text{GAP}}$)** and **Heart Rate ($\text{HR}$)** so both pace-guided and HR-guided unstructured workouts are handled accurately.
+
+#### 7.2.1 Preconditions, 30-Second Active Binning & Robust Core Baselines
+
+1. **Minimum Session Eligibility**: Execute heuristic estimation only if raw active running duration $T_{\text{raw,active}} \ge 1200\text{ s}$ ($20\text{ min}$) and raw distance $D_{\text{raw,total}} \ge 3000\text{ m}$ ($3.0\text{ km}$). Shorter runs return no suggestion.
+2. **30-Second Active Bin Partition**: Partition `isRunningActive == true` samples chronologically into non-overlapping **30-second active bins** $b_1, b_2, \dots, b_M$. For each bin $b_j$, compute:
+   - Mean Grade-Adjusted Velocity $v_j = \overline{v}_{\text{GAP},j}$ ($\text{m/s}$) — using Minetti GAP prevents uphill starts/finishes from mimicking slow warm-ups/cool-downs and prevents downhill finishes from masking cool-downs;
+   - Mean Heart Rate $h_j = \overline{\text{HR}}_j$ ($\text{bpm}$), flagged `hasValidHr = true` if valid HR exists for $\ge 70\%$ of active samples;
+   - Bin boundary cumulative distance $[d_{j,0}, d_{j,1}]$ and active elapsed time $[\tau_{j,0}, \tau_{j,1}]$.
+3. **Robust Core Steady-State Baselines**:
+   - **Middle Core Window** $C_{\text{core}} = \{j : \lfloor 0.25 M \rfloor \le j \le \lceil 0.75 M \rceil\}$:
+     $$v_{\text{core}} = \text{median}_{j \in C_{\text{core}}}(v_j), \qquad \sigma_v = \max\Big(0.08,\; 1.4826 \cdot \text{MAD}_{j \in C_{\text{core}}}(v_j)\Big)$$
+     $$h_{\text{core}} = \text{median}_{j \in C_{\text{core}}}(h_j), \qquad \sigma_h = \max\Big(3.0,\; 1.4826 \cdot \text{MAD}_{j \in C_{\text{core}}}(h_j)\Big)$$
+   - **Late-Core Window** $C_{\text{late}} = \{j : \lfloor 0.55 M \rfloor \le j \le \lceil 0.78 M \rceil\}$ (accounts for normal aerobic cardiac drift across prolonged endurance runs):
+     $$v_{\text{late}} = \text{median}_{j \in C_{\text{late}}}(v_j), \qquad h_{\text{late}} = \text{median}_{j \in C_{\text{late}}}(h_j)$$
+
+#### 7.2.2 Physiological Search Horizons & Minimum Core Invariants
+
+- **Maximum Warm-Up Horizon**: $\tau_{\text{wu,max}} = \min(1200\text{ s},\; 0.25 \cdot T_{\text{raw,active}})$ and $d_{\text{wu,max}} = \min(3500\text{ m},\; 0.25 \cdot D_{\text{raw,total}})$.
+- **Maximum Cool-Down Horizon** (backward from finish): $\tau_{\text{cd,max}} = \min(1200\text{ s},\; 0.25 \cdot T_{\text{raw,active}})$ and $d_{\text{cd,max}} = \min(3500\text{ m},\; 0.25 \cdot D_{\text{raw,total}})$.
+- **Minimum Valid Phase Threshold**: An estimated warm-up or cool-down must span **$\ge 180\text{ s}$ ($3\text{ min}$) OR $\ge 500\text{ m}$** to filter out initial GNSS lock-in or brief traffic-light stops.
+- **Minimum Preserved Core Block**: After applying any suggested warm-up and/or cool-down, the preserved core must retain $\ge \max(900\text{ s},\; 0.50 \cdot T_{\text{raw,active}})$ and $\ge \max(2000\text{ m},\; 0.50 \cdot D_{\text{raw,total}})$.
+
+#### 7.2.3 Leading Warm-Up Classification Rule (`isWarmupBin(j)`)
+
+For each bin $b_j$ within the warm-up horizon, define relative kinematic deficit $\delta_{v,\text{wu}}(j) = \frac{v_{\text{core}} - v_j}{v_{\text{core}}}$ and cardiovascular ramp-up deficit $\Delta h_{\text{wu}}(j) = h_{\text{core}} - h_j$:
+
+- **Dual-Signal Mode (`hasValidHr == true`)** — `isWarmupBin(j) = true` if **any** of the following holds:
+  1. **Coupled Pace + HR Warm-Up**: $\delta_{v,\text{wu}}(j) \ge 0.035$ ($\ge 3.5\%$ slower GAP) $\;\land\; \Delta h_{\text{wu}}(j) \ge 6.0\text{ bpm}$;
+  2. **Pace-Guided Easy Warm-Up**: $\delta_{v,\text{wu}}(j) \ge 0.070$ ($\ge 7.0\%$ slower GAP) $\;\land\; \Delta h_{\text{wu}}(j) \ge 2.0\text{ bpm}$;
+  3. **HR-Guided / Physiological $\dot{V}\text{O}_2$ On-Transient Warm-Up**: $\Delta h_{\text{wu}}(j) \ge \max(12.0\text{ bpm},\; 2.2\,\sigma_h) \;\land\; v_j \le 1.02 \cdot v_{\text{core}}$.
+- **Kinematic-Only Fallback (`hasValidHr == false`)**:
+  - `isWarmupBin(j) = true` iff $\delta_{v,\text{wu}}(j) \ge 0.060 \;\land\; v_j \le v_{\text{core}} - 1.2\,\sigma_v$.
+- **Hysteresis Termination Rule**: Scan forward from $j = 1$. Warm-up terminates at the first bin $j^*$ where **2 consecutive bins ($60\text{ s}$)** evaluate to `isWarmupBin == false`. Candidate warm-up ends at $d_{\text{wu}} = d_{j^*-1, 1}$ and $\tau_{\text{wu}} = \tau_{j^*-1, 1}$, accepted iff $\tau_{\text{wu}} \ge 180\text{ s}$ or $d_{\text{wu}} \ge 500\text{ m}$.
+
+#### 7.2.4 Trailing Cool-Down Classification Rule & Anti-Fatigue Guard (`isCooldownBin(j)`)
+
+> **Physiological Distinction (Cool-Down vs. Late-Run Cardiac-Drift Fatigue)**: A genuine cool-down exhibits a voluntary drop in mechanical output ($v_{\text{GAP}}$ drops) **coupled with cardiovascular unloading** (HR falls below the late-core steady state). Conversely, late-run endurance fatigue exhibits a pace fade **accompanied by elevated or rising HR** (cardiac drift). Late-run fatigue is a primary diagnostic target of RunAnalyzer and **must never be misclassified as cool-down**.
+
+For each bin $b_j$ scanning **backward** from $j = M$ within the cool-down horizon, define kinematic drop $\delta_{v,\text{cd}}(j) = \frac{v_{\text{late}} - v_j}{v_{\text{late}}}$, cardiovascular recovery drop $\Delta h_{\text{cd}}(j) = h_{\text{late}} - h_j$ (positive when HR drops below late-core), and local trailing HR slope $\dot{h}_j$ ($\text{bpm/min}$ via linear fit across the trailing bins $[j, M]$):
+
+- **Mandatory Anti-Fatigue Guard (`hasValidHr == true`)**:
+  - If $\Delta h_{\text{cd}}(j) \le 2.0\text{ bpm}$ (meaning $h_j \ge h_{\text{late}} - 2\text{ bpm}$ — HR remains elevated near or above late-core steady state), immediately set **`isCooldownBin(j) = false`** *unless* the athlete executes an extreme voluntary jog-down ($\delta_{v,\text{cd}}(j) \ge 0.18$ **and** strictly falling HR $\dot{h}_j < -1.5\text{ bpm/min}$).
+- **Dual-Signal Mode (`hasValidHr == true`)** — Passing the Anti-Fatigue Guard, `isCooldownBin(j) = true` if **any** of the following holds:
+  1. **Coupled Pace + HR Cool-Down**: $\delta_{v,\text{cd}}(j) \ge 0.060 \;\land\; \Delta h_{\text{cd}}(j) \ge \max(5.0\text{ bpm},\; 1.2\,\sigma_h)$;
+  2. **HR-Guided Recovery Cool-Down**: $\Delta h_{\text{cd}}(j) \ge \max(10.0\text{ bpm},\; 2.0\,\sigma_h) \;\land\; \delta_{v,\text{cd}}(j) \ge 0.030$;
+  3. **Sharp Voluntary Jog-Down with Active HR Recovery**: $\delta_{v,\text{cd}}(j) \ge 0.140 \;\land\; \Delta h_{\text{cd}}(j) \ge 2.0\text{ bpm} \;\land\; \dot{h}_j < 0$.
+- **Kinematic-Only Fallback (`hasValidHr == false`)**:
+  - Conservative threshold to prevent late-run fatigue fade from triggering false suggestions: `isCooldownBin(j) = true` iff $\delta_{v,\text{cd}}(j) \ge 0.120 \;\land\; v_j \le v_{\text{late}} - 2.0\,\sigma_v$.
+- **Hysteresis Termination Rule**: Scan backward from $j = M$. If `isCooldownBin(M) == false`, no cool-down exists. Otherwise, cool-down begins at the first bin $j^{\dagger}$ (scanning backward) preceded by **2 consecutive bins ($60\text{ s}$)** with `isCooldownBin == false`. Candidate cool-down starts at $d_{\text{cd}} = d_{j^{\dagger}, 0}$, accepted iff $(T_{\text{raw,active}} - \tau_{j^{\dagger}, 0}) \ge 180\text{ s}$ or $(D_{\text{raw,total}} - d_{\text{cd}}) \ge 500\text{ m}$.
+
+#### 7.2.5 Suggestion-Only Policy & Empirical Verification on `test/fixtures/24915433799.zip`
+
+- **Policy (`TrimMode.suggestedHeuristic`)**: Algorithmic estimates are **never applied automatically**. The activity loads untrimmed (`[0.0, D_raw_total]`) and surfaces a non-intrusive, dismissible **Suggestion Banner** detailing the detected distance/duration, confidence level (`high` = dual-signal agreement, `medium` = single strong signal, `low` = HR-absent kinematic fallback), and physiological reason, with one-click **`Apply Suggestion`** and **`Dismiss`** controls.
+- **Verification on `24915433799.zip` (28.90 km Unstructured Long Run)**:
+  - Baselines: $v_{\text{core}} \approx 3.18\text{ m/s}$ (`5:14 /km`), $h_{\text{core}} \approx 153\text{ bpm}$, $h_{\text{late}} \approx 156\text{ bpm}$.
+  - **Leading Warm-Up**: Lap 1 (`0.00–1.00 km`, `5:27 /km` $\implies \delta_v \approx 3.8\%$, `HR 128 bpm` $\implies \Delta h_{\text{wu}} \approx +25\text{ bpm}$) satisfies both Rules 1 and 3 (`high` confidence). Lap 2 (`5:18 /km`, `HR 146 bpm`) exits warm-up. Result: **Suggests leading Warm-Up trim of `~1.0–1.2 km` (`~5:30–6:30 min`)**.
+  - **Trailing Cool-Down**: Laps 28–29 (`5:41 /km`, `HR 163 bpm` and `5:23 /km`, `HR 161 bpm`) yield $\Delta h_{\text{cd}} = -7\text{ to }-5\text{ bpm}$ (HR at session peak, well above $h_{\text{late}}$) and $\delta_v \approx 4\%\text{–}8\% < 18\%$. The **Anti-Fatigue Guard** strictly rejects Laps 28–29. Result: **No Cool-Down suggested** (`trimEnd = 28.90 km`).
+
+---
+
+### 7.3 Strict Real-Lap Alignment, Partial Laps & Coordinate Re-Zeroing
+
+#### 7.3.1 Canonical Trim Range & Mode State Machine
+
+- **Canonical Trim Window (`ActivityTrimRange`)**: Represented continuously in raw cumulative distance meters $[d_{\text{trimStart}},\; d_{\text{trimEnd}}]$ (NOT snapped to Garmin lap boundaries), satisfying:
+  $$0.0 \le d_{\text{trimStart}} < d_{\text{trimEnd}} \le D_{\text{raw,total}}, \qquad d_{\text{trimEnd}} - d_{\text{trimStart}} \ge \min\big(200.0\text{ m},\; D_{\text{raw,total}}\big)$$
+  with exact timestamp/elapsed-time projections $[\tau_{\text{trimStart}}, \tau_{\text{trimEnd}}]$ obtained by monotonic lookup/interpolation on the `.fit` `record` stream.
+- **Canonical `TrimMode` States**:
+  - `untrimmed`: Full raw activity (`d_trimStart = 0`, `d_trimEnd = D_raw_total`), no active suggestion or suggestion dismissed.
+  - `autoExplicitFit`: Automatically pre-applied from explicit FIT `warmup`/`cooldown` lap metadata (§7.1).
+  - `suggestedHeuristic`: Algorithmic estimate available (§7.2), currently displaying full untrimmed activity until accepted.
+  - `appliedHeuristic`: User clicked **`Apply Suggestion`** on the heuristic estimate.
+  - `manual`: User dragged either free-range trim slider to custom boundaries.
+
+#### 7.3.2 Coordinate Re-Zeroing Transformation
+
+Every `.fit` `record` sample $r_i$ (raw cumulative distance $d_i$, raw active/timer seconds $\tau_i$, raw wall-clock seconds $t_i$) is included in the trimmed analytics window iff $d_{\text{trimStart}} \le d_i \le d_{\text{trimEnd}}$. Its trimmed coordinates are re-zeroed cleanly to `0.0 m` and `0.0 s`:
+
+$$d'_i = \max\big(0.0,\; d_i - d_{\text{trimStart}}\big)\;\text{m}, \qquad d'_{\text{km},i} = \frac{d'_i}{1000.0}$$
+$$\tau'_i = \max\big(0.0,\; \tau_i - \tau_{\text{trimStart}}\big)\;\text{s}, \qquad t'_{\text{elapsed},i} = \max\big(0.0,\; t_i - t_{\text{trimStart}}\big)\;\text{s}$$
+
+Total trimmed distance is $D'_{\text{trimmed}} = d_{\text{trimEnd}} - d_{\text{trimStart}}$, and all charts (Charts 1–7B) plot strictly on $d'_{\text{km}} \in [0.0,\; D'_{\text{trimmed}}/1000]$ or $\tau'_{\min} \in [0.0,\; T'_{\text{active}}/60]$.
+
+#### 7.3.3 Strict Real-Lap Preservation & Partial Lap Invariant
+
+For every recorded Garmin `.fit` lap $k$ (`originalLapIndex = k`, raw cumulative span $[d_{\text{lapStart},k},\; d_{\text{lapEnd},k}]$):
+
+1. **Intersection Interval**:
+   $$d_{\text{intStart},k} = \max\big(d_{\text{lapStart},k},\; d_{\text{trimStart}}\big), \qquad d_{\text{intEnd},k} = \min\big(d_{\text{lapEnd},k},\; d_{\text{trimEnd}}\big)$$
+2. **Exclusion vs. Inclusion**:
+   - Exclude lap $k$ only if $d_{\text{intEnd},k} - d_{\text{intStart},k} \le 1.0\text{ m}$ or zero in-range active samples exist.
+   - Otherwise, **preserve lap $k$** with:
+     - **Immutable Real Lap Number**: Always labeled **`Lap k`** (`originalLapIndex = k`, e.g., `Lap 5` — **never** renumbered to `Lap 1` or `Lap 2`).
+     - **Shifted Trimmed Span**:
+       $$d'_{\text{lapStart},k} = d_{\text{intStart},k} - d_{\text{trimStart}}, \qquad d'_{\text{lapEnd},k} = d_{\text{intEnd},k} - d_{\text{trimStart}}, \qquad D'_{\text{lap},k} = d'_{\text{lapEnd},k} - d'_{\text{lapStart},k}$$
+       *(Worked example: Original `Lap 5` spans `5.00 – 6.00 km`. After trimming `3.00 km` from the start, `Lap 5` retains label **`Lap 5`** and displays trimmed span **`2.00 – 3.00 km`** with `1.00 km` distance. If `3.40 km` is trimmed from the start and `Lap 4` spanned `3.00 – 4.00 km`, `Lap 4` is retained as **`Lap 4 (Partial)`** spanning **`0.00 – 0.60 km`** with `0.60 km` distance!)*
+     - **Partial Lap Flags** (with $5.0\text{ m}$ GPS/quantization tolerance so exact lap-aligned trims are not falsely marked partial):
+       $$\text{isPartialStart}_k = \big(d_{\text{trimStart}} > d_{\text{lapStart},k} + 5.0\text{ m}\big), \qquad \text{isPartialEnd}_k = \big(d_{\text{trimEnd}} < d_{\text{lapEnd},k} - 5.0\text{ m}\big)$$
+       $$\text{isPartial}_k = \text{isPartialStart}_k \;\lor\; \text{isPartialEnd}_k$$
+     - **Strict In-Range Recalculation of All 18 Columns**: Every metric in Chart 7B (Distance, Pace, GAP, Grade, HR, Power, $RE_{\text{GAP}}$, Cadence, Step Length, GCT, Flight Time, Duty Factor, Vertical Osc., Vertical Ratio, L/R Balance, $k_{\text{leg}}$, ORI) is computed **strictly from the in-range active running samples** satisfying $d_{\text{intStart},k} \le d_i \le d_{\text{intEnd},k}$ — never copied verbatim from raw untrimmed FIT `lap` summary fields.
+     - **Phase Tag Preservation**: Retain each real lap's FIT phase tag (`Active`, `Rest`, `Warm-Up`, `Cool-Down`) so structured interval workouts display work vs. recovery laps unambiguously in Chart 7B.
+
+#### 7.3.4 Auto 1 km Splits Recomputation
+
+In **Auto 1 km Splits** mode (Chart 7B, Chart 3 Gait Ribbon, and Chart 4 Longitudinal Asymmetry), partition the trimmed active stream cleanly from $d' = 0.0\text{ m}$ in `1000.0 m` increments:
+- Split 1: $[0.00,\; 1.00]\text{ km}$, Split 2: $[1.00,\; 2.00]\text{ km}$, $\dots$, Final Split $N$: $[(N-1).00,\; D'_{\text{trimmed}}/1000]\text{ km}$ (dropping only a trailing micro-sliver $< 50\text{ m}$ with $< 10$ active samples).
+
+---
+
+### 7.4 Impact on Downstream Metrics, Adaptive Warm-Up Gate, Run-Type Auto-Detection & Coaching
+
+#### 7.4.1 Adaptive 10-Minute Aerobic Decoupling Warm-Up Gate ($G_{\text{eff}}$)
+
+In §1.3 & §2.5, the 10-minute Warm-Up Gate ($G_{\text{base}} = \min(600\text{ s},\; 0.15 \cdot T_{\text{raw,active}})$) protects $Pa:Hr$ and $Pw:Hr$ from initial $\dot{V}\text{O}_2$/HR on-transient ramp-up. Once the runner trims the start of the activity by $\tau_{\text{trimStart}}$ active seconds, applying a second full 10-minute gate would **double-discard** valid steady-state/threshold telemetry (e.g., discarding the first two $1600\text{ m}$ intervals of `25271317917.zip` after already trimming its 10-minute FIT warm-up).
+
+Therefore, RunAnalyzer computes the **Adaptive Effective Warm-Up Gate ($G_{\text{eff}}$)** inside the trimmed window ($\tau' \ge G_{\text{eff}}$):
+
+$$G_{\text{eff}} = \begin{cases} 0.0\text{ s} & \text{if } \text{trimMode} = \texttt{autoExplicitFit} \;\land\; \tau_{\text{trimStart}} \ge 180.0\text{ s} \;\text{(explicit FIT warm-up trimmed)} \\ \min\Big(\max\big(0.0,\; G_{\text{base}} - \tau_{\text{trimStart}}\big),\; 0.25 \cdot T'_{\text{active}}\Big) & \text{if } \tau_{\text{trimStart}} > 0\text{ s} \;\text{(manual or heuristic start trim)} \\ \min\big(600.0\text{ s},\; 0.15 \cdot T'_{\text{active}}\big) & \text{if } \tau_{\text{trimStart}} = 0\text{ s} \;\text{(untrimmed — exact Sprint 1–3 invariance)} \end{cases}$$
+
+- **Short-Window Confidence Qualifier**: If post-gate active duration $(T'_{\text{active}} - G_{\text{eff}}) < 600\text{ s}$ ($10\text{ min}$), compute $Pa:Hr$ and annotate it with a `"Short Window (< 10 min)"` qualifier.
+- **Structured Interval Work-Bout Decoupling (`Work-Bout Pa:Hr`)**: When the trimmed window contains $\ge 2$ explicit FIT `active` (`intensity == 0`) laps interleaved with $\ge 1$ explicit FIT `rest`/`recovery` (`intensity == 1` or `4`) laps (such as `25271317917.zip` Laps 2–8), compute $H_1$ vs. $H_2$ $\text{EF}_{\text{GAP}}$ decoupling strictly across the **`active` work-bout samples** (excluding recovery jogs so HR drop during rest laps does not distort cardiac drift) and display the badge **`Work-Bout Pa:Hr`** / **`Pa:Hr Frazioni Attive`**.
+
+#### 7.4.2 Re-Anchored `T1`/`T3` Fatigue Drift Windows (`BFDI`, Chart 2, Chart 7A)
+
+Re-anchor `T1` (Early Fresh) and `T3` (Late Fatigued) across the trimmed distance $D'_{\text{trimmed}}$:
+- **Untrimmed Start** ($\tau_{\text{trimStart}} < 180\text{ s}$): $T_1 = [10\%,\; 35\%]$ of $D'_{\text{trimmed}}$ (100% Sprint 1–3 consistency).
+- **Trimmed Start** ($\tau_{\text{trimStart}} \ge 180\text{ s}$): $T_1 = [0\%,\; 33\%]$ of $D'_{\text{trimmed}}$ (start of trimmed core is already warmed up).
+- **Untrimmed End** ($D_{\text{raw,total}} - d_{\text{trimEnd}} < 300\text{ m}$): $T_3 = [70\%,\; 95\%]$ of $D'_{\text{trimmed}}$.
+- **Trimmed End** ($D_{\text{raw,total}} - d_{\text{trimEnd}} \ge 300\text{ m}$): $T_3 = [67\%,\; 100\%]$ of $D'_{\text{trimmed}}$.
+- *Note on Interval/Threshold Workouts*: Because `BFDI` filters $T_1$ and $T_3$ to **iso-pace quasi-flat samples** ($|g| \le 2.5\%$ and speed within $\pm 10\%$ of the trimmed window's median active speed), in workouts like `4x1600m + 3m rest` where active bouts represent $>70\%$ of active running, the median speed equals the threshold work speed — automatically isolating `active` work-bout mechanics in both $T_1$ and $T_3$ while excluding slow recovery jogs!
+
+#### 7.4.3 Dynamic `detectDefaultRunType` Upgrade & Interval/Threshold Calibration
+
+Whenever `ActivityTrimRange` changes, if the user has **not** set a manual `SessionRunType` override (`isRunTypeManualOverride == false`), RunAnalyzer automatically re-runs `detectDefaultRunType` on the trimmed telemetry (if `isRunTypeManualOverride == true`, the user's manual selection is preserved).
+
+To classify structured interval and cruise-interval (threshold repeat) workouts accurately once warm-up and cool-down are trimmed, insert **Structured Active-Bout Evaluation** at the top of Step 2 of §5.1.2:
+- If the trimmed window contains $\ge 2$ explicit FIT `active` (`intensity == 0`) laps interleaved with $\ge 1$ explicit FIT `rest`/`recovery` (`intensity == 1` or `4`) laps:
+  - Compute **Work-Bout Intensity Factor** $IF_{\text{work}} = \overline{v}_{\text{GAP,work}} / v_{\text{LT}}$ and **Work-Bout HR Ratio** $R_{\text{HR,work}} = \overline{\text{HR}}_{\text{work}} / \text{LTHR}$ across the `active` laps only.
+  - **Rule 0A (`interval_speed`)**: If $IF_{\text{work}} \ge 1.04$ **or** (mean active bout distance $\le 1200\text{ m}$ $\land$ $IF_{\text{work}} \ge 1.01$), classify as **`interval_speed`** (`Intervals / VO2max & Speed`).
+  - **Rule 0B (`tempo_threshold`)**: Else if $IF_{\text{work}} \in [0.95,\; 1.04)$ **or** ($IF_{\text{work}} \ge 0.92 \;\land\; R_{\text{HR,work}} \ge 0.94$), classify as **`tempo_threshold`** (`Tempo / Lactate Threshold (CV)` — classic cruise intervals such as `4x1600m Threshold`!).
+  - **Rule 0C**: Otherwise fall through to standard Rules 2–6 evaluated on $IF_{\text{work}}$ and $R_{\text{HR,work}}$.
+- **Verification on `25271317917.zip` (`4x1600m Threshold`) with Default Profile ($v_{\text{LT}} = 3.636\text{ m/s}$ [`4:35 /km`], $\text{LTHR} = 165\text{ bpm}$)**:
+  - Trimmed Laps 2–8 contain 4 explicit `active` `1600 m` laps (`4:24–4:28 /km` $\implies \overline{v}_{\text{work}} \approx 3.76\text{ m/s}$, $IF_{\text{work}} \approx 1.034$, $\overline{\text{HR}}_{\text{work}} \approx 160.5\text{ bpm} \implies R_{\text{HR,work}} = 0.973$) + 3 explicit `rest` laps (`3 min`).
+  - Rule 0A is `false` ($1.034 < 1.04$, bout length $1600\text{ m} > 1200\text{ m}$); Rule 0B is **`true`** $\implies$ deterministically classifies as **`tempo_threshold` (`Tempo / Lactate Threshold (CV)`)**! (For a runner with a slower threshold pace, e.g. `5:00 /km`, $IF_{\text{work}} = 1.13 \ge 1.04$ automatically classifies the exact same file as `interval_speed`!).
+
+#### 7.4.4 Full Reactive Downstream Recalculation Contract
+
+Every change to `ActivityTrimRange` deterministically recalculates the entire 4-tier dashboard:
+1. **Tier 1**: Overall Health Score, 4 Pillar Sub-Scores, all 16 KPI cards (and their dynamic 3-zone tooltip targets calibrated to trimmed $\overline{v}'_{\text{GAP}}$ and updated `SessionRunType`), plus Virtual Running Coach Rules 1–5 and confirmed strengths.
+2. **Tier 2 (Chart 1)**: Multi-stream time-series traces, elevation backdrop, and synchronized crosshair re-zeroed to `0.00 km` / `00:00`.
+3. **Tier 3 (Charts 2–7A)**: Spring-Mass Quadrant scatter + `T1`/`T3` vector, Gait Phase & ORI Ribbon, Bilateral GCT Balance Gauge & Longitudinal Drift, Adaptive-Gate Aerobic Decoupling Regression, Speed-Stratified Pace Buckets, and Fatigue Drift Radar.
+4. **Tier 4 (Chart 7B)**: Both `Auto 1 km Splits` (re-zeroed from `0.00 km`) and `FIT Laps` (real `Lap N` identity, shifted coordinates, `Partial` flags, and strictly in-range 18-column recalculation).
+
+---
+
+### 7.5 Bilingual (`en` / `it`) Activity Trimming Terminology Glossary
+
+| Localization Key | English (`en`) | Italian (`it`) |
+| :--- | :--- | :--- |
+| `trim_panel_title` | `Activity Trimming (Warm-Up & Cool-Down)` | `Taglio Attività (Riscaldamento e Defaticamento)` |
+| `trim_start_label` | `Start Trim (Warm-Up Excluded)` | `Taglio Iniziale (Riscaldamento Escluso)` |
+| `trim_end_label` | `End Trim (Cool-Down Excluded)` | `Taglio Finale (Defaticamento Escluso)` |
+| `trim_core_window_label` | `Analyzed Core Block` | `Blocco Centrale Analizzato` |
+| `trim_full_activity_label` | `Full Activity` | `Intera Attività` |
+| `trim_mode_untrimmed` | `Untrimmed (Full Run)` | `Non Tagliata (Corsa Completa)` |
+| `trim_mode_auto_fit` | `FIT Workout Auto-Trim` | `Taglio Auto Allenamento FIT` |
+| `trim_mode_suggested` | `Trim Suggested` | `Taglio Suggerito` |
+| `trim_mode_heuristic_applied` | `Suggested Trim Applied` | `Taglio Stimato Applicato` |
+| `trim_mode_manual` | `Manual Trim` | `Taglio Manuale` |
+| `trim_suggestion_banner_title` | `Estimated Warm-Up / Cool-Down Detected` | `Riscaldamento / Defaticamento Stimato Rilevato` |
+| `trim_suggestion_apply_btn` | `Apply Suggested Trim` | `Applica Taglio Suggerito` |
+| `trim_suggestion_dismiss_btn` | `Dismiss` | `Ignora` |
+| `trim_reset_full_btn` | `View Full Activity` | `Mostra Intera Attività` |
+| `trim_reapply_fit_btn` | `Re-Apply FIT Trim` | `Riapplica Taglio FIT` |
+| `trim_workout_target_pace` | `Pace Target` | `Target Passo` |
+| `trim_workout_target_hr` | `Heart Rate Target` | `Target Frequenza Cardiaca` |
+| `trim_workout_target_power` | `Power Target` | `Target Potenza` |
+| `trim_workout_target_open` | `Open Target` | `Target Libero` |
+| `trim_workout_target_mixed` | `Mixed Targets` | `Target Misti` |
+| `trim_lap_partial_badge` | `Partial` | `Parziale` |
+| `trim_lap_partial_start_tooltip` | `Partial lap (trimmed at start): {TrimmedKm} km of {OrigKm} km` | `Lap parziale (tagliato all'inizio): {TrimmedKm} km su {OrigKm} km` |
+| `trim_lap_partial_end_tooltip` | `Partial lap (trimmed at end): {TrimmedKm} km of {OrigKm} km` | `Lap parziale (tagliato alla fine): {TrimmedKm} km su {OrigKm} km` |
+| `trim_lap_phase_warmup` | `Warm-Up` | `Riscaldamento` |
+| `trim_lap_phase_active` | `Active` | `Attivo` |
+| `trim_lap_phase_rest` | `Rest` | `Recupero` |
+| `trim_lap_phase_cooldown` | `Cool-Down` | `Defaticamento` |
+| `trim_gate_bypassed_badge` | `Warm-Up Gate: 0 min (Already Trimmed)` | `Soglia Riscaldamento: 0 min (Già Escluso)` |
+| `trim_gate_scaled_badge` | `Warm-Up Gate: {Mins} min (Adjusted)` | `Soglia Riscaldamento: {Mins} min (Adattata)` |
+| `trim_work_bout_decoupling_badge` | `Work-Bout Pa:Hr` | `Pa:Hr Frazioni Attive` |
+| `trim_short_window_badge` | `Short Window (< 10 min)` | `Finestra Breve (< 10 min)` |
+
+
+---
+
+## 8. Sprint 5 (v1.4) — Interactive Lap Boundary Editing, Phase Assignment & Unified Split Propagation
+
+In real-world running telemetry, Garmin `.fit` lap markers frequently suffer from missed manual lap presses, accidental button hits, unprogrammed fartlek/interval workouts, or auto-1 km laps that misalign with terrain or effort transitions. Section 8 elevates the top **Trim & Lap Editor** into the **Single Source of Truth** for lap boundaries and physiological phases across the entire RunAnalyzer dashboard, establishing exact partition invariants, phase-inheritance rules, downstream physiological effects, multi-chart propagation, and bilingual (`en`/`it`) terminology.
+
+---
+
+### 8.1 Canonical Editable Lap Model & Minimum Segment Invariants
+
+#### 8.1.1 Full-Run Zero-Gap Partition (`EditableLap`) & Trim Independence
+
+Laps always exist across the **entire raw activity distance** $[0.0,\; D_{\text{raw,total}}]$ completely independently of the active trim window $[d_{\text{trimStart}},\; d_{\text{trimEnd}}]$.
+
+A valid editable lap partition $\mathcal{L} = (E_1, E_2, \dots, E_K)$ ($K \ge 1$) is uniquely parameterized by $K - 1$ strictly ascending **interior boundary markers** (in raw cumulative meters):
+
+$$0.0 = b_0 < b_1 < b_2 < \dots < b_{K-1} < b_K = D_{\text{raw,total}}$$
+
+Every `EditableLap` $E_k$ ($k \in \{1, \dots, K\}$) satisfies:
+- **Sequential 1-Based Index**: `lapIndex` $= k \in \{1, \dots, K\}$ across the full raw run.
+- **Exact Contiguous Partition (Zero Gaps, Zero Overlaps)**:
+  $$d_{\text{start},k} = b_{k-1}, \qquad d_{\text{end},k} = b_k, \qquad d_{\text{end},k} = d_{\text{start},k+1} \;\; \forall\, 1 \le k < K$$
+- **Physiological Phase Tag**: `phase` $\in \{\texttt{warmup}, \texttt{active}, \texttt{rest}, \texttt{cooldown}, \texttt{interval}, \texttt{unknown}\}$ plus `isPhaseManuallyEdited` (`bool`).
+- **Session-Only Memory Invariant**: The edited partition $\mathcal{L}$ and active `LapSource` are strictly **in-memory session state** (no `localStorage` persistence; automatically reset on browser reload or upon loading a new `.fit`/`.zip` activity).
+
+#### 8.1.2 Two Canonical Reset Sources (`LapSource`)
+
+The editor tracks `LapSource` $\in \{\texttt{fitOriginal},\; \texttt{auto1Km},\; \texttt{custom}\}$ and exposes two one-click reset actions:
+
+1. **`FIT Laps` (`LapSource.fitOriginal` — Initial Default on File Load)**:
+   - Restores all interior boundary markers $b_1, \dots, b_{K-1}$ directly from the recorded `.fit` `lap` (#19) record-aligned cumulative end distances and restores **every lap's original resolved `.fit` phase** (`resolveLapPhase(k)` per §7.1.3: `warmup`, `active`, `rest`, `cooldown`, or `interval`), setting `isPhaseManuallyEdited = false`.
+   - *Degenerate FIT Fallback*: If a `.fit` file contains `0` recorded laps (or only zero-distance laps), initialize automatically using `Auto 1 km`.
+   - *Backward Compatibility*: Preserves 100% Sprint 1–4 default behavior on both `24915433799.zip` (`29` recorded Garmin 1 km FIT laps) and `25271317917.zip` (`10` structured FIT laps).
+
+2. **`Auto 1 km` (`LapSource.auto1Km`)**:
+   - Generates uniform virtual `1000.0 m` interior boundaries across the full raw activity:
+     $$b_m = 1000.0 \cdot m, \qquad m = 1, 2, \dots, M = \left\lfloor \frac{D_{\text{raw,total}}}{1000.0} \right\rfloor$$
+   - **Trailing Micro-Sliver Absorption Rule**: If $M \ge 1$ and the final trailing segment satisfies $(D_{\text{raw,total}} - b_M) < 50.0\text{ m}$, drop $b_M$ so the micro-sliver is absorbed into the preceding lap $E_M$ (preventing noisy sub-50 m degenerate final rows). *(Example: `28,900.38 m` $\implies$ remainder `900.38 m >= 50 m` $\implies$ `29` laps; `10,018 m` $\implies$ remainder `18 m < 50 m` $\implies$ `10` laps with Lap 10 spanning `9.00–10.02 km`).*
+   - **Neutral Phase Assignment Rule (`LapPhase.unknown`)**: Every `Auto 1 km` lap is assigned **`LapPhase.unknown`** (neutral/unstructured — **not** `active`, `rest`, `warmup`, or `cooldown`).
+     - *Scientific Rationale*: Assigning `LapPhase.unknown` ensures that switching a structured interval workout (such as `25271317917.zip`) to `Auto 1 km` yields clean, uniform per-kilometer telemetry without falsely triggering `Work-Bout Pa:Hr` or structured Rule `0A`/`0B` active/rest isolation.
+
+#### 8.1.3 Minimum Lap Separation Guardrail ($\Delta d_{\min} = 50.0\text{ m}$) & Atomic Edit Rules
+
+At endurance running speeds ($2.5\text{–}5.0\text{ m/s}$), a distance of **$\Delta d_{\min} = 50.0\text{ m}$** represents $10\text{–}20\text{ s}$ ($\sim 30\text{–}60$ footstrikes at $180\text{ spm}$)—the minimum physiological sample window required for stable Morin (2005) leg stiffness ($k_{\text{leg}}$), bilateral GCT balance ($B_L$), and smoothed grade/GAP convergence. All interactive lap mutations enforce:
+
+$$b_k - b_{k-1} \ge \Delta d_{\min} = 50.0\text{ m} \qquad \forall\, k \in \{1, \dots, K\}$$
+
+Any manual add, remove, move, or phase mutation transitions `LapSource` to `LapSource.custom` and obeys the following exact mathematical rules:
+
+1. **Add Marker — Split `Lap k` at Distance $d_{\text{new}}$**:
+   - **Validity Guardrail**: Permitted iff $d_{\text{new}} \in [b_{k-1} + 50.0\text{ m},\; b_k - 50.0\text{ m}]$ (which implies $b_k - b_{k-1} \ge 100.0\text{ m}$; if violated, disable the `"Add Lap Marker Here"` context menu action with an explanatory minimum-length tooltip).
+   - **Partition Update**: Replaces $E_k = [b_{k-1}, b_k]$ with two contiguous laps $E'_k = [b_{k-1}, d_{\text{new}}]$ and $E'_{k+1} = [d_{\text{new}}, b_k]$.
+   - **Phase Inheritance**: Both $E'_k$ and $E'_{k+1}$ inherit $E_k.\text{phase}$.
+   - **Sequential Renumbering**: All laps across $[0.0, D_{\text{raw,total}}]$ are immediately renumbered sequentially `1 .. K+1`.
+
+2. **Remove Interior Marker $b_k$ — Merge `Lap k` & `Lap k+1`**:
+   - **Validity Guardrail**: Permitted for any interior marker $1 \le k \le K-1$ (activity anchors $b_0 = 0.0$ and $b_K = D_{\text{raw,total}}$ are immutable and cannot be removed).
+   - **Partition Update**: Replaces $E_k = [b_{k-1}, b_k]$ and $E_{k+1} = [b_k, b_{k+1}]$ with a single merged lap $E'_k = [b_{k-1}, b_{k+1}]$.
+   - **Dominant-Segment Phase Inheritance**:
+     $$E'_k.\text{phase} = \begin{cases} E_{k+1}.\text{phase} & \text{if } (b_{k+1} - b_k) > (b_k - b_{k-1}) \\ E_k.\text{phase} & \text{otherwise (including exact tie)} \end{cases}$$
+     *(Physiological Rationale: Absorbing a short stray lap or $150\text{ m}$ buffer into a $1600\text{ m}$ active repeat preserves the dominant segment's true training phase rather than overwriting it with the short sliver's phase; equal-length merges deterministically preserve the leading lap $E_k$'s phase).*
+   - **Sequential Renumbering**: All laps across $[0.0, D_{\text{raw,total}}]$ are immediately renumbered sequentially `1 .. K-1`.
+
+3. **Move Interior Marker $b_k$ — Resize Adjacent `Lap k` & `Lap k+1`**:
+   - **Clamped Legal Corridor (Zero Marker Crossing)**:
+     $$b'_k = \text{clamp}\big(d_{\text{new}},\; b_{k-1} + 50.0\text{ m},\; b_{k+1} - 50.0\text{ m}\big)$$
+   - **Partition Update**: Updates $E_k.\text{endDistanceM} = b'_k$ and $E_{k+1}.\text{startDistanceM} = b'_k$, preserving both laps' phases and all sequential lap indices `1 .. K`, while recalculating all 18 biomechanical metrics for both resized laps in real time.
+
+---
+
+### 8.2 Manual Lap Phase Assignment & Downstream Physiological Effects
+
+#### 8.2.1 Canonical Editable Phases (`Warm-Up`, `Active`, `Rest`, `Cool-Down`)
+
+Via the right-click context menu on any lap segment (or on an existing lap marker), the user can assign any of the **4 canonical physiological training phases**:
+- **`Warm-Up`** (`LapPhase.warmup` — Amber)
+- **`Active`** (`LapPhase.active` — Emerald)
+- **`Rest`** (`LapPhase.rest` — Indigo)
+- **`Cool-Down`** (`LapPhase.cooldown` — Purple)
+
+*(Unstructured laps from `Auto 1 km` [`unknown`] or Garmin default auto-laps [`interval`] remain visually neutral without a structured workout phase pill until explicitly assigned by the user).*
+
+#### 8.2.2 Identical Downstream Physiological Activation (FIT-Originated or User-Assigned)
+
+Downstream analytical engines evaluate the **active editable lap list's trimmed projection** (`trimmedLaps`) **uniformly**, whether phases originated from `.fit` metadata or were manually assigned by the user on an unstructured run:
+
+1. **Structured `Work-Bout Pa:Hr` Isolation (§7.4.1)**:
+   - Activated whenever `trimmedLaps` contains **$\ge 2$ laps with `phase == active` interleaved with $\ge 1$ lap with `phase == rest`** (regardless of `LapSource`).
+   - Isolates Chart 5 (`H1` vs `H2` $\text{EF}_{\text{GAP}}$ decoupling) and Tier 1 KPI `4.2` strictly to active-lap samples, displaying the **`Work-Bout Pa:Hr` / `Pa:Hr Frazioni Attive`** badge.
+   - If the user clears rest/active structure (e.g., resets to `Auto 1 km` or changes all `rest` laps to `active`), `Work-Bout Pa:Hr` cleanly reverts to standard post-$G_{\text{eff}}$ continuous decoupling.
+2. **Structured Active-Bout `RunTypeDetector` (§7.4.3 Rules `0A`/`0B`/`0C`)**:
+   - Triggered identically on user-assigned `active` + `rest` laps whenever `isRunTypeManualOverride == false`, computing $IF_{\text{work}}$ and $R_{\text{HR,work}}$ strictly across `active` laps to distinguish cruise intervals (`tempo_threshold`) from $\dot{V}\text{O}_2\text{max}$ repeats (`interval_speed`).
+3. **Full Tier 1 Recalculation**:
+   - Any resulting change in `Work-Bout Pa:Hr` or auto-detected `SessionRunType` immediately updates the Overall Health Score, 4 Pillar Sub-Scores, all 16 KPI dynamic 3-zone thresholds, and Virtual Running Coach Rules 1–5.
+
+#### 8.2.3 Non-Intrusive Phase-to-Trim Separation & Optional `Apply Phase Trim`
+
+- **Zero Forced Slider Jumps**: Manually assigning `Warm-Up` or `Cool-Down` to any lap **must NEVER automatically move or snap the user's Bottom-Lane Trim Sliders**. The trim window remains 100% under the user's explicit control.
+- **Dynamic Optional `Apply Phase Trim` (`Applica Taglio Fasi`) Action**:
+  - RunAnalyzer continuously evaluates §7.1.3's contiguous leading-`Warm-Up` prefix and trailing-`Cool-Down` suffix detection (subject to the exact same core-block safety guardrail: $\ge 1$ core lap, $D_{\text{core}} \ge \max(400\text{ m}, 0.15 \cdot D_{\text{raw,total}})$, $T_{\text{core}} \ge 120\text{ s}$) over the **current editable lap list $\mathcal{L}$**.
+  - Whenever valid leading `Warm-Up` and/or trailing `Cool-Down` phase boundaries exist in $\mathcal{L}$ that differ from the active trim window by $> 5.0\text{ m}$, the editor offers a one-click **`Apply Phase Trim`** (`Applica Taglio Fasi`) button (unifying and generalizing Sprint 4's `Re-Apply FIT Trim` button).
+  - If clicked by the user with a leading `Warm-Up` block $\ge 180\text{ s}$, the Adaptive Warm-Up Gate (§7.4.1) sets cleanly to $G_{\text{eff}} = 0.0\text{ s}$ (recognizing that the athlete explicitly excluded their warm-up phase).
+
+---
+
+### 8.3 Unified Single Source of Truth Propagation Across Charts 1, 3, 4, 5 & 7B
+
+Every lap edit, phase assignment, reset (`FIT Laps` / `Auto 1 km`), or trim slider change executes a single deterministic projection pipeline:
+
+$$\mathcal{L} \;\big(\text{Full-Run } \texttt{editableLaps} \text{ on } [0.0, D_{\text{raw,total}}]\big) \xrightarrow{\text{Slice by } [d_{\text{trimStart}},\, d_{\text{trimEnd}}]} \mathcal{L}' \;\big(\text{Canonical } \texttt{trimmedLaps}\big)$$
+
+Every element $S_j \in \mathcal{L}'$ preserves:
+- Its full-run sequential `lapIndex` (e.g., if `Lap 1` and `Lap 2` precede $d_{\text{trimStart}}$, the first visible lap in $\mathcal{L}'$ is **`Lap 3`**);
+- Its shifted re-zeroed span $[d'_{\text{start},j},\; d'_{\text{end},j}] \subseteq [0.0,\; D'_{\text{trimmed}}]$;
+- Its `isPartial` flag ($5.0\text{ m}$ boundary tolerance per §7.3.3);
+- Its `phase` tag;
+- All **18 biomechanical & physiological columns** strictly recalculated from in-range active samples ($d_{\text{intStart},j} \le d_i \le d_{\text{intEnd},j}$).
+
+#### 8.3.1 Dashboard-Wide Chart Propagation Contract
+
+| Dashboard Component | Unified Data Binding from `trimmedLaps` ($\mathcal{L}'$) |
+| :--- | :--- |
+| **Tier 4 — Chart 7B (`Splits & Laps Heatmap Table`)** | Consumes $\mathcal{L}'$ directly as its sole row source. The redundant internal `Auto 1 km Splits \| Recorded FIT Laps` segmented toggle is **removed** and replaced by a read-only source indicator pill (`FIT Laps (N)` / `Auto 1 km (N)` / `Custom Laps (N)`). Displays `Lap N`, shifted span, phase pill, `Partial` badge, and all 18 recalculated columns. |
+| **Tier 2 — Chart 1 (`Synchronized Time-Series Explorer`)** | Overlays subtle vertical dashed boundary lines at every interior lap boundary $d'_{\text{end},j} \in (0,\; D'_{\text{trimmed}})$ (or projected trimmed elapsed time $\tau'_{\text{end},j}$ when X-axis = `Time`), topped with compact **`L2`**, **`L3`**, ... annotations matching Chart 7B's exact numbering. *Decluttering Guard*: When horizontal spacing between consecutive labels is $< 28\text{ px}$ (e.g., 29 laps on a long run), render all faint dashed lines ($\sim 18\%$ opacity) while thinning top labels dynamically so text never overlaps. |
+| **Tier 3 — Chart 3 (`Gait Phase, Duty Factor & ORI Ribbon`)** | Consumes $\mathcal{L}'$ directly: each stacked Stance ($t_c$) + Flight ($t_f$) bar and ORI curve vertex maps 1-to-1 to a lap in $\mathcal{L}'$ (labeled `L2`, `L3`, ...; partial laps marked with `*`). Splitting, merging, moving a marker, or switching `FIT Laps` $\leftrightarrow$ `Auto 1 km` updates Chart 3 immediately in lockstep. |
+| **Tier 3 — Chart 4 (`L/R GCT Balance Gauge & Longitudinal Drift`)** | Bottom diverging longitudinal asymmetry bar chart consumes $\mathcal{L}'$ directly (`L2`, `L3`, ...), exposing bilateral stance asymmetry changes across custom workout intervals (e.g., comparing `Active` repeats vs. `Rest` jogs). |
+| **Tier 3 — Chart 5 (`Aerobic Decoupling`) & Tier 1 (`Health Scores`, `16 KPIs`, `Coach`, `RunType`)** | Evaluates `Work-Bout Pa:Hr` isolation, Adaptive Warm-Up Gate ($G_{\text{eff}}$), and `RunTypeDetector` Rules `0A`/`0B` directly from $\mathcal{L}'$'s `active`/`rest` structure, keeping all scores, targets, and coaching prescriptions 100% synchronized. |
+
+#### 8.3.2 Worked Verification Scenarios on Real Fixtures
+
+1. **Scenario A — `test/fixtures/25271317917.zip` (`4x1600m Threshold`) Interactive Split, Reset & Restore**:
+   - **Initial Load (`FIT Laps`, Auto-Trimmed)**: `10` raw FIT laps, auto-trimmed to `Laps 2–8` (`7.91 km`, `7` laps across Charts 3, 4, 7B; `6` interior dashed markers in Chart 1; `Work-Bout Pa:Hr = 0.80%`; `Tempo / Lactate Threshold (CV)`).
+   - **Split `Lap 2` Mid-Repeat**: Right-clicking inside `Lap 2` at `2.71 km` (`800 m` into the first `1600 m` repeat) and selecting **`Add Lap Marker Here`** splits `Lap 2` into two `800 m` `Active` laps (`Lap 2` & `Lap 3`), renumbering subsequent laps sequentially (`11` raw laps; `8` trimmed laps `Lap 2`–`Lap 9` in Charts 3, 4, 7B; `7` interior dashed dividers in Chart 1), with all 18 biomechanical columns recomputed independently for each `800 m` half.
+   - **Switch to `Auto 1 km`**: Replaces laps with `12` neutral `1.00 km` laps (`LapPhase.unknown`), projected across `[1.91, 9.82] km` into `Lap 2 [Partial 0.00–0.09 km]`, `Laps 3–9 [Full 1.00 km]`, and `Lap 10 [Partial 7.09–7.91 km]`; `Work-Bout Pa:Hr` cleanly deactivates (`false`) because `Auto 1 km` laps carry neutral phase.
+   - **Reset to `FIT Laps`**: Instantly restores all `10` original FIT laps, original phases (`Warm-Up`, `Active`, `Rest`, `Cool-Down`), and `Work-Bout Pa:Hr = 0.80%`.
+
+2. **Scenario B — `test/fixtures/24915433799.zip` (Unstructured `28.90 km` Long Run) Manual Phase Tagging & Merge**:
+   - **Merge `Lap 1` + `Lap 2`**: Right-clicking boundary marker `1.00 km` and selecting **`Remove Marker (Merge Laps)`** merges them into a single `2.00 km` `Lap 1` and renumbers remaining laps sequentially (`28` total laps).
+   - **Label `Lap 1` as `Warm-Up`**: Right-clicking `Lap 1` and setting phase to `Warm-Up` updates the top lane phase ribbon to Amber without jumping the bottom trim sliders, while exposing the one-click **`Apply Phase Trim`** button (`0.00 -> 2.00 km`) for optional user-triggered alignment.
+
+---
+
+### 8.4 Bilingual (`en` / `it`) Interactive Lap Editor Terminology Glossary
+
+| Localization Key | English (`en`) | Italian (`it`) |
+| :--- | :--- | :--- |
+| `trim_lap_editor_title` | `Activity Trim & Lap Editor` | `Editor Taglio e Lap Attività` |
+| `lap_source_fit_btn` | `FIT Laps` | `Lap FIT` |
+| `lap_source_auto1km_btn` | `Auto 1 km` | `Auto 1 km` |
+| `lap_source_badge_fit` | `FIT Laps ({Count})` | `Lap FIT ({Count})` |
+| `lap_source_badge_auto1km` | `Auto 1 km ({Count})` | `Auto 1 km ({Count})` |
+| `lap_source_badge_custom` | `Custom Laps ({Count})` | `Lap Personalizzati ({Count})` |
+| `lap_editor_hint_bar` | `Drag top pins to adjust laps • Right-click track to add, remove, or label phases` | `Trascina i pin in alto per spostare i lap • Clic destro per aggiungere, rimuovere o cambiare fase` |
+| `lap_ctx_add_marker` | `Add Lap Marker Here ({Km} km)` | `Aggiungi Separatore Lap qui ({Km} km)` |
+| `lap_ctx_add_marker_disabled` | `Too close to boundary (min 50 m lap)` | `Troppo vicino al bordo (lap minimo 50 m)` |
+| `lap_ctx_remove_marker` | `Remove Marker (Merge Lap {Left} & Lap {Right})` | `Rimuovi Separatore (Unisci Lap {Left} e Lap {Right})` |
+| `lap_ctx_change_phase_header` | `Set Phase for Lap {LapIndex}` | `Imposta Fase per Lap {LapIndex}` |
+| `lap_ctx_change_phase_left` | `Set Phase for Lap {LapIndex} (Left)` | `Imposta Fase per Lap {LapIndex} (Sinistra)` |
+| `lap_ctx_change_phase_right` | `Set Phase for Lap {LapIndex} (Right)` | `Imposta Fase per Lap {LapIndex} (Destra)` |
+| `lap_phase_warmup` | `Warm-Up` | `Riscaldamento` |
+| `lap_phase_active` | `Active` | `Attivo` |
+| `lap_phase_rest` | `Rest` | `Recupero` |
+| `lap_phase_cooldown` | `Cool-Down` | `Defaticamento` |
+| `lap_phase_neutral` | `Unstructured` | `Non Strutturato` |
+| `lap_apply_phase_trim_btn` | `Apply Phase Trim` | `Applica Taglio Fasi` |
+| `lap_drag_tooltip` | `Lap {Left} / Lap {Right} boundary: {Km} km` | `Confine Lap {Left} / Lap {Right}: {Km} km` |
+| `lap_synced_from_editor_hint` | `Synced with Trim & Lap Editor` | `Sincronizzato con Editor Taglio e Lap` |
+| `trim_legend_gap_speed` | `GAP Speed` | `Passo GAP` |
+| `trim_legend_heart_rate` | `Heart Rate` | `Freq. Cardiaca` |

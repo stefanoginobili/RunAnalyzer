@@ -54,6 +54,8 @@ class ActivityIngestor {
     final records = <RawRecord>[];
     final laps = <RawLap>[];
     RawSession? session;
+    RawWorkout? workout;
+    final workoutSteps = <RawWorkoutStep>[];
     final devices = <RawDeviceInfo>[];
     RawUserProfile? userProfile;
     RawZonesTarget? zonesTarget;
@@ -77,6 +79,15 @@ class ActivityIngestor {
           break;
         case 18: // session
           session ??= _parseSession(msg.fields);
+          break;
+        case 26: // workout
+          workout ??= _parseWorkout(msg.fields);
+          break;
+        case 27: // workout_step
+          final step = _parseWorkoutStep(msg.fields, workoutSteps.length);
+          if (step != null) {
+            workoutSteps.add(step);
+          }
           break;
         case 23: // device_info
           final dev = _parseDeviceInfo(msg.fields);
@@ -122,6 +133,8 @@ class ActivityIngestor {
       userProfile: userProfile,
       zonesTarget: zonesTarget,
       rrIntervalsMs: rrIntervals,
+      workout: workout,
+      workoutSteps: workoutSteps,
     );
   }
 
@@ -179,12 +192,27 @@ class ActivityIngestor {
     );
   }
 
-  RawLap? _parseLap(Map<int, dynamic> f, int index) {
-    final rawTs = f[253];
-    final startTime = (rawTs is int) ? FitFieldScaling.decodeTimestamp(rawTs) : null;
+  RawLap? _parseLap(Map<int, dynamic> f, int sequentialFallbackIndex) {
+    final messageIndex = f[254] is int ? f[254] as int : null;
+    final lapIndex = messageIndex != null ? messageIndex + 1 : sequentialFallbackIndex;
+    final rawStartTs = f[2];
+    final rawEndTs = f[253];
     final totalElapsed = (f[7] is num) ? (f[7] as num) / 1000.0 : 0.0;
     final totalTimer = (f[8] is num) ? (f[8] as num) / 1000.0 : 0.0;
     final totalDist = (f[9] is num) ? (f[9] as num) / 100.0 : 0.0;
+
+    DateTime? startTime = (rawStartTs is int) ? FitFieldScaling.decodeTimestamp(rawStartTs) : null;
+    DateTime? endTime = (rawEndTs is int) ? FitFieldScaling.decodeTimestamp(rawEndTs) : null;
+
+    if (startTime != null) {
+      // Some Garmin devices write the activity start timestamp into lap field #253 for every lap.
+      // When #253 is missing or not strictly after startTime, derive true lap endTime from startTime + totalElapsed.
+      if ((endTime == null || !endTime.isAfter(startTime)) && totalElapsed > 0.0) {
+        endTime = startTime.add(Duration(milliseconds: (totalElapsed * 1000.0).round()));
+      }
+    } else if (endTime != null) {
+      startTime = endTime.subtract(Duration(milliseconds: (totalElapsed * 1000.0).round()));
+    }
 
     final rawAvgSpeed = f[110] ?? f[13];
     final rawMaxSpeed = f[111] ?? f[14];
@@ -202,11 +230,16 @@ class ActivityIngestor {
     }
 
     return RawLap(
-      lapIndex: index,
+      lapIndex: lapIndex,
+      messageIndex: messageIndex,
       startTime: startTime,
+      endTime: endTime,
       totalElapsedTimeSec: totalElapsed,
       totalTimerTimeSec: totalTimer,
       totalDistanceM: totalDist,
+      intensity: (f[23] is int) ? f[23] as int : null,
+      lapTrigger: (f[24] is int) ? f[24] as int : null,
+      wktStepIndex: (f[71] is int) ? f[71] as int : null,
       avgSpeedMs: (rawAvgSpeed is num) ? (rawAvgSpeed / 1000.0) : null,
       maxSpeedMs: (rawMaxSpeed is num) ? (rawMaxSpeed / 1000.0) : null,
       avgHeartRateBpm: (f[15] is num) ? (f[15] as num).toDouble() : null,
@@ -222,6 +255,37 @@ class ActivityIngestor {
       avgVerticalRatioPercent: (f[80] is num) ? (f[80] as num) / 100.0 : null,
       avgStanceTimeBalancePercent: (f[81] is num) ? (f[81] as num) / 100.0 : null,
       avgStepLengthMm: (f[82] is num) ? (f[82] as num) / 10.0 : null,
+    );
+  }
+
+  RawWorkout? _parseWorkout(Map<int, dynamic> f) {
+    final rawName = f[8];
+    final name = (rawName is String && rawName.isNotEmpty) ? rawName : null;
+    final sport = f[4] is int ? f[4] as int : null;
+    final numValidSteps = f[6] is int ? f[6] as int : null;
+    if (name == null && sport == null && numValidSteps == null) {
+      return null;
+    }
+    return RawWorkout(
+      name: name,
+      sport: sport,
+      numValidSteps: numValidSteps,
+    );
+  }
+
+  RawWorkoutStep? _parseWorkoutStep(Map<int, dynamic> f, int fallbackIndex) {
+    final messageIndex = f[254] is int ? f[254] as int : fallbackIndex;
+    final rawName = f[0];
+    return RawWorkoutStep(
+      messageIndex: messageIndex,
+      stepName: (rawName is String && rawName.isNotEmpty) ? rawName : null,
+      durationType: f[1] is int ? f[1] as int : null,
+      durationValue: f[2] is int ? f[2] as int : null,
+      targetType: f[3] is int ? f[3] as int : null,
+      targetValue: f[4] is int ? f[4] as int : null,
+      customTargetValueLow: f[5] is int ? f[5] as int : null,
+      customTargetValueHigh: f[6] is int ? f[6] as int : null,
+      intensity: f[7] is int ? f[7] as int : null,
     );
   }
 

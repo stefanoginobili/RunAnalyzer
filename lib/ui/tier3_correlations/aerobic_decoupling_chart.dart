@@ -35,6 +35,15 @@ class AerobicDecouplingChart extends StatelessWidget {
       isHillyCourse: activity.isHillyCourse,
     );
 
+    final bool showGateBypassed = activity.effectiveWarmupGateSec <= 1.0;
+    final bool showGateScaled = !showGateBypassed &&
+        activity.trimRange != null &&
+        activity.trimRange!.startActiveSec > 0.0;
+    final bool showTrimQualifiers = showGateBypassed ||
+        showGateScaled ||
+        activity.isWorkBoutDecoupling ||
+        activity.isShortDecouplingWindow;
+
     return SectionCard(
       title: s.chart5Title,
       subtitle: s.chart5Subtitle,
@@ -62,6 +71,41 @@ class AerobicDecouplingChart extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (showTrimQualifiers) ...[
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                if (showGateBypassed)
+                  _qualifierBadge(
+                    label: s.trimGateBypassedBadge,
+                    color: LabTheme.primaryCyan,
+                    icon: Icons.verified,
+                  ),
+                if (showGateScaled)
+                  _qualifierBadge(
+                    label: s.trimGateScaledBadge(
+                      (activity.effectiveWarmupGateSec / 60.0).toStringAsFixed(1),
+                    ),
+                    color: LabTheme.primaryCyan,
+                    icon: Icons.tune,
+                  ),
+                if (activity.isWorkBoutDecoupling)
+                  _qualifierBadge(
+                    label: s.trimWorkBoutDecouplingBadge,
+                    color: LabTheme.optimalGreen,
+                    icon: Icons.bolt,
+                  ),
+                if (activity.isShortDecouplingWindow)
+                  _qualifierBadge(
+                    label: s.trimShortWindowBadge,
+                    color: LabTheme.monitorAmber,
+                    icon: Icons.schedule,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+          ],
           SizedBox(
             height: 220,
             child: LayoutBuilder(
@@ -85,6 +129,36 @@ class AerobicDecouplingChart extends StatelessWidget {
               const SizedBox(width: 16),
               _legendDot(LabTheme.primaryCyan, isIt ? 'Traccia Rolling EF_GAP' : 'Rolling EF_GAP Trace'),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _qualifierBadge({
+    required String label,
+    required Color color,
+    required IconData icon,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.14),
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: color.withOpacity(0.5), width: 0.8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 11, color: color),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+              color: color,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ],
       ),

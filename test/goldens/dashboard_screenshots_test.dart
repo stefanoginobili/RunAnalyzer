@@ -1,16 +1,21 @@
 import 'dart:io';
 import 'dart:ui' as ui;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:run_analyzer/domain/models/app_locale.dart';
+import 'package:run_analyzer/domain/models/raw_fit_activity.dart';
 import 'package:run_analyzer/domain/services/split_tooltip_builder.dart';
 import 'package:run_analyzer/state/app_controller.dart';
 import 'package:run_analyzer/ui/common/metric_tooltip.dart';
 import 'package:run_analyzer/ui/dashboard_screen.dart';
+import 'package:run_analyzer/ui/header/activity_banner.dart';
+import 'package:run_analyzer/ui/header/activity_trim_panel.dart';
 import 'package:run_analyzer/ui/header/profile_manager_modal.dart';
+import 'package:run_analyzer/ui/header/top_control_bar.dart';
 import 'package:run_analyzer/ui/theme/lab_theme.dart';
 import 'package:run_analyzer/ui/tier1_executive/health_score_panel.dart';
 import 'package:run_analyzer/ui/tier1_executive/kpi_cards_grid.dart';
@@ -80,6 +85,7 @@ void main() {
       required Widget widget,
       required String outputPath,
       required Size size,
+      Future<void> Function()? beforeCapture,
     }) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1.0;
@@ -88,26 +94,37 @@ void main() {
 
       final key = GlobalKey();
 
-      await tester.pumpWidget(
-        MaterialApp(
-          debugShowCheckedModeBanner: false,
-          theme: LabTheme.darkTheme,
-          home: Scaffold(
-            backgroundColor: LabTheme.background,
-            body: Center(
-              child: RepaintBoundary(
-                key: key,
-                child: SizedBox(
-                  width: size.width,
-                  height: size.height,
-                  child: widget,
-                ),
-              ),
-            ),
+      final appWidget = MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: LabTheme.darkTheme,
+        home: Scaffold(
+          backgroundColor: LabTheme.background,
+          body: Center(
+            child: beforeCapture != null
+                ? SizedBox(width: size.width, height: size.height, child: widget)
+                : RepaintBoundary(
+                    key: key,
+                    child: SizedBox(
+                      width: size.width,
+                      height: size.height,
+                      child: widget,
+                    ),
+                  ),
           ),
         ),
       );
+
+      await tester.pumpWidget(
+        beforeCapture != null
+            ? RepaintBoundary(key: key, child: appWidget)
+            : appWidget,
+      );
       await tester.pumpAndSettle();
+
+      if (beforeCapture != null) {
+        await beforeCapture();
+        await tester.pumpAndSettle();
+      }
 
       await tester.runAsync(() async {
         final element = key.currentContext?.findRenderObject() as RenderRepaintBoundary?;
@@ -280,6 +297,239 @@ void main() {
         outputPath: 'docs/04-reviews/screenshots/09-tier4-column-tooltip-preview.png',
         size: const Size(600, 500),
       );
+    });
+
+    testWidgets('10: Sprint 4 Auto-Trim 4x1600m Overview', (tester) async {
+      final bytes = File('test/fixtures/25271317917.zip').readAsBytesSync();
+      controller.ingestAndAnalyzeBytes(
+        bytes,
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+
+      await captureWidget(
+        tester: tester,
+        widget: DashboardScreen(controller: controller),
+        outputPath: 'docs/04-reviews/screenshots/10-sprint4-auto-trim-4x1600m-overview.png',
+        size: const Size(1600, 1200),
+      );
+    });
+
+    testWidgets('11: Sprint 4 4x1600m FIT Laps Table', (tester) async {
+      final bytes = File('test/fixtures/25271317917.zip').readAsBytesSync();
+      controller.ingestAndAnalyzeBytes(
+        bytes,
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+      controller.toggleLapTable(true);
+      final act = controller.analyzedActivity!;
+
+      await captureWidget(
+        tester: tester,
+        widget: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: SplitsHeatmapTable(activity: act, controller: controller),
+        ),
+        outputPath: 'docs/04-reviews/screenshots/11-sprint4-4x1600m-fit-laps-table.png',
+        size: const Size(1460, 680),
+      );
+    });
+
+    testWidgets('12: Sprint 4 Heuristic Suggestion Long Run', (tester) async {
+      await captureWidget(
+        tester: tester,
+        widget: DashboardScreen(controller: controller),
+        outputPath: 'docs/04-reviews/screenshots/12-sprint4-heuristic-suggestion-longrun.png',
+        size: const Size(1600, 1200),
+      );
+    });
+
+    testWidgets('13: Sprint 4 Manual Mid-Lap Partial Trim', (tester) async {
+      controller.setManualTrimRange(3400.0, 10500.0);
+      controller.toggleLapTable(true);
+      final act = controller.analyzedActivity!;
+
+      await captureWidget(
+        tester: tester,
+        widget: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ActivityTrimPanel(controller: controller),
+              const SizedBox(height: 16),
+              SplitsHeatmapTable(activity: act, controller: controller),
+            ],
+          ),
+        ),
+        outputPath: 'docs/04-reviews/screenshots/13-sprint4-manual-midlap-partial-trim.png',
+        size: const Size(1460, 1050),
+      );
+    });
+
+    testWidgets('14: Sprint 4 Trimming Italian UI', (tester) async {
+      final bytes = File('test/fixtures/25271317917.zip').readAsBytesSync();
+      controller.ingestAndAnalyzeBytes(
+        bytes,
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+      await controller.setLocale(AppLocale.it);
+      controller.toggleLapTable(true);
+      final act = controller.analyzedActivity!;
+
+      await captureWidget(
+        tester: tester,
+        widget: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TopControlBar(controller: controller),
+              const SizedBox(height: 8),
+              ActivityBanner(activity: act, locale: AppLocale.it),
+              const SizedBox(height: 8),
+              ActivityTrimPanel(controller: controller),
+              const SizedBox(height: 16),
+              AerobicDecouplingChart(activity: act, locale: AppLocale.it),
+              const SizedBox(height: 16),
+              SplitsHeatmapTable(activity: act, controller: controller),
+            ],
+          ),
+        ),
+        outputPath: 'docs/04-reviews/screenshots/14-sprint4-trimming-italian-ui.png',
+        size: const Size(1540, 1450),
+      );
+      await controller.setLocale(AppLocale.en);
+    });
+
+    testWidgets('15: Sprint 5 Dual-Lane Trim & Lap Editor', (tester) async {
+      final bytes = File('test/fixtures/25271317917.zip').readAsBytesSync();
+      controller.ingestAndAnalyzeBytes(
+        bytes,
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+      final act = controller.analyzedActivity!;
+
+      await captureWidget(
+        tester: tester,
+        widget: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ActivityBanner(activity: act, locale: AppLocale.en),
+              const SizedBox(height: 12),
+              ActivityTrimPanel(controller: controller),
+            ],
+          ),
+        ),
+        outputPath: 'docs/04-reviews/screenshots/15-sprint5-dual-lane-trim-lap-editor.png',
+        size: const Size(1480, 480),
+      );
+    });
+
+    testWidgets('16: Sprint 5 Mid-Repeat Split Unified Dashboard Sync', (tester) async {
+      final bytes = File('test/fixtures/25271317917.zip').readAsBytesSync();
+      controller.ingestAndAnalyzeBytes(
+        bytes,
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+      controller.addLapMarker(2710.0);
+      final act = controller.analyzedActivity!;
+
+      await captureWidget(
+        tester: tester,
+        widget: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SynchronizedExplorerChart(activity: act, controller: controller),
+              const SizedBox(height: 14),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: GaitDutyRibbonChart(activity: act)),
+                  const SizedBox(width: 14),
+                  Expanded(child: GctAsymmetryChart(activity: act)),
+                ],
+              ),
+              const SizedBox(height: 14),
+              SplitsHeatmapTable(activity: act, controller: controller),
+            ],
+          ),
+        ),
+        outputPath: 'docs/04-reviews/screenshots/16-sprint5-mid-repeat-split-unified-sync.png',
+        size: const Size(1540, 1460),
+      );
+    });
+
+    testWidgets('17: Sprint 5 Context Menu & Phase Trim', (tester) async {
+      controller.removeLapMarker(0);
+      controller.setLapPhase(1, LapPhase.warmup);
+
+      await captureWidget(
+        tester: tester,
+        widget: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ActivityTrimPanel(controller: controller),
+            ],
+          ),
+        ),
+        outputPath: 'docs/04-reviews/screenshots/17-sprint5-context-menu-and-phase-trim.png',
+        size: const Size(1480, 620),
+        beforeCapture: () async {
+          final laneRect =
+              tester.getRect(find.byKey(const ValueKey('lap_editor_top_lane')));
+          final rawTotal = controller.activeTrimRange!.rawTotalDistanceM;
+          final dx = laneRect.left +
+              14.0 +
+              ((1100.0 / rawTotal) * (laneRect.width - 28.0));
+          await tester.tapAt(
+            Offset(dx, laneRect.center.dy),
+            buttons: kSecondaryMouseButton,
+          );
+        },
+      );
+    });
+
+    testWidgets('18: Sprint 5 Lap Editor Italian UI', (tester) async {
+      final bytes = File('test/fixtures/25271317917.zip').readAsBytesSync();
+      controller.ingestAndAnalyzeBytes(
+        bytes,
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+      controller.resetTrimToFull();
+      await controller.setLocale(AppLocale.it);
+      final act = controller.analyzedActivity!;
+
+      await captureWidget(
+        tester: tester,
+        widget: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ActivityBanner(activity: act, locale: AppLocale.it),
+              const SizedBox(height: 10),
+              ActivityTrimPanel(controller: controller),
+              const SizedBox(height: 14),
+              SplitsHeatmapTable(activity: act, controller: controller),
+            ],
+          ),
+        ),
+        outputPath: 'docs/04-reviews/screenshots/18-sprint5-lap-editor-italian-ui.png',
+        size: const Size(1540, 1200),
+      );
+      await controller.setLocale(AppLocale.en);
     });
   });
 }

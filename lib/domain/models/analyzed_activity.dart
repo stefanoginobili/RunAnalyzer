@@ -1,4 +1,6 @@
+import 'activity_trim.dart';
 import 'coaching_insight.dart';
+import 'editable_lap.dart';
 import 'raw_fit_activity.dart';
 import 'runner_profile.dart';
 import 'sample_point.dart';
@@ -118,6 +120,23 @@ class AnalyzedActivity {
   final double? t3GctMs;
   final double? t3LegStiffnessKNm;
 
+  // Sprint 4: Trimming & Downstream Calibration Metadata
+  final ActivityTrimRange? trimRange;
+  final TrimMode trimMode;
+  final TrimDetectionResult? trimDetection;
+  final double effectiveWarmupGateSec;
+  final bool isWorkBoutDecoupling;
+  final bool isShortDecouplingWindow;
+  final double t1StartFrac;
+  final double t1EndFrac;
+  final double t3StartFrac;
+  final double t3EndFrac;
+
+  // Sprint 5: Unified Editable Laps & Phases Single Source of Truth
+  final List<EditableLap> editableLaps;
+  final LapSource lapSource;
+  final List<SplitSummary> trimmedLaps;
+
   const AnalyzedActivity({
     required this.rawActivity,
     required this.profile,
@@ -186,7 +205,22 @@ class AnalyzedActivity {
     this.t1LegStiffnessKNm,
     this.t3GctMs,
     this.t3LegStiffnessKNm,
-  });
+    this.trimRange,
+    this.trimMode = TrimMode.untrimmed,
+    this.trimDetection,
+    this.effectiveWarmupGateSec = 600.0,
+    this.isWorkBoutDecoupling = false,
+    this.isShortDecouplingWindow = false,
+    this.t1StartFrac = 0.10,
+    this.t1EndFrac = 0.35,
+    this.t3StartFrac = 0.70,
+    this.t3EndFrac = 0.95,
+    this.editableLaps = const [],
+    this.lapSource = LapSource.fitOriginal,
+    List<SplitSummary>? trimmedLaps,
+  }) : trimmedLaps = trimmedLaps ?? garminLaps;
+
+  bool get isTrimmed => trimRange?.isTrimmed ?? false;
 
   List<SamplePoint> get activeSamples => samples.where((s) => s.isRunningActive).toList();
   List<SamplePoint> get steadyCardioSamples => samples.where((s) => s.isSteadyCardioValid).toList();

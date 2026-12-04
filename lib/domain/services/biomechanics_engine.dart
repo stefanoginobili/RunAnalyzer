@@ -10,11 +10,29 @@ class BiomechanicsEngine {
 
   const BiomechanicsEngine();
 
+  /// Minetti (2002) Grade Cost Factor C_r(i) / 3.6 clamped to [-30%, +30%].
+  static double computeGradeCostFactor(double gradePercent) {
+    final iClamped = (gradePercent / 100.0).clamp(-0.30, 0.30);
+    final cr = 155.4 * math.pow(iClamped, 5) -
+        30.4 * math.pow(iClamped, 4) -
+        43.3 * math.pow(iClamped, 3) +
+        46.3 * math.pow(iClamped, 2) +
+        19.5 * iClamped +
+        3.6;
+    return cr / 3.6;
+  }
+
+  /// Minetti (2002) Grade-Adjusted Speed (m/s).
+  static double computeGapSpeed(double speedMs, double gradePercent) {
+    return speedMs * computeGradeCostFactor(gradePercent);
+  }
+
   SamplePoint computeSamplePoint({
     required CleanedRecordData cleaned,
     required RunnerProfile profile,
     SessionRunType runType = SessionRunType.easyAerobic,
     SamplePoint? previousSample,
+    double? rawDistanceM,
   }) {
     final m = profile.weightKg;
     final statureM = profile.heightM;
@@ -32,14 +50,7 @@ class BiomechanicsEngine {
     final gradePct = cleaned.gradePercent;
 
     // 1. Minetti Metabolic Cost of Transport & GAP
-    final iClamped = (gradePct / 100.0).clamp(-0.30, 0.30);
-    final cr = 155.4 * math.pow(iClamped, 5) -
-        30.4 * math.pow(iClamped, 4) -
-        43.3 * math.pow(iClamped, 3) +
-        46.3 * math.pow(iClamped, 2) +
-        19.5 * iClamped +
-        3.6;
-    final gcf = cr / 3.6;
+    final gcf = computeGradeCostFactor(gradePct);
     final gapSpeed = v * gcf;
     final gapPaceSec = gapSpeed > 0.1 ? 1000.0 / gapSpeed : 0.0;
 
@@ -210,6 +221,7 @@ class BiomechanicsEngine {
       timestamp: cleaned.timestamp,
       elapsedSec: cleaned.elapsedSec,
       distanceM: cleaned.distanceM,
+      rawDistanceM: rawDistanceM ?? cleaned.distanceM,
       speedMs: v,
       paceSecPerKm: paceSec,
       altitudeM: cleaned.altitudeM,

@@ -1,4 +1,7 @@
+import '../domain/models/activity_trim.dart';
 import '../domain/models/app_locale.dart';
+import '../domain/models/editable_lap.dart';
+import '../domain/models/raw_fit_activity.dart';
 
 class AppStrings {
   final AppLocale locale;
@@ -182,4 +185,252 @@ class AppStrings {
   String get kpiAsymShift => isIt ? 'Deriva Asimmetria da Fatica' : 'Fatigue Asymmetry Drift';
   String get kpiAerobicDecoupling => isIt ? 'Disaccoppiamento Aerobico (Pa:Hr)' : 'Aerobic Decoupling (Pa:Hr)';
   String get kpiBfdi => isIt ? 'Deriva Biomeccanica da Fatica (BFDI)' : 'Biomechanical Fatigue Drift (BFDI)';
+
+  // Sprint 4: Dual Samples Menu & Labels
+  String get samplesMenuBtn => isIt ? 'Esempi' : 'Samples';
+  String get sampleLongRunTitle => isIt
+      ? 'Lungo — 28,9 km (24915433799.zip)'
+      : 'Long Run — 28.9 km (24915433799.zip)';
+  String get sampleThresholdTitle => isIt
+      ? '4x1600m Soglia — 12,1 km (25271317917.zip)'
+      : '4x1600m Threshold — 12.1 km (25271317917.zip)';
+
+  // Sprint 4/5: Activity Trim & Lap Editor Title (§8.4)
+  String get trimPanelTitle => trimLapEditorTitle;
+  String get trimLapEditorTitle => isIt
+      ? 'Editor Taglio e Lap Attività'
+      : 'Activity Trim & Lap Editor';
+  String get trimStartLabel => isIt
+      ? 'Taglio Iniziale (Riscaldamento Escluso)'
+      : 'Start Trim (Warm-Up Excluded)';
+  String get trimEndLabel => isIt
+      ? 'Taglio Finale (Defaticamento Escluso)'
+      : 'End Trim (Cool-Down Excluded)';
+  String get trimCoreWindowLabel => isIt
+      ? 'Blocco Centrale Analizzato'
+      : 'Analyzed Core Block';
+  String get trimFullActivityLabel => isIt
+      ? 'Intera Attività'
+      : 'Full Activity';
+  String get trimModeUntrimmed => isIt
+      ? 'Non Tagliata (Corsa Completa)'
+      : 'Untrimmed (Full Run)';
+  String get trimModeAutoFit => isIt
+      ? 'Taglio Auto Allenamento FIT'
+      : 'FIT Workout Auto-Trim';
+  String get trimModeSuggested => isIt
+      ? 'Taglio Suggerito'
+      : 'Trim Suggested';
+  String get trimModeHeuristicApplied => isIt
+      ? 'Taglio Stimato Applicato'
+      : 'Suggested Trim Applied';
+  String get trimModeManual => isIt
+      ? 'Taglio Manuale'
+      : 'Manual Trim';
+  String get trimSuggestionBannerTitle => isIt
+      ? 'Riscaldamento / Defaticamento Stimato Rilevato'
+      : 'Estimated Warm-Up / Cool-Down Detected';
+  String get trimSuggestionApplyBtn => isIt
+      ? 'Applica Taglio Suggerito'
+      : 'Apply Suggested Trim';
+  String get trimSuggestionDismissBtn => isIt
+      ? 'Ignora'
+      : 'Dismiss';
+  String get trimResetFullBtn => isIt
+      ? 'Mostra Intera Attività'
+      : 'View Full Activity';
+  String get trimReapplyFitBtn => isIt
+      ? 'Riapplica Taglio FIT'
+      : 'Re-Apply FIT Trim';
+  String get trimWorkoutTargetPace => isIt ? 'Target Passo' : 'Pace Target';
+  String get trimWorkoutTargetHr => isIt ? 'Target Frequenza Cardiaca' : 'Heart Rate Target';
+  String get trimWorkoutTargetPower => isIt ? 'Target Potenza' : 'Power Target';
+  String get trimWorkoutTargetCadence => isIt ? 'Target Cadenza' : 'Cadence Target';
+  String get trimWorkoutTargetOpen => isIt ? 'Target Libero' : 'Open Target';
+  String get trimWorkoutTargetMixed => isIt ? 'Target Misti' : 'Mixed Targets';
+  String get trimLapPartialBadge => isIt ? 'Parziale' : 'Partial';
+
+  String trimLapPartialStartTooltip(String trimmedKm, String origKm) => isIt
+      ? 'Lap parziale (tagliato all\'inizio): $trimmedKm km su $origKm km'
+      : 'Partial lap (trimmed at start): $trimmedKm km of $origKm km';
+
+  String trimLapPartialEndTooltip(String trimmedKm, String origKm) => isIt
+      ? 'Lap parziale (tagliato alla fine): $trimmedKm km su $origKm km'
+      : 'Partial lap (trimmed at end): $trimmedKm km of $origKm km';
+
+  String trimLapPartialBothTooltip(String trimmedKm, String origKm) => isIt
+      ? 'Lap parziale (tagliato all\'inizio e alla fine): $trimmedKm km su $origKm km'
+      : 'Partial lap (trimmed at start & end): $trimmedKm km of $origKm km';
+
+  String get trimLapPhaseWarmup => isIt ? 'Riscaldamento' : 'Warm-Up';
+  String get trimLapPhaseActive => isIt ? 'Attivo' : 'Active';
+  String get trimLapPhaseRest => isIt ? 'Recupero' : 'Rest';
+  String get trimLapPhaseCooldown => isIt ? 'Defaticamento' : 'Cool-Down';
+
+  String get trimGateBypassedBadge => isIt
+      ? 'Soglia Riscaldamento: 0 min (Già Escluso)'
+      : 'Warm-Up Gate: 0 min (Already Trimmed)';
+
+  String trimGateScaledBadge(String mins) => isIt
+      ? 'Soglia Riscaldamento: $mins min (Adattata)'
+      : 'Warm-Up Gate: $mins min (Adjusted)';
+
+  String get trimWorkBoutDecouplingBadge => isIt
+      ? 'Pa:Hr Frazioni Attive'
+      : 'Work-Bout Pa:Hr';
+
+  String get trimShortWindowBadge => isIt
+      ? 'Finestra Breve (< 10 min)'
+      : 'Short Window (< 10 min)';
+
+  String trimModeLabel(TrimMode mode) {
+    switch (mode) {
+      case TrimMode.untrimmed:
+        return trimModeUntrimmed;
+      case TrimMode.autoExplicitFit:
+        return trimModeAutoFit;
+      case TrimMode.suggestedHeuristic:
+        return trimModeSuggested;
+      case TrimMode.appliedHeuristic:
+        return trimModeHeuristicApplied;
+      case TrimMode.manual:
+        return trimModeManual;
+    }
+  }
+
+  String? workoutTargetLabel(WorkoutTargetModality modality) {
+    switch (modality) {
+      case WorkoutTargetModality.pace:
+        return trimWorkoutTargetPace;
+      case WorkoutTargetModality.heartRate:
+        return trimWorkoutTargetHr;
+      case WorkoutTargetModality.power:
+        return trimWorkoutTargetPower;
+      case WorkoutTargetModality.cadence:
+        return trimWorkoutTargetCadence;
+      case WorkoutTargetModality.open:
+        return trimWorkoutTargetOpen;
+      case WorkoutTargetModality.mixed:
+        return trimWorkoutTargetMixed;
+      case WorkoutTargetModality.none:
+        return null;
+    }
+  }
+
+  String? lapPhaseLabel(LapPhase phase) {
+    switch (phase) {
+      case LapPhase.warmup:
+        return trimLapPhaseWarmup;
+      case LapPhase.active:
+        return trimLapPhaseActive;
+      case LapPhase.rest:
+      case LapPhase.recovery:
+        return trimLapPhaseRest;
+      case LapPhase.cooldown:
+        return trimLapPhaseCooldown;
+      case LapPhase.interval:
+      case LapPhase.other:
+      case LapPhase.unknown:
+        return null;
+    }
+  }
+
+  String trimConfidenceLabel(TrimConfidence confidence) {
+    switch (confidence) {
+      case TrimConfidence.high:
+        return isIt ? 'Affidabilità Alta' : 'High Confidence';
+      case TrimConfidence.medium:
+        return isIt ? 'Affidabilità Media' : 'Medium Confidence';
+      case TrimConfidence.low:
+        return isIt ? 'Affidabilità Bassa (Solo Passo)' : 'Low Confidence (Pace-Only)';
+    }
+  }
+
+  String trimReasonLabel(TrimReason reason) {
+    switch (reason) {
+      case TrimReason.explicitFitWorkout:
+        return isIt ? 'Metadati Allenamento FIT' : 'FIT Workout Metadata';
+      case TrimReason.coupledPaceAndHr:
+        return isIt ? 'Passo GAP + FC Accoppiati' : 'Coupled GAP + HR';
+      case TrimReason.paceGuided:
+        return isIt ? 'Guidato dal Passo GAP' : 'GAP Pace-Guided';
+      case TrimReason.hrGuided:
+        return isIt ? 'Guidato dalla Frequenza Cardiaca' : 'HR-Guided';
+      case TrimReason.kinematicFallback:
+        return isIt ? 'Stima Cinematica (Senza FC)' : 'Kinematic Estimate (No HR)';
+      case TrimReason.none:
+        return isIt ? 'Nessuno' : 'None';
+    }
+  }
+
+  String trimCoreSummaryChip(String coreKm, String totalKm, int pct) => isIt
+      ? 'Blocco: $coreKm / $totalKm km ($pct%)'
+      : 'Core: $coreKm / $totalKm km ($pct%)';
+
+  String get trimAntiFatigueNote => isIt
+      ? 'Deriva finale conservata (Guardia Anti-Fatica attiva)'
+      : 'Late-run drift preserved (Anti-Fatigue Guard active)';
+
+  // Sprint 5: Interactive Trim & Lap Editor Glossary (§8.4 — 23 Canonical Keys)
+  String get lapSourceFitBtn => isIt ? 'Lap FIT' : 'FIT Laps';
+  String get lapSourceAuto1KmBtn => 'Auto 1 km';
+
+  String lapSourceBadge(LapSource source, int count) {
+    switch (source) {
+      case LapSource.fitOriginal:
+        return isIt ? 'Lap FIT ($count)' : 'FIT Laps ($count)';
+      case LapSource.auto1Km:
+        return 'Auto 1 km ($count)';
+      case LapSource.custom:
+        return isIt ? 'Lap Personalizzati ($count)' : 'Custom Laps ($count)';
+    }
+  }
+
+  String get lapEditorHintBar => isIt
+      ? 'Trascina i pin in alto per spostare i lap • Clic destro per aggiungere, rimuovere o cambiare fase'
+      : 'Drag top pins to adjust laps • Right-click track to add, remove, or label phases';
+
+  String lapCtxAddMarker(String km) => isIt
+      ? 'Aggiungi Separatore Lap qui ($km km)'
+      : 'Add Lap Marker Here ($km km)';
+
+  String get lapCtxAddMarkerDisabled => isIt
+      ? 'Troppo vicino al bordo (lap minimo 50 m)'
+      : 'Too close to boundary (min 50 m lap)';
+
+  String lapCtxRemoveMarker(int left, int right) => isIt
+      ? 'Rimuovi Separatore (Unisci Lap $left e Lap $right)'
+      : 'Remove Marker (Merge Lap $left & Lap $right)';
+
+  String lapCtxChangePhaseHeader(int lapIndex) => isIt
+      ? 'Imposta Fase per Lap $lapIndex'
+      : 'Set Phase for Lap $lapIndex';
+
+  String lapCtxChangePhaseLeft(int lapIndex) => isIt
+      ? 'Imposta Fase per Lap $lapIndex (Sinistra)'
+      : 'Set Phase for Lap $lapIndex (Left)';
+
+  String lapCtxChangePhaseRight(int lapIndex) => isIt
+      ? 'Imposta Fase per Lap $lapIndex (Destra)'
+      : 'Set Phase for Lap $lapIndex (Right)';
+
+  String get lapPhaseWarmup => trimLapPhaseWarmup;
+  String get lapPhaseActive => trimLapPhaseActive;
+  String get lapPhaseRest => trimLapPhaseRest;
+  String get lapPhaseCooldown => trimLapPhaseCooldown;
+  String get lapPhaseNeutral => isIt ? 'Non Strutturato' : 'Unstructured';
+
+  String get lapApplyPhaseTrimBtn =>
+      isIt ? 'Applica Taglio Fasi' : 'Apply Phase Trim';
+
+  String lapDragTooltip(int left, int right, String km) => isIt
+      ? 'Confine Lap $left / Lap $right: $km km'
+      : 'Lap $left / Lap $right boundary: $km km';
+
+  String get lapSyncedFromEditorHint => isIt
+      ? 'Sincronizzato con Editor Taglio e Lap'
+      : 'Synced with Trim & Lap Editor';
+
+  String get trimLegendGapSpeed => isIt ? 'Passo GAP' : 'GAP Speed';
+  String get trimLegendHeartRate => isIt ? 'Freq. Cardiaca' : 'Heart Rate';
 }

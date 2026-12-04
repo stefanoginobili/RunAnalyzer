@@ -1,3 +1,102 @@
+enum WorkoutTargetModality {
+  pace,
+  heartRate,
+  power,
+  cadence,
+  open,
+  mixed,
+  none;
+
+  static WorkoutTargetModality fromFitTargetType(int? targetType) {
+    switch (targetType) {
+      case 0:
+        return WorkoutTargetModality.pace;
+      case 1:
+        return WorkoutTargetModality.heartRate;
+      case 2:
+        return WorkoutTargetModality.open;
+      case 3:
+        return WorkoutTargetModality.cadence;
+      case 4:
+        return WorkoutTargetModality.power;
+      case null:
+        return WorkoutTargetModality.none;
+      default:
+        return WorkoutTargetModality.open;
+    }
+  }
+}
+
+enum LapPhase {
+  warmup,
+  active,
+  rest,
+  recovery,
+  cooldown,
+  interval,
+  other,
+  unknown;
+
+  static LapPhase fromFitIntensity(int? intensity) {
+    switch (intensity) {
+      case 0:
+        return LapPhase.active;
+      case 1:
+        return LapPhase.rest;
+      case 2:
+        return LapPhase.warmup;
+      case 3:
+        return LapPhase.cooldown;
+      case 4:
+        return LapPhase.recovery;
+      case 5:
+        return LapPhase.interval;
+      case 6:
+        return LapPhase.other;
+      default:
+        return LapPhase.unknown;
+    }
+  }
+}
+
+class RawWorkout {
+  final String? name;
+  final int? sport;
+  final int? numValidSteps;
+
+  const RawWorkout({
+    this.name,
+    this.sport,
+    this.numValidSteps,
+  });
+}
+
+class RawWorkoutStep {
+  final int messageIndex;
+  final String? stepName;
+  final int? durationType;
+  final int? durationValue;
+  final int? targetType;
+  final int? targetValue;
+  final int? customTargetValueLow;
+  final int? customTargetValueHigh;
+  final int? intensity;
+
+  const RawWorkoutStep({
+    required this.messageIndex,
+    this.stepName,
+    this.durationType,
+    this.durationValue,
+    this.targetType,
+    this.targetValue,
+    this.customTargetValueLow,
+    this.customTargetValueHigh,
+    this.intensity,
+  });
+
+  LapPhase get phase => LapPhase.fromFitIntensity(intensity);
+}
+
 class RawRecord {
   final DateTime timestamp;
   final double? latitudeDeg;
@@ -44,10 +143,15 @@ class RawRecord {
 
 class RawLap {
   final int lapIndex;
+  final int? messageIndex;
   final DateTime? startTime;
+  final DateTime? endTime;
   final double totalElapsedTimeSec;
   final double totalTimerTimeSec;
   final double totalDistanceM;
+  final int? intensity;
+  final int? lapTrigger;
+  final int? wktStepIndex;
   final double? avgSpeedMs;
   final double? maxSpeedMs;
   final double? avgHeartRateBpm;
@@ -66,10 +170,15 @@ class RawLap {
 
   const RawLap({
     required this.lapIndex,
+    this.messageIndex,
     this.startTime,
+    this.endTime,
     this.totalElapsedTimeSec = 0.0,
     this.totalTimerTimeSec = 0.0,
     this.totalDistanceM = 0.0,
+    this.intensity,
+    this.lapTrigger,
+    this.wktStepIndex,
     this.avgSpeedMs,
     this.maxSpeedMs,
     this.avgHeartRateBpm,
@@ -86,6 +195,8 @@ class RawLap {
     this.totalAscentM,
     this.totalDescentM,
   });
+
+  LapPhase get phase => LapPhase.fromFitIntensity(intensity);
 }
 
 class RawSession {
@@ -219,6 +330,8 @@ class RawFitActivity {
   final RawUserProfile? userProfile;
   final RawZonesTarget? zonesTarget;
   final List<double> rrIntervalsMs;
+  final RawWorkout? workout;
+  final List<RawWorkoutStep> workoutSteps;
 
   const RawFitActivity({
     required this.fileName,
@@ -231,7 +344,35 @@ class RawFitActivity {
     this.userProfile,
     this.zonesTarget,
     this.rrIntervalsMs = const [],
+    this.workout,
+    this.workoutSteps = const [],
   });
+
+  RawWorkoutStep? workoutStepByIndex(int? idx) {
+    if (idx == null) return null;
+    for (final step in workoutSteps) {
+      if (step.messageIndex == idx) {
+        return step;
+      }
+    }
+    return null;
+  }
+
+  WorkoutTargetModality get workoutTargetModality {
+    final activeSteps = workoutSteps.where((s) => s.intensity == 0).toList();
+    if (activeSteps.isEmpty) {
+      return WorkoutTargetModality.none;
+    }
+    final modalities = <WorkoutTargetModality>{};
+    for (final step in activeSteps) {
+      if (step.targetType != null) {
+        modalities.add(WorkoutTargetModality.fromFitTargetType(step.targetType));
+      }
+    }
+    if (modalities.isEmpty) return WorkoutTargetModality.none;
+    if (modalities.length == 1) return modalities.first;
+    return WorkoutTargetModality.mixed;
+  }
 
   bool get hasHeartRate => records.any((r) => r.heartRateBpm != null);
   bool get hasPower => records.any((r) => r.powerWatts != null);

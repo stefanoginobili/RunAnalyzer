@@ -3,7 +3,22 @@ import 'dart:convert';
 import '../models/analyzed_activity.dart';
 import '../models/coaching_insight.dart';
 import '../models/runner_profile.dart';
+import '../models/split_summary.dart';
 import 'threshold_evaluator.dart';
+
+class DiagnosticScenarioReport {
+  final String key;
+  final String title;
+  final String subtitle;
+  final AnalyzedActivity activity;
+
+  const DiagnosticScenarioReport({
+    required this.key,
+    required this.title,
+    required this.subtitle,
+    required this.activity,
+  });
+}
 
 class DiagnosticExporter {
   const DiagnosticExporter();
@@ -11,6 +26,18 @@ class DiagnosticExporter {
   String toJson(AnalyzedActivity activity) {
     const encoder = JsonEncoder.withIndent('  ');
     return encoder.convert(toJsonMap(activity));
+  }
+
+  String toDualFixtureJson(
+    AnalyzedActivity baseline,
+    List<DiagnosticScenarioReport> scenarios,
+  ) {
+    const encoder = JsonEncoder.withIndent('  ');
+    final map = toJsonMap(baseline);
+    map['sprint4ValidationScenarios'] = {
+      for (final scenario in scenarios) scenario.key: toJsonMap(scenario.activity),
+    };
+    return encoder.convert(map);
   }
 
   Map<String, dynamic> toJsonMap(AnalyzedActivity a) {
@@ -152,26 +179,45 @@ class DiagnosticExporter {
         'avgVerticalRatioPercent': b.avgVerticalRatioPercent,
         'avgLegStiffnessKNm': b.avgLegStiffnessKNm,
       }).toList(),
-      'autoKmSplits': a.autoKmSplits.map((s) => {
-        'split': s.splitIndex,
-        'name': s.name,
-        'distanceM': s.distanceM,
-        'durationSec': s.durationSec,
-        'pace': _formatPace(s.avgPaceSecPerKm),
-        'gapPace': _formatPace(s.avgGapPaceSecPerKm),
-        'gradePercent': s.avgGradePercent,
-        'hr': s.avgHeartRateBpm,
-        'power': s.avgPowerWatts,
-        'cadence': s.avgCadenceSpm,
-        'stepLengthM': s.avgStepLengthM,
-        'gctMs': s.avgStanceTimeMs,
-        'dutyFactorPct': s.avgStepDutyFactorPercent,
-        'voCm': s.avgVerticalOscillationCm,
-        'vrPct': s.avgVerticalRatioPercent,
-        'gctBalL': s.avgStanceTimeBalancePercent,
-        'kLeg': s.avgLegStiffnessKNm,
-        'ori': s.avgOverstridingRiskIndex,
-      }).toList(),
+      'trimming': {
+        'trimMode': a.trimMode.name,
+        'lapSource': a.lapSource.name,
+        'editableLapsCount': a.editableLaps.length,
+        'isTrimmed': a.isTrimmed,
+        'startDistanceM': a.trimRange?.startDistanceM ?? 0.0,
+        'endDistanceM': a.trimRange?.endDistanceM ?? a.totalDistanceM,
+        'trimmedDistanceM': a.trimRange?.trimmedDistanceM ?? a.totalDistanceM,
+        'rawTotalDistanceM': a.trimRange?.rawTotalDistanceM ?? a.totalDistanceM,
+        'coreFraction': a.trimRange?.coreFraction ?? 1.0,
+        'effectiveWarmupGateSec': a.effectiveWarmupGateSec,
+        'isWorkBoutDecoupling': a.isWorkBoutDecoupling,
+        'isShortDecouplingWindow': a.isShortDecouplingWindow,
+        't1StartFrac': a.t1StartFrac,
+        't1EndFrac': a.t1EndFrac,
+        't3StartFrac': a.t3StartFrac,
+        't3EndFrac': a.t3EndFrac,
+        'detection': a.trimDetection == null
+            ? null
+            : {
+                'workoutName': a.trimDetection!.workoutName,
+                'workoutTargetModality': a.trimDetection!.workoutTargetModality.name,
+                'confidence': a.trimDetection!.confidence.name,
+                'startReason': a.trimDetection!.startReason.name,
+                'endReason': a.trimDetection!.endReason.name,
+                'hasExplicitWarmup': a.trimDetection!.hasExplicitWarmup,
+                'hasExplicitCooldown': a.trimDetection!.hasExplicitCooldown,
+                'hasHeuristicWarmup': a.trimDetection!.hasHeuristicWarmup,
+                'hasHeuristicCooldown': a.trimDetection!.hasHeuristicCooldown,
+                'antiFatigueGuardTriggered': a.trimDetection!.antiFatigueGuardTriggered,
+                'explicitStartDistanceM': a.trimDetection!.explicitFitRange?.startDistanceM,
+                'explicitEndDistanceM': a.trimDetection!.explicitFitRange?.endDistanceM,
+                'heuristicStartDistanceM': a.trimDetection!.heuristicRange?.startDistanceM,
+                'heuristicEndDistanceM': a.trimDetection!.heuristicRange?.endDistanceM,
+              },
+      },
+      'autoKmSplits': a.autoKmSplits.map(_splitToJson).toList(),
+      'garminLaps': a.garminLaps.map(_splitToJson).toList(),
+      'trimmedLaps': a.trimmedLaps.map(_splitToJson).toList(),
       'virtualCoachPrescriptions': a.coachingPrescriptions.map((cp) => {
         'ruleId': cp.ruleId,
         'title': cp.title,
@@ -198,7 +244,8 @@ class DiagnosticExporter {
     buf.writeln('> **Generated**: ${DateTime.now().toUtc().toIso8601String()}  ');
     buf.writeln('> **Activity File**: `${raw.fileName}` (${(raw.fileSizeBytes / 1024).toStringAsFixed(1)} KB)  ');
     buf.writeln('> **Active Runner Profile**: `${p.name}` (mass=${p.weightKg} kg, height=${p.heightCm} cm, L0=${p.effectiveLegLengthM.toStringAsFixed(2)} m)  ');
-    buf.writeln('> **Session Run Type**: `${a.sessionRunType.displayName}` (Auto-detected: `${a.autoDetectedRunType.displayName}`, Manual Override: ${a.isRunTypeManualOverride})');
+    buf.writeln('> **Session Run Type**: `${a.sessionRunType.displayName}` (Auto-detected: `${a.autoDetectedRunType.displayName}`, Manual Override: ${a.isRunTypeManualOverride})  ');
+    buf.writeln('> **Activity Trim Mode**: `${a.trimMode.name}` (Trimmed: ${a.isTrimmed}, Core: ${((a.trimRange?.startDistanceM ?? 0.0) / 1000.0).toStringAsFixed(2)} -> ${((a.trimRange?.endDistanceM ?? a.totalDistanceM) / 1000.0).toStringAsFixed(2)} km, Warm-Up Gate: ${(a.effectiveWarmupGateSec / 60.0).toStringAsFixed(0)} min)');
     buf.writeln();
 
     buf.writeln('---');
@@ -218,8 +265,9 @@ class DiagnosticExporter {
     buf.writeln();
     buf.writeln('- **Total Records Parsed**: ${raw.records.length} samples');
     buf.writeln('- **Active Running Samples (Stage 2 Gate)**: ${a.activeSamples.length} samples (${(a.activeSamples.length / 60.0).toStringAsFixed(1)} min)');
-    buf.writeln('- **Steady Cardio Samples (10-min Warmup Gate)**: ${a.steadyCardioSamples.length} samples');
+    buf.writeln('- **Steady Cardio Samples (Adaptive Warmup Gate ${(a.effectiveWarmupGateSec / 60.0).toStringAsFixed(0)} min)**: ${a.steadyCardioSamples.length} samples');
     buf.writeln('- **Total Distance Covered**: ${(a.totalDistanceM / 1000.0).toStringAsFixed(2)} km');
+    buf.writeln('- **Trimming State**: mode=`${a.trimMode.name}`, workBoutDecoupling=${a.isWorkBoutDecoupling}, shortWindow=${a.isShortDecouplingWindow}');
     buf.writeln('- **Elevation Gain / Loss**: +${a.elevationGainM.toStringAsFixed(0)} m / -${a.elevationLossM.toStringAsFixed(0)} m');
     buf.writeln();
     buf.writeln('### Discovered Hardware Sensors:');
@@ -269,10 +317,10 @@ class DiagnosticExporter {
     buf.writeln('## 4. Durability, Decoupling & Late-Run Fatigue Drift');
     buf.writeln();
     buf.writeln('### Aerobic Decoupling (H1 vs H2):');
-    buf.writeln('- **Pa:Hr Decoupling**: ${a.aerobicDecouplingPaHrPercent != null ? '${a.aerobicDecouplingPaHrPercent!.toStringAsFixed(2)}%' : 'N/A'} (EF_GAP: ${a.efGapHalf1?.toStringAsFixed(2)} -> ${a.efGapHalf2?.toStringAsFixed(2)} m/beat)');
+    buf.writeln('- **Pa:Hr Decoupling**: ${a.aerobicDecouplingPaHrPercent != null ? '${a.aerobicDecouplingPaHrPercent!.toStringAsFixed(2)}%' : 'N/A'} (EF_GAP: ${a.efGapHalf1?.toStringAsFixed(2)} -> ${a.efGapHalf2?.toStringAsFixed(2)} m/beat, workBout=${a.isWorkBoutDecoupling}, shortWindow=${a.isShortDecouplingWindow})');
     buf.writeln('- **Pw:Hr Decoupling**: ${a.aerobicDecouplingPwHrPercent != null ? '${a.aerobicDecouplingPwHrPercent!.toStringAsFixed(2)}%' : 'N/A'} (EF_Power: ${a.efPowerHalf1?.toStringAsFixed(2)} -> ${a.efPowerHalf2?.toStringAsFixed(2)} W/bpm)');
     buf.writeln();
-    buf.writeln('### Biomechanical Fatigue Drift (Iso-Pace T1 [10-35%] -> T3 [70-95%]):');
+    buf.writeln('### Biomechanical Fatigue Drift (Iso-Pace T1 [${(a.t1StartFrac * 100).toStringAsFixed(0)}-${(a.t1EndFrac * 100).toStringAsFixed(0)}%] -> T3 [${(a.t3StartFrac * 100).toStringAsFixed(0)}-${(a.t3EndFrac * 100).toStringAsFixed(0)}%]):');
     buf.writeln('- **Composite BFDI**: ${a.biomechanicalFatigueDriftIndex?.toStringAsFixed(1) ?? 'N/A'} / 100');
     buf.writeln('- **Leg Stiffness Decay (Δk_leg)**: ${a.fatigueDriftLegStiffnessPercent != null ? '${a.fatigueDriftLegStiffnessPercent!.toStringAsFixed(2)}%' : 'N/A'}');
     buf.writeln('- **GCT Inflation (Δt_c)**: ${a.fatigueDriftGctPercent != null ? '${a.fatigueDriftGctPercent!.toStringAsFixed(2)}%' : 'N/A'}');
@@ -293,12 +341,14 @@ class DiagnosticExporter {
     buf.writeln('---');
     buf.writeln('## 6. Auto 1 km Splits Table');
     buf.writeln();
-    buf.writeln('| Split | Distance | Pace | GAP | Grade | HR | Power | RE | Cadence | Step L | GCT | Flight | DF | Vert Osc | VR | Balance (L/R) | k_leg | ORI |');
-    buf.writeln('| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |');
-    for (final s in a.autoKmSplits) {
-      buf.writeln('| ${s.name} | ${(s.distanceM / 1000.0).toStringAsFixed(2)} km | ${_formatPace(s.avgPaceSecPerKm)} | ${_formatPace(s.avgGapPaceSecPerKm)} | ${s.avgGradePercent.toStringAsFixed(1)}% | ${s.avgHeartRateBpm?.toStringAsFixed(0) ?? '-'} | ${s.avgPowerWatts?.toStringAsFixed(0) ?? '-'} | ${s.avgRunningEffectiveness?.toStringAsFixed(2) ?? '-'} | ${s.avgCadenceSpm?.toStringAsFixed(0) ?? '-'} | ${s.avgStepLengthM?.toStringAsFixed(2) ?? '-'} | ${s.avgStanceTimeMs?.toStringAsFixed(0) ?? '-'} | ${s.avgFlightTimeMs?.toStringAsFixed(0) ?? '-'} | ${s.avgStepDutyFactorPercent?.toStringAsFixed(1) ?? '-'}% | ${s.avgVerticalOscillationCm?.toStringAsFixed(1) ?? '-'} | ${s.avgVerticalRatioPercent?.toStringAsFixed(1) ?? '-'}% | ${s.avgStanceTimeBalancePercent?.toStringAsFixed(1) ?? '-'}% | ${s.avgLegStiffnessKNm?.toStringAsFixed(2) ?? '-'} | ${s.avgOverstridingRiskIndex?.toStringAsFixed(0) ?? '-'} |');
+    _writeSplitsMarkdownTable(buf, a.autoKmSplits, includeLapAlignment: false);
+
+    if (a.garminLaps.isNotEmpty) {
+      buf.writeln('---');
+      buf.writeln('## 6B. Garmin FIT Laps Table');
+      buf.writeln();
+      _writeSplitsMarkdownTable(buf, a.garminLaps, includeLapAlignment: true);
     }
-    buf.writeln();
 
     buf.writeln('---');
     buf.writeln('## 7. 3-Layer Virtual Running Coach Prescriptions');
@@ -334,6 +384,129 @@ class DiagnosticExporter {
     }
 
     return buf.toString();
+  }
+
+  String toDualFixtureMarkdown(
+    AnalyzedActivity baseline,
+    List<DiagnosticScenarioReport> scenarios,
+  ) {
+    final buf = StringBuffer(toMarkdown(baseline));
+    if (scenarios.isEmpty) return buf.toString();
+
+    buf.writeln();
+    buf.writeln('---');
+    buf.writeln('## 8. Sprint 4 & Sprint 5 Multi-Fixture Trimming, Lap Editing & Unified Alignment Validation');
+    buf.writeln();
+    buf.writeln('| Scenario | File | Trim Mode | Lap Source | Core Span | Warm-Up Gate | Run Type | Pa:Hr | Work-Bout | BFDI | Laps |');
+    buf.writeln('| :--- | :--- | :--- | :--- | :---: | :---: | :--- | :---: | :---: | :---: | :---: |');
+    for (final s in scenarios) {
+      final a = s.activity;
+      final startKm = ((a.trimRange?.startDistanceM ?? 0.0) / 1000.0).toStringAsFixed(2);
+      final endKm = ((a.trimRange?.endDistanceM ?? a.totalDistanceM) / 1000.0).toStringAsFixed(2);
+      final distKm = (a.totalDistanceM / 1000.0).toStringAsFixed(2);
+      final gateMin = (a.effectiveWarmupGateSec / 60.0).toStringAsFixed(0);
+      final pahr = a.aerobicDecouplingPaHrPercent != null
+          ? '${a.aerobicDecouplingPaHrPercent!.toStringAsFixed(2)}%'
+          : 'N/A';
+      final bfdi = a.biomechanicalFatigueDriftIndex != null
+          ? '${a.biomechanicalFatigueDriftIndex!.toStringAsFixed(1)}/100'
+          : 'N/A';
+      buf.writeln(
+        '| ${s.title} | `${a.rawActivity.fileName}` | `${a.trimMode.name}` | `${a.lapSource.name}` | $startKm–$endKm km ($distKm km) | $gateMin min | `${a.sessionRunType.displayName}` | $pahr | ${a.isWorkBoutDecoupling} | $bfdi | ${a.trimmedLaps.length} |',
+      );
+    }
+    buf.writeln();
+
+    for (final s in scenarios) {
+      final a = s.activity;
+      buf.writeln('### ${s.title}');
+      buf.writeln('*${s.subtitle}*');
+      buf.writeln();
+      final det = a.trimDetection;
+      if (det != null) {
+        buf.writeln(
+          '- **Trim Detection**: workout=`${det.workoutName ?? 'None'}`, targetModality=`${det.workoutTargetModality.name}`, confidence=`${det.confidence.name}`, startReason=`${det.startReason.name}`, endReason=`${det.endReason.name}`, antiFatigueGuardTriggered=${det.antiFatigueGuardTriggered}',
+        );
+      }
+      buf.writeln(
+        '- **Macro Aggregates**: Distance=${(a.totalDistanceM / 1000.0).toStringAsFixed(2)} km, AvgPace=${_formatPace(a.avgPaceSecPerKm)}, AvgGAP=${_formatPace(a.avgGapPaceSecPerKm)}, AvgHR=${a.avgHeartRateBpm?.toStringAsFixed(1) ?? 'N/A'} bpm, OverallScore=${a.healthScores.overallScore}/100',
+      );
+      buf.writeln();
+      if (a.garminLaps.isNotEmpty) {
+        buf.writeln('#### Garmin FIT Laps (18-Column Aligned View)');
+        buf.writeln();
+        _writeSplitsMarkdownTable(buf, a.garminLaps, includeLapAlignment: true);
+      }
+    }
+
+    return buf.toString();
+  }
+
+  Map<String, dynamic> _splitToJson(SplitSummary s) {
+    return {
+      'split': s.splitIndex,
+      'originalLapIndex': s.originalLapIndex,
+      'name': s.name,
+      'isGarminLap': s.isGarminLap,
+      'startDistanceM': s.startDistanceM,
+      'endDistanceM': s.endDistanceM,
+      'distanceM': s.distanceM,
+      'originalDistanceM': s.originalDistanceM,
+      'isPartialStart': s.isPartialStart,
+      'isPartialEnd': s.isPartialEnd,
+      'isPartial': s.isPartial,
+      'lapPhase': s.lapPhase.name,
+      'durationSec': s.durationSec,
+      'pace': _formatPace(s.avgPaceSecPerKm),
+      'gapPace': _formatPace(s.avgGapPaceSecPerKm),
+      'gradePercent': s.avgGradePercent,
+      'hr': s.avgHeartRateBpm,
+      'power': s.avgPowerWatts,
+      're': s.avgRunningEffectiveness,
+      'cadence': s.avgCadenceSpm,
+      'stepLengthM': s.avgStepLengthM,
+      'gctMs': s.avgStanceTimeMs,
+      'flightMs': s.avgFlightTimeMs,
+      'dutyFactorPct': s.avgStepDutyFactorPercent,
+      'voCm': s.avgVerticalOscillationCm,
+      'vrPct': s.avgVerticalRatioPercent,
+      'gctBalL': s.avgStanceTimeBalancePercent,
+      'kLeg': s.avgLegStiffnessKNm,
+      'ori': s.avgOverstridingRiskIndex,
+    };
+  }
+
+  void _writeSplitsMarkdownTable(
+    StringBuffer buf,
+    List<SplitSummary> splits, {
+    required bool includeLapAlignment,
+  }) {
+    if (includeLapAlignment) {
+      buf.writeln('| Split | Orig | Phase | Partial | Shifted Span | Distance (Orig) | Pace | GAP | Grade | HR | Power | RE | Cadence | Step L | GCT | Flight | DF | Vert Osc | VR | Balance (L/R) | k_leg | ORI |');
+      buf.writeln('| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |');
+    } else {
+      buf.writeln('| Split | Distance | Pace | GAP | Grade | HR | Power | RE | Cadence | Step L | GCT | Flight | DF | Vert Osc | VR | Balance (L/R) | k_leg | ORI |');
+      buf.writeln('| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |');
+    }
+
+    for (final s in splits) {
+      final metrics =
+          '${_formatPace(s.avgPaceSecPerKm)} | ${_formatPace(s.avgGapPaceSecPerKm)} | ${s.avgGradePercent.toStringAsFixed(1)}% | ${s.avgHeartRateBpm?.toStringAsFixed(0) ?? '-'} | ${s.avgPowerWatts?.toStringAsFixed(0) ?? '-'} | ${s.avgRunningEffectiveness?.toStringAsFixed(2) ?? '-'} | ${s.avgCadenceSpm?.toStringAsFixed(0) ?? '-'} | ${s.avgStepLengthM?.toStringAsFixed(2) ?? '-'} | ${s.avgStanceTimeMs?.toStringAsFixed(0) ?? '-'} | ${s.avgFlightTimeMs?.toStringAsFixed(0) ?? '-'} | ${s.avgStepDutyFactorPercent?.toStringAsFixed(1) ?? '-'}% | ${s.avgVerticalOscillationCm?.toStringAsFixed(1) ?? '-'} | ${s.avgVerticalRatioPercent?.toStringAsFixed(1) ?? '-'}% | ${s.avgStanceTimeBalancePercent?.toStringAsFixed(1) ?? '-'}% | ${s.avgLegStiffnessKNm?.toStringAsFixed(2) ?? '-'} | ${s.avgOverstridingRiskIndex?.toStringAsFixed(0) ?? '-'} |';
+
+      if (includeLapAlignment) {
+        final partialLabel = s.isPartial ? 'Partial' : 'Full';
+        final spanLabel =
+            '${(s.startDistanceM / 1000.0).toStringAsFixed(2)}–${(s.endDistanceM / 1000.0).toStringAsFixed(2)} km';
+        final distLabel =
+            '${(s.distanceM / 1000.0).toStringAsFixed(2)} (${(s.originalDistanceM / 1000.0).toStringAsFixed(2)}) km';
+        buf.writeln(
+          '| ${s.name} | ${s.originalLapIndex ?? s.splitIndex} | ${s.lapPhase.name} | $partialLabel | $spanLabel | $distLabel | $metrics',
+        );
+      } else {
+        buf.writeln('| ${s.name} | ${(s.distanceM / 1000.0).toStringAsFixed(2)} km | $metrics');
+      }
+    }
+    buf.writeln();
   }
 
   static void _writeMetricRow(StringBuffer buf, String cat, String name, Map<String, dynamic> st, String zone) {

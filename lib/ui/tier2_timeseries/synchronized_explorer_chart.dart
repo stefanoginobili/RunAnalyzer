@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../domain/models/analyzed_activity.dart';
 import '../../domain/models/sample_point.dart';
+import '../../domain/models/split_summary.dart';
 import '../../domain/services/chart_reading_guide_builder.dart';
 import '../../l10n/app_strings.dart';
 import '../../state/app_controller.dart';
@@ -191,6 +192,7 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
                       size: Size(constraints.maxWidth, 280),
                       painter: _ExplorerChartPainter(
                         activeSamples: active,
+                        trimmedLaps: widget.activity.trimmedLaps,
                         useDistance: widget.controller.useDistanceXAxis,
                         useSmoothed: widget.controller.useSmoothedStream,
                         trackType: _selectedTrack,
@@ -228,6 +230,7 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
 
 class _ExplorerChartPainter extends CustomPainter {
   final List<SamplePoint> activeSamples;
+  final List<SplitSummary> trimmedLaps;
   final bool useDistance;
   final bool useSmoothed;
   final ExplorerTrackType trackType;
@@ -235,6 +238,7 @@ class _ExplorerChartPainter extends CustomPainter {
 
   _ExplorerChartPainter({
     required this.activeSamples,
+    required this.trimmedLaps,
     required this.useDistance,
     required this.useSmoothed,
     required this.trackType,
@@ -289,6 +293,9 @@ class _ExplorerChartPainter extends CustomPainter {
       ..strokeWidth = 1.0
       ..style = PaintingStyle.stroke;
     canvas.drawPath(elevPath, elevStroke);
+
+    // 1b. Unified Editable Lap Vertical Dashed Dividers
+    _drawLapBoundaryDividers(canvas, size);
 
     // 2. Primary Metric Stream
     final values = _extractValues(trackType, useSmoothed);
@@ -469,6 +476,88 @@ class _ExplorerChartPainter extends CustomPainter {
     tpLegend.paint(canvas, Offset((size.width / 2) - (tpLegend.width / 2), 6));
   }
 
+  void _drawLapBoundaryDividers(Canvas canvas, Size size) {
+    final n = activeSamples.length;
+    if (n <= 1 || trimmedLaps.length < 2) return;
+
+    final w = size.width;
+    final h = size.height;
+    final dashPaint = Paint()
+      ..color = LabTheme.textSecondary.withOpacity(0.22)
+      ..strokeWidth = 1.0;
+
+    const tagStyle = TextStyle(
+      color: LabTheme.textSecondary,
+      fontSize: 9.0,
+      fontWeight: FontWeight.w700,
+      fontFamily: 'Roboto',
+    );
+
+    final dividerXs = <double>[];
+    for (int j = 0; j < trimmedLaps.length - 1; j++) {
+      final boundaryDist = trimmedLaps[j].endDistanceM;
+      final idx = _sampleIndexForDistance(boundaryDist);
+      final x = (idx / (n - 1)) * w;
+      dividerXs.add(x);
+
+      const double dash = 4.0;
+      const double gap = 4.0;
+      double y = 16.0;
+      while (y < h) {
+        canvas.drawLine(
+          Offset(x, y),
+          Offset(x, math.min(h, y + dash)),
+          dashPaint,
+        );
+        y += dash + gap;
+      }
+    }
+
+    // Top tags (`L2`, `L3`, ...) with >= 28.0 px horizontal decluttering guard
+    double lastTagX = -100.0;
+    final firstLapNum =
+        trimmedLaps.first.originalLapIndex ?? trimmedLaps.first.splitIndex;
+    final firstLabelX = math.max(52.0, dividerXs.first * 0.5 - 8.0);
+    if (firstLabelX + 20.0 < dividerXs.first - 6.0) {
+      final tp0 = TextPainter(
+        text: TextSpan(text: 'L$firstLapNum', style: tagStyle),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp0.paint(canvas, Offset(firstLabelX, 20.0));
+      lastTagX = firstLabelX;
+    }
+
+    for (int j = 0; j < dividerXs.length; j++) {
+      final x = dividerXs[j];
+      if ((x - lastTagX) < 28.0) continue;
+      final nextLap = trimmedLaps[j + 1];
+      final lapNum = nextLap.originalLapIndex ?? nextLap.splitIndex;
+      final tp = TextPainter(
+        text: TextSpan(text: 'L$lapNum', style: tagStyle),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final drawX = x + 3.0;
+      if (drawX + tp.width <= w - 48.0) {
+        tp.paint(canvas, Offset(drawX, 20.0));
+        lastTagX = x;
+      }
+    }
+  }
+
+  int _sampleIndexForDistance(double targetDistM) {
+    int lo = 0;
+    int hi = activeSamples.length - 1;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (activeSamples[mid].distanceM < targetDistM) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo;
+  }
+
   (String, String) _trackNames(ExplorerTrackType t) {
     switch (t) {
       case ExplorerTrackType.paceGap:
@@ -582,6 +671,7 @@ class _ExplorerChartPainter extends CustomPainter {
         oldDelegate.trackType != trackType ||
         oldDelegate.useSmoothed != useSmoothed ||
         oldDelegate.useDistance != useDistance ||
-        oldDelegate.activeSamples != activeSamples;
+        oldDelegate.activeSamples != activeSamples ||
+        oldDelegate.trimmedLaps != trimmedLaps;
   }
 }

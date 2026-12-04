@@ -1,9 +1,9 @@
 # Project Status — RunAnalyzer
 
-- **Current Phase**: `06 - Sprint 3 Milestone Complete & Validated (Checkpoint 5)`
-- **Iteration / Sprint**: `Sprint 3 (v1.2 Evolution — 3-Zone Threshold Transparency, Chart Reading Guides, Uniform Tier Headers & Header Dropdown Fix)`
+- **Current Phase**: `06 - Sprint 5 Milestone Complete & Validated (Checkpoint 5)`
+- **Iteration / Sprint**: `Sprint 5 (v1.4 Evolution — Interactive Trim & Lap Editor & Unified Single Source of Truth for Laps & Phases)`
 - **Active Agent**: `None (Milestone Complete)`
-- **Last Updated**: 2026-11-24
+- **Last Updated**: 2026-12-03
 
 ---
 
@@ -12,34 +12,36 @@
 | Phase | Status | Reference Document | Owner |
 | :--- | :--- | :--- | :--- |
 | 1. Agent Profiles & Skills Definition | `COMPLETED` | [`.agents/agents/`](../.agents/agents/) | Initial Setup |
-| 2. Discovery, Domain Consulting & PRD/UX (Sprint 3) | `COMPLETED` | [`docs/01-product/prd.md`](./01-product/prd.md), [`docs/01-product/domain-guidelines.md`](./01-product/domain-guidelines.md) | `user` ↔ `analyst` ↔ `domain-expert` |
-| 3. Architecture & Technical Specs (Sprint 3) | `COMPLETED` | [`docs/02-architecture/tech-spec.md`](./02-architecture/tech-spec.md), [`docs/03-tasks/backlog.md`](./03-tasks/backlog.md) | `tech-lead` |
-| 4. Development & Technical Code Review (Sprint 3) | `COMPLETED` | [`docs/03-tasks/backlog.md`](./03-tasks/backlog.md), [`docs/04-reviews/code-reviews.md`](./04-reviews/code-reviews.md) (`APPROVED`) | `tech-lead` ↔ `developer` |
-| 5. Pre-Demo Domain Review (Sprint 3) | `COMPLETED` | [`docs/04-reviews/domain-reviews.md`](./04-reviews/domain-reviews.md) (`DREV-03: APPROVED_FOR_DEMO`) | `analyst` ↔ `domain-expert` |
-| 6. User Validation & Feedback (Sprint 3) | `COMPLETED` | [`docs/01-product/feedback-log.md`](./01-product/feedback-log.md) (`VALIDATED`) | `analyst` ↔ `user` |
+| 2. Discovery, Domain Consulting & PRD/UX (Sprint 5) | `COMPLETED` | [`docs/01-product/feedback-log.md`](./01-product/feedback-log.md), [`docs/01-product/domain-guidelines.md`](./01-product/domain-guidelines.md) (§8), [`docs/01-product/prd.md`](./01-product/prd.md) (§8) | `user` ↔ `analyst` ↔ `domain-expert` |
+| 3. Architecture & Technical Specs (Sprint 5) | `COMPLETED` | [`docs/02-architecture/tech-spec.md`](./02-architecture/tech-spec.md) (§8), [`docs/03-tasks/backlog.md`](./03-tasks/backlog.md) (`TASK-21`–`TASK-25`) | `tech-lead` |
+| 4. Development & Technical Code Review (Sprint 5) | `COMPLETED` | [`docs/03-tasks/backlog.md`](./03-tasks/backlog.md), [`docs/04-reviews/code-reviews.md`](./04-reviews/code-reviews.md) (`CREV-05: APPROVED`) | `tech-lead` ↔ `developer` |
+| 5. Pre-Demo Domain Review (Sprint 5) | `COMPLETED` | [`docs/04-reviews/domain-reviews.md`](./04-reviews/domain-reviews.md) (`DREV-05: APPROVED_FOR_DEMO`) | `analyst` ↔ `domain-expert` |
+| 6. User Validation & Feedback (Sprint 5) | `COMPLETED` | [`docs/01-product/feedback-log.md`](./01-product/feedback-log.md) (`SPRINT_5_VALIDATED`) | `analyst` ↔ `user` |
 
 ---
 
-## Checkpoint 5 Summary (Sprint 3 / RunAnalyzer v1.2 Evolution Completed)
+## Checkpoint 5 Summary (Sprint 5 / RunAnalyzer v1.4 Evolution Completed)
 
-1. **Product & Scientific Specifications (`US-15`–`US-19`)**:
-   - Authored Section 6 of [`docs/01-product/prd.md`](./01-product/prd.md) and Section 6 of [`docs/01-product/domain-guidelines.md`](./01-product/domain-guidelines.md) defining:
-     - Explicit 3-zone (`Optimal`, `Monitor`, `Action Needed`) dynamic formulas and `Calibration Drivers` for all **16 Tier 1 KPI cards** (including `Peak vGRF` and `Stance Elastic Fraction`), all **5 Health Score / Pillar gauges**, and all **18 Tier 4 table columns** in `en` and `it`.
-     - 10 bilingual (`en` / `it`) 3-section **Chart Reading Guides** (`1. What It Shows`, `2. How to Read It`, `3. Target & Interpretation`) for every panel and chart across Tiers 1–4.
-2. **Clean Architecture & 100% Dockerized Implementation (`TASK-11`–`TASK-15`)**:
-   - Implemented in Flutter Web (`lib/`, `test/`) strictly via Docker containers (`./scripts/analyze.sh`, `./scripts/test.sh`, `./scripts/generate-reports.sh`).
-   - Added [`lib/domain/services/kpi_tooltip_builder.dart`](../lib/domain/services/kpi_tooltip_builder.dart) and [`lib/domain/services/chart_reading_guide_builder.dart`](../lib/domain/services/chart_reading_guide_builder.dart), and upgraded [`lib/domain/services/threshold_evaluator.dart`](../lib/domain/services/threshold_evaluator.dart) and [`lib/domain/services/split_tooltip_builder.dart`](../lib/domain/services/split_tooltip_builder.dart).
-   - Fixed `US-16` (`DataTable` column header tooltip squashing/non-wrapping) via `UnconstrainedBox` + `SizedBox(width: 340)` + dynamic viewport edge clamping in [`lib/ui/common/metric_tooltip.dart`](../lib/ui/common/metric_tooltip.dart).
-   - Implemented `US-18` (uniform `TIER 1`–`TIER 4` `TierSectionHeader` banners and `TIER X • CHART Y` badges in [`lib/ui/common/section_card.dart`](../lib/ui/common/section_card.dart) and [`lib/ui/dashboard_screen.dart`](../lib/ui/dashboard_screen.dart)) and `US-19` (untruncated dropdown popup items via `selectedItemBuilder` in [`lib/ui/header/top_control_bar.dart`](../lib/ui/header/top_control_bar.dart)).
-   - Passed Code Review Cycle 1 (`APPROVED` by `tech-lead` in [`docs/04-reviews/code-reviews.md`](./04-reviews/code-reviews.md)): `0` `dart analyze` issues and `57 / 57` passing automated tests.
-3. **Pre-Demo Domain Validation (`DREV-03`)**:
-   - Audited and signed off as `APPROVED_FOR_DEMO` by `domain-expert` in [`docs/04-reviews/domain-reviews.md`](./04-reviews/domain-reviews.md).
+1. **Product & Scientific Specifications (`US-25`–`US-29`)**:
+   - Authored Section 8 of [`docs/01-product/domain-guidelines.md`](./01-product/domain-guidelines.md) and Section 8 of [`docs/01-product/prd.md`](./01-product/prd.md) establishing the top **`Activity Trim & Lap Editor`** as the single source of truth for full-run editable laps (`EditableLap`, `LapSource`: `FIT Laps`, `Auto 1 km`, `Custom`), `50.0 m` minimum lap guardrail, dominant-segment merge phase inheritance, sequential renumbering, manual phase assignment (`Warm-Up`, `Active`, `Rest`, `Cool-Down`, `Unstructured`), non-intrusive `Apply Phase Trim` ($G_{\text{eff}} = 0\text{ s}$), unified Chart 1/3/4/5/7B sync, and 23-key `en`/`it` glossary.
+2. **Clean Architecture & 100% Dockerized Implementation (`TASK-21`–`TASK-25`)**:
+   - Built pure-Dart [`lib/domain/models/editable_lap.dart`](../lib/domain/models/editable_lap.dart) and [`lib/domain/services/lap_editor_service.dart`](../lib/domain/services/lap_editor_service.dart), upgraded [`lib/domain/services/split_calculator.dart`](../lib/domain/services/split_calculator.dart), [`lib/domain/services/activity_analyzer.dart`](../lib/domain/services/activity_analyzer.dart), [`lib/domain/models/analyzed_activity.dart`](../lib/domain/models/analyzed_activity.dart), and [`lib/state/app_controller.dart`](../lib/state/app_controller.dart) (strictly in-memory session state).
+   - Built pixel-aligned 3-band [`lib/ui/header/lap_editor_track.dart`](../lib/ui/header/lap_editor_track.dart) (`Top Lane` draggable pins + phase ribbon, `Middle` GAP/HR sparkline + vertical dashed drop-lines + localized legend, `Bottom Lane` continuous `RangeSlider`, scoped `kIsWeb` right-click suppression, dark-lab `showMenu`), upgraded [`lib/ui/header/activity_trim_panel.dart`](../lib/ui/header/activity_trim_panel.dart), synchronized [`lib/ui/tier2_timeseries/synchronized_explorer_chart.dart`](../lib/ui/tier2_timeseries/synchronized_explorer_chart.dart) (vertical dashed lap dividers + decluttered `L*` tags), [`lib/ui/tier3_correlations/gait_duty_ribbon_chart.dart`](../lib/ui/tier3_correlations/gait_duty_ribbon_chart.dart), [`lib/ui/tier3_correlations/gct_asymmetry_chart.dart`](../lib/ui/tier3_correlations/gct_asymmetry_chart.dart), and [`lib/ui/tier4_splits/splits_heatmap_table.dart`](../lib/ui/tier4_splits/splits_heatmap_table.dart) (removed redundant toggle; added read-only sync pill).
+   - Passed Tech Lead Code Review (`CREV-05: APPROVED` in [`docs/04-reviews/code-reviews.md`](./04-reviews/code-reviews.md)): `0` Flutter imports in `lib/data/` & `lib/domain/`, `0` `dart analyze` warnings, and `100 / 100` passing automated tests inside Docker.
+3. **Pre-Demo Domain Validation (`DREV-05`)**:
+   - Audited and signed off as `APPROVED_FOR_DEMO` by `domain-expert` in [`docs/04-reviews/domain-reviews.md`](./04-reviews/domain-reviews.md) across Scenarios A1, A2, B, and all 4 Sprint 5 screenshots (`15`–`18`).
 4. **Client Demo & User Sign-Off (`VALIDATED`)**:
-   - All 9 visual screenshots (`docs/04-reviews/screenshots/01-*.png` through `09-*.png`) and `diagnostic-report.md` reviewed and validated by `user` in [`docs/01-product/feedback-log.md`](./01-product/feedback-log.md).
+   - Dual-fixture [`diagnostic-report.md`](./04-reviews/screenshots/diagnostic-report.md) and all 4 Sprint 5 Golden PNG screenshots (`15-*.png` through `18-*.png`) reviewed and validated by `user` in [`docs/01-product/feedback-log.md`](./01-product/feedback-log.md).
 
 ---
 
 ## Previous Milestone Checkpoints
+
+### Sprint 4 / RunAnalyzer v1.3 (`US-20`–`US-24`, `TASK-16`–`TASK-20`)
+- **Status**: `COMPLETED & VALIDATED` (`84/84` tests, `0` `dart analyze` warnings, `CREV-04: APPROVED`, `DREV-04: APPROVED_FOR_DEMO`, Client `VALIDATED` in [`docs/01-product/feedback-log.md`](./01-product/feedback-log.md)).
+
+### Sprint 3 / RunAnalyzer v1.2 (`US-15`–`US-19`, `TASK-11`–`TASK-15`)
+- **Status**: `COMPLETED & VALIDATED` (`57/57` tests, `0` `dart analyze` issues, `DREV-03: APPROVED_FOR_DEMO`, Client `VALIDATED` in [`docs/01-product/feedback-log.md`](./01-product/feedback-log.md)).
 
 ### Sprint 2 / RunAnalyzer v1.1 (`US-10`–`US-14`, `TASK-06`–`TASK-10`)
 - **Status**: `COMPLETED & VALIDATED` (`52/52` tests, `DREV-02: APPROVED_FOR_DEMO`, Client `VALIDATED` in [`docs/01-product/feedback-log.md`](./01-product/feedback-log.md)).

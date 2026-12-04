@@ -302,3 +302,202 @@ Allowed task statuses: `TODO` | `IN_PROGRESS` | `IN_REVIEW` | `CHANGES_REQUESTED
   - [x] `./scripts/analyze.sh` passes with 0 errors and 0 warnings inside Docker.
   - [x] `./scripts/test.sh` passes 100% of unit, counter, widget, and golden tests inside Docker (including an explicit widget layout assertion that `ScientificTooltipCard` inside `SplitsHeatmapTable` renders with `size.width == 340.0` and zero overflow).
   - [x] `./scripts/generate-reports.sh` updates `diagnostic-report.json`, `diagnostic-report.md`, and all screenshots (`01` through `09`, with `09-tier4-column-tooltip-preview.png` demonstrating the `340px` multi-line 3-zone tooltip and `01`/`08` showing the uniform `TIER 1`–`TIER 4` headers and `ⓘ How to read` badges).
+
+
+---
+
+## Sprint 4 (`v1.3 Evolution`) Active Tasks
+
+| Task ID | Req. Ref. | Title | Status | Assigned To |
+| :--- | :--- | :--- | :--- | :--- |
+| `TASK-16` | `US-20`, `US-24`, `Domain §7.1`, `Tech-Spec §7.2` | **FIT Structured Workout Parser (`workout` #26, `workout_step` #27, `lap` #19 phase/index/startTime), Dual Sample Asset Bundling & Zero-Value Sentinel Verification** | `DONE` | `developer` |
+| `TASK-17` | `US-20`, `US-21`, `Domain §7.1–§7.2`, `Tech-Spec §7.3` | **Trim Domain Models (`ActivityTrimRange`, `TrimMode`, `TrimDetectionResult`, `LapPhase`) & Pure-Dart `TrimDetectorService` (Explicit FIT + Dual-Signal Heuristic + Anti-Fatigue Guard)** | `DONE` | `developer` |
+| `TASK-18` | `US-23`, `US-24`, `Domain §7.3–§7.4`, `Tech-Spec §7.4–§7.5` | **Trimmed Analysis Pipeline (`PreparedRawActivity`, Re-Zeroed Coordinates, Strict Real/Partial-Lap `SplitCalculator`, Adaptive Gate & `Work-Bout Pa:Hr`, Structured `RunTypeDetector`) & Reactive `AppController`** | `DONE` | `developer` |
+| `TASK-19` | `US-20`–`US-24`, `PRD §7.1`, `Domain §7.5`, `Tech-Spec §7.5` | **Sprint 4 Laboratory UI: Collapsible `ActivityTrimPanel` (GAP+HR Sparkline, Lap Phase Ribbon & Free-Range Dual Sliders), Suggestion Banner, Dual `Samples ▾` Menu, Tier 4 Partial-Lap Cells, Chart 5 Badges & `en`/`it` Glossary** | `DONE` | `developer` |
+| `TASK-20` | `US-20`–`US-24`, `AGENTS.md §1.6`, `Tech-Spec §7.6` | **Sprint 4 Unit/Counter/Widget Test Suite (HR-Target, Anti-Fatigue Guard, Mid-Lap Alignment & Regression Tests), Dual-Fixture Diagnostic Reports & Golden Screenshots in Docker** | `DONE` | `developer` |
+
+---
+
+## Sprint 4 Task Specification Details
+
+### `TASK-16` — FIT Structured Workout Parser (`workout` #26, `workout_step` #27, `lap` #19 phase/index/startTime), Dual Sample Asset Bundling & Zero-Value Sentinel Verification
+- **Linked Requirements**: `US-20`, `US-24`, `Domain Guidelines §7.1`, `Tech-Spec §7.2`
+- **Technical Goal**: Extend the pure-Dart FIT binary ingestion layer to decode structured workout metadata (`workout` #26, `workout_step` #27) and full `lap` (#19) identity/phase/timestamp fields (`message_index` #254, `start_time` #2, `timestamp` #253 as `endTime`, `intensity` #23, `lap_trigger` #24, `wkt_step_index` #71), bundle `test/fixtures/25271317917.zip` in `pubspec.yaml`, and lock zero-value sentinel integrity.
+- **Involved Files / Modules**:
+  - `pubspec.yaml` (register `test/fixtures/25271317917.zip` under `flutter: assets:`)
+  - `lib/domain/models/raw_fit_activity.dart` (add `WorkoutTargetModality`, `LapPhase`, `RawWorkout`, `RawWorkoutStep`; extend `RawLap` and `RawFitActivity`)
+  - `lib/data/fit/activity_ingestor.dart` (dispatch global msgs `26` & `27`; fix `_parseLap` `#2`/`#253`/`#254`/`#23`/`#24`/`#71`)
+  - `lib/data/fit/fit_field_scaling.dart` (verify `isInvalidSentinel` zero-value safety for `uint16` #132 and `enum` #0)
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Decode only the canonical FIT fields listed in Domain Guidelines §7.1.1; keep all new `RawLap`/`RawFitActivity` constructor parameters optional so zero existing callers break.
+  - *Strategic Foresight*: Extract `WorkoutTargetModality` strictly from active steps (`intensity == 0`) while keeping phase detection 100% modality-agnostic across Pace, HR, Power, Cadence, Open, and Mixed workouts.
+- **Technical Acceptance & Clean Code Criteria**:
+  - [x] Zero Flutter UI imports in `lib/data/fit/` and `lib/domain/`.
+  - [x] `FitFieldScaling.isInvalidSentinel(132, 0)` and `isInvalidSentinel(0, 0)` return `false`; `0xFFFF` and `0xFF` return `true`.
+  - [x] Ingesting `test/fixtures/25271317917.zip` yields `workout.name == '4x1600m Threshold'`, `5` `workoutSteps`, `workoutTargetModality == WorkoutTargetModality.pace`, `10` laps with Lap 1 `intensity == 2` (`wktStepIndex == 0`), Lap 9 `intensity == 3` (`wktStepIndex == 4`), Lap 10 `intensity == 3` (`lapTrigger == 7`), and accurate `startTime`/`endTime` timestamps.
+
+---
+
+### `TASK-17` — Trim Domain Models (`ActivityTrimRange`, `TrimMode`, `TrimDetectionResult`, `LapPhase`) & Pure-Dart `TrimDetectorService` (Explicit FIT + Dual-Signal Heuristic + Anti-Fatigue Guard)
+- **Linked Requirements**: `US-20`, `US-21`, `Domain Guidelines §7.1–§7.2`, `Tech-Spec §7.3`
+- **Technical Goal**: Create the pure-Dart trim domain models and implement `TrimDetectorService` covering canonical raw-lap boundary resolution, $O(\log N)$ distance-to-time range projection, explicit FIT warm-up/cool-down detection (with post-cooldown trailing micro-lap absorption and core-block safety guardrail), and the 30s-binned dual-signal (GAP + HR) heuristic estimator with mandatory Anti-Fatigue Guard.
+- **Involved Files / Modules**:
+  - `lib/domain/models/activity_trim.dart` (new: `TrimMode`, `TrimConfidence`, `TrimReason`, `ResolvedRawLap`, `ActivityTrimRange`, `TrimDetectionResult`, `FullRunSparklinePoint`, `PreparedRawActivity`)
+  - `lib/domain/services/biomechanics_engine.dart` (extract clean static `computeGapSpeed(double speedMs, double gradePercent)` helper shared with `TrimDetectorService`)
+  - `lib/domain/services/trim_detector_service.dart` (new)
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Pure synchronous deterministic Dart math with zero UI imports or async streams.
+  - *Strategic Foresight*: Share `projectRangeFromDistance` between `TrimDetectorService`, `AppController`, and `ActivityTrimPanel` drag preview so distance $\leftrightarrow$ time projection is identical everywhere.
+- **Technical Acceptance & Clean Code Criteria**:
+  - [x] On `25271317917.zip`, `TrimDetectorService.detect` returns `TrimMode.autoExplicitFit` excluding Lap 1 (`~1.91 km`) and Laps 9–10 (`~2.28 km`), retaining Laps 2–8 (`~7.91 km`, `~65.4%`).
+  - [x] On `24915433799.zip`, `TrimDetectorService.detect` returns `TrimMode.suggestedHeuristic` suggesting leading warm-up `~1.0–1.2 km` (`TrimConfidence.high`) and **no cool-down** (`hasHeuristicCooldown == false`, Anti-Fatigue Guard rejecting Laps 28–29).
+  - [x] Enforces all §7.1.3 and §7.2.2 guardrails (modality-agnostic explicit detection, trailing doorstep micro-lap absorption, core-block preservation, 2-bin hysteresis, kinematic-only HR-absent fallback).
+
+---
+
+### `TASK-18` — Trimmed Analysis Pipeline (`PreparedRawActivity`, Re-Zeroed Coordinates, Strict Real/Partial-Lap `SplitCalculator`, Adaptive Gate & `Work-Bout Pa:Hr`, Structured `RunTypeDetector`) & Reactive `AppController`
+- **Linked Requirements**: `US-23`, `US-24`, `Domain Guidelines §7.3–§7.4`, `Tech-Spec §7.4–§7.5`
+- **Technical Goal**: Upgrade `ActivityAnalyzer`, `SamplePoint`, `SplitSummary`, `SplitCalculator`, `DurabilityEngine`, `RunTypeDetector`, `AnalyzedActivity`, and `AppController` so full-run cleaning runs once (`PreparedRawActivity`), trimming slices & re-zeros coordinates cleanly to `0.00 km` / `00:00` in `< 15 ms`, real FIT laps keep immutable `Lap N` identity + shifted spans + `Partial` flags + strict in-range 18-column recalculation, decoupling applies the Adaptive Warm-Up Gate ($G_{\text{eff}}$) and `Work-Bout Pa:Hr` isolation, `T1`/`T3` re-anchor dynamically, structured workouts classify accurately via Rules `0A`/`0B`, and `AppController` exposes dual-sample loading + reactive trim state.
+- **Involved Files / Modules**:
+  - `lib/domain/models/sample_point.dart` (add `rawDistanceM`)
+  - `lib/domain/models/split_summary.dart` (add `originalLapIndex`, `originalDistanceM`, `isPartialStart`, `isPartialEnd`, `isPartial`, `lapPhase`)
+  - `lib/domain/models/analyzed_activity.dart` (add trim metadata, `effectiveWarmupGateSec`, `isWorkBoutDecoupling`, `isShortDecouplingWindow`, `t1StartFrac`..`t3EndFrac`)
+  - `lib/domain/services/split_calculator.dart` (real-lap intersection, immutable `Lap N`, `5 m` partial tolerance, strict in-range aggregation, re-zeroed `Auto 1 km Splits`)
+  - `lib/domain/services/durability_engine.dart` (parameterized `T1`/`T3` fractions, `Work-Bout Pa:Hr` metadata)
+  - `lib/domain/services/run_type_detector.dart` (Structured Active-Bout Rules `0A`/`0B`/`0C`)
+  - `lib/domain/services/activity_analyzer.dart` (`prepare` + `analyzePrepared` + backward-compatible `analyze`)
+  - `lib/state/app_controller.dart` (`SampleFixtureId`, dual `loadSampleActivity`, trim state & actions, manual `SessionRunType` override preservation)
+- **Technical Acceptance & Clean Code Criteria**:
+  - [x] Untrimmed `24915433799.zip` reproduces 100% identical Sprint 1–3 metrics, `longRun` classification, `G_eff = 600 s`, and `T1 [10–35%]` / `T3 [70–95%]`.
+  - [x] Auto-trimmed `25271317917.zip` starts at `0.00 km` / `00:00`, preserves `Lap 2` through `Lap 8` with shifted ranges and phase tags, sets `G_eff = 0 s`, `isWorkBoutDecoupling = true`, `T1 [0–33%]` / `T3 [67–100%]`, and auto-classifies as `SessionRunType.tempoThreshold`.
+  - [x] Manual trim cutting mid-lap retains immutable `Lap N`, sets `isPartialStart` / `isPartialEnd`, shifts `startDistanceM` / `endDistanceM`, and recalculates all 18 columns strictly from in-range active samples.
+
+---
+
+### `TASK-19` — Sprint 4 Laboratory UI: Collapsible `ActivityTrimPanel` (GAP+HR Sparkline, Lap Phase Ribbon & Free-Range Dual Sliders), Suggestion Banner, Dual `Samples ▾` Menu, Tier 4 Partial-Lap Cells, Chart 5 Badges & `en`/`it` Glossary
+- **Linked Requirements**: `US-20`–`US-24`, `PRD §7.1`, `Domain Guidelines §7.5`, `Tech-Spec §7.5`
+- **Technical Goal**: Build the complete Sprint 4 dark-laboratory trimming UI with 60 FPS drag preview, pointer-transparent tooltips (`US-13`), untruncated dual sample menu (`US-19`), Tier 4 real/partial-lap badges & shifted spans, Chart 5 & Tier 1 Adaptive Gate / `Work-Bout Pa:Hr` badges, and 100% English/Italian localization.
+- **Involved Files / Modules**:
+  - `lib/l10n/app_strings.dart` (all 31 canonical §7.5 trimming strings + dual sample labels)
+  - `lib/ui/header/activity_trim_panel.dart` (new: collapsible strip, status pills, workout & modality chips, inline Heuristic Suggestion Banner, `CustomPaint` GAP+HR sparkline + FIT lap phase ribbon + continuous `RangeSlider` with zero lap snapping, 3-part live readout bar)
+  - `lib/ui/header/activity_banner.dart` (synchronized `Core: X / Y km (Z%)` inline trim badge + optional `wkt_name` chip)
+  - `lib/ui/header/top_control_bar.dart` (replace single sample button with untruncated `Samples ▾` / `Esempi ▾` `PopupMenuButton<SampleFixtureId>`)
+  - `lib/ui/dashboard_screen.dart` (mount `ActivityTrimPanel` above `TIER 1` and dual sample quick-load buttons in Empty State)
+  - `lib/ui/tier4_splits/splits_heatmap_table.dart` (`FIT Laps` immutable `Lap N`, shifted span, FIT phase pill, amber `Partial`/`Parziale` pill with pointer-transparent `MetricTooltip`)
+  - `lib/ui/tier3_correlations/aerobic_decoupling_chart.dart` & `lib/ui/tier1_executive/kpi_cards_grid.dart` (Adaptive Warm-Up Gate, `Work-Bout Pa:Hr`, and `Short Window (< 10 min)` badges)
+- **Technical Acceptance & Clean Code Criteria**:
+  - [x] Free-range dual sliders move continuously (`0.01 km` precision, minimum core gap $\min(200\text{ m}, D_{\text{raw,total}})$) with zero lap snapping and 60 FPS preview before `onChangeEnd` recompute.
+  - [x] Hovering any badge/tooltip inside `ActivityTrimPanel` or Tier 4 `Partial` pills never traps `PointerScrollEvent` (`US-13`).
+  - [x] `Samples ▾` (`Esempi ▾`) popup menu displays full untruncated labels for both fixtures (`US-19`) and switches seamlessly.
+  - [x] 100% bilingual (`EN` / `IT`) coverage matching Domain Guidelines §7.5 verbatim.
+
+---
+
+### `TASK-20` — Sprint 4 Unit/Counter/Widget Test Suite (HR-Target, Anti-Fatigue Guard, Mid-Lap Alignment & Regression Tests), Dual-Fixture Diagnostic Reports & Golden Screenshots in Docker
+- **Linked Requirements**: `US-20`–`US-24`, `AGENTS.md §1.6`, `Tech-Spec §7.6`
+- **Technical Goal**: Deliver exhaustive automated unit tests, counter-tests, widget interaction tests, updated dual-fixture diagnostic reports (`diagnostic-report.json` & `diagnostic-report.md`), and high-resolution Sprint 4 Golden PNG screenshots executed strictly inside Docker.
+- **Involved Files / Modules**:
+  - `test/unit/fit_ingestor_test.dart` (zero-value sentinel tests + `25271317917.zip` structured workout assertions)
+  - `test/unit/activity_trimming_test.dart` (new: explicit FIT, HR-targeted counter-test, trailing micro-lap absorption, core-block guardrail, heuristic estimation, Anti-Fatigue Guard counter-test, genuine cool-down test, mid-lap partial-lap alignment counter-test proving `Lap 5` at `5 km` shifts to `2 km` after `3 km` trim + 18-column strict in-range recalculation, Adaptive Gate + `Work-Bout Pa:Hr` + `T1`/`T3` re-anchoring, structured `RunTypeDetector`, manual override preservation, Sprint 1–3 regression invariance)
+  - `test/widget/activity_trimming_widget_test.dart` (new: `ActivityTrimPanel` flows, suggestion banner Apply/Dismiss, `Samples ▾` switching, Tier 4 `Partial` badge & `US-13` scroll propagation, `IT` translation)
+  - `lib/domain/services/diagnostic_exporter.dart` (export trim metadata, detection results, real laps with `originalLapIndex`/`isPartial`/`lapPhase`, Adaptive Gate, `Work-Bout Pa:Hr`)
+  - `test/reports/diagnostic_report_generator_test.dart` (dual-fixture quantitative verification for `24915433799.zip` + `25271317917.zip`, untrimmed vs trimmed + mid-lap partial-lap table)
+  - `test/goldens/dashboard_screenshots_test.dart` (add Sprint 4 screenshots `10`–`14`)
+  - `docs/04-reviews/screenshots/*`
+- **Technical Acceptance & Clean Code Criteria**:
+  - [x] `./scripts/analyze.sh` passes inside Docker with `0` errors and `0` warnings.
+  - [x] `./scripts/test.sh` passes `100%` of unit, counter, widget, and regression tests inside Docker.
+  - [x] `./scripts/generate-reports.sh` updates `diagnostic-report.json`, `diagnostic-report.md`, and all Golden PNG screenshots (`01`–`14`) inside Docker cleanly.
+
+
+---
+
+## Sprint 5 (`v1.4 Evolution`) Active Tasks
+
+| Task ID | Req. Ref. | Title | Status | Assigned To |
+| :--- | :--- | :--- | :--- | :--- |
+| `TASK-21` | `US-25`, `US-27`, `US-28`, `Domain §8.1`, `Tech-Spec §8.1` | **Pure-Dart Editable Lap Models (`EditableLap`, `LapSource`) & `LapEditorService` (`fromFitLaps`, `fromAuto1Km` + `< 50 m` Absorption, Clamped Split/Merge/Move & `detectPhaseTrimRange`)** | `DONE` | `developer` |
+| `TASK-22` | `US-25`, `US-28`, `US-29`, `Domain §8.2–§8.3`, `Tech-Spec §8.2` | **Unified Analysis Pipeline (`SplitCalculator.computeEditableLapsForTrim`, `ActivityAnalyzer`, `AnalyzedActivity.trimmedLaps`, Manual Phase Activation & `Apply Phase Trim` Gate) & Reactive `AppController`** | `DONE` | `developer` |
+| `TASK-23` | `US-25`–`US-28`, `PRD §8.1`, `Domain §8.4`, `Tech-Spec §8.3` | **Dual-Lane `Activity Trim & Lap Editor` UI (`ActivityTrimPanel` + `LapEditorTrack`), Scoped Web Right-Click Suppression, Dark-Lab Context Menu, `FIT Laps`/`Auto 1 km` Reset & 23-Key `en`/`it` Glossary** | `DONE` | `developer` |
+| `TASK-24` | `US-25`, `US-29`, `Domain §8.3.1`, `Tech-Spec §8.4` | **Unified Chart Sync: Chart 1 Vertical Dashed Lap Dividers & Decluttered `L2`/`L3` Tags, Charts 3 & 4 Unified `trimmedLaps` Binding & Tier 4 (`Chart 7B`) Toggle Removal + Sync Pill** | `DONE` | `developer` |
+| `TASK-25` | `US-25`–`US-29`, `AGENTS.md §1.6`, `Tech-Spec §8.5` | **Sprint 5 Unit/Counter/Widget Test Suite (50 m Guardrail, Dominant Merge, Manual Phase Activation, Context Menu & Unified Sync), Scenario A/B Diagnostic Reports & Golden Screenshots (`15`–`18`) in Docker** | `DONE` | `developer` |
+
+---
+
+## Sprint 5 Task Specification Details
+
+### `TASK-21` — Pure-Dart Editable Lap Models (`EditableLap`, `LapSource`) & `LapEditorService`
+- **Linked Requirements**: `US-25`, `US-27`, `US-28`, `Domain Guidelines §8.1`, `Tech-Spec §8.1`
+- **Technical Goal**: Implement the immutable full-run zero-gap `EditableLap` partition model (`LapSource`, `EditableLap`) and pure-Dart `LapEditorService` supporting `fromFitLaps` (with 0-lap fallback to `Auto 1 km`), `fromAuto1Km` (`< 50 m` trailing micro-sliver absorption + neutral `LapPhase.unknown`), `50.0 m`-guarded `addMarkerAt`, dominant-segment-inheriting `removeMarkerAt`, clamped `moveMarkerTo` (zero crossing), `setLapPhase`, and `detectPhaseTrimRange` (with §7.1.3 core-block safety guardrail).
+- **Involved Files / Modules**:
+  - `lib/domain/models/editable_lap.dart` (new)
+  - `lib/domain/services/lap_editor_service.dart` (new)
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Stateless `const` service operating purely on immutable `List<EditableLap>` with zero Flutter or storage dependencies.
+  - *Strategic Foresight*: Expressing `detectPhaseTrimRange` directly over `List<EditableLap>` unifies explicit FIT warm-up/cool-down detection and user-labeled phase trimming under one canonical algorithm.
+- **Technical Acceptance & Clean Code Criteria**:
+  - [x] Zero Flutter UI imports in `lib/domain/`.
+  - [x] Enforces $0.0 = b_0 < b_1 < \dots < b_K = D_{\text{raw,total}}$ and $\Delta d_{\min} = 50.0\text{ m}$ on every mutation.
+  - [x] `fromAuto1Km` absorbs trailing slivers `< 50.0 m` and assigns `LapPhase.unknown`; `removeMarkerAt` applies dominant-segment phase inheritance (longer segment wins; tie preserves leading lap).
+
+---
+
+### `TASK-22` — Unified Analysis Pipeline & Reactive `AppController` Lap/Phase State
+- **Linked Requirements**: `US-25`, `US-28`, `US-29`, `Domain Guidelines §8.2–§8.3`, `Tech-Spec §8.2`
+- **Technical Goal**: Project full-run `editableLaps` through `SplitCalculator.computeEditableLapsForTrim` into canonical `AnalyzedActivity.trimmedLaps`, wire `trimmedLaps` uniformly into `RunTypeDetector` and `Work-Bout Pa:Hr`, support $G_{\text{eff}} = 0\text{ s}$ on `Apply Phase Trim` when excluded warm-up $\ge 180\text{ s}$, and expose strictly in-memory lap/phase mutations on `AppController`.
+- **Involved Files / Modules**:
+  - `lib/domain/services/split_calculator.dart` (add `computeEditableLapsForTrim`)
+  - `lib/domain/models/analyzed_activity.dart` (add `editableLaps`, `lapSource`, `trimmedLaps`)
+  - `lib/domain/services/activity_analyzer.dart` (accept `editableLaps`, `lapSource`, `isPhaseAlignedStartTrim`)
+  - `lib/state/app_controller.dart` (`_editableLaps`, `_lapSource`, `availablePhaseTrimRange`, `canApplyPhaseTrim`, `resetLapsToFit`, `resetLapsToAuto1Km`, `addLapMarker`, `removeLapMarker`, `moveLapMarker`, `setLapPhase`, `applyPhaseTrim`)
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Keep edited laps strictly in memory for the current session (zero `localStorage` serialization).
+  - *Strategic Foresight*: Keep `AnalyzedActivity.garminLaps` equal to `trimmedLaps` and `autoKmSplits` populated so all Sprint 1–4 domain tests remain 100% invariant while all charts consume `trimmedLaps`.
+- **Technical Acceptance & Clean Code Criteria**:
+  - [x] Manually assigning `Active`+`Rest` phases on `24915433799.zip` activates `Work-Bout Pa:Hr` and structured `RunTypeDetector`; switching to `Auto 1 km` deactivates `Work-Bout Pa:Hr`.
+  - [x] Manually assigning `Warm-Up`/`Cool-Down` never alters `_activeTrimRange`, while `canApplyPhaseTrim` turns `true` and `applyPhaseTrim()` sets $G_{\text{eff}} = 0\text{ s}$ when warm-up $\ge 180\text{ s}$.
+
+---
+
+### `TASK-23` — Dual-Lane `Activity Trim & Lap Editor` UI, Scoped Web Right-Click Suppression, Context Menu & Bilingual Glossary
+- **Linked Requirements**: `US-25`–`US-28`, `PRD §8.1`, `Domain Guidelines §8.4`, `Tech-Spec §8.3`
+- **Technical Goal**: Upgrade `ActivityTrimPanel` into the dual-lane `Activity Trim & Lap Editor` by extracting `LapEditorTrack` (`Top Lane 32 px` draggable pins + phase ribbon, `Middle 72 px` GAP/HR sparkline + vertical dashed drop-lines + localized legend, `Bottom Lane 32 px` continuous `RangeSlider` sharing `_kTrackHorizontalInset = 14.0`), add scoped `kIsWeb` native context-menu suppression, implement dark-laboratory right-click `showMenu` (segment split/phase & marker remove/left-right phase), add `FIT Laps`/`Auto 1 km` reset controls + `Apply Phase Trim`, and add all 23 canonical §8.4 `en`/`it` strings in `AppStrings`.
+- **Involved Files / Modules**:
+  - `lib/l10n/app_strings.dart` (all 23 canonical §8.4 localization keys including `GAP Speed`/`Passo GAP` and `Heart Rate`/`Freq. Cardiaca`)
+  - `lib/ui/header/lap_editor_track.dart` (new: 3-band aligned track, 60 FPS clamped pin dragging + live boundary tooltip, scoped `BrowserContextMenu` Web suppression, dark-lab right-click `showMenu`)
+  - `lib/ui/header/activity_trim_panel.dart` (upgraded header with source pill, `FIT Laps` & `Auto 1 km` reset buttons, `Apply Phase Trim` button, localized hint bar, mounting `LapEditorTrack`)
+- **Technical Acceptance & Clean Code Criteria**:
+  - [x] Top Lane pin drags move at 60 FPS strictly clamped to `[b_{k-1}+50 m, b_{k+1}-50 m]` with zero gesture collision against Bottom Lane trim sliders.
+  - [x] Right-clicking segment vs interior marker opens the exact dark-lab context menu (`Add Lap Marker Here` disabled when `< 50 m` from edge; `Remove Marker` + Left/Right phase selectors on marker) without triggering native browser context menu on Web or throwing in VM tests.
+  - [x] Preserves `US-13` non-blocking vertical trackpad scrolling and 100% `en`/`it` localization.
+
+---
+
+### `TASK-24` — Unified Dashboard Chart Propagation (Charts 1, 3, 4 & Tier 4 Chart 7B)
+- **Linked Requirements**: `US-25`, `US-29`, `Domain Guidelines §8.3.1`, `Tech-Spec §8.4`
+- **Technical Goal**: Synchronize Charts 1, 3, 4, and Tier 4 (`Chart 7B`) to consume `activity.trimmedLaps` as their sole split/lap source, add Chart 1 faint dashed vertical lap boundary dividers + decluttered `L2`/`L3` top annotations (`>= 28 px` guard), and remove the redundant `Auto 1 km | FIT Laps` toggle from `SplitsHeatmapTable` in favor of a read-only sync pill.
+- **Involved Files / Modules**:
+  - `lib/ui/tier4_splits/splits_heatmap_table.dart` (bind `activity.trimmedLaps`, replace toggle with read-only source pill + `Synced with Trim & Lap Editor` caption)
+  - `lib/ui/tier2_timeseries/synchronized_explorer_chart.dart` (draw faint dashed vertical lap dividers + decluttered `L2`, `L3` top labels in both Distance and Time X-axis modes)
+  - `lib/ui/tier3_correlations/gait_duty_ribbon_chart.dart` (bind `activity.trimmedLaps`, X-axis `L2`, `L3` / `*` partial labels, `shouldRepaint` check)
+  - `lib/ui/tier3_correlations/gct_asymmetry_chart.dart` (bind `activity.trimmedLaps`, per-lap caption, X-axis `L2`, `L3` / `*` labels, `shouldRepaint` check)
+- **Technical Acceptance & Clean Code Criteria**:
+  - [x] Splitting, merging, moving a marker, or resetting (`FIT Laps` / `Auto 1 km`) updates Charts 1, 3, 4, 5, Tier 1, and Chart 7B in unison with exact matching `Lap N` indices.
+  - [x] Chart 1 decluttering guard prevents overlapping `L*` labels on 29-lap runs while displaying all faint dashed lines cleanly.
+  - [x] Chart 7B contains zero duplicate split-source toggle buttons.
+
+---
+
+### `TASK-25` — Sprint 5 Unit/Counter/Widget Test Suite, Scenario A/B Diagnostic Reports & Golden Screenshots (`15`–`18`) in Docker
+- **Linked Requirements**: `US-25`–`US-29`, `AGENTS.md §1.6`, `Tech-Spec §8.5`
+- **Technical Goal**: Deliver comprehensive unit tests, counter-tests, widget interaction tests, Scenario A/B dual-fixture diagnostic report updates, and Sprint 5 Golden PNG screenshots (`15`–`18`) executed strictly inside Docker, while updating any Sprint 4 widget test assertions impacted by the intentional `US-25`/`US-28` UI consolidation (`Activity Trim & Lap Editor` title, `Apply Phase Trim` button, and removal of Tier 4's redundant toggle).
+- **Involved Files / Modules**:
+  - `test/unit/lap_editor_test.dart` (new: 50 m guardrail, dominant-segment merge, `< 50 m` sliver absorption, `LapPhase.unknown`, manual phase `Work-Bout Pa:Hr` + `RunTypeDetector`, zero slider jump + `Apply Phase Trim` $G_{\text{eff}} = 0$, Scenarios A & B)
+  - `test/widget/lap_editor_widget_test.dart` (new: dual-lane editor, `FIT Laps`/`Auto 1 km` reset, Tier 4 sync pill & toggle absence, secondary-tap context menus, pin drag, `Apply Phase Trim`, `US-13` scroll safety, `IT` translation)
+  - `test/widget/activity_trimming_widget_test.dart` (update assertions for upgraded Sprint 5 title, `Apply Phase Trim` key, and unified Tier 4 header)
+  - `lib/domain/services/diagnostic_exporter.dart` & `test/reports/diagnostic_report_generator_test.dart` (add Sprint 5 Scenarios A & B quantitative validation to `diagnostic-report.json` & `diagnostic-report.md`)
+  - `test/goldens/dashboard_screenshots_test.dart` (add Golden PNGs `15`–`18` in `docs/04-reviews/screenshots/`)
+- **Technical Acceptance & Clean Code Criteria**:
+  - [x] `./scripts/analyze.sh` passes inside Docker with `0` errors and `0` warnings.
+  - [x] `./scripts/test.sh` passes `100%` of unit, counter, widget, and regression tests inside Docker.
+  - [x] `./scripts/generate-reports.sh` updates `diagnostic-report.json`, `diagnostic-report.md`, and all `18/18` Golden PNG screenshots (`01`–`18`) inside Docker cleanly.

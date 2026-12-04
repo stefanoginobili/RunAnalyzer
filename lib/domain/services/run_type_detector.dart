@@ -26,6 +26,57 @@ class RunTypeDetector {
     final tMin = totalActiveSec / 60.0;
     final distKm = (activeSamples.last.distanceM - activeSamples.first.distanceM) / 1000.0;
 
+    // Step 2 (Top): Structured Active-Bout Evaluation Rules 0A / 0B / 0C (§7.4.3)
+    final activeWorkLaps = laps.where((l) => l.lapPhase == LapPhase.active).toList();
+    final restRecoveryLaps = laps
+        .where((l) => l.lapPhase == LapPhase.rest || l.lapPhase == LapPhase.recovery)
+        .toList();
+
+    if (activeWorkLaps.length >= 2 && restRecoveryLaps.isNotEmpty) {
+      double totalWeight = 0.0;
+      double weightedGapSpeedSum = 0.0;
+      double hrWeight = 0.0;
+      double weightedHrSum = 0.0;
+      double totalBoutDistM = 0.0;
+
+      for (final lap in activeWorkLaps) {
+        final w = lap.distanceM > 0.0
+            ? lap.distanceM
+            : (lap.durationSec > 0.0 && lap.avgSpeedMs > 0.0
+                ? lap.durationSec * lap.avgSpeedMs
+                : 1.0);
+        final gapV = lap.avgGapSpeedMs > 0.1 ? lap.avgGapSpeedMs : lap.avgSpeedMs;
+        weightedGapSpeedSum += gapV * w;
+        totalWeight += w;
+        totalBoutDistM += lap.distanceM;
+        if (lap.avgHeartRateBpm != null) {
+          weightedHrSum += lap.avgHeartRateBpm! * w;
+          hrWeight += w;
+        }
+      }
+
+      final vGapWork = totalWeight > 0.0 ? weightedGapSpeedSum / totalWeight : 0.0;
+      final ifWork = vGapWork / vLT;
+      final rHrWork = hrWeight > 0.0 ? (weightedHrSum / hrWeight) / lthr : 0.82;
+      final meanBoutDistM = totalBoutDistM / activeWorkLaps.length;
+
+      // Rule 0A
+      if (ifWork >= 1.04 || (meanBoutDistM <= 1200.0 && ifWork >= 1.01)) {
+        return SessionRunType.intervalSpeed;
+      }
+      // Rule 0B
+      if ((ifWork >= 0.95 && ifWork < 1.04) || (ifWork >= 0.92 && rHrWork >= 0.94)) {
+        return SessionRunType.tempoThreshold;
+      }
+      // Rule 0C: fall through to Rules 2-6 evaluated on work-bout IF & HR
+      return _evaluateRules2To6(
+        distKm: distKm,
+        tMin: tMin,
+        ifGap: ifWork,
+        rHr: rHrWork,
+      );
+    }
+
     final gapSpeeds = activeSamples.map((s) => s.gapSpeedMs).whereType<double>().where((v) => v > 0.1).toList();
     final defaultSpeeds = activeSamples.map((s) => s.speedMs).whereType<double>().where((v) => v > 0.1).toList();
     final avgGapSpeed = gapSpeeds.isNotEmpty
@@ -86,6 +137,20 @@ class RunTypeDetector {
       return SessionRunType.intervalSpeed;
     }
 
+    return _evaluateRules2To6(
+      distKm: distKm,
+      tMin: tMin,
+      ifGap: ifGap,
+      rHr: rHr,
+    );
+  }
+
+  SessionRunType _evaluateRules2To6({
+    required double distKm,
+    required double tMin,
+    required double ifGap,
+    required double rHr,
+  }) {
     // 2. long_run
     if ((distKm >= 16.0 || tMin >= 75.0) && (ifGap < 0.96)) {
       return SessionRunType.longRun;

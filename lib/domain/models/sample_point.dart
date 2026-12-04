@@ -3,6 +3,7 @@ class SamplePoint {
   final DateTime timestamp;
   final double elapsedSec;
   final double distanceM;
+  final double rawDistanceM;
   final double speedMs;
   final double paceSecPerKm;
   final double altitudeM;
@@ -72,6 +73,7 @@ class SamplePoint {
     required this.timestamp,
     required this.elapsedSec,
     required this.distanceM,
+    double? rawDistanceM,
     required this.speedMs,
     required this.paceSecPerKm,
     required this.altitudeM,
@@ -131,7 +133,7 @@ class SamplePoint {
     this.smoothedEfGap,
     this.smoothedEfPower,
     this.smoothedOri,
-  });
+  }) : rawDistanceM = rawDistanceM ?? distanceM;
 
   double? get verticalOscillationCm => verticalOscillationMm != null ? verticalOscillationMm! / 10.0 : null;
   double? get stepLengthM => stepLengthMm != null ? stepLengthMm! / 1000.0 : null;

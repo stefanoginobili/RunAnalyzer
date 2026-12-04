@@ -5,15 +5,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:run_analyzer/data/fit/activity_ingestor.dart';
 import 'package:run_analyzer/data/fit/fit_binary_decoder.dart';
 import 'package:run_analyzer/data/fit/fit_field_scaling.dart';
+import 'package:run_analyzer/domain/models/raw_fit_activity.dart';
 
 void main() {
   group('Fit Ingestor & Protocol Decoder Tests', () {
     late Uint8List realFixtureBytes;
+    late Uint8List structuredFixtureBytes;
 
     setUpAll(() {
       final file = File('test/fixtures/24915433799.zip');
       expect(file.existsSync(), isTrue, reason: 'test/fixtures/24915433799.zip must exist');
       realFixtureBytes = file.readAsBytesSync();
+
+      final structuredFile = File('test/fixtures/25271317917.zip');
+      expect(structuredFile.existsSync(), isTrue, reason: 'test/fixtures/25271317917.zip must exist');
+      structuredFixtureBytes = structuredFile.readAsBytesSync();
     });
 
     test('Successfully ingests real Garmin 24915433799.zip activity archive', () {
@@ -164,6 +170,92 @@ void main() {
         expect(messages.length, equals(1));
         expect(messages.first.globalMsgNum, equals(23));
         expect(messages.first.fields[10], equals((1 * 4294967296) + 0x01020304));
+      });
+
+      test('Counter-Test (TASK-16): Zero-value sentinel integrity for uint16 (#132) and enum (#0)', () {
+        // Zero is valid for message_index / wkt_step_index (uint16 = 132) and intensity / target_type / lap_trigger (enum = 0)
+        expect(FitFieldScaling.isInvalidSentinel(132, 0), isFalse);
+        expect(FitFieldScaling.isInvalidSentinel(0, 0), isFalse);
+        // Sentinel markers must still be rejected
+        expect(FitFieldScaling.isInvalidSentinel(132, 0xFFFF), isTrue);
+        expect(FitFieldScaling.isInvalidSentinel(0, 0xFF), isTrue);
+        // Zero-defaulted types (uint8z=10, uint16z=139, uint32z=140) treat 0 as invalid
+        expect(FitFieldScaling.isInvalidSentinel(10, 0), isTrue);
+        expect(FitFieldScaling.isInvalidSentinel(139, 0), isTrue);
+        expect(FitFieldScaling.isInvalidSentinel(140, 0), isTrue);
+      });
+    });
+
+    group('Sprint 4 (TASK-16): Structured Workout Parsing on 25271317917.zip', () {
+      const ingestor = ActivityIngestor();
+
+      test('Decodes workout #26, workout_step #27, and lap #19 phases/indices/timestamps on 25271317917.zip', () {
+        final activity = ingestor.ingestBytes(
+          structuredFixtureBytes,
+          fileName: '25271317917.zip',
+        );
+
+        expect(activity.workout, isNotNull);
+        expect(activity.workout!.name, equals('4x1600m Threshold'));
+        expect(activity.workoutSteps.length, equals(5));
+        expect(activity.workoutTargetModality, equals(WorkoutTargetModality.pace));
+
+        expect(activity.laps.length, equals(10));
+
+        final lap1 = activity.laps[0];
+        expect(lap1.lapIndex, equals(1));
+        expect(lap1.messageIndex, equals(0));
+        expect(lap1.intensity, equals(2)); // warmup
+        expect(lap1.phase, equals(LapPhase.warmup));
+        expect(lap1.wktStepIndex, equals(0));
+        expect(lap1.startTime, isNotNull);
+        expect(lap1.endTime, isNotNull);
+        expect(lap1.startTime!.isBefore(lap1.endTime!), isTrue);
+
+        // Active & rest laps 2..8
+        for (int i = 1; i <= 7; i++) {
+          final lap = activity.laps[i];
+          expect(lap.lapIndex, equals(i + 1));
+          if (i.isOdd) {
+            expect(lap.phase, equals(LapPhase.active));
+          } else {
+            expect(lap.phase, equals(LapPhase.rest));
+          }
+        }
+
+        final lap9 = activity.laps[8];
+        expect(lap9.lapIndex, equals(9));
+        expect(lap9.intensity, equals(3)); // cooldown
+        expect(lap9.phase, equals(LapPhase.cooldown));
+        expect(lap9.wktStepIndex, equals(4));
+
+        final lap10 = activity.laps[9];
+        expect(lap10.lapIndex, equals(10));
+        expect(lap10.intensity, equals(3)); // cooldown
+        expect(lap10.phase, equals(LapPhase.cooldown));
+        expect(lap10.lapTrigger, equals(7)); // session_end
+
+        // Workout step lookup by messageIndex works for step 0
+        final step0 = activity.workoutStepByIndex(0);
+        expect(step0, isNotNull);
+        expect(step0!.phase, equals(LapPhase.warmup));
+      });
+
+      test('Unstructured 24915433799.zip has no workout and preserves accurate lap startTime < endTime', () {
+        final activity = ingestor.ingestBytes(
+          realFixtureBytes,
+          fileName: '24915433799.zip',
+        );
+
+        expect(activity.workout, isNull);
+        expect(activity.workoutSteps, isEmpty);
+        expect(activity.workoutTargetModality, equals(WorkoutTargetModality.none));
+        expect(activity.laps.length, equals(29));
+        for (final lap in activity.laps) {
+          expect(lap.startTime, isNotNull);
+          expect(lap.endTime, isNotNull);
+          expect(lap.startTime!.isBefore(lap.endTime!), isTrue);
+        }
       });
     });
   });

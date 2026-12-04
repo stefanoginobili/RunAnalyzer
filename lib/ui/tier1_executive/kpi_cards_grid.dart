@@ -158,7 +158,7 @@ class KpiCardsGrid extends StatelessWidget {
           _kpiCard(
             spec: kpi.buildAerobicDecoupling(profile: profile, runType: runType, locale: locale, isHillyCourse: activity.isHillyCourse),
             value: activity.aerobicDecouplingPaHrPercent != null ? '${activity.aerobicDecouplingPaHrPercent!.toStringAsFixed(1)}%' : '-',
-            subValue: activity.aerobicDecouplingPwHrPercent != null ? 'Pw:Hr: ${activity.aerobicDecouplingPwHrPercent!.toStringAsFixed(1)}%' : '',
+            subValue: _decouplingSubValue(s),
             zone: activity.aerobicDecouplingPaHrPercent != null ? evaluator.evaluateAerobicDecoupling(activity.aerobicDecouplingPaHrPercent!, runType, isHillyCourse: activity.isHillyCourse) : MetricStatusZone.optimal,
           ),
           // 4.3 BFDI
@@ -178,6 +178,21 @@ class KpiCardsGrid extends StatelessWidget {
         ]),
       ],
     );
+  }
+
+  String _decouplingSubValue(AppStrings s) {
+    final parts = <String>[];
+    if (activity.aerobicDecouplingPwHrPercent != null) {
+      parts.add('Pw:Hr: ${activity.aerobicDecouplingPwHrPercent!.toStringAsFixed(1)}%');
+    }
+    if (activity.isWorkBoutDecoupling) {
+      parts.add(s.trimWorkBoutDecouplingBadge);
+    } else if (activity.isShortDecouplingWindow) {
+      parts.add(s.trimShortWindowBadge);
+    } else if (activity.effectiveWarmupGateSec <= 1.0) {
+      parts.add(s.isIt ? 'Soglia Risc.: 0 min' : 'Gate: 0 min');
+    }
+    return parts.join(' • ');
   }
 
   Widget _categoryHeader(String title) {

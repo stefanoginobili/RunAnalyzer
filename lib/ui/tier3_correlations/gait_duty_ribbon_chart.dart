@@ -21,7 +21,7 @@ class GaitDutyRibbonChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final splits = activity.autoKmSplits;
+    final splits = activity.trimmedLaps;
     if (splits.isEmpty) return const SizedBox.shrink();
 
     final s = AppStrings.of(locale);
@@ -187,8 +187,33 @@ class _GaitDutyPainter extends CustomPainter {
 
       canvas.drawCircle(Offset(x, y), 3.5, Paint()..color = LabTheme.actionRed);
     }
+
+    // 3. Decluttered Unified X-Axis Lap Labels (L2, L3* ...)
+    const labelStyle = TextStyle(
+      color: LabTheme.textMuted,
+      fontSize: 9.0,
+      fontWeight: FontWeight.w600,
+      fontFamily: 'Roboto',
+    );
+    double lastRightX = -100.0;
+    for (int i = 0; i < n; i++) {
+      final s = splits[i];
+      final lapNum = s.originalLapIndex ?? s.splitIndex;
+      final text = 'L$lapNum${s.isPartial ? '*' : ''}';
+      final tp = TextPainter(
+        text: TextSpan(text: text, style: labelStyle),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final centerX = 30 + i * (barWidth + spacing) + (barWidth / 2);
+      final drawX = centerX - (tp.width / 2);
+      if (drawX >= lastRightX + 4.0) {
+        tp.paint(canvas, Offset(drawX, h - 15));
+        lastRightX = drawX + tp.width;
+      }
+    }
   }
 
   @override
-  bool shouldRepaint(covariant _GaitDutyPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _GaitDutyPainter oldDelegate) =>
+      oldDelegate.splits != splits;
 }

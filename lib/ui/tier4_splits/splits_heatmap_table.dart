@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../domain/models/analyzed_activity.dart';
 import '../../domain/models/coaching_insight.dart';
+import '../../domain/models/editable_lap.dart';
+import '../../domain/models/raw_fit_activity.dart';
 import '../../domain/models/runner_profile.dart';
 import '../../domain/models/split_summary.dart';
 import '../../domain/services/chart_reading_guide_builder.dart';
@@ -30,8 +32,7 @@ class SplitsHeatmapTable extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(controller.locale);
-    final showGarminLaps = controller.showGarminLapsInTable;
-    final splits = showGarminLaps ? activity.garminLaps : activity.autoKmSplits;
+    final splits = activity.trimmedLaps;
     final profile = controller.activeProfile;
     final runType = controller.activeRunType;
     final isStryd = profile.sensorTier == SensorPlacementTier.tier3Footpod;
@@ -41,7 +42,7 @@ class SplitsHeatmapTable extends StatelessWidget {
       profile: profile,
       runType: runType,
       locale: controller.locale,
-      showGarminLaps: showGarminLaps,
+      showGarminLaps: true,
     );
 
     const guideBuilder = ChartReadingGuideBuilder();
@@ -53,6 +54,12 @@ class SplitsHeatmapTable extends StatelessWidget {
       isHillyCourse: activity.isHillyCourse,
     );
 
+    final Color sourceColor = switch (activity.lapSource) {
+      LapSource.fitOriginal => LabTheme.optimalGreen,
+      LapSource.auto1Km => LabTheme.accentIndigo,
+      LapSource.custom => LabTheme.monitorAmber,
+    };
+
     return SectionCard(
       title: s.chart7bTitle,
       subtitle: s.chart7bSubtitle,
@@ -62,37 +69,38 @@ class SplitsHeatmapTable extends StatelessWidget {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          OutlinedButton(
-            onPressed: () => controller.toggleLapTable(false),
-            style: OutlinedButton.styleFrom(
-              backgroundColor: !showGarminLaps ? LabTheme.primaryCyan.withOpacity(0.15) : Colors.transparent,
-              side: BorderSide(color: !showGarminLaps ? LabTheme.primaryCyan : LabTheme.border),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          Container(
+            key: const ValueKey('tier4_lap_source_pill'),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: sourceColor.withOpacity(0.14),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: sourceColor.withOpacity(0.55)),
             ),
-            child: Text(
-              s.autoKmSplitsBtn,
-              style: TextStyle(
-                color: !showGarminLaps ? LabTheme.primaryCyan : LabTheme.textSecondary,
-                fontSize: 11,
-                fontWeight: !showGarminLaps ? FontWeight.bold : FontWeight.normal,
-              ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.sync_alt, size: 12, color: sourceColor),
+                const SizedBox(width: 5),
+                Text(
+                  s.lapSourceBadge(activity.lapSource, splits.length),
+                  style: TextStyle(
+                    color: sourceColor,
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(width: 6),
-          OutlinedButton(
-            onPressed: () => controller.toggleLapTable(true),
-            style: OutlinedButton.styleFrom(
-              backgroundColor: showGarminLaps ? LabTheme.primaryCyan.withOpacity(0.15) : Colors.transparent,
-              side: BorderSide(color: showGarminLaps ? LabTheme.primaryCyan : LabTheme.border),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            ),
-            child: Text(
-              s.recordedLapsBtn(activity.garminLaps.length),
-              style: TextStyle(
-                color: showGarminLaps ? LabTheme.primaryCyan : LabTheme.textSecondary,
-                fontSize: 11,
-                fontWeight: showGarminLaps ? FontWeight.bold : FontWeight.normal,
-              ),
+          const SizedBox(width: 8),
+          Text(
+            s.lapSyncedFromEditorHint,
+            key: const ValueKey('tier4_synced_hint'),
+            style: const TextStyle(
+              color: LabTheme.textMuted,
+              fontSize: 10.5,
+              fontStyle: FontStyle.italic,
             ),
           ),
         ],
@@ -101,8 +109,8 @@ class SplitsHeatmapTable extends StatelessWidget {
         scrollDirection: Axis.horizontal,
         child: DataTable(
           headingRowHeight: 40,
-          dataRowMinHeight: 34,
-          dataRowMaxHeight: 36,
+          dataRowMinHeight: 46,
+          dataRowMaxHeight: 54,
           columnSpacing: 14,
           horizontalMargin: 8,
           headingRowColor: MaterialStateProperty.all(LabTheme.cardSurfaceLight),
@@ -116,13 +124,13 @@ class SplitsHeatmapTable extends StatelessWidget {
               ),
             );
           }).toList(),
-          rows: splits.map((sp) => _buildRow(sp, profile, isStryd)).toList(),
+          rows: splits.map((sp) => _buildRow(sp, profile, isStryd, s)).toList(),
         ),
       ),
     );
   }
 
-  DataRow _buildRow(SplitSummary sp, RunnerProfile profile, bool isStryd) {
+  DataRow _buildRow(SplitSummary sp, RunnerProfile profile, bool isStryd, AppStrings s) {
     final v = sp.avgSpeedMs;
     final runType = controller.activeRunType;
 
@@ -147,7 +155,7 @@ class SplitsHeatmapTable extends StatelessWidget {
     return DataRow(
       cells: [
         // 1. SPLIT
-        DataCell(Text(sp.name, style: const TextStyle(fontWeight: FontWeight.bold, color: LabTheme.primaryCyan, fontSize: 11.5))),
+        DataCell(_buildSplitCell(sp, s)),
         // 2. DIST
         DataCell(Text('${(sp.distanceM / 1000.0).toStringAsFixed(2)}k', style: _cellStyle)),
         // 3. PACE
@@ -184,6 +192,129 @@ class SplitsHeatmapTable extends StatelessWidget {
         DataCell(_tintedCell(sp.avgOverstridingRiskIndex != null ? sp.avgOverstridingRiskIndex!.toStringAsFixed(0) : '-', oriZone)),
       ],
     );
+  }
+
+  Widget _buildSplitCell(SplitSummary sp, AppStrings s) {
+    if (!sp.isGarminLap) {
+      return Text(
+        sp.name,
+        style: const TextStyle(
+          fontWeight: FontWeight.bold,
+          color: LabTheme.primaryCyan,
+          fontSize: 11.5,
+        ),
+      );
+    }
+
+    final phaseLabel = s.lapPhaseLabel(sp.lapPhase);
+    final phaseColor = _phaseColor(sp.lapPhase);
+    final startKm = (sp.startDistanceM / 1000.0).toStringAsFixed(2);
+    final endKm = (sp.endDistanceM / 1000.0).toStringAsFixed(2);
+    final trimmedKm = (sp.distanceM / 1000.0).toStringAsFixed(2);
+    final origKm = (sp.originalDistanceM / 1000.0).toStringAsFixed(2);
+
+    String partialTooltipText = '';
+    if (sp.isPartialStart && sp.isPartialEnd) {
+      partialTooltipText = s.trimLapPartialBothTooltip(trimmedKm, origKm);
+    } else if (sp.isPartialStart) {
+      partialTooltipText = s.trimLapPartialStartTooltip(trimmedKm, origKm);
+    } else if (sp.isPartialEnd) {
+      partialTooltipText = s.trimLapPartialEndTooltip(trimmedKm, origKm);
+    }
+
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              sp.name,
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                color: LabTheme.primaryCyan,
+                fontSize: 11.5,
+              ),
+            ),
+            if (phaseLabel != null) ...[
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: BoxDecoration(
+                  color: phaseColor.withOpacity(0.16),
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(color: phaseColor.withOpacity(0.5), width: 0.7),
+                ),
+                child: Text(
+                  phaseLabel,
+                  style: TextStyle(
+                    color: phaseColor,
+                    fontSize: 9,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+            if (sp.isPartial) ...[
+              const SizedBox(width: 5),
+              MetricTooltip(
+                title: '${sp.name} — ${s.trimLapPartialBadge}',
+                formula: '$trimmedKm km / $origKm km',
+                explanation: partialTooltipText,
+                locale: controller.locale,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: LabTheme.monitorAmberBg.withOpacity(0.32),
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(
+                      color: LabTheme.monitorAmber.withOpacity(0.75),
+                      width: 0.8,
+                    ),
+                  ),
+                  child: Text(
+                    s.trimLapPartialBadge,
+                    style: const TextStyle(
+                      color: LabTheme.monitorAmber,
+                      fontSize: 9,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 1),
+        Text(
+          '$startKm – $endKm km',
+          style: const TextStyle(
+            color: LabTheme.textMuted,
+            fontSize: 9.5,
+          ),
+        ),
+      ],
+    );
+  }
+
+  static Color _phaseColor(LapPhase phase) {
+    switch (phase) {
+      case LapPhase.warmup:
+        return LabTheme.monitorAmber;
+      case LapPhase.active:
+        return LabTheme.optimalGreen;
+      case LapPhase.rest:
+      case LapPhase.recovery:
+        return LabTheme.accentIndigo;
+      case LapPhase.cooldown:
+        return LabTheme.accentPurple;
+      case LapPhase.interval:
+      case LapPhase.other:
+      case LapPhase.unknown:
+        return LabTheme.textSecondary;
+    }
   }
 
   Widget _tintedCell(String text, MetricStatusZone zone) {

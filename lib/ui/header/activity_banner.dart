@@ -24,6 +24,8 @@ class ActivityBanner extends StatelessWidget {
     final activeMin = (activity.totalActiveSec / 60.0).toStringAsFixed(1);
     final paceStr = _formatPace(activity.avgPaceSecPerKm);
     final gapStr = _formatPace(activity.avgGapPaceSecPerKm);
+    final trimRange = activity.trimRange;
+    final workoutName = activity.trimDetection?.workoutName ?? raw.workout?.name;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
@@ -63,6 +65,69 @@ class ActivityBanner extends StatelessWidget {
                   fontWeight: FontWeight.bold,
                 ),
               ),
+              if (workoutName != null && workoutName.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: LabTheme.accentIndigo.withOpacity(0.16),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: LabTheme.accentIndigo.withOpacity(0.55),
+                      width: 0.8,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.fitness_center,
+                          size: 11, color: LabTheme.accentIndigo),
+                      const SizedBox(width: 4),
+                      Text(
+                        workoutName,
+                        style: const TextStyle(
+                          color: LabTheme.textPrimary,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (activity.isTrimmed && trimRange != null)
+                Container(
+                  key: const ValueKey('activity_banner_trim_pill'),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: LabTheme.primaryCyan.withOpacity(0.15),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: LabTheme.primaryCyan.withOpacity(0.55),
+                      width: 0.8,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.content_cut,
+                          size: 11, color: LabTheme.primaryCyan),
+                      const SizedBox(width: 4),
+                      Text(
+                        s.trimCoreSummaryChip(
+                          (trimRange.trimmedDistanceM / 1000.0)
+                              .toStringAsFixed(2),
+                          (trimRange.rawTotalDistanceM / 1000.0)
+                              .toStringAsFixed(2),
+                          (trimRange.coreFraction * 100).round(),
+                        ),
+                        style: const TextStyle(
+                          color: LabTheme.primaryCyan,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               Text(
                 '•  ${raw.records.isNotEmpty ? raw.records.first.timestamp.toLocal().toString().split('.')[0] : ''}',
                 style: const TextStyle(color: LabTheme.textMuted, fontSize: 12),

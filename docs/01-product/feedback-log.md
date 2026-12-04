@@ -1,7 +1,7 @@
 # User Demo & Feedback Log — RunAnalyzer
 
 > **Managed by**: `analyst` and `user`  
-> **Status**: `SPRINT_3_VALIDATED`
+> **Status**: `SPRINT_5_VALIDATED`
 
 This document tracks all alignment, discovery, and milestone validation sessions where the **Analyst** presents software progress to the **User** and collects their feedback.
 
@@ -137,3 +137,100 @@ This document tracks all alignment, discovery, and milestone validation sessions
 
 - **Validation Outcome**: **`VALIDATED`**
 - **Next Actions**: Sprint 3 (`RunAnalyzer v1.2 Evolution`) is 100% complete and approved by Tech Lead, Domain Expert, and Client.
+
+---
+
+### 2026-12-03 — Sprint 4 (v1.3 Evolution) Client Discovery & Confirmed Requirements
+
+- **Client Request & Clarifications (`user` via Physical Human)**:
+  - **Activity Trimming (Start Warm-Up & End Cool-Down Exclusion)**:
+    1. **Manual Free-Range Dual Sliders (No Lap Snapping)**:
+       - Allow the user to manually trim the initial portion (warm-up) and final portion (cool-down) of a loaded activity using **two free-moving sliders** (start trim & end trim — NOT snapped to Garmin laps) so warm-up and cool-down never skew overall biomechanical, physiological, coaching, or split statistics.
+    2. **Automatic Warm-Up & Cool-Down Detection (Explicit FIT vs. Algorithmic Estimation)**:
+       - **Explicit Structured Workout in `.fit` (`Auto-Applied`)**: When explicit structured workout phase metadata is present in the `.fit` file (e.g., `workout` #26, `workout_step` #27, and `lap` #19 `intensity` = `2` warmup / `3` cooldown — whether the workout targets **Pace**, **Heart Rate**, **Power**, or **Open**), automatically **pre-apply** the detected trim upon loading the activity (with instant toggle/reset to view the full untrimmed activity and free sliders to fine-tune).
+       - **Unstructured Activity / Heuristic Estimation (`Suggested Only`)**: When explicit workout phase metadata is absent, automatically **estimate** warm-up and cool-down phases algorithmically (considering both **Pace/GAP** and **Heart Rate** so workouts run on either pace or HR are handled accurately) and present the detected boundaries as a **non-intrusive clickable suggestion** (never forced automatically) that the user can accept with one click or adjust freely via the sliders.
+    3. **Strict Real-Lap Alignment & Partial Lap Preservation Invariant**:
+       - Even after trimming the activity, recorded Garmin `.fit` laps must preserve their real original identity (`Lap N`) and align accurately with the trimmed distance/time coordinates (e.g., if `Lap 5` originally started at km 5.0 and 3.0 km of warm-up are trimmed away, `Lap 5` must still be labeled `Lap 5` and start at km 2.0 of the trimmed activity).
+       - **Partial Laps**: If a free manual trim boundary falls in the middle of a recorded Garmin lap, that lap **must be retained as a partial lap** (showing only the trimmed in-range portion and its recalculated metrics/distance, clearly marked as partial) rather than dropped.
+       - **Auto 1 km Splits**: Recomputed fresh starting from `0.0 km` across the trimmed activity window.
+    4. **New Real Structured-Workout Fixture Provided**:
+       - Client added [`test/fixtures/25271317917.zip`](../../test/fixtures/25271317917.zip) (`25271317917_ACTIVITY.fit`) — a real `4x1600m Threshold` structured pace workout (`10 min` warmup `Lap 1` [1.91 km, `intensity=2`], `4x1600m` active + `3 min` rest `Laps 2–8` [7.91 km], `10 min` + trailing jog cooldown `Laps 9–10` [2.28 km, `intensity=3`]).
+       - Note: Structured workouts may also be configured on **Heart Rate** targets (`workout_step.target_type = 1`) as well as Pace (`target_type = 0`), so both explicit parsing and heuristic estimation must support Pace-based and HR-based sessions equally.
+
+- **Status**: `CONFIRMED_FOR_SPRINT_4` (Ready for Phase 1 formalization by `analyst` and `domain-expert`).
+
+
+---
+
+### 2026-12-03 — Sprint 4 (v1.3 Evolution) Client Demo & Validation (`US-20` through `US-24`)
+
+- **Artifacts & Visual Screenshots Demonstrated by `analyst`**:
+  - [`docs/04-reviews/screenshots/diagnostic-report.md`](../04-reviews/screenshots/diagnostic-report.md) & [`docs/04-reviews/screenshots/diagnostic-report.json`](../04-reviews/screenshots/diagnostic-report.json) (Dual-fixture quantitative report across both `25271317917.zip` [`4x1600m Threshold` auto-trimmed vs untrimmed] and `24915433799.zip` [untrimmed Sprint 1–3 baseline, dual-signal heuristic suggestion, Anti-Fatigue Guard, `3.00 km` start trim, and `3.40–10.50 km` mid-lap partial-lap alignment]).
+  - [`10-sprint4-auto-trim-4x1600m-overview.png`](../04-reviews/screenshots/10-sprint4-auto-trim-4x1600m-overview.png) — Structured `4x1600m Threshold` workout automatically pre-trimmed (`FIT Workout Auto-Trim`, `Pace Target`, `1.91 km` warm-up & `2.28 km` cool-down excluded $\rightarrow$ `7.91 / 12.10 km (65%)` core block, auto-classified as `Tempo / Lactate Threshold (CV)`).
+  - [`11-sprint4-4x1600m-fit-laps-table.png`](../04-reviews/screenshots/11-sprint4-4x1600m-fit-laps-table.png) — Tier 4 `Recorded FIT Laps (7)` preserving immutable `Lap 2` through `Lap 8`, `Active`/`Rest` phase pills, shifted `0.00–7.91 km` ranges, and threshold-calibrated 18-column heatmap.
+  - [`12-sprint4-heuristic-suggestion-longrun.png`](../04-reviews/screenshots/12-sprint4-heuristic-suggestion-longrun.png) — Unstructured `28.90 km` Long Run loaded untrimmed (`100%`, `84 / 100`) with non-intrusive Heuristic Suggestion Banner (`High Confidence`, `Coupled GAP + HR`, `Warm-Up: 0.00–1.69 km (09:09)`, `Anti-Fatigue Guard active`, `Apply Suggested Trim` / `Dismiss`).
+  - [`13-sprint4-manual-midlap-partial-trim.png`](../04-reviews/screenshots/13-sprint4-manual-midlap-partial-trim.png) — Free-range manual mid-lap trim (`3.40–10.50 km`, `7.10 km` core, zero lap snapping) preserving `Lap 4 [Partial]` (`0.00–0.60 km`) and `Lap 11 [Partial]` (`6.61–7.10 km`) alongside intact `Laps 5–10` with strictly recalculated metrics.
+  - [`14-sprint4-trimming-italian-ui.png`](../04-reviews/screenshots/14-sprint4-trimming-italian-ui.png) — Full Italian (`IT`) localization (`Taglio Attività`, `Taglio Auto Allenamento FIT`, `Target Passo`, `Esempi`, `Mostra Intera Attività`, `Soglia Riscaldamento: 0 min (Già Escluso)`, `Pa:Hr Frazioni Attive`, `Lap Registrati FIT (7)`, `Attivo` / `Recupero`).
+
+- **User Feedback (`user`)**:
+  > *"I have just finished inspecting `diagnostic-report.md` (Section 8) and all five Sprint 4 screenshots (`10` through `14`), and I am genuinely thrilled with Sprint 4 (`RunAnalyzer v1.3 Evolution`)! As an amateur runner who obsesses over getting clean, unskewed workout data—without warm-up jogs and cool-down walks distorting my interval paces, ground contact times, or cardiac drift—this update solves one of the biggest headaches I used to have in Garmin Connect."*
+  - **1. Explicit FIT Workout Auto-Trim (`10`)**: Praised automatic detection & pre-application on `4x1600m Threshold` (`1.91 km` WU + `2.28 km` CD excluded $\rightarrow$ `7.91 km` core at `4:35 /km`, `157 bpm`, `467 W`, `70/100`, `Tempo / Lactate Threshold (CV)`), instant `View Full Activity` toggle, and Pace/HR target modality support.
+  - **2. Heuristic Suggestion & Anti-Fatigue Guard (`12`)**: Approved untrimmed default load on `24915433799.zip` with clickable amber banner (`0.00–1.69 km` warm-up suggestion) and explicit Anti-Fatigue Guard protection preserving late-run uphill fatigue in Laps 28–29 (`163 bpm`).
+  - **3. Free-Range Dual Sliders & Live GAP+HR Sparkline (`10`, `12`–`14`)**: Praised intuitive visual alignment over the dual GAP+HR sparkline & color-coded FIT phase ribbon with strictly zero lap snapping.
+  - **4. Real-Lap Identity, Shifted Spans & Partial Laps (`11`, `13`)**: Validated immutable `Lap 2`–`Lap 8` labels with shifted `0.00–7.91 km` ranges on `25271317917.zip` and `Lap 4 [Partial]` / `Lap 11 [Partial]` retention & metric recalculation on arbitrary manual cuts (`3.40–10.50 km`).
+  - **5. Dual `Samples ▾` Quick-Loader & Italian Localization (`14`)**: Confirmed seamless switching between both reference fixtures and idiomatic Italian (`IT`) terminology across all trimming panels, Chart 5 badges, and Tier 4 lap pills.
+
+- **Validation Outcome**: **`VALIDATED`**
+- **Next Actions**: Sprint 4 (`RunAnalyzer v1.3 Evolution`) is 100% complete and approved by Tech Lead (`CREV-04`), Domain Expert (`DREV-04`), and Client (`VALIDATED`). Ready to launch live via `./scripts/build-and-serve.sh` or sync via `git-sync` upon human request.
+
+
+---
+
+### 2026-12-03 — Sprint 5 (v1.4 Evolution) Client Discovery & Confirmed Requirements
+
+- **Client Request & Confirmed Clarifications (`user` via Physical Human)**:
+  - **Unified Interactive "Trim & Lap" Editor (`ActivityTrimPanel` Evolution)**:
+    1. **Single Source of Truth for Laps & Dashboard-Wide Real-Time Sync**:
+       - Remove the duplicate `Auto 1 km Splits` / `Recorded FIT Laps` toggle from **Tier 4 (`Chart 7B`)**; the top **Trim & Lap Editor** becomes the **single source of truth** for all laps/splits across the entire dashboard.
+       - Provide **2 quick-reset buttons** in the editor: **`FIT Laps`** (restores original `.fit` lap boundaries AND original `.fit` lap phases) and **`Auto 1 km`** (generates virtual `1.00 km` lap boundaries across the full run).
+       - Every lap edit (add, move, remove, phase change, or source reset) immediately recalculates and updates all dependent views in real time: **Tier 4 (`Chart 7B`)**, **Chart 3 (Gait Phase Ribbon)**, **Chart 4 (Longitudinal L/R GCT Asymmetry)**, **Chart 1 (discrete vertical lap markers)**, **Chart 5 (`Work-Bout Pa:Hr`)**, **Tier 1 (`SessionRunType` auto-detection, Health Scores, KPIs, Virtual Coach)**.
+    2. **Full-Run Lap Existence, Trim Independence & Sequential Renumbering**:
+       - Laps always exist across the **entire raw activity** (`0.00 -> D_raw_total`) independently of the active trim window (e.g., original `.fit` laps remain real regardless of trim; virtual `1 km` laps span the full activity cleanly).
+       - Trimming slices and projects those full-run laps into the trimmed view, preserving partial laps (`Partial` / `Parziale`) and shifted coordinates (`0.00 km` start).
+       - Whenever a lap marker is **added** or **removed**, all laps across the full activity are **renumbered sequentially** (`Lap 1, Lap 2, Lap 3, ...`) while still preserving their offset relative to the trim window (e.g., if 2 laps precede the trim start, the first active lap in the trimmed view is `Lap 3`).
+    3. **Advanced Lap Phase Editing (`Warm-Up`, `Active`, `Rest`, `Cool-Down`)**:
+       - Users can manually change the phase (`Warm-Up`, `Active`, `Rest`, `Cool-Down`) of any lap directly from the editor.
+       - Resetting to **`FIT Laps`** restores both the original `.fit` lap boundaries and the original `.fit` lap phases.
+    4. **Dual-Lane Always-Active Ergonomics + Right-Click Context Menu**:
+       - **Top Lane (Lap Track)**: Displays interactive lap boundary markers (pins) and color-coded lap phase segments across the GAP+HR sparkline. Users can **drag existing markers horizontally** freely along the distance axis to adjust lap boundaries without interfering with the bottom trim sliders.
+       - **Bottom Lane (Trim Track)**: Retains the two free-moving continuous Start/End Trim sliders (no lap snapping).
+       - **Right-Click Context Menu** (suppressing native browser context menu on the editor canvas):
+         - Right-clicking **away from an existing marker** (inside a lap segment) opens a context menu allowing the user to **create a new lap marker** at that exact distance (splitting the lap) as well as **change that lap's phase**.
+         - Right-clicking **on an existing marker** opens a context menu allowing the user to **remove that marker** (merging the two adjacent laps) or **change the phase** of the associated lap.
+    5. **Session-Only State (No Browser Persistence)**:
+       - Edited laps and phases remain strictly in-memory for the active browser session (no `localStorage` persistence; reset on page reload or new file load).
+
+- **Status**: `CONFIRMED_FOR_SPRINT_5` (Ready for Phase 1 formalization by `analyst` and `domain-expert`).
+
+
+---
+
+### 2026-12-03 — Sprint 5 (v1.4 Evolution) Client Demo & Validation (`US-25` through `US-29`)
+
+- **Artifacts & Visual Screenshots Demonstrated by `analyst`**:
+  - [`docs/04-reviews/screenshots/diagnostic-report.md`](../04-reviews/screenshots/diagnostic-report.md) & [`docs/04-reviews/screenshots/diagnostic-report.json`](../04-reviews/screenshots/diagnostic-report.json) (Dual-fixture quantitative report including Sprint 5 Scenarios A1 [mid-repeat `Lap 2` split into `2 x 0.80 km`], A2 [`Auto 1 km` unified neutral switch], and B [`Lap 1 + Lap 2` merge + manual `Warm-Up` phase + `Apply Phase Trim`]).
+  - [`15-sprint5-dual-lane-trim-lap-editor.png`](../04-reviews/screenshots/15-sprint5-dual-lane-trim-lap-editor.png) — Dual-lane `Activity Trim & Lap Editor` on `25271317917.zip` (`Top Lane` color-coded phase ribbon `L1`–`L10` & draggable boundary pins, `Middle` GAP+HR sparkline with vertical drop-lines, `Bottom Lane` free-range trim sliders, `FIT Laps`/`Auto 1 km` resets, and bilingual hint bar).
+  - [`16-sprint5-mid-repeat-split-unified-sync.png`](../04-reviews/screenshots/16-sprint5-mid-repeat-split-unified-sync.png) — Scenario A1 live unified propagation across Chart 1 vertical dashed dividers (`L2`–`L9`), Chart 3 Gait Phase Ribbon (`8` bars), Chart 4 Longitudinal L/R GCT Balance (`8` bars), and Tier 4 Chart 7B (`Custom Laps (8)` read-only sync pill + `Synced with Trim & Lap Editor`, duplicate toggle removed).
+  - [`17-sprint5-context-menu-and-phase-trim.png`](../04-reviews/screenshots/17-sprint5-context-menu-and-phase-trim.png) — Scenario B dark-laboratory right-click context menu (`Add Lap Marker Here (1.10 km)`, `Set Phase for Lap 1`: `Warm-Up ✓`, `Active`, `Rest`, `Cool-Down`, `Unstructured`) after merging `Lap 1 + Lap 2` (`Custom Laps (28)`) and exposing non-intrusive `Apply Phase Trim` without jumping bottom trim sliders.
+  - [`18-sprint5-lap-editor-italian-ui.png`](../04-reviews/screenshots/18-sprint5-lap-editor-italian-ui.png) — Complete Italian (`IT`) localization (`Editor Taglio e Lap Attività`, `Lap FIT (10)`, `Auto 1 km`, `Applica Taglio Fasi`, `Passo GAP` / `Freq. Cardiaca`, Italian hint bar, and Tier 4 `Sincronizzato con Editor Taglio e Lap`).
+
+- **User Feedback (`user`)**:
+  > *"Sprint 5 (`RunAnalyzer v1.4 Evolution`) is an absolute triumph—this turns RunAnalyzer into a genuinely interactive biomechanics & workout workbench!"*
+  - **1. Single Source of Truth & Real-Time Sync (`15`, `16`)**: Praised removal of the duplicate Tier 4 toggle in favor of `Custom Laps (8)` + `Synced with Trim & Lap Editor`, one-click `FIT Laps` / `Auto 1 km` resets, and instantaneous propagation of mid-repeat splits (`Lap 2` `0.80 km` + `Lap 3` `0.80 km`) across Charts 1, 3, 4, and 7B.
+  - **2. Full-Run Trim-Independent Laps & Sequential Renumbering (`16`, `17`)**: Validated full-run lap existence independent of trim and clean sequential renumbering (`Lap 2`–`Lap 9` on split; `Custom Laps (28)` on merge).
+  - **3. Manual Phase Editing, `FIT Laps` Restore & Non-Intrusive `Apply Phase Trim` (`17`, `18`)**: Approved manual `Warm-Up` tagging without forced slider jumps, explicit `Apply Phase Trim` control, and full boundary + phase restoration via `FIT Laps`.
+  - **4. Dual-Lane Ergonomics & Dark-Lab Context Menu (`15`, `17`)**: Praised clear vertical separation between draggable Top Lane pins and Bottom Lane trim sliders, plus the dark-laboratory right-click context menu.
+  - **5. Session-Only Scope & Italian Localization (`18`)**: Confirmed strictly in-memory session state and idiomatic Italian terminology across the entire editor, localized sparkline legend (`Passo GAP` / `Freq. Cardiaca`), and Tier 4 sync pill.
+
+- **Validation Outcome**: **`VALIDATED`**
+- **Next Actions**: Sprint 5 (`RunAnalyzer v1.4 Evolution`) is 100% complete and approved by Tech Lead (`CREV-05`), Domain Expert (`DREV-05`), and Client (`VALIDATED`). Ready to launch live via `./scripts/build-and-serve.sh` or sync via `git-sync` upon human request.

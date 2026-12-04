@@ -269,3 +269,234 @@ Following Client validation of v1.0 and Domain Expert scientific calibration (§
   1. Remove the overly narrow `ConstrainedBox(constraints: BoxConstraints(maxWidth: 160))` and `ConstrainedBox(constraints: BoxConstraints(maxWidth: 110))` inside the `DropdownMenuItem`s in `TopControlBar` (`lib/ui/header/top_control_bar.dart`) or use `selectedItemBuilder` so that:
      - When the dropdown popup menu is open, every `DropdownMenuItem` renders its full label without `TextOverflow.ellipsis` truncation;
      - In the closed top bar, `selectedItemBuilder` (or a wider responsive constraint of `230px` / `210px`) cleanly displays the active selection without crowding the header bar.
+
+
+
+---
+
+## 7. Sprint 4 (v1.3 Evolution) — Activity Trimming, Auto Warm-Up/Cool-Down Detection & Strict Real-Lap Alignment (`US-20` through `US-24`)
+
+Following Client discovery (`docs/01-product/feedback-log.md`, 2026-12-03) and Domain Expert scientific specification (§7 of [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md)), **Sprint 4 (v1.3 Evolution)** introduces precision **Activity Trimming** so warm-up and cool-down phases never distort biomechanical, physiological, coaching, or split analytics. It combines automatic explicit FIT structured-workout detection (modality-agnostic across Pace, Heart Rate, Power, Cadence, and Open targets), non-intrusive dual-signal heuristic suggestions for unstructured runs, free-range dual sliders over a live mini telemetry backdrop, strict real-lap identity and partial-lap preservation, adaptive downstream recalculation, and dual-sample quick loading.
+
+### 7.1 Sprint 4 UX Architecture & Interaction Design
+
+1. **Activity Trimming Control Panel (`ActivityTrimPanel`) — Placement, Layout & Collapsibility**:
+   - **Location**: Rendered immediately below `ActivityBanner` at the top of the primary scrollable dashboard canvas (directly above `TIER 1`), so it is immediately discoverable on load without permanently locking viewport height during deep scrolling across Tiers 1–4.
+   - **Compact Collapsible Laboratory Strip**:
+     - **Expanded State (default whenever a trim is active or a heuristic suggestion is pending)**:
+       - **Header Row**: Panel title (`Activity Trimming (Warm-Up & Cool-Down)` / `Taglio Attività (Riscaldamento e Defaticamento)`), active `TrimMode` status pill (`FIT Workout Auto-Trim`, `Trim Suggested`, `Suggested Trim Applied`, `Manual Trim`, or `Untrimmed (Full Run)`), optional structured workout metadata chips (`wkt_name` e.g., `4x1600m Threshold` + `WorkoutTargetModality` pill e.g., `Pace Target` / `Heart Rate Target`), quick-action buttons (`View Full Activity`, `Re-Apply FIT Trim` when explicit FIT bounds exist), and a collapse chevron.
+       - **Inline Heuristic Suggestion Banner** (shown only when `TrimMode.suggestedHeuristic` is active and not dismissed): Sleek amber/cyan laboratory callout displaying detected warm-up/cool-down spans (`km` & `mm:ss`), confidence pill (`High` / `Medium` / `Low`), brief physiological rationale (e.g., *lower GAP & HR ramp-up detected*), and one-click **`Apply Suggested Trim`** + **`Dismiss`** buttons.
+       - **Live Mini Telemetry Backdrop & Free-Range Dual Sliders**:
+         - Full-width compact telemetry strip (`~64–76 px` height) plotting the **full raw activity** ($0.0 \rightarrow D_{\text{raw,total}}$) with dual normalized sparklines: **Grade-Adjusted Pace (GAP)** (cyan) and **Heart Rate** (coral/amber, when present).
+         - Thin top **FIT Lap Phase Ribbon** marking lap ticks and color-coded phase segments (`Warm-Up`, `Active`, `Rest`, `Cool-Down`) for visual reference without constraining slider movement.
+         - Translucent greyed-out excluded overlays on $[0,\; d_{\text{trimStart}}]$ and $[d_{\text{trimEnd}},\; D_{\text{raw,total}}]$ framing the bright illuminated **Analyzed Core Block**.
+         - **Two Free-Moving Continuous Sliders (Start Trim & End Trim)** integrated directly along the mini sparkline track (`0.01 km` / `10 m` continuous resolution; **strictly NO lap snapping**; enforces minimum core gap $\min(200\text{ m}, D_{\text{raw,total}})$).
+       - **Live 3-Part Numeric Readout Bar**:
+         - Left: `Start Trim (Warm-Up Excluded)` — `km` & `mm:ss` (e.g., `1.91 km • 10:00`).
+         - Center (highlighted): `Analyzed Core Block` — `km`, `mm:ss`, and `% of Full Activity` (e.g., `7.91 km • 38:04 • 65.4% of 12.10 km`).
+         - Right: `End Trim (Cool-Down Excluded)` — `km` & `mm:ss` (e.g., `2.28 km • 11:43`).
+     - **Collapsed State**: Single compact bar retaining the active `TrimMode` pill, `Analyzed Core Block` summary (`7.91 / 12.10 km`), quick reset/re-apply button, and expand chevron.
+   - **Activity Banner Trim Synchronization**: When trimmed, `ActivityBanner` displays macro metrics for the trimmed core window alongside a subtle inline indicator pill (e.g., `Core: 7.91 / 12.10 km (65%)`) so the runner always retains trim context even when scrolled down to Tiers 2–4.
+
+2. **Real-Time Drag & Recalculation Ergonomics**:
+   - Dragging either handle (`onChanged`) updates the shaded sparkline regions and the 3-part numeric readout bar smoothly at 60 fps with zero jank; releasing (`onChangeEnd`, or lightly debounced updates during slow drags) triggers full deterministic recalculation across Tiers 1–4.
+   - All hover tooltips inside the trim panel and Tier 4 partial-lap badges remain pointer-transparent (`IgnorePointer`) so trackpad/mouse-wheel scrolling is never blocked (`US-13` invariant).
+
+3. **Tier 4 (`Chart 7B`) Real-Lap & Partial-Lap Visual Hierarchy**:
+   - In **`FIT Laps`** mode, the `SPLIT` column displays the **immutable original lap number** (`Lap 2`, `Lap 3`, …, `Lap 8`), a compact secondary shifted distance span (`0.00 – 1.60 km`), a color-coded **FIT Phase Pill** (`Active` / `Rest` / `Warm-Up` / `Cool-Down`) when present, and an amber **`Partial` (`Parziale`)** pill badge whenever a free slider cuts through the start or end of that lap (hovering displays `Partial lap (trimmed at start/end): {TrimmedKm} km of {OrigKm} km`).
+   - In **`Auto 1 km Splits`** mode, splits cleanly start at `Km 1 (0.00 – 1.00 km)` across the trimmed window.
+
+4. **Dual Sample Quick-Load Menu (`TopControlBar` & Empty State)**:
+   - Replaces the single `"Sample Run"` button with a compact **`Samples ▾` (`Esempi ▾`)** dropdown/popup menu offering instant one-click access to both reference fixtures:
+     1. **`Long Run — 28.9 km (24915433799.zip)`** (`Lungo — 28,9 km (24915433799.zip)`) — Unstructured endurance run demonstrating the heuristic suggestion banner & Anti-Fatigue Guard.
+     2. **`4x1600m Threshold — 12.1 km (25271317917.zip)`** (`4x1600m Soglia — 12,1 km (25271317917.zip)`) — Structured Garmin FIT workout demonstrating automatic explicit warm-up/cool-down trimming, `Work-Bout Pa:Hr`, and real `Lap 2–8` alignment.
+
+---
+
+### 7.2 Sprint 4 Prioritized Backlog Summary (`US-20` – `US-24`)
+
+| ID | User Story / Functional Requirement | Priority | Status |
+| :--- | :--- | :--- | :--- |
+| `US-20` | **Structured FIT Workout Parsing & Automatic Explicit Warm-Up/Cool-Down Trim (`TrimMode.autoExplicitFit`)** | `P0 - Critical` | `READY` |
+| `US-21` | **Dual-Signal Algorithmic Warm-Up/Cool-Down Estimation & Non-Intrusive Suggestion Banner (`TrimMode.suggestedHeuristic`)** | `P0 - Critical` | `READY` |
+| `US-22` | **Interactive Activity Trimming Panel with Free-Range Dual Sliders & Live Mini Telemetry Backdrop** | `P0 - Critical` | `READY` |
+| `US-23` | **Strict Real-Lap Alignment, Partial Lap Preservation & Re-Zeroed Coordinates Across All Charts & Tables** | `P0 - Critical` | `READY` |
+| `US-24` | **Trimmed Downstream Recalculation, Adaptive Warm-Up Gate, Structured Run-Type Detection & Dual Sample Quick-Load** | `P0 - Critical` | `READY` |
+
+---
+
+### 7.3 Detailed User Stories & Acceptance Criteria (`US-20` – `US-24`)
+
+#### `US-20` — Structured FIT Workout Parsing & Automatic Explicit Warm-Up/Cool-Down Trim (`TrimMode.autoExplicitFit`)
+- **As a** runner uploading a structured workout `.fit`/`.zip` file (guided by Pace, Heart Rate, Power, Cadence, or Open effort),
+- **I want** RunAnalyzer to parse the embedded FIT `workout`, `workout_step`, and `lap` phase metadata and automatically pre-trim the warm-up and cool-down phases upon loading,
+- **So that** my core workout intervals and threshold biomechanics are analyzed cleanly right away without manual setup, while still allowing me to inspect the full activity or adjust the trim freely.
+- **Acceptance Criteria**:
+  1. **FIT Structured Workout Parser**: Parses global messages `workout` (#26: `wkt_name`, `sport`, `num_valid_steps`), `workout_step` (#27: `message_index`, `duration_type`, `duration_value`, `target_type`, `target_value`, `custom_target_*_low/high`, `intensity`), and `lap` (#19: `message_index`, `intensity`, `lap_trigger`, `wkt_step_index`) per Domain Guidelines §7.1.1.
+  2. **Modality-Agnostic Detection**: Explicit warm-up/cool-down detection relies exclusively on FIT phase `intensity` tags (`2 = warmup`, `3 = cooldown` from `lap.intensity` or linked `workout_step[wkt_step_index].intensity`) and supports Pace (`0`), Heart Rate (`1`), Open (`2`), Cadence (`3`), Power (`4`), and Mixed active targets equally. Default auto-lap tags (`intensity == 5` or `null`) are never treated as explicit warm-up or cool-down.
+  3. **Contiguous Boundary & Trailing Micro-Lap Aggregation**: Aggregates the maximal contiguous leading `warmup` lap prefix and maximal contiguous trailing `cooldown` lap suffix, including absorbing post-cooldown doorstep trailing micro-laps (`lap_trigger == 7` / `session_end`, `wkt_step_index == null`, `< 180 s` or `< 500 m`, or `intensity == 3` following a cooldown lap) per §7.1.3.
+  4. **Core-Block Safety Guardrail**: Accepts explicit auto-trim (`hasExplicitFitTrim = true`) only when at least one boundary is detected, at least one core lap remains ($k_{\text{wu}} < k_{\text{cd}} - 1$), $D_{\text{core}} \ge \max(400\text{ m},\; 0.15 \cdot D_{\text{raw,total}})$, and $T_{\text{core}} \ge 120\text{ s}$.
+  5. **Auto-Applied UX & Reference Fixture Verification**: Pre-applies `TrimMode.autoExplicitFit` automatically on load; displays `wkt_name` (e.g., `4x1600m Threshold`), target modality pill (`Pace Target` / `Heart Rate Target` / etc.), `FIT Workout Auto-Trim` badge, and one-click `View Full Activity` / `Re-Apply FIT Trim` buttons while keeping both free sliders unlocked. On `test/fixtures/25271317917.zip`, automatically excludes `Lap 1` (`1.91 km`) and `Laps 9–10` (`2.28 km`), preserving `Laps 2–8` (`7.91 km`, `65.4%`).
+
+#### `US-21` — Dual-Signal Algorithmic Warm-Up/Cool-Down Estimation & Non-Intrusive Suggestion Banner (`TrimMode.suggestedHeuristic`)
+- **As a** runner loading an unstructured free run without explicit FIT workout phase tags,
+- **I want** RunAnalyzer to automatically estimate likely warm-up and cool-down periods using both Grade-Adjusted Pace (GAP) and Heart Rate and surface them as a non-intrusive clickable suggestion,
+- **So that** I can exclude slow ramp-up or jog-down periods with one click without the app ever forcing an algorithmic assumption or mistaking late-run cardiac-drift fatigue for a cool-down.
+- **Acceptance Criteria**:
+  1. **Dual-Signal Estimator & Guardrails**: When explicit FIT warm-up/cool-down tags are absent and $T_{\text{raw,active}} \ge 20\text{ min}$ and $D_{\text{raw,total}} \ge 3.0\text{ km}$, runs the Domain Guidelines §7.2 30-second active-bin estimator using Minetti $v_{\text{GAP}}$ and HR against robust median/MAD middle-core ($25\text{–}75\%$) and late-core ($55\text{–}78\%$) baselines, with physiological search horizons ($\le 25\%$ / $20\text{ min}$ / $3.5\text{ km}$), minimum phase thresholds ($\ge 3\text{ min}$ or $\ge 500\text{ m}$), minimum core retention ($\ge 50\%$ and $\ge 15\text{ min}$ / $2\text{ km}$), 2-bin ($60\text{ s}$) hysteresis, and kinematic-only fallback when HR is absent.
+  2. **Mandatory Anti-Fatigue Guard**: Strictly enforces §7.2.4 so late-run endurance pace fade accompanied by elevated HR ($\Delta h_{\text{cd}} \le 2.0\text{ bpm}$ unless extreme jog-down $\delta_v \ge 18\%$ with falling HR slope $< -1.5\text{ bpm/min}$) is never misclassified as cool-down.
+  3. **Suggestion-Only Policy & Banner UX**: Loads the full untrimmed activity (`[0.0, D_raw_total]`) by default (`TrimMode.suggestedHeuristic`) and displays a dismissible **Suggestion Banner** detailing detected warm-up and/or cool-down spans (`km` & `mm:ss`), confidence badge (`High` / `Medium` / `Low`), and one-click `Apply Suggested Trim` (transitions to `TrimMode.appliedHeuristic`) and `Dismiss` (`TrimMode.untrimmed`) buttons.
+  4. **Reference Fixture Verification**: On `test/fixtures/24915433799.zip`, loads untrimmed (`28.90 km`), suggests a leading warm-up of `~1.0–1.2 km` (`~5:30–6:30 min`, `High` confidence), and suggests **no cool-down** (Anti-Fatigue Guard rejects Laps 28–29 at peak HR `161–163 bpm`).
+
+#### `US-22` — Interactive Activity Trimming Panel with Free-Range Dual Sliders & Live Mini Telemetry Backdrop
+- **As a** runner inspecting any loaded activity,
+- **I want** a compact, laboratory-grade Activity Trimming Panel directly below the Activity Header Banner with a live mini GAP + HR sparkline and two free-moving continuous sliders,
+- **So that** I can visually inspect my whole run, trim any exact start or end distance freely without lap snapping, and immediately see the impact across the entire dashboard.
+- **Acceptance Criteria**:
+  1. **Compact Collapsible Panel Placement**: Mounted directly below `ActivityBanner` at the top of the dashboard with an expand/collapse toggle (expanded by default when trimmed or when a heuristic suggestion is available) and a synchronized compact trim indicator inside `ActivityBanner`.
+  2. **Live Mini Telemetry Backdrop**: Plots normalized GAP speed (cyan) and Heart Rate (amber/coral, if present) across the full raw activity distance, overlays subtle color-coded FIT lap phase ticks along the top edge, and visually dims excluded start/end regions outside `[d_trimStart, d_trimEnd]`.
+  3. **Free-Range Continuous Dual Sliders (Strictly NO Lap Snapping)**: Provides Start Trim and End Trim handles moving continuously in raw distance (`0.01 km` precision, respecting minimum core width $\min(200\text{ m}, D_{\text{raw,total}})$) with zero lap snapping. Dragging transitions mode to `TrimMode.manual` and immediately recalculates all 4 dashboard tiers on release (or smoothly debounced) with zero UI lag.
+  4. **Live Readouts, Quick Actions & Bilingual Glossary**: Displays excluded Start Trim (`km` & `mm:ss`), preserved Analyzed Core Block (`km`, `mm:ss`, `% of full run`), and excluded End Trim (`km` & `mm:ss`), plus context-aware `View Full Activity`, `Re-Apply FIT Trim`, and `Apply Suggested Trim` buttons. Uses 100% canonical `en` / `it` strings from Domain Guidelines §7.5 and preserves non-blocking scroll propagation (`US-13`).
+
+#### `US-23` — Strict Real-Lap Alignment, Partial Lap Preservation & Re-Zeroed Coordinates Across All Charts & Tables
+- **As a** runner analyzing a trimmed activity across charts and the Tier 4 splits table,
+- **I want** distance and time axes to start cleanly at `0.00 km` / `00:00` while every recorded Garmin FIT lap keeps its real original lap number (`Lap N`), aligns accurately to the trimmed distance, and preserves partial laps when I cut mid-lap,
+- **So that** I can always correlate Garmin workout intervals (`Lap 2`, `Lap 5`, etc.) with my trimmed metrics and never lose telemetry at manual slider boundaries.
+- **Acceptance Criteria**:
+  1. **Re-Zeroed Coordinates Across Charts 1–7B**: Transforms all in-range active samples to $d'_{\text{km}} = (d - d_{\text{trimStart}})/1000$ starting at `0.00 km` and $\tau' = \tau - \tau_{\text{trimStart}}$ starting at `00:00` across all 4 tiers (`ActivityBanner`, Chart 1, Chart 2, Chart 3, Chart 4, Chart 5, Chart 6, Chart 7A, and Chart 7B).
+  2. **Immutable Real Lap Identity & Shifted Coordinates (`FIT Laps` View)**: Every in-range Garmin `.fit` lap retains its immutable `Lap k` label (`originalLapIndex = message_index + 1`, never renumbered to `Lap 1`) and displays its shifted trimmed distance range $[d'_{\text{lapStart},k},\; d'_{\text{lapEnd},k}]$ (e.g., original `Lap 5` spanning `5.00–6.00 km` after trimming `3.00 km` from start remains `Lap 5` spanning `2.00–3.00 km`).
+  3. **Partial Lap Preservation & Bilingual Tooltips**: Any lap cut mid-lap ($> 5.0\text{ m}$ trimmed at start or end, retaining $> 1.0\text{ m}$ and $\ge 1$ active sample) is preserved (never dropped), displays an amber **`Partial` (`Parziale`)** pill badge, and exposes a pointer-transparent hover tooltip showing `Partial lap (trimmed at start/end): {TrimmedKm} km of {OrigKm} km` (bilingual per §7.5).
+  4. **Phase Tag Preservation & Strict 18-Column In-Range Recalculation**: Retains FIT lap phase pills (`Active`, `Rest`, `Warm-Up`, `Cool-Down`) in Chart 7B `FIT Laps` view, and recalculates all 18 columns (and heatmap colors) strictly from in-range active running samples $[d_{\text{intStart},k},\; d_{\text{intEnd},k}]$—never copying untrimmed FIT lap summary fields.
+  5. **Auto 1 km Splits Recomputation**: In `Auto 1 km Splits` mode (Chart 7B, Chart 3, Chart 4), cleanly recomputes `1.00 km` splits starting from `0.00 km` across the trimmed window (omitting only trailing micro-slivers $< 50\text{ m}$ with $< 10$ active samples).
+
+#### `US-24` — Trimmed Downstream Recalculation, Adaptive Warm-Up Gate, Structured Run-Type Detection & Dual Sample Quick-Load
+- **As a** runner and coach comparing unstructured long runs and structured interval/threshold workouts,
+- **I want** decoupling gates, fatigue drift windows, and automatic run-type classification to adapt scientifically to the trimmed core block, and I want one-click access to both built-in sample runs,
+- **So that** every score, coaching rule, and visual diagnostic remains physiologically accurate whether I analyze an untrimmed long run or an auto-trimmed `4x1600m Threshold` workout.
+- **Acceptance Criteria**:
+  1. **Adaptive Warm-Up Gate ($G_{\text{eff}}$) & Work-Bout `Pa:Hr` Isolation**: Implements §7.4.1 exactly ($G_{\text{eff}} = 0\text{ s}$ for `autoExplicitFit` with $\tau_{\text{trimStart}} \ge 180\text{ s}$; proportionally reduced for manual/heuristic start trims; unchanged when untrimmed) and surfaces status badges (`Warm-Up Gate: 0 min (Already Trimmed)`, `Warm-Up Gate: {Mins} min (Adjusted)`, `Short Window (< 10 min)`). For structured workouts with $\ge 2$ explicit `active` laps interleaved with $\ge 1$ `rest`/`recovery` laps, computes `Pa:Hr` strictly on `active` work-bout samples and displays the `Work-Bout Pa:Hr` / `Pa:Hr Frazioni Attive` badge on Chart 5 & Tier 1.
+  2. **Re-Anchored `T1`/`T3` Windows**: Implements §7.4.2 ($T_1 = [0\%, 33\%]$ when start trimmed $\ge 180\text{ s}$; $T_3 = [67\%, 100\%]$ when end trimmed $\ge 300\text{ m}$; `[10%, 35%]` / `[70%, 95%]` when untrimmed to preserve 100% Sprint 1–3 invariance).
+  3. **Upgraded `detectDefaultRunType` on Trim Changes**: Implements §7.4.3 Structured Active-Bout Rules `0A` (`interval_speed`) and `0B` (`tempo_threshold`), automatically re-classifying on trim changes unless `isRunTypeManualOverride == true`. On `25271317917.zip` auto-trimmed with Default Profile, deterministically classifies as `tempo_threshold` (`Tempo / Lactate Threshold (CV)`).
+  4. **Dual Sample Quick-Load UX**: Upgrades `TopControlBar` and Empty State with a clean `Samples ▾` (`Esempi ▾`) quick-loader offering one-click loading of both `24915433799.zip` (Long Run) and `25271317917.zip` (`4x1600m Threshold`), preserving full untruncated readability (`US-19`).
+  5. **Dual-Fixture Diagnostic Report & Visual Screenshot Suite (`docs/04-reviews/screenshots/`)**: Updates `scripts/generate-reports.sh` and the report/screenshot pipeline to emit comprehensive quantitative verification in `diagnostic-report.md` & `diagnostic-report.json` (untrimmed vs. trimmed metrics, explicit FIT detection, heuristic estimation, and free-slider mid-lap partial-lap alignment for **both** `24915433799.zip` and `25271317917.zip`) plus high-resolution screenshots of: (a) auto-trimmed `25271317917.zip` Trim Panel + Tier 1, (b) `25271317917.zip` Tier 4 `FIT Laps` view (`Lap 2–8` with phase pills & shifted ranges), (c) `24915433799.zip` Heuristic Suggestion Banner, (d) free-slider mid-lap trim proving `Partial` badge + tooltip + real `Lap N` alignment, and (e) Italian (`IT`) localization of the Activity Trimming UX.
+
+
+
+---
+
+## 8. Sprint 5 (v1.4 Evolution) — Interactive Trim & Lap Editor & Unified Single Source of Truth for Laps & Phases (`US-25` through `US-29`)
+
+Following Client validation of Sprint 4 (`docs/01-product/feedback-log.md`, 2026-12-03) and Domain Expert scientific formalization (§8 of [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md)), **Sprint 5 (v1.4 Evolution)** elevates the top `ActivityTrimPanel` into a unified **`Activity Trim & Lap Editor`** (`Editor Taglio e Lap Attività`) that serves as the **single source of truth** for lap boundaries and physiological phases across the entire RunAnalyzer dashboard. Athletes can drag lap boundary pins smoothly on a dedicated top lane, right-click to split, merge, or label lap phases (`Warm-Up`, `Active`, `Rest`, `Cool-Down`, `Unstructured`), reset instantaneously to **`FIT Laps`** or **`Auto 1 km`**, and observe immediate real-time synchronization across Charts 1, 3, 4, 5, Tier 1, and Tier 4 (`Chart 7B`).
+
+### 8.1 Sprint 5 UX Architecture & Interaction Design
+
+1. **Single Source of Truth Architecture (Top Editor Controls, Tier 4 Follows)**:
+   - **Header Upgrade (`Activity Trim & Lap Editor`)**:
+     - Retains Sprint 4's collapsible laboratory card directly below `ActivityBanner`, workout metadata chips (`wkt_name`, `WorkoutTargetModality`), `TrimMode` pill, inline heuristic suggestion banner, and `View Full Activity` button.
+     - Adds a compact **Lap Source Control Group** in the header row containing:
+       - Live source badge pill: `FIT Laps (N)` / `Auto 1 km (N)` / `Custom Laps (N)` (`Lap FIT (N)` / `Auto 1 km (N)` / `Lap Personalizzati (N)`).
+       - Two quick-reset buttons: **`FIT Laps`** (`Lap FIT`, restores original `.fit` boundaries & original `.fit` phases; falls back to `Auto 1 km` if 0 FIT laps exist) and **`Auto 1 km`** (`Auto 1 km`, partitions full run every `1.00 km` with `< 50 m` trailing micro-sliver absorption and neutral `LapPhase.unknown`).
+     - Generalizes Sprint 4's `Re-Apply FIT Trim` button into a dynamic optional **`Apply Phase Trim`** (`Applica Taglio Fasi`) action shown whenever contiguous leading `Warm-Up` and/or trailing `Cool-Down` laps in the current editable lap list pass the core-block safety guardrail and differ from the active trim window by `> 5.0 m`.
+   - **Tier 4 (`Chart 7B`) Simplification**:
+     - Removes the redundant `Auto 1 km Splits | Recorded FIT Laps` segmented toggle from `SplitsHeatmapTable` so there is never a split-source mismatch between Chart 7B and the rest of the dashboard.
+     - Replaces the toggle in Chart 7B's trailing header slot with a clean read-only source pill (`FIT Laps (N)` / `Auto 1 km (N)` / `Custom Laps (N)`) accompanied by a subtle secondary caption (`Synced with Trim & Lap Editor` / `Sincronizzato con Editor Taglio e Lap`).
+   - **Session-Only Memory Scope**: Edited lap boundaries and manual phase tags live strictly in memory for the current session (zero `localStorage` persistence; automatically reset on page reload or when loading another `.fit`/`.zip` file).
+
+2. **Dual-Lane Always-Active Track Ergonomics (Zero Gesture Collision)**:
+   - The telemetry strip inside `Activity Trim & Lap Editor` is structured into **three cleanly separated vertical bands** sharing an identical horizontal distance coordinate mapping ($0.0 \rightarrow D_{\text{raw,total}}$):
+     1. **Top Lane — Interactive Lap Marker & Phase Ribbon Track (`~28–32 px` height)**:
+        - Renders contiguous color-coded lap phase blocks across the full raw run: **Amber** (`Warm-Up`), **Emerald** (`Active`), **Indigo** (`Rest`), **Purple** (`Cool-Down`), and subtle **Slate** (`Unstructured` / default auto-lap), with decluttered inline lap labels (`L1`, `L2`, …) where segment width permits.
+        - Renders crisp interactive **draggable boundary pins** at every interior marker $b_1 \dots b_{K-1}$ (outer activity anchors $b_0 = 0.0$ and $b_K = D_{\text{raw,total}}$ are immutable). Each pin exposes a comfortable horizontal hit target (`~20–24 px`), hover highlight, horizontal resize cursor (`resizeLeftRight`), and a faint vertical dashed drop-line extending through the sparkline below.
+        - Dragging a pin horizontally updates its position smoothly at **60 FPS** strictly clamped to $[b_{k-1} + 50\text{ m},\; b_{k+1} - 50\text{ m}]$ (preventing marker crossing and upholding the $\Delta d_{\min} = 50\text{ m}$ physiological guardrail), displays a live floating tooltip (`Lap K / Lap K+1 boundary: X.XX km` / `Confine Lap K / Lap K+1: X.XX km`), and commits full reactive dashboard recalculation on drag release.
+     2. **Middle Band — Dual GAP + HR Mini Telemetry Sparkline (`~64–76 px` height)**:
+        - Displays the full-run normalized **GAP Speed** (cyan) and **Heart Rate** (coral/amber) curves, shaded excluded trim overlays, subtle dashed lap boundary drop-lines, and a **fully localized micro-legend** (`GAP Speed` / `Passo GAP`, `Heart Rate` / `Freq. Cardiaca`).
+     3. **Bottom Lane — Free-Range Continuous Trim Sliders (`~28–32 px` height)**:
+        - Preserves Sprint 4's free-moving Start Trim and End Trim handles (`0.01 km` precision, strictly **no lap snapping**), isolated vertically from Top Lane pin gestures so the two controls never hijack each other.
+   - **Compact Bilingual Interaction Hint Bar**: Rendered cleanly below the Bottom Lane / above the 3-part numeric readout bar (`Drag top pins to adjust laps • Right-click track to add, remove, or label phases` / `Trascina i pin in alto per spostare i lap • Clic destro per aggiungere, rimuovere o cambiare fase`).
+
+3. **Dark-Laboratory Right-Click Context Menu**:
+   - Native browser context menu is suppressed over the editor track canvas so right-clicking (`onSecondaryTapDown`) opens a crisp Flutter dark-laboratory popup menu anchored at the click position:
+     - **Right-click inside a lap segment (away from existing markers)**:
+       - Primary action: **`Add Lap Marker Here ({Km} km)`** (splits `Lap N` into two contiguous laps inheriting its phase and renumbering sequentially `1..K+1`; disabled with `Too close to boundary (min 50 m lap)` if `< 50 m` from `b_{k-1}` or `b_k`).
+       - Phase section (`Set Phase for Lap {LapIndex}`): color-dot options for `Warm-Up`, `Active`, `Rest`, `Cool-Down`, and `Unstructured` (with checkmark on active phase).
+     - **Right-click on an existing interior marker (`b_k`, within `~10–12 px` horizontal hit zone)**:
+       - Primary destructive action: **`Remove Marker (Merge Lap {Left} & Lap {Right})`** (merges adjacent laps with dominant-segment phase inheritance and sequential renumbering `1..K-1`).
+       - Adjacent phase controls: **`Set Phase for Lap {Left} (Left)`** and **`Set Phase for Lap {Right} (Right)`** allowing one-click phase updates on either bordering lap without closing and reopening the menu.
+
+4. **Unified Visual Synchronization Across Charts 1, 3, 4, 5 & 7B**:
+   - Every lap edit or reset updates a single projected `trimmedLaps` stream ($\mathcal{L}'$) rendered simultaneously in **Chart 1** (faint dashed vertical lap dividers + decluttered `L2`, `L3` top tags), **Chart 3** (Gait Phase & ORI Ribbon), **Chart 4** (Longitudinal L/R GCT Asymmetry bars), **Chart 5** (`Work-Bout Pa:Hr` isolation), **Tier 1** (`Health Scores`, `16 KPIs`, `Virtual Coach`, `RunTypeDetector`), and **Tier 4 (`Chart 7B`)**.
+
+---
+
+### 8.2 Sprint 5 Prioritized Backlog Summary (`US-25` – `US-29`)
+
+| ID | User Story / Functional Requirement | Priority | Status |
+| :--- | :--- | :--- | :--- |
+| `US-25` | **Unified Full-Run Editable Lap Model & Dual Reset Controls (`FIT Laps` & `Auto 1 km`)** | `P0 - Critical` | `READY` |
+| `US-26` | **Dual-Lane Interactive Lap Marker Track (Top Drag Pins + Bottom Trim Sliders)** | `P0 - Critical` | `READY` |
+| `US-27` | **Right-Click Context Menu for Adding, Removing & Phase-Labeling Laps** | `P0 - Critical` | `READY` |
+| `US-28` | **Manual Phase Propagation & Non-Intrusive Optional `Apply Phase Trim`** | `P0 - Critical` | `READY` |
+| `US-29` | **Real-Time Unified Dashboard Sync (Charts 1, 3, 4, 5 & 7B) & Sprint 5 Evidence Suite** | `P0 - Critical` | `READY` |
+
+---
+
+### 8.3 Detailed User Stories & Acceptance Criteria (`US-25` – `US-29`)
+
+#### `US-25` — Unified Full-Run Editable Lap Model & Dual Reset Controls (`FIT Laps` & `Auto 1 km`)
+- **As a** runner inspecting and refining splits across an entire workout,
+- **I want** the top `Activity Trim & Lap Editor` to act as the single source of truth for full-run laps with one-click `FIT Laps` and `Auto 1 km` reset buttons (and no duplicate toggle down in Tier 4),
+- **So that** my lap definitions stay 100% consistent across every chart and table, remain independent of the active trim window, and can be reset cleanly at any time during my session.
+- **Acceptance Criteria**:
+  1. **Full-Run Zero-Gap `EditableLap` Partition**: Stores full-run laps $\mathcal{L} = (E_1, \dots, E_K)$ spanning $[0.0, D_{\text{raw,total}}]$ strictly in memory (no `localStorage` persistence; reset on reload or new file load), independent of `[d_trimStart, d_trimEnd]`.
+  2. **Header Title, Source Pill & Dual Reset Buttons**: Upgrades `ActivityTrimPanel` header to `Activity Trim & Lap Editor` (`Editor Taglio e Lap Attività`), displays a live source pill (`FIT Laps (N)` / `Auto 1 km (N)` / `Custom Laps (N)`), and exposes two quick-reset buttons:
+     - **`FIT Laps`** (`LapSource.fitOriginal`, default on file load): restores original `.fit` lap boundaries AND original resolved `.fit` phases (`isPhaseManuallyEdited = false`); automatically falls back to `Auto 1 km` if `.fit` contains `0` valid laps.
+     - **`Auto 1 km`** (`LapSource.auto1Km`): partitions the full raw activity every `1000.0 m`, absorbs any final trailing micro-sliver `< 50.0 m` into the preceding lap (§8.1.2), and assigns neutral `LapPhase.unknown` to every lap.
+  3. **Tier 4 (`Chart 7B`) Toggle Removal & Read-Only Sync Pill**: Removes the duplicate `Auto 1 km Splits | Recorded FIT Laps` segmented toggle from `SplitsHeatmapTable` and replaces it with a compact read-only source pill (`FIT Laps (N)` / `Auto 1 km (N)` / `Custom Laps (N)`) paired with the localized `Synced with Trim & Lap Editor` (`Sincronizzato con Editor Taglio e Lap`) hint.
+
+#### `US-26` — Dual-Lane Interactive Lap Marker Track (Top Drag Pins + Bottom Trim Sliders)
+- **As a** runner correcting misaligned watch lap presses or defining custom effort intervals,
+- **I want** a dedicated Top Lane with color-coded lap phase segments and horizontally draggable boundary pins above the GAP+HR sparkline—completely separated from the Bottom Lane free-range Trim sliders,
+- **So that** I can adjust any lap boundary smoothly and accurately without ever accidentally moving my trim sliders or crossing adjacent markers.
+- **Acceptance Criteria**:
+  1. **Top Lane Lap Phase Ribbon & Draggable Boundary Pins**: Displays contiguous phase-colored lap segments across $[0.0, D_{\text{raw,total}}]$ and interactive interior boundary pins ($b_1 \dots b_{K-1}$) with dashed vertical drop-lines extending across the middle GAP+HR sparkline.
+  2. **Smooth 60 FPS Clamped Dragging (Zero Crossing)**: Dragging any interior pin moves smoothly at 60 FPS, clamped strictly to $[b_{k-1} + 50.0\text{ m},\; b_{k+1} - 50.0\text{ m}]$ (§8.1.3), renders a live floating distance tooltip (`Lap {Left} / Lap {Right} boundary: {Km} km` / bilingual §8.4), transitions `LapSource` to `LapSource.custom`, and commits full reactive recalculation upon drag release (`onHorizontalDragEnd`). Outer anchors $b_0 = 0.0$ and $b_K = D_{\text{raw,total}}$ remain immovable.
+  3. **Zero Gesture Collision with Bottom Trim Sliders**: Top Lane pin drags and Bottom Lane free-range continuous trim slider drags occupy distinct vertical gesture zones and never interfere with each other.
+  4. **Localized Hint Bar, Sparkline Legend & Scroll Safety**: Renders the compact bilingual interaction hint bar (`Drag top pins to adjust laps • Right-click track to add, remove, or label phases`), localizes the sparkline micro-legend (`GAP Speed` / `Passo GAP`, `Heart Rate` / `Freq. Cardiaca`), and preserves non-blocking vertical trackpad/mouse-wheel scrolling (`US-13`).
+
+#### `US-27` — Right-Click Context Menu for Adding, Removing & Phase-Labeling Laps
+- **As a** runner customizing an activity's lap structure and workout phases,
+- **I want** to right-click anywhere along the Trim & Lap Editor track to split a lap, merge two adjacent laps by removing a marker, or assign a physiological phase,
+- **So that** I can quickly reconstruct fartleks, split long repeats into halves (e.g., `1600 m` into `2 x 800 m`), or remove stray watch button presses with minimal clicks.
+- **Acceptance Criteria**:
+  1. **Native Browser Context Menu Suppression**: Suppresses the browser's default right-click menu on the Trim & Lap Editor track so `onSecondaryTapDown` consistently opens a styled dark-laboratory Flutter context menu at the click point.
+  2. **Segment Right-Click Menu (Away from Existing Markers)**:
+     - **`Add Lap Marker Here ({Km} km)`**: Splits `Lap k` at `d_new` into two contiguous laps inheriting `Lap k`'s phase, renumbers all full-run laps sequentially `1..K+1`, and switches to `LapSource.custom`. If `d_new` is `< 50.0 m` from either boundary (`b_{k-1}` or `b_k`), renders disabled with `Too close to boundary (min 50 m lap)` (`Troppo vicino al bordo (lap minimo 50 m)`).
+     - **`Set Phase for Lap {LapIndex}`**: Allows selecting `Warm-Up`, `Active`, `Rest`, `Cool-Down`, or `Unstructured` (`LapPhase.unknown`), updating `phase` and `isPhaseManuallyEdited = true` immediately.
+  3. **Existing Marker Right-Click Menu (On Interior Pin `b_k`)**:
+     - **`Remove Marker (Merge Lap {Left} & Lap {Right})`**: Removes interior marker `b_k`, merges `Lap k` and `Lap k+1` using dominant-segment phase inheritance (longer segment wins; tie preserves leading `Lap k` per §8.1.3), renumbers all full-run laps sequentially `1..K-1`, and switches to `LapSource.custom`.
+     - **Adjacent Lap Phase Controls**: Exposes **`Set Phase for Lap {Left} (Left)`** and **`Set Phase for Lap {Right} (Right)`** so the user can also change either bordering lap's phase directly from the marker menu.
+
+#### `US-28` — Manual Phase Propagation & Non-Intrusive Optional `Apply Phase Trim`
+- **As a** runner who manually tags intervals (`Active`/`Rest`) or warm-up/cool-down laps on an unstructured run,
+- **I want** my manual `Active`/`Rest` labels to unlock `Work-Bout Pa:Hr` and structured run-type detection automatically, while `Warm-Up`/`Cool-Down` labels never hijack my trim sliders unless I click `Apply Phase Trim`,
+- **So that** unstructured workouts gain the same clinical sports-science precision as programmed Garmin FIT workouts without unexpected UI jumps.
+- **Acceptance Criteria**:
+  1. **Uniform Downstream Physiological Activation**: Downstream engines evaluate `trimmedLaps` identically regardless of whether phases came from `.fit` metadata or manual editing (§8.2.2):
+     - $\ge 2$ `Active` laps interleaved with $\ge 1$ `Rest` lap in `trimmedLaps` activates `Work-Bout Pa:Hr` (Chart 5 + Tier 1 KPI `4.2` + bilingual badge) and triggers `RunTypeDetector` Rules `0A`/`0B` (when `isRunTypeManualOverride == false`), cascading cleanly to Health Scores, 16 KPI thresholds, and Virtual Coach rules.
+     - Clearing structured phases (e.g., clicking `Auto 1 km` or re-labeling `Rest` laps to `Active`/`Unstructured`) cleanly deactivates `Work-Bout Pa:Hr`.
+  2. **Zero Forced Slider Jumps**: Manually assigning `Warm-Up` or `Cool-Down` to any lap never automatically alters `[d_trimStart, d_trimEnd]`.
+  3. **Dynamic Optional `Apply Phase Trim` (`Applica Taglio Fasi`)**: Continuously evaluates leading contiguous `Warm-Up` prefix and trailing contiguous `Cool-Down` suffix on the editable lap list $\mathcal{L}$ (enforcing §7.1.3 core-block guardrails). Whenever valid phase-derived bounds differ from the active trim window by `> 5.0 m`, displays a one-click **`Apply Phase Trim`** button (generalizing Sprint 4's `Re-Apply FIT Trim`). Clicking it applies those boundaries and sets Adaptive Warm-Up Gate $G_{\text{eff}} = 0.0\text{ s}$ whenever the excluded leading warm-up is $\ge 180\text{ s}$.
+
+#### `US-29` — Real-Time Unified Dashboard Sync (Charts 1, 3, 4, 5 & 7B) & Sprint 5 Evidence Suite
+- **As a** runner and coach evaluating biomechanical telemetry across all four dashboard tiers,
+- **I want** every lap boundary edit, phase assignment, or source reset in the Trim & Lap Editor to update Charts 1, 3, 4, 5, Tier 1, and Tier 4 (`Chart 7B`) immediately in unison,
+- **So that** I can visually correlate exact lap boundaries on the time-series explorer with gait phases, bilateral asymmetry, cardiac decoupling, and per-lap heatmap metrics.
+- **Acceptance Criteria**:
+  1. **Single Projection Pipeline ($\mathcal{L} \rightarrow \mathcal{L}'$)**: Slicing full-run `editableLaps` by `[d_trimStart, d_trimEnd]` produces the canonical `trimmedLaps` list preserving full-run sequential `Lap N` numbering (offset accurately after trimmed leading laps), shifted re-zeroed spans (`0.00 km`), `Partial` flags (`5.0 m` tolerance), phase pills, and strictly in-range recalculated 18 columns.
+  2. **Chart 1 Vertical Lap Markers & Decluttering Guard**: Overlays faint dashed vertical boundary lines ($\sim 18\%$ opacity) at every interior boundary $d'_{\text{end},j} \in (0, D'_{\text{trimmed}})$ (or projected $\tau'_{\text{end},j}$ in Time X-axis mode) with compact `L2`, `L3`, … top tags matching Chart 7B's exact numbering; dynamically thins top labels whenever consecutive label spacing is `< 28 px` so dense 29-lap runs never overlap text.
+  3. **Charts 3, 4, 5, Tier 1 & Chart 7B Lockstep Sync**: Chart 3 (Gait Phase & ORI Ribbon), Chart 4 (Longitudinal L/R GCT Asymmetry bars), Chart 5 (`Work-Bout Pa:Hr`), Tier 1 (`Health Scores`, `16 KPIs`, `Coach`, `RunType`), and Chart 7B (`SplitsHeatmapTable`) all bind exclusively to `trimmedLaps` and update immediately on any lap mutation or reset (`FIT Laps` / `Auto 1 km`).
+  4. **Sprint 5 Dual-Fixture Diagnostic Report & Visual Screenshots (`15`–`18`)**: Updates `scripts/generate-reports.sh` and report/screenshot generators in Docker to verify Scenarios A & B (§8.3.2) quantitatively in `diagnostic-report.md` & `diagnostic-report.json` and emit 4 high-resolution Golden PNG screenshots in `docs/04-reviews/screenshots/`:
+     - `15-sprint5-dual-lane-trim-lap-editor.png` — Dual-lane `Activity Trim & Lap Editor` (`25271317917.zip`) with draggable Top Lane lap pins & phase ribbon, Bottom Lane trim sliders, `FIT Laps` / `Auto 1 km` reset buttons, localized legend, and hint bar.
+     - `16-sprint5-mid-repeat-split-unified-sync.png` — Mid-repeat `Lap 2` split (`2 x 800 m` at `2.71 km`) synchronized live across Chart 1 vertical dashed markers (`L2`–`L9`), Chart 3/4, and Chart 7B (`Custom Laps (8)` read-only pill, no duplicate toggle).
+     - `17-sprint5-context-menu-and-phase-trim.png` — Dark-laboratory right-click context menu & manual `Warm-Up` phase labeling exposing non-intrusive `Apply Phase Trim` on `24915433799.zip`.
+     - `18-sprint5-lap-editor-italian-ui.png` — Complete Italian (`IT`) localization (`Editor Taglio e Lap Attività`, `Passo GAP` / `Freq. Cardiaca`, `Lap FIT`, `Auto 1 km`, `Applica Taglio Fasi`, Italian hint bar, and Tier 4 `Sincronizzato con Editor Taglio e Lap`).

@@ -1,17 +1,21 @@
 import 'dart:math' as math;
 
+import '../models/activity_trim.dart';
 import '../models/analyzed_activity.dart';
 import '../models/app_locale.dart';
+import '../models/editable_lap.dart';
 import '../models/raw_fit_activity.dart';
 import '../models/runner_profile.dart';
 import '../models/sample_point.dart';
 import '../models/session_run_type.dart';
 import 'biomechanics_engine.dart';
 import 'durability_engine.dart';
+import 'lap_editor_service.dart';
 import 'run_type_detector.dart';
 import 'signal_cleaner.dart';
 import 'split_calculator.dart';
 import 'threshold_evaluator.dart';
+import 'trim_detector_service.dart';
 import 'virtual_coach.dart';
 
 class ActivityAnalyzer {
@@ -22,6 +26,8 @@ class ActivityAnalyzer {
   final ThresholdEvaluator _thresholdEvaluator;
   final VirtualCoach _virtualCoach;
   final RunTypeDetector _runTypeDetector;
+  final TrimDetectorService _trimDetectorService;
+  final LapEditorService _lapEditorService;
 
   const ActivityAnalyzer({
     SignalCleaner signalCleaner = const SignalCleaner(),
@@ -31,37 +37,195 @@ class ActivityAnalyzer {
     ThresholdEvaluator thresholdEvaluator = const ThresholdEvaluator(),
     VirtualCoach virtualCoach = const VirtualCoach(),
     RunTypeDetector runTypeDetector = const RunTypeDetector(),
+    TrimDetectorService trimDetectorService = const TrimDetectorService(),
+    LapEditorService lapEditorService = const LapEditorService(),
   })  : _signalCleaner = signalCleaner,
         _biomechanicsEngine = biomechanicsEngine,
         _durabilityEngine = durabilityEngine,
         _splitCalculator = splitCalculator,
         _thresholdEvaluator = thresholdEvaluator,
         _virtualCoach = virtualCoach,
-        _runTypeDetector = runTypeDetector;
+        _runTypeDetector = runTypeDetector,
+        _trimDetectorService = trimDetectorService,
+        _lapEditorService = lapEditorService;
+
+  TrimDetectorService get trimDetector => _trimDetectorService;
+  LapEditorService get lapEditor => _lapEditorService;
+
+  PreparedRawActivity prepare(RawFitActivity rawActivity) {
+    final fullCleaned = _signalCleaner.cleanRecords(rawActivity.records);
+    final trimDetection = _trimDetectorService.detect(
+      raw: rawActivity,
+      fullCleaned: fullCleaned,
+    );
+    final fullRange = _trimDetectorService.fullRangeForCleaned(fullCleaned);
+    final fullSparkline = _buildSparkline(fullCleaned);
+
+    return PreparedRawActivity(
+      rawActivity: rawActivity,
+      fullCleanedRecords: fullCleaned,
+      trimDetection: trimDetection,
+      fullSparkline: fullSparkline,
+      fullRange: fullRange,
+    );
+  }
 
   AnalyzedActivity analyze(
     RawFitActivity rawActivity,
     RunnerProfile profile, {
+    ActivityTrimRange? trimRange,
+    TrimMode? trimMode,
     SessionRunType? manualRunType,
     AppLocale locale = AppLocale.en,
+    List<EditableLap>? editableLaps,
+    LapSource lapSource = LapSource.fitOriginal,
+    bool isPhaseAlignedStartTrim = false,
   }) {
-    final cleaned = _signalCleaner.cleanRecords(rawActivity.records);
+    final prepared = prepare(rawActivity);
+    return analyzePrepared(
+      prepared,
+      profile,
+      trimRange: trimRange,
+      trimMode: trimMode,
+      manualRunType: manualRunType,
+      locale: locale,
+      editableLaps: editableLaps,
+      lapSource: lapSource,
+      isPhaseAlignedStartTrim: isPhaseAlignedStartTrim,
+    );
+  }
+
+  AnalyzedActivity analyzePrepared(
+    PreparedRawActivity prepared,
+    RunnerProfile profile, {
+    ActivityTrimRange? trimRange,
+    TrimMode? trimMode,
+    SessionRunType? manualRunType,
+    AppLocale locale = AppLocale.en,
+    List<EditableLap>? editableLaps,
+    LapSource lapSource = LapSource.fitOriginal,
+    bool isPhaseAlignedStartTrim = false,
+  }) {
+    final rawActivity = prepared.rawActivity;
+    final effectiveRange = trimRange ?? prepared.fullRange;
+    final effectiveMode = trimMode ??
+        (effectiveRange.isTrimmed
+            ? TrimMode.manual
+            : (prepared.trimDetection.recommendedInitialMode == TrimMode.suggestedHeuristic
+                ? TrimMode.suggestedHeuristic
+                : TrimMode.untrimmed));
+
+    final hasPositiveFitLaps =
+        prepared.trimDetection.resolvedRawLaps.any((l) => l.rawDistanceM > 1e-6);
+    final List<EditableLap> effectiveEditableLaps;
+    final LapSource effectiveLapSource;
+    if (editableLaps != null) {
+      effectiveEditableLaps = editableLaps;
+      effectiveLapSource = lapSource;
+    } else {
+      effectiveEditableLaps = _lapEditorService.fromFitLaps(
+        resolvedRawLaps: prepared.trimDetection.resolvedRawLaps,
+        rawTotalDistanceM: prepared.fullRange.rawTotalDistanceM,
+      );
+      effectiveLapSource =
+          hasPositiveFitLaps ? LapSource.fitOriginal : LapSource.auto1Km;
+    }
+
+    final List<CleanedRecordData> rawSlice;
+    if (!effectiveRange.isTrimmed) {
+      rawSlice = prepared.fullCleanedRecords;
+    } else {
+      rawSlice = prepared.fullCleanedRecords
+          .where((r) =>
+              r.distanceM >= effectiveRange.startDistanceM - 1e-6 &&
+              r.distanceM <= effectiveRange.endDistanceM + 1e-6)
+          .toList();
+    }
+
+    // Total trimmed active seconds for Adaptive Warm-Up Gate G_eff (§7.4.1 & §8.2.3)
+    double trimmedActiveCumTotal = 0.0;
+    for (int i = 0; i < rawSlice.length; i++) {
+      if (rawSlice[i].isRunningActive) {
+        final dt = i > 0
+            ? (rawSlice[i].elapsedSec - rawSlice[i - 1].elapsedSec).clamp(0.0, 5.0)
+            : 1.0;
+        trimmedActiveCumTotal += dt;
+      }
+    }
+
+    final gBase = math.min(600.0, 0.15 * prepared.fullRange.rawTotalActiveSec);
+    final double gEff;
+    if ((effectiveMode == TrimMode.autoExplicitFit ||
+            isPhaseAlignedStartTrim) &&
+        effectiveRange.startActiveSec >= 180.0) {
+      gEff = 0.0;
+    } else if (effectiveRange.startActiveSec > 0.0) {
+      gEff = math.min(
+        math.max(0.0, gBase - effectiveRange.startActiveSec),
+        0.25 * trimmedActiveCumTotal,
+      );
+    } else {
+      gEff = math.min(600.0, 0.15 * trimmedActiveCumTotal);
+    }
+    final isShortDecouplingWindow = (trimmedActiveCumTotal - gEff) < 600.0;
+
+    // Re-zero coordinates cleanly to 0.00 km / 00:00 while retaining rawDistanceM
+    final slicedCleaned = <CleanedRecordData>[];
+    final rawDistances = <double>[];
+    double cumTrimmedActive = 0.0;
+    for (int idx = 0; idx < rawSlice.length; idx++) {
+      final r = rawSlice[idx];
+      if (r.isRunningActive) {
+        final dt = idx > 0
+            ? (r.elapsedSec - rawSlice[idx - 1].elapsedSec).clamp(0.0, 5.0)
+            : 1.0;
+        cumTrimmedActive += dt;
+      }
+      final isSteady = r.isRunningActive && (cumTrimmedActive >= gEff);
+      rawDistances.add(r.distanceM);
+      slicedCleaned.add(CleanedRecordData(
+        index: idx,
+        timestamp: r.timestamp,
+        elapsedSec: math.max(0.0, r.elapsedSec - effectiveRange.startElapsedSec),
+        distanceM: math.max(0.0, r.distanceM - effectiveRange.startDistanceM),
+        speedMs: r.speedMs,
+        paceSecPerKm: r.paceSecPerKm,
+        altitudeM: r.altitudeM,
+        gradePercent: r.gradePercent,
+        heartRateBpm: r.heartRateBpm,
+        cadenceSpm: r.cadenceSpm,
+        powerWatts: r.powerWatts,
+        verticalOscillationMm: r.verticalOscillationMm,
+        stanceTimeMs: r.stanceTimeMs,
+        stanceTimeBalancePercent: r.stanceTimeBalancePercent,
+        stepLengthMm: r.stepLengthMm,
+        verticalRatioPercent: r.verticalRatioPercent,
+        isValidSample: r.isValidSample,
+        isRunningActive: r.isRunningActive,
+        isSteadyCardioValid: isSteady,
+      ));
+    }
 
     // Preliminary pass with default/fallback run type to detect actual run type
     final prelimSamples = <SamplePoint>[];
     SamplePoint? prevP;
-    for (final c in cleaned) {
+    for (int i = 0; i < slicedCleaned.length; i++) {
       final s = _biomechanicsEngine.computeSamplePoint(
-        cleaned: c,
+        cleaned: slicedCleaned[i],
         profile: profile,
         runType: manualRunType ?? SessionRunType.easyAerobic,
         previousSample: prevP,
+        rawDistanceM: rawDistances[i],
       );
       prelimSamples.add(s);
       prevP = s;
     }
     final prelimActive = prelimSamples.where((s) => s.isRunningActive).toList();
-    final prelimLaps = _splitCalculator.computeGarminLaps(prelimSamples, rawActivity.laps);
+    final prelimLaps = _splitCalculator.computeEditableLapsForTrim(
+      prelimSamples,
+      effectiveEditableLaps,
+      effectiveRange,
+    );
 
     final autoDetectedRunType = _runTypeDetector.detectDefaultRunType(
       raw: rawActivity,
@@ -75,12 +239,13 @@ class ActivityAnalyzer {
     // Full pass with calibrated activeRunType
     final initialSamples = <SamplePoint>[];
     SamplePoint? prev;
-    for (final c in cleaned) {
+    for (int i = 0; i < slicedCleaned.length; i++) {
       final s = _biomechanicsEngine.computeSamplePoint(
-        cleaned: c,
+        cleaned: slicedCleaned[i],
         profile: profile,
         runType: activeRunType,
         previousSample: prev,
+        rawDistanceM: rawDistances[i],
       );
       initialSamples.add(s);
       prev = s;
@@ -90,19 +255,58 @@ class ActivityAnalyzer {
     final samples = _applyRollingAverages(initialSamples);
     final active = samples.where((s) => s.isRunningActive).toList();
 
-    // Splits
+    // Canonical unified trimmed laps + backward-compatible auto splits
     final autoSplits = _splitCalculator.computeAutoKmSplits(samples);
-    final garminLaps = _splitCalculator.computeGarminLaps(samples, rawActivity.laps);
+    final trimmedLaps = _splitCalculator.computeEditableLapsForTrim(
+      samples,
+      effectiveEditableLaps,
+      effectiveRange,
+    );
 
-    // Durability & Decoupling
-    final steady = samples.where((s) => s.isSteadyCardioValid).toList();
+    // Durability & Decoupling (Work-Bout Pa:Hr isolation for structured sessions)
+    final activeWorkLaps =
+        trimmedLaps.where((l) => l.lapPhase == LapPhase.active).toList();
+    final restRecoveryLaps = trimmedLaps
+        .where((l) =>
+            l.lapPhase == LapPhase.rest || l.lapPhase == LapPhase.recovery)
+        .toList();
+    final isWorkBoutDecoupling =
+        activeWorkLaps.length >= 2 && restRecoveryLaps.isNotEmpty;
+
+    var steady = samples.where((s) => s.isSteadyCardioValid).toList();
+    if (isWorkBoutDecoupling) {
+      steady = steady
+          .where((s) => activeWorkLaps.any((lap) =>
+              s.distanceM >= lap.startDistanceM - 1e-6 &&
+              s.distanceM <= lap.endDistanceM + 1e-6))
+          .toList();
+    }
     final decoupling = _durabilityEngine.computeAerobicDecoupling(steady);
-    final fatigueDrift = _durabilityEngine.computeBiomechanicalFatigueDrift(samples);
+
+    // Re-anchored T1/T3 fatigue drift windows (§7.4.2)
+    final double t1StartFrac = effectiveRange.startActiveSec >= 180.0 ? 0.0 : 0.10;
+    final double t1EndFrac = effectiveRange.startActiveSec >= 180.0 ? 0.33 : 0.35;
+    final double t3StartFrac =
+        effectiveRange.excludedEndDistanceM >= 300.0 ? 0.67 : 0.70;
+    final double t3EndFrac =
+        effectiveRange.excludedEndDistanceM >= 300.0 ? 1.00 : 0.95;
+
+    final fatigueDrift = _durabilityEngine.computeBiomechanicalFatigueDrift(
+      samples,
+      t1StartFrac: t1StartFrac,
+      t1EndFrac: t1EndFrac,
+      t3StartFrac: t3StartFrac,
+      t3EndFrac: t3EndFrac,
+    );
     final paceBuckets = _durabilityEngine.computePaceBuckets(active);
 
     // Run-wide active aggregates
-    final totalDist = active.isNotEmpty ? active.last.distanceM : 0.0;
-    final totalElapsed = samples.isNotEmpty ? samples.last.elapsedSec : 0.0;
+    final totalDist = effectiveRange.isTrimmed
+        ? effectiveRange.trimmedDistanceM
+        : (active.isNotEmpty ? active.last.distanceM : 0.0);
+    final totalElapsed = effectiveRange.isTrimmed
+        ? effectiveRange.trimmedElapsedSec
+        : (samples.isNotEmpty ? samples.last.elapsedSec : 0.0);
     final totalActiveSec = active.length.toDouble();
 
     final avgSpeed = _mean(active.map((s) => s.speedMs)) ?? 0.0;
@@ -233,7 +437,10 @@ class ActivityAnalyzer {
       isRunTypeManualOverride: isManualOverride,
       samples: samples,
       autoKmSplits: autoSplits,
-      garminLaps: garminLaps,
+      garminLaps: trimmedLaps,
+      trimmedLaps: trimmedLaps,
+      editableLaps: effectiveEditableLaps,
+      lapSource: effectiveLapSource,
       healthScores: healthScores,
       coachingStrengths: strengths,
       coachingPrescriptions: prescriptions,
@@ -293,7 +500,90 @@ class ActivityAnalyzer {
       t1LegStiffnessKNm: fatigueDrift.t1LegStiffnessKNm,
       t3GctMs: fatigueDrift.t3GctMs,
       t3LegStiffnessKNm: fatigueDrift.t3LegStiffnessKNm,
+      trimRange: effectiveRange,
+      trimMode: effectiveMode,
+      trimDetection: prepared.trimDetection,
+      effectiveWarmupGateSec: gEff,
+      isWorkBoutDecoupling: isWorkBoutDecoupling,
+      isShortDecouplingWindow: isShortDecouplingWindow,
+      t1StartFrac: t1StartFrac,
+      t1EndFrac: t1EndFrac,
+      t3StartFrac: t3StartFrac,
+      t3EndFrac: t3EndFrac,
     );
+  }
+
+  static List<FullRunSparklinePoint> _buildSparkline(
+    List<CleanedRecordData> fullCleaned,
+  ) {
+    final n = fullCleaned.length;
+    if (n == 0) return const [];
+
+    final cumActive = List<double>.filled(n, 0.0);
+    double totalActive = 0.0;
+    for (int i = 0; i < n; i++) {
+      if (fullCleaned[i].isRunningActive) {
+        final dt = i > 0
+            ? (fullCleaned[i].elapsedSec - fullCleaned[i - 1].elapsedSec)
+                .clamp(0.0, 5.0)
+            : 1.0;
+        totalActive += dt;
+      }
+      cumActive[i] = totalActive;
+    }
+
+    const maxPoints = 280;
+    if (n <= maxPoints) {
+      return [
+        for (int i = 0; i < n; i++)
+          FullRunSparklinePoint(
+            distanceM: fullCleaned[i].distanceM,
+            elapsedSec: fullCleaned[i].elapsedSec,
+            activeSec: cumActive[i],
+            gapSpeedMs: BiomechanicsEngine.computeGapSpeed(
+              fullCleaned[i].speedMs,
+              fullCleaned[i].gradePercent,
+            ),
+            heartRateBpm: fullCleaned[i].heartRateBpm,
+          ),
+      ];
+    }
+
+    final points = <FullRunSparklinePoint>[];
+    for (int p = 0; p < maxPoints; p++) {
+      final start = (p * n) ~/ maxPoints;
+      final end = math.max(start + 1, ((p + 1) * n) ~/ maxPoints);
+      final repIdx = p == maxPoints - 1 ? n - 1 : (p == 0 ? 0 : (start + end) ~/ 2);
+
+      double gapSum = 0.0;
+      int gapCount = 0;
+      double hrSum = 0.0;
+      int hrCount = 0;
+      for (int k = start; k < end; k++) {
+        final r = fullCleaned[k];
+        if (r.isRunningActive || r.speedMs > 0.5) {
+          gapSum += BiomechanicsEngine.computeGapSpeed(r.speedMs, r.gradePercent);
+          gapCount++;
+        }
+        if (r.heartRateBpm != null) {
+          hrSum += r.heartRateBpm!;
+          hrCount++;
+        }
+      }
+
+      final rep = fullCleaned[repIdx];
+      final avgGap = gapCount > 0
+          ? gapSum / gapCount
+          : BiomechanicsEngine.computeGapSpeed(rep.speedMs, rep.gradePercent);
+      points.add(FullRunSparklinePoint(
+        distanceM: rep.distanceM,
+        elapsedSec: rep.elapsedSec,
+        activeSec: cumActive[repIdx],
+        gapSpeedMs: avgGap,
+        heartRateBpm: hrCount > 0 ? hrSum / hrCount : rep.heartRateBpm,
+      ));
+    }
+    return points;
   }
 
   static List<SamplePoint> _applyRollingAverages(List<SamplePoint> rawList) {
@@ -331,6 +621,7 @@ class ActivityAnalyzer {
         timestamp: s.timestamp,
         elapsedSec: s.elapsedSec,
         distanceM: s.distanceM,
+        rawDistanceM: s.rawDistanceM,
         speedMs: s.speedMs,
         paceSecPerKm: s.paceSecPerKm,
         altitudeM: s.altitudeM,
