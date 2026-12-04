@@ -21,7 +21,7 @@ services:
       target: prod-web
     image: runanalyzer:web
     ports:
-      - "8080:8080"
+      - "${PORT:-8080}:8080"
     restart: unless-stopped
 
 volumes:
