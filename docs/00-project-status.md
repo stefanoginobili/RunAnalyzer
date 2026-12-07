@@ -1,9 +1,9 @@
 # Project Status — RunAnalyzer
 
-- **Current Phase**: `06 - Pre-Publication Clean Startup Update (v1.4.1 / US-30)`
-- **Iteration / Sprint**: `v1.4.1 Lean Pre-Publication Update (Clean Empty Startup State)`
-- **Active Agent**: `Direct Lean Update`
-- **Last Updated**: 2026-12-04
+- **Current Phase**: `07 - Multi-Arch Docker Hub CI/CD Release Automation`
+- **Iteration / Sprint**: `v1.4.2 CI/CD Release Pipeline (Manual GitHub Actions -> Docker Hub)`
+- **Active Agent**: `Direct Infrastructure Update`
+- **Last Updated**: 2026-12-07
 
 ---
 
@@ -17,6 +17,15 @@
 | 4. Development & Technical Code Review (Sprint 5) | `COMPLETED` | [`docs/03-tasks/backlog.md`](./03-tasks/backlog.md), [`docs/04-reviews/code-reviews.md`](./04-reviews/code-reviews.md) (`CREV-05: APPROVED`) | `tech-lead` ↔ `developer` |
 | 5. Pre-Demo Domain Review (Sprint 5) | `COMPLETED` | [`docs/04-reviews/domain-reviews.md`](./04-reviews/domain-reviews.md) (`DREV-05: APPROVED_FOR_DEMO`) | `analyst` ↔ `domain-expert` |
 | 6. User Validation & Feedback (Sprint 5) | `COMPLETED` | [`docs/01-product/feedback-log.md`](./01-product/feedback-log.md) (`SPRINT_5_VALIDATED`) | `analyst` ↔ `user` |
+| 7. Multi-Arch Docker Hub CI/CD Release Automation | `COMPLETED` | [`.github/workflows/docker-publish.yml`](../.github/workflows/docker-publish.yml), [`Dockerfile`](../Dockerfile), [`docs/02-architecture/tech-spec.md`](./02-architecture/tech-spec.md) (§9) | Infrastructure Update |
+
+---
+
+## v1.4.2 Multi-Arch Docker Hub Release Automation
+
+- **Dockerfile Multi-Arch Optimization**: Refactored [`Dockerfile`](../Dockerfile) into 4 stages (`flutter-base` on `--platform=$BUILDPLATFORM`, `dev-test`, `web-builder`, and multi-arch `prod-web` on `nginx:alpine`) with `pubspec.lock` caching so Flutter Web compiles once natively while producing unified `linux/amd64` and `linux/arm64` images.
+- **Manual GitHub Actions Pipeline**: Added [`.github/workflows/docker-publish.yml`](../.github/workflows/docker-publish.yml) (`workflow_dispatch` with `push_latest` and `run_checks` boolean inputs), atomic UTC tag generation (`yyyyMMdd.sssss`, 5-digit zero-padded seconds since midnight UTC), 2-job credential isolation (`quality-gate` → `build-and-push`), and dedicated GitHub Environment `release` requiring explicit `DOCKERHUB_USERNAME`, `DOCKERHUB_REPOSITORY` (no default), and `DOCKERHUB_TOKEN` (PAT with `Read & Write`).
+- **Verification**: Verified UTC tag edge cases inside Linux Docker, `0` `dart analyze` warnings, `104 / 104` passing tests in `dev-test` and via `./scripts/analyze.sh` + `./scripts/test.sh`, YAML validity, and local Docker Buildx multi-arch (`linux/amd64` + `linux/arm64`) OCI manifest generation.
 
 ---
 

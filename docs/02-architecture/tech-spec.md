@@ -729,3 +729,32 @@ All lap editing and partition invariants live strictly in `lib/domain/` (100% Pu
 3. **Dual-Fixture Reports & Golden Screenshots (`15`–`18`) in Docker**:
    - Append Sprint 5 Scenario A & B tables to `diagnostic-report.md` & `diagnostic-report.json`.
    - Capture Golden PNGs `15-sprint5-dual-lane-trim-lap-editor.png`, `16-sprint5-mid-repeat-split-unified-sync.png`, `17-sprint5-context-menu-and-phase-trim.png`, and `18-sprint5-lap-editor-italian-ui.png`.
+
+---
+
+## 9. CI/CD & Multi-Architecture Docker Hub Release Pipeline
+
+### 9.1 Multi-Stage Multi-Arch Dockerfile Architecture (`Dockerfile`)
+
+To publish a single unified multi-architecture OCI/Docker image supporting both 64-bit x86 (`linux/amd64`) and 64-bit ARM (`linux/arm64`) without incurring slow or unstable QEMU emulation during Dart/Flutter compilation, `Dockerfile` is structured into 4 stages:
+
+1. **`flutter-base` (`FROM --platform=$BUILDPLATFORM ghcr.io/cirruslabs/flutter:stable`)**: Executes natively on the builder host (`linux/amd64` on GitHub Actions `ubuntu-latest`, `linux/arm64` on Apple Silicon local machines). Copies `pubspec.yaml` and `pubspec.lock` and pre-caches dependencies via `flutter pub get`.
+2. **`dev-test` (`FROM flutter-base`)**: Installs golden screenshot rendering fonts (`fonts-roboto`, `fonts-dejavu-core`, `fontconfig`, `unzip`) and copies the repository for 100% Dockerized static analysis, unit/widget tests, and golden generation (`docker-compose.yml` and `scripts/*.sh`).
+3. **`web-builder` (`FROM flutter-base`)**: Compiles the architecture-independent Flutter Web release bundle (`flutter build web --release`) once natively on `$BUILDPLATFORM` without installing test-only font packages.
+4. **`prod-web` (`FROM nginx:alpine`)**: Built without `--platform=$BUILDPLATFORM`, so Docker Buildx targets every requested architecture (`linux/amd64` and `linux/arm64`), copies `nginx.conf` and `/app/build/web`, and publishes a unified multi-arch manifest list.
+
+### 9.2 Manual GitHub Actions Release Workflow (`.github/workflows/docker-publish.yml`)
+
+- **Trigger**: Strictly manual via `workflow_dispatch` with two boolean inputs:
+  - `push_latest` (default: `true`): also tags and pushes `:latest` alongside the immutable UTC timestamp tag.
+  - `run_checks` (default: `true`): runs `dart analyze --fatal-warnings && flutter test` inside the `dev-test` Docker container prior to publishing.
+- **Deterministic UTC Tagging (`yyyyMMdd.sssss`)**:
+  - Computed atomically from a single UTC Unix epoch (`NOW_EPOCH=$(date -u +%s)`) to prevent midnight rollover race conditions:
+    - `DATE_PART`: `date -u -d "@${NOW_EPOCH}" +%Y%m%d`
+    - `PADDED_SECONDS`: `printf '%05d' $(( NOW_EPOCH % 86400 ))` (5-digit zero-padded seconds since `00:00:00 UTC`, range `00000`–`86399`).
+- **2-Job Least-Privilege Isolation & Dedicated `release` Environment**:
+  - **`quality-gate`** (runs when `run_checks == true`): has zero access to Docker Hub credentials; blocks publishing if static analysis or tests fail.
+  - **`build-and-push`** (attached to GitHub Environment **`release`**): validates explicit configuration and fails fast if any required value is missing (no fallback/default repository name is permitted):
+    - **Environment Variables** (`release`): `DOCKERHUB_USERNAME` (Docker Hub username) and `DOCKERHUB_REPOSITORY` (explicit repository name, e.g., `runanalyzer` or `org/runanalyzer`).
+    - **Environment Secrets** (`release`): `DOCKERHUB_TOKEN` (Docker Hub Personal Access Token scoped to **Read & Write**; account passwords must never be used).
+  - Uses `docker/build-push-action@v7` with `platforms: linux/amd64,linux/arm64`, `target: prod-web`, GitHub Actions layer caching (`type=gha`), OCI image labels, and a Markdown Job Summary.

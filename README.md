@@ -27,3 +27,19 @@ This repository is developed entirely through **VibeCoding** on **Antigravity ID
 - **Developer (`developer`)**: Flutter Web & Docker engineer with a strong focus on regression and counter-testing.
 
 For architectural rules and multi-agent workflows, see [`AGENTS.md`](./AGENTS.md) and [`docs/`](./docs/).
+
+---
+
+## 🐳 Docker Hub Release & Deployment
+
+Production builds are published to **Docker Hub** as unified multi-architecture images (**`linux/amd64`** and **`linux/arm64`**) via the manually triggered GitHub Actions workflow [`.github/workflows/docker-publish.yml`](./.github/workflows/docker-publish.yml).
+
+- **Image Tag Format**: `yyyyMMdd.sssss` (UTC date + 5-digit zero-padded seconds elapsed since `00:00:00 UTC`), plus optional `:latest` controlled by the `push_latest` workflow input.
+- **Required GitHub Environment (`release`) Configuration**:
+  - **Environment Variables**: `DOCKERHUB_USERNAME` (Docker Hub username) and `DOCKERHUB_REPOSITORY` (explicit repository name, e.g., `runanalyzer` or `org/runanalyzer`; no default fallback).
+  - **Environment Secrets**: `DOCKERHUB_TOKEN` (Docker Hub Personal Access Token with **Read & Write** scope).
+- **Triggering a Release**: Open **GitHub → Actions → Build & Push Docker Image (Docker Hub) → Run workflow**, choose `push_latest` and `run_checks` options, and run.
+- **Running a Published Image**:
+  ```bash
+  docker run --rm -p 8080:8080 <dockerhub-username>/<dockerhub-repository>:<tag>
+  ```

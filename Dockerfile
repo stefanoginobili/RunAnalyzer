@@ -1,10 +1,18 @@
 # Multi-stage Dockerfile for RunAnalyzer (Flutter Web)
-# Stage 1: Build & Test Environment
-FROM ghcr.io/cirruslabs/flutter:stable AS dev-test
+# Stage 1: Base Flutter SDK (runs natively on $BUILDPLATFORM; Flutter Web output is arch-independent)
+FROM --platform=$BUILDPLATFORM ghcr.io/cirruslabs/flutter:stable AS flutter-base
 
 USER root
 
-# Install fonts and fontconfig for crisp golden screenshot rendering
+WORKDIR /app
+
+# Pre-cache Flutter dependencies with lockfile determinism
+COPY pubspec.yaml pubspec.lock ./
+RUN flutter pub get
+
+# Stage 2: Development & Test Environment (includes fonts for crisp golden PNG rendering)
+FROM flutter-base AS dev-test
+
 RUN apt-get update && apt-get install -y --no-install-recommends \
     fonts-roboto \
     fonts-dejavu-core \
@@ -12,20 +20,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     unzip \
     && rm -rf /var/lib/apt/lists/*
 
-WORKDIR /app
-
-# Pre-cache flutter dependencies
-COPY pubspec.yaml ./
-RUN flutter pub get
-
-# Copy full source tree
 COPY . .
 
-# Stage 2: Web Builder (Compiles Flutter Web release bundle)
-FROM dev-test AS web-builder
+# Stage 3: Web Builder (Compiles arch-independent Flutter Web release bundle)
+FROM flutter-base AS web-builder
+
+COPY . .
 RUN flutter build web --release
 
-# Stage 3: Production Web Server
+# Stage 4: Production Web Server (Multi-arch: linux/amd64 & linux/arm64)
 FROM nginx:alpine AS prod-web
 
 COPY nginx.conf /etc/nginx/nginx.conf

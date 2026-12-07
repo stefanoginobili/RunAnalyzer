@@ -1,0 +1,181 @@
+name: Build & Push Docker Image (Docker Hub)
+
+on:
+  workflow_dispatch:
+    inputs:
+      push_latest:
+        description: 'Also update the :latest tag alongside yyyyMMdd.sssss'
+        required: true
+        type: boolean
+        default: true
+      run_checks:
+        description: 'Run dart analyze and flutter test inside Docker before publishing'
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  quality-gate:
+    name: Quality Gate (Analyze & Test in Docker)
+    if: ${{ inputs.run_checks }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build dev-test Docker image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./Dockerfile
+          target: dev-test
+          load: true
+          tags: runanalyzer:dev-test
+          cache-from: type=gha,scope=dev-test
+          cache-to: type=gha,mode=max,scope=dev-test
+
+      - name: Run static analysis and test suite inside Docker
+        run: |
+          docker run --rm runanalyzer:dev-test \
+            bash -c "dart analyze --fatal-warnings && flutter test"
+
+  build-and-push:
+    name: Build & Push Multi-Arch Image (linux/amd64, linux/arm64)
+    needs: [quality-gate]
+    if: ${{ always() && !cancelled() && (needs.quality-gate.result == 'success' || needs.quality-gate.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - name: Validate Docker Hub release environment configuration
+        env:
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          missing=0
+          USERNAME_CLEAN=$(printf '%s' "${DOCKERHUB_USERNAME}" | tr -d '[:space:]')
+          REPO_CLEAN=$(printf '%s' "${DOCKERHUB_REPOSITORY}" | tr -d '[:space:]')
+          if [ -z "${USERNAME_CLEAN}" ]; then
+            echo "::error::Missing required environment variable 'DOCKERHUB_USERNAME' in GitHub Environment 'release'."
+            missing=1
+          fi
+          if [ -z "${REPO_CLEAN}" ]; then
+            echo "::error::Missing required environment variable 'DOCKERHUB_REPOSITORY' in GitHub Environment 'release' (explicit value required, no default)."
+            missing=1
+          fi
+          if [ -z "${DOCKERHUB_TOKEN}" ]; then
+            echo "::error::Missing required environment secret 'DOCKERHUB_TOKEN' in GitHub Environment 'release'."
+            missing=1
+          fi
+          if [ "${missing}" -ne 0 ]; then
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Compute UTC version tag (yyyyMMdd.sssss) and target tags
+        id: meta
+        env:
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY }}
+          PUSH_LATEST: ${{ inputs.push_latest }}
+        run: |
+          set -euo pipefail
+
+          # Capture a single UTC Unix epoch atomically to prevent midnight rollover race conditions
+          NOW_EPOCH=$(date -u +%s)
+          DATE_PART=$(date -u -d "@${NOW_EPOCH}" +%Y%m%d)
+          SECONDS_SINCE_MIDNIGHT=$(( NOW_EPOCH % 86400 ))
+          PADDED_SECONDS=$(printf '%05d' "${SECONDS_SINCE_MIDNIGHT}")
+          VERSION_TAG="${DATE_PART}.${PADDED_SECONDS}"
+          CREATED_ISO=$(date -u -d "@${NOW_EPOCH}" +%Y-%m-%dT%H:%M:%SZ)
+
+          # Support either '<repo>' (prefixed with DOCKERHUB_USERNAME) or explicit '<namespace>/<repo>'
+          USERNAME_CLEAN=$(printf '%s' "${DOCKERHUB_USERNAME}" | tr -d '[:space:]')
+          REPO_CLEAN=$(printf '%s' "${DOCKERHUB_REPOSITORY}" | tr -d '[:space:]')
+          if [[ "${REPO_CLEAN}" == */* ]]; then
+            IMAGE_NAME="${REPO_CLEAN}"
+          else
+            IMAGE_NAME="${USERNAME_CLEAN}/${REPO_CLEAN}"
+          fi
+          IMAGE_NAME=$(printf '%s' "${IMAGE_NAME}" | tr '[:upper:]' '[:lower:]')
+
+          echo "version_tag=${VERSION_TAG}" >> "${GITHUB_OUTPUT}"
+          echo "created_iso=${CREATED_ISO}" >> "${GITHUB_OUTPUT}"
+          echo "image_name=${IMAGE_NAME}" >> "${GITHUB_OUTPUT}"
+
+          {
+            echo "tags<<EOF"
+            echo "${IMAGE_NAME}:${VERSION_TAG}"
+            if [ "${PUSH_LATEST}" = "true" ]; then
+              echo "${IMAGE_NAME}:latest"
+            fi
+            echo "EOF"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push multi-arch production image
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./Dockerfile
+          target: prod-web
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: |
+            org.opencontainers.image.title=RunAnalyzer
+            org.opencontainers.image.description=Laboratory-grade Single-Activity Running Biomechanics and Virtual Coaching Web Application
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.version_tag }}
+            org.opencontainers.image.created=${{ steps.meta.outputs.created_iso }}
+          cache-from: type=gha,scope=prod-web
+          cache-to: type=gha,mode=max,scope=prod-web
+
+      - name: Publish job summary
+        env:
+          IMAGE_NAME: ${{ steps.meta.outputs.image_name }}
+          VERSION_TAG: ${{ steps.meta.outputs.version_tag }}
+          PUSH_LATEST: ${{ inputs.push_latest }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          {
+            echo "## RunAnalyzer Docker Hub Release"
+            echo ""
+            echo "- **Image**: \`${IMAGE_NAME}\`"
+            echo "- **Version Tag (UTC)**: \`${VERSION_TAG}\`"
+            echo "- **Latest Tag Updated**: \`${PUSH_LATEST}\`"
+            echo "- **Platforms**: \`linux/amd64\`, \`linux/arm64\`"
+            echo "- **Multi-Arch Digest**: \`${DIGEST}\`"
+            echo "- **Commit**: \`${GITHUB_SHA}\`"
+            echo ""
+            echo "### Quick Run"
+            echo '```bash'
+            echo "docker run --rm -p 8080:8080 ${IMAGE_NAME}:${VERSION_TAG}"
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
