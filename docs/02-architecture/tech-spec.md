@@ -757,7 +757,27 @@ To publish a single unified multi-architecture OCI/Docker image supporting both 
   - **`build-and-push`** (attached to GitHub Environment **`release`**): validates explicit configuration and fails fast if any required value is missing (no fallback/default repository name is permitted):
     - **Environment Variables** (`release`): `DOCKERHUB_USERNAME` (Docker Hub username) and `DOCKERHUB_REPOSITORY` (explicit repository name, e.g., `runanalyzer` or `org/runanalyzer`).
     - **Environment Secrets** (`release`): `DOCKERHUB_TOKEN` (Docker Hub Personal Access Token scoped to **Read & Write**; account passwords must never be used).
-  - Uses `docker/build-push-action@v7` with `platforms: linux/amd64,linux/arm64`, `target: prod-web`, GitHub Actions layer caching (`type=gha`), OCI image labels, and a Markdown Job Summary.
+  - Uses `docker/build-push-action@v7` with `platforms: linux/amd64,linux/arm64`, `target: prod-web`, `--build-arg BUILD_VERSION=${{ steps.meta.outputs.version_tag }}`, GitHub Actions layer caching (`type=gha`), OCI image labels, and a Markdown Job Summary.
+
+### 9.3 Static Asset Cache-Busting & Forced Cross-Build Reload Architecture
+
+To prevent browsers and reverse proxies from serving stale JavaScript bundles, fonts, manifests, or fixtures across deployments:
+
+1. **Deterministic Build-Versioned Asset Prefix (`scripts/cache-bust-web.sh`)**:
+   - Executed in the `web-builder` stage of `Dockerfile` immediately after `flutter build web --release`.
+   - Computes a deterministic 12-character SHA-256 content hash over all compiled files in `build/web/` (optionally prefixed with `ARG BUILD_VERSION`, e.g., `20261207.12345-<hash>` in CI releases) to produce `BUILD_ID`.
+   - Relocates all static build artifacts (`flutter_bootstrap.js`, `main.dart.js`, deferred chunks, `flutter.js`, `assets/`, `canvaskit/`, `icons/`, and versioned copies of `favicon.*`) under `v/<BUILD_ID>/`.
+   - Stamps `index.html` (`<meta name="runanalyzer-build-id" content="<BUILD_ID>">` and `v/<BUILD_ID>/...` asset links), `manifest.json` (versioned icon paths while keeping `"start_url": "."`), and `version.json` (`"build_id":"<BUILD_ID>"`).
+   - Places a self-healing legacy shim at `/flutter_bootstrap.js` so pre-migration browsers holding an older cached `index.html` automatically trigger a one-time cache-busted reload.
+2. **Custom Flutter Web Bootstrap (`web/flutter_bootstrap.js`)**:
+   - Reads `<meta name="runanalyzer-build-id">` at runtime and configures `_flutter.loader.load({ config: { entrypointBaseUrl: 'v/<BUILD_ID>/', assetBase: 'v/<BUILD_ID>/', ... } })` (and `canvasKitBaseUrl` when local CanvasKit is enabled). Falls back seamlessly to unversioned root paths in local dev builds where `__BUILD_ID__` is unstamped.
+3. **Strict Nginx Caching Split (`nginx.conf`)**:
+   - `location ^~ /v/`: `try_files $uri =404;` with `Cache-Control: public, max-age=31536000, immutable` (never falls back to `index.html` on missing old-build assets; 404 responses are never cached as immutable).
+   - `index.html`, `version.json`, `manifest.json`, `flutter_service_worker.js`, legacy `/flutter_bootstrap.js`, and SPA fallback routes (`location /`): strictly non-cacheable (`Cache-Control: no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0`, `Pragma: no-cache`, `Expires: 0`).
+   - Enables `gzip` compression for JS, JSON, CSS, SVG, HTML, and WASM payloads.
+4. **Client-Side Stale-Build Reload Guard (`web/index.html`)**:
+   - Fetches `version.json?_=<timestamp>` with `cache: 'no-store'` on initial load and on `pageshow` (`event.persisted` bfcache restores), and hooks `<script onerror>` on `flutter_bootstrap.js`.
+   - If the deployed `build_id` differs from `<meta name="runanalyzer-build-id">` (or bootstrap fails to load), unregisters any legacy service workers, purges Cache Storage entries, and triggers a loop-safe (`sessionStorage`-guarded) cache-busted reload via `window.location.replace(...)` (cleaning up the `_cb` query param after load).
 
 
 ---

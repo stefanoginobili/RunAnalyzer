@@ -22,11 +22,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY . .
 
-# Stage 3: Web Builder (Compiles arch-independent Flutter Web release bundle)
+# Stage 3: Web Builder (Compiles arch-independent Flutter Web release bundle with cache-busted static assets)
 FROM flutter-base AS web-builder
 
 COPY . .
 RUN flutter build web --release
+
+ARG BUILD_VERSION=""
+RUN chmod +x scripts/cache-bust-web.sh \
+    && BUILD_VERSION="${BUILD_VERSION}" scripts/cache-bust-web.sh build/web
 
 # Stage 4: Production Web Server (Multi-arch: linux/amd64 & linux/arm64)
 FROM nginx:alpine AS prod-web

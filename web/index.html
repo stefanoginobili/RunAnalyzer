@@ -7,6 +7,7 @@
   <meta name="description" content="Laboratory-grade Single-Activity Running Biomechanics and Virtual Coaching Web Application.">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#0b0f19">
+  <meta name="runanalyzer-build-id" content="__BUILD_ID__">
 
   <!-- iOS / Mobile meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
@@ -101,7 +102,98 @@
     });
     observer.observe(document.body, { childList: true, subtree: true });
     setTimeout(removeLoader, 10000);
+
+    // Build version guard: forces a clean reload if a stale index.html or bfcache snapshot
+    // references an older build than the currently deployed version.json.
+    (function () {
+      var RELOAD_KEY = 'runanalyzer_reloaded_build';
+      var meta = document.querySelector('meta[name="runanalyzer-build-id"]');
+      var currentBuildId = meta ? meta.getAttribute('content') : '';
+      if (!currentBuildId || currentBuildId === '__BUILD_ID__') {
+        return;
+      }
+
+      // Clean up temporary cache-bust query parameter once the fresh build has loaded.
+      try {
+        var currentUrl = new URL(window.location.href);
+        if (currentUrl.searchParams.has('_cb')) {
+          currentUrl.searchParams.delete('_cb');
+          window.history.replaceState(null, '', currentUrl.toString());
+        }
+      } catch (_) {}
+
+      var reloadScheduled = false;
+
+      function forceReloadForBuild(targetBuildId) {
+        if (reloadScheduled) {
+          return;
+        }
+        var key = targetBuildId || ('bootstrap-error-' + currentBuildId);
+        try {
+          if (window.sessionStorage && sessionStorage.getItem(RELOAD_KEY) === key) {
+            return;
+          }
+          if (window.sessionStorage) {
+            sessionStorage.setItem(RELOAD_KEY, key);
+          }
+        } catch (_) {}
+
+        reloadScheduled = true;
+
+        var cleanupTasks = [];
+        if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
+          cleanupTasks.push(
+            navigator.serviceWorker.getRegistrations().then(function (regs) {
+              return Promise.all(regs.map(function (reg) { return reg.unregister(); }));
+            }).catch(function () {})
+          );
+        }
+        if ('caches' in window && caches.keys) {
+          cleanupTasks.push(
+            caches.keys().then(function (keys) {
+              return Promise.all(keys.map(function (cacheKey) { return caches.delete(cacheKey); }));
+            }).catch(function () {})
+          );
+        }
+
+        Promise.all(cleanupTasks).finally(function () {
+          var url = new URL(window.location.href);
+          url.searchParams.set('_cb', targetBuildId || String(Date.now()));
+          window.location.replace(url.toString());
+        });
+      }
+
+      function checkBuildVersion() {
+        return fetch('version.json?_=' + Date.now(), { cache: 'no-store' })
+          .then(function (response) {
+            if (!response.ok) return null;
+            return response.json();
+          })
+          .then(function (data) {
+            if (data && data.build_id && data.build_id !== currentBuildId) {
+              forceReloadForBuild(data.build_id);
+            }
+          })
+          .catch(function () {});
+      }
+
+      window.__runAnalyzerHandleBootstrapError = function () {
+        checkBuildVersion().finally(function () {
+          if (!reloadScheduled) {
+            forceReloadForBuild('bootstrap-error-' + currentBuildId);
+          }
+        });
+      };
+
+      checkBuildVersion();
+
+      window.addEventListener('pageshow', function (event) {
+        if (event.persisted) {
+          checkBuildVersion();
+        }
+      });
+    })();
   </script>
-  <script src="flutter_bootstrap.js" async></script>
+  <script src="flutter_bootstrap.js" async onerror="window.__runAnalyzerHandleBootstrapError && window.__runAnalyzerHandleBootstrapError()"></script>
 </body>
 </html>

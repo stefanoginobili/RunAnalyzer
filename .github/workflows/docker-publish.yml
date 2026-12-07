@@ -146,6 +146,8 @@ jobs:
           target: prod-web
           platforms: linux/amd64,linux/arm64
           push: true
+          build-args: |
+            BUILD_VERSION=${{ steps.meta.outputs.version_tag }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: |
             org.opencontainers.image.title=RunAnalyzer

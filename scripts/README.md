@@ -1,6 +1,6 @@
 # Developer Automation Scripts (`scripts/`)
 
-This directory contains executable `sh`/`bash` scripts created and maintained by the **Developer** (`developer`) to encapsulate all recurring Dockerized operations (e.g., `test.sh`, `analyze.sh`, `build.sh`, `generate-diagnostics.sh`, `screenshots.sh`, `run-web.sh`).
+This directory contains executable `sh`/`bash` scripts created and maintained by the **Developer** (`developer`) to encapsulate all recurring Dockerized operations (e.g., `test.sh`, `analyze.sh`, `build-and-serve.sh`, `generate-reports.sh`, `docker-shell.sh`, and `cache-bust-web.sh` for post-build static asset cache-busting inside the `web-builder` Docker stage).
 
 ## Guidelines for Scripts
 1. **100% Docker-Backed**: Every script executes toolchains inside Docker containers without installing anything on the host.
