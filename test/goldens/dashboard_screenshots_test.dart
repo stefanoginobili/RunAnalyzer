@@ -14,7 +14,7 @@ import 'package:run_analyzer/state/app_controller.dart';
 import 'package:run_analyzer/ui/common/metric_tooltip.dart';
 import 'package:run_analyzer/ui/dashboard_screen.dart';
 import 'package:run_analyzer/ui/header/activity_banner.dart';
-import 'package:run_analyzer/ui/header/activity_trim_panel.dart';
+import 'package:run_analyzer/ui/header/activity_phase_filter_panel.dart';
 import 'package:run_analyzer/ui/header/edit_laps_sheet.dart';
 import 'package:run_analyzer/ui/header/profile_manager_modal.dart';
 import 'package:run_analyzer/ui/header/top_control_bar.dart';
@@ -324,7 +324,6 @@ void main() {
         '25271317917.zip',
         sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
       );
-      controller.toggleLapTable(true);
       final act = controller.analyzedActivity!;
 
       await captureWidget(
@@ -347,9 +346,8 @@ void main() {
       );
     });
 
-    testWidgets('13: Sprint 4 Manual Mid-Lap Partial Trim', (tester) async {
-      controller.setManualTrimRange(3400.0, 10500.0);
-      controller.toggleLapTable(true);
+    testWidgets('13: Sprint 4 Heuristic Phase Filter & Splits Table', (tester) async {
+      controller.applyHeuristicPhaseLaps();
       final act = controller.analyzedActivity!;
 
       await captureWidget(
@@ -359,7 +357,7 @@ void main() {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              ActivityTrimPanel(controller: controller),
+              ActivityPhaseFilterPanel(controller: controller),
               const SizedBox(height: 16),
               SplitsHeatmapTable(activity: act, controller: controller),
             ],
@@ -370,7 +368,7 @@ void main() {
       );
     });
 
-    testWidgets('14: Sprint 4 Trimming Italian UI', (tester) async {
+    testWidgets('14: Sprint 4 Filtering Italian UI', (tester) async {
       final bytes = File('test/fixtures/25271317917.zip').readAsBytesSync();
       controller.ingestAndAnalyzeBytes(
         bytes,
@@ -378,7 +376,6 @@ void main() {
         sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
       );
       await controller.setLocale(AppLocale.it);
-      controller.toggleLapTable(true);
       final act = controller.analyzedActivity!;
 
       await captureWidget(
@@ -392,7 +389,7 @@ void main() {
               const SizedBox(height: 8),
               ActivityBanner(activity: act, locale: AppLocale.it),
               const SizedBox(height: 8),
-              ActivityTrimPanel(controller: controller),
+              ActivityPhaseFilterPanel(controller: controller),
               const SizedBox(height: 16),
               AerobicDecouplingChart(activity: act, locale: AppLocale.it),
               const SizedBox(height: 16),
@@ -406,7 +403,7 @@ void main() {
       await controller.setLocale(AppLocale.en);
     });
 
-    testWidgets('15: Sprint 5 Dual-Lane Trim & Lap Editor', (tester) async {
+    testWidgets('15: Sprint 5 Dual-Lane Filter & Lap Editor', (tester) async {
       final bytes = File('test/fixtures/25271317917.zip').readAsBytesSync();
       controller.ingestAndAnalyzeBytes(
         bytes,
@@ -424,7 +421,7 @@ void main() {
             children: [
               ActivityBanner(activity: act, locale: AppLocale.en),
               const SizedBox(height: 12),
-              ActivityTrimPanel(controller: controller),
+              ActivityPhaseFilterPanel(controller: controller),
             ],
           ),
         ),
@@ -440,7 +437,7 @@ void main() {
         '25271317917.zip',
         sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
       );
-      controller.addLapMarker(2710.0);
+      controller.splitLapAt(2710.0);
       final act = controller.analyzedActivity!;
 
       await captureWidget(
@@ -470,9 +467,9 @@ void main() {
       );
     });
 
-    testWidgets('17: Sprint 5 Context Menu & Phase Trim', (tester) async {
-      controller.removeLapMarker(0);
-      controller.setLapPhase(1, LapPhase.warmup);
+    testWidgets('17: Sprint 5 Context Menu & Phase Filter', (tester) async {
+      controller.removeLapBoundary(0);
+      controller.updateLapPhase(1, LapPhase.warmup);
 
       await captureWidget(
         tester: tester,
@@ -481,7 +478,7 @@ void main() {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              ActivityTrimPanel(controller: controller),
+              ActivityPhaseFilterPanel(controller: controller),
             ],
           ),
         ),
@@ -490,7 +487,7 @@ void main() {
         beforeCapture: () async {
           final laneRect =
               tester.getRect(find.byKey(const ValueKey('lap_editor_top_lane')));
-          final rawTotal = controller.activeTrimRange!.rawTotalDistanceM;
+          final rawTotal = controller.preparedActivity!.rawTotalDistanceM;
           final dx = laneRect.left +
               14.0 +
               ((1100.0 / rawTotal) * (laneRect.width - 28.0));
@@ -509,7 +506,7 @@ void main() {
         '25271317917.zip',
         sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
       );
-      controller.resetTrimToFull();
+      controller.selectAllLaps();
       await controller.setLocale(AppLocale.it);
       final act = controller.analyzedActivity!;
 
@@ -522,7 +519,7 @@ void main() {
             children: [
               ActivityBanner(activity: act, locale: AppLocale.it),
               const SizedBox(height: 10),
-              ActivityTrimPanel(controller: controller),
+              ActivityPhaseFilterPanel(controller: controller),
               const SizedBox(height: 14),
               SplitsHeatmapTable(activity: act, controller: controller),
             ],
@@ -568,7 +565,7 @@ void main() {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    ActivityTrimPanel(controller: controller),
+                    ActivityPhaseFilterPanel(controller: controller),
                     HealthScorePanel(
                       scores: act.healthScores,
                       locale: AppLocale.en,
@@ -628,7 +625,7 @@ void main() {
     });
 
     testWidgets('22: Sprint 6 Mobile Portrait Tier 4 Frozen SPLIT & Scientific Sheet', (tester) async {
-      controller.setManualTrimRange(1400.0, 27500.0);
+      controller.applyHeuristicPhaseLaps();
       final act = controller.analyzedActivity!;
 
       await captureWidget(
@@ -779,6 +776,274 @@ void main() {
         outputPath:
             'docs/04-reviews/screenshots/24-sprint6-mobile-landscape-and-tablet.png',
         size: const Size(844, 1448),
+      );
+    });
+
+    testWidgets('25: Sprint 7 Active-Only Phase Filter Editor & Tier 1', (tester) async {
+      final bytes = File('test/fixtures/25271317917.zip').readAsBytesSync();
+      controller.ingestAndAnalyzeBytes(
+        bytes,
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+      final act = controller.analyzedActivity!;
+
+      await captureWidget(
+        tester: tester,
+        widget: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ActivityBanner(activity: act, locale: AppLocale.en),
+              const SizedBox(height: 12),
+              ActivityPhaseFilterPanel(controller: controller),
+              const SizedBox(height: 14),
+              HealthScorePanel(scores: act.healthScores),
+              const SizedBox(height: 14),
+              KpiCardsGrid(activity: act),
+            ],
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/25-sprint7-active-only-filter-editor-and-tier1.png',
+        size: const Size(1540, 1480),
+      );
+    });
+
+    testWidgets('26: Sprint 7 Non-Contiguous Charts Discontinuities & Dual Crosshair', (tester) async {
+      final bytes = File('test/fixtures/25271317917.zip').readAsBytesSync();
+      controller.ingestAndAnalyzeBytes(
+        bytes,
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+
+      await captureWidget(
+        tester: tester,
+        widget: ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) {
+            final act = controller.analyzedActivity!;
+            return SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SynchronizedExplorerChart(activity: act, controller: controller),
+                  const SizedBox(height: 14),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: GaitDutyRibbonChart(activity: act)),
+                      const SizedBox(width: 14),
+                      Expanded(child: GctAsymmetryChart(activity: act)),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  AerobicDecouplingChart(activity: act),
+                ],
+              ),
+            );
+          },
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/26-sprint7-noncontiguous-charts-discontinuities.png',
+        size: const Size(1540, 1480),
+        beforeCapture: () async {
+          controller.setHoveredIndex(180);
+        },
+      );
+    });
+
+    testWidgets('27: Sprint 7 Tier 4 Table & Per-Lap Override Excluding Lap 2', (tester) async {
+      final bytes = File('test/fixtures/25271317917.zip').readAsBytesSync();
+      controller.ingestAndAnalyzeBytes(
+        bytes,
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+      controller.toggleLapInclusion(2, forceInclude: false);
+      final act = controller.analyzedActivity!;
+
+      await captureWidget(
+        tester: tester,
+        widget: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ActivityPhaseFilterPanel(controller: controller),
+              const SizedBox(height: 14),
+              SplitsHeatmapTable(activity: act, controller: controller),
+            ],
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/27-sprint7-tier4-table-and-perlap-override.png',
+        size: const Size(1540, 1020),
+      );
+    });
+
+    testWidgets('28: Sprint 7 Heuristic Warm-Up Lap Creation Before & After (Long Run)', (tester) async {
+      final bytes = File('test/fixtures/24915433799.zip').readAsBytesSync();
+      final beforeCtrl = AppController(storage: InMemoryStorageAdapter());
+      await beforeCtrl.profileRepo.initialize();
+      beforeCtrl.ingestAndAnalyzeBytes(
+        bytes,
+        '24915433799.zip',
+        sampleFixture: SampleFixtureId.longRun24915433799,
+      );
+
+      final afterCtrl = AppController(storage: InMemoryStorageAdapter());
+      await afterCtrl.profileRepo.initialize();
+      afterCtrl.ingestAndAnalyzeBytes(
+        bytes,
+        '24915433799.zip',
+        sampleFixture: SampleFixtureId.longRun24915433799,
+      );
+      afterCtrl.applyHeuristicPhaseLaps();
+
+      await captureWidget(
+        tester: tester,
+        widget: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ActivityPhaseFilterPanel(controller: beforeCtrl),
+              const SizedBox(height: 16),
+              ActivityPhaseFilterPanel(controller: afterCtrl),
+              const SizedBox(height: 16),
+              AerobicDecouplingChart(activity: afterCtrl.analyzedActivity!),
+            ],
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/28-sprint7-heuristic-lap-creation-longrun.png',
+        size: const Size(1540, 1220),
+      );
+    });
+
+    testWidgets('29: Sprint 7 Italian Phase Filter UI (4x1600m Active Only)', (tester) async {
+      final bytes = File('test/fixtures/25271317917.zip').readAsBytesSync();
+      controller.ingestAndAnalyzeBytes(
+        bytes,
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+      await controller.setLocale(AppLocale.it);
+      final act = controller.analyzedActivity!;
+
+      await captureWidget(
+        tester: tester,
+        widget: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TopControlBar(controller: controller),
+              const SizedBox(height: 8),
+              ActivityBanner(activity: act, locale: AppLocale.it),
+              const SizedBox(height: 8),
+              ActivityPhaseFilterPanel(controller: controller),
+              const SizedBox(height: 14),
+              AerobicDecouplingChart(activity: act, locale: AppLocale.it),
+              const SizedBox(height: 14),
+              SplitsHeatmapTable(activity: act, controller: controller),
+            ],
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/29-sprint7-italian-phase-filter-ui.png',
+        size: const Size(1540, 1480),
+      );
+      await controller.setLocale(AppLocale.en);
+    });
+
+    testWidgets('30: Sprint 7 Mobile Phase Filter & Edit Laps Sheet (390px)', (tester) async {
+      final bytes = File('test/fixtures/25271317917.zip').readAsBytesSync();
+      controller.ingestAndAnalyzeBytes(
+        bytes,
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+      controller.toggleLapInclusion(2, forceInclude: false);
+
+      await captureWidget(
+        tester: tester,
+        widget: Container(
+          color: LabTheme.background,
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Left 390x844 frame: Mobile Phase Filter Editor + Tier 4 Skipped Rows
+              SizedBox(
+                width: 390,
+                height: 844,
+                child: MediaQuery(
+                  data: const MediaQueryData(size: Size(390, 844)),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: LabTheme.background,
+                      border: Border.all(color: LabTheme.border),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          ActivityPhaseFilterPanel(controller: controller),
+                          const SizedBox(height: 10),
+                          SplitsHeatmapTable(
+                            activity: controller.analyzedActivity!,
+                            controller: controller,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              // Right 390x844 frame: Mobile Edit Laps Sheet with Include/Exclude Switches
+              SizedBox(
+                width: 390,
+                height: 844,
+                child: MediaQuery(
+                  data: const MediaQueryData(size: Size(390, 844)),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: Colors.black.withOpacity(0.55),
+                      border: Border.all(color: LabTheme.border),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    alignment: Alignment.bottomCenter,
+                    child: Material(
+                      color: const Color(0xFF141923),
+                      shape: RoundedRectangleBorder(
+                        borderRadius:
+                            const BorderRadius.vertical(top: Radius.circular(16)),
+                        side: BorderSide(
+                          color: LabTheme.primaryCyan.withOpacity(0.45),
+                          width: 1.2,
+                        ),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: EditLapsSheet(controller: controller),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/30-sprint7-mobile-phase-filter-and-edit-laps.png',
+        size: const Size(816, 868),
       );
     });
   });

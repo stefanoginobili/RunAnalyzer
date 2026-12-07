@@ -29,6 +29,7 @@ AdaptiveBarLayout computeAdaptiveBarLayout({
   required double viewportWidth,
   required bool isMobile,
   double desktopSideMargin = 24.0,
+  bool hasDiscontinuities = false,
 }) {
   final double sideMargin = isMobile ? 14.0 : desktopSideMargin;
   if (count <= 0) {
@@ -44,9 +45,11 @@ AdaptiveBarLayout computeAdaptiveBarLayout({
   const double minBarWidth = 7.0;
   const double fitMinBarWidth = 9.5;
   const double scrollBarWidth = 10.0;
-  const double scrollGap = 3.0;
+  final double scrollGap = hasDiscontinuities ? 6.0 : 3.0;
 
-  final double fitGap = isMobile ? (count > 12 ? 2.5 : 4.0) : 4.0;
+  final double baseFitGap = isMobile ? (count > 12 ? 2.5 : 4.0) : 4.0;
+  final double fitGap =
+      hasDiscontinuities ? math.max(6.0, baseFitGap) : baseFitGap;
   final double minRequired =
       2.0 * sideMargin + count * fitMinBarWidth + math.max(0, count - 1) * fitGap;
 

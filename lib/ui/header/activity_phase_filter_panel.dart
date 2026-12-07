@@ -1,8 +1,10 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
-import '../../domain/models/activity_trim.dart';
+import '../../domain/models/analyzed_activity.dart';
 import '../../domain/models/editable_lap.dart';
+import '../../domain/models/heuristic_phase_detection.dart';
+import '../../domain/models/lap_filter_state.dart';
 import '../../l10n/app_strings.dart';
 import '../../state/app_controller.dart';
 import '../common/responsive.dart';
@@ -10,72 +12,28 @@ import '../theme/lab_theme.dart';
 import 'edit_laps_sheet.dart';
 import 'lap_editor_track.dart';
 
-class ActivityTrimPanel extends StatefulWidget {
+class ActivityPhaseFilterPanel extends StatelessWidget {
   final AppController controller;
 
-  const ActivityTrimPanel({
+  const ActivityPhaseFilterPanel({
     super.key,
     required this.controller,
   });
 
   @override
-  State<ActivityTrimPanel> createState() => _ActivityTrimPanelState();
-}
-
-class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
-  RangeValues? _dragValues;
-  PreparedRawActivity? _lastPrepared;
-  int _lastRevision = -1;
-
-  @override
-  void didUpdateWidget(covariant ActivityTrimPanel oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.controller.preparedActivity != _lastPrepared ||
-        widget.controller.analysisRevision != _lastRevision) {
-      _lastPrepared = widget.controller.preparedActivity;
-      _lastRevision = widget.controller.analysisRevision;
-      _dragValues = null;
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final controller = widget.controller;
     final prepared = controller.preparedActivity;
-    final activeRange = controller.activeTrimRange;
-    final det = controller.trimDetection;
-
-    if (prepared == null || activeRange == null || det == null) {
+    final activity = controller.analyzedActivity;
+    if (prepared == null || activity == null) {
       return const SizedBox.shrink();
     }
 
-    _lastPrepared = prepared;
-    _lastRevision = controller.analysisRevision;
-
     final s = AppStrings.of(controller.locale);
-    final rawTotalDist = math.max(1.0, activeRange.rawTotalDistanceM);
-    final minGap = math.min(200.0, activeRange.rawTotalDistanceM);
-
-    final RangeValues sliderValues = _dragValues ??
-        RangeValues(
-          activeRange.startDistanceM.clamp(0.0, rawTotalDist),
-          activeRange.endDistanceM.clamp(0.0, rawTotalDist),
-        );
-
-    final ActivityTrimRange previewRange = _dragValues != null
-        ? controller.activityAnalyzer.trimDetector.projectRangeFromDistance(
-            fullCleaned: prepared.fullCleanedRecords,
-            startDistanceM: sliderValues.start,
-            endDistanceM: sliderValues.end,
-          )
-        : activeRange;
-
-    final modeColor = _colorForTrimMode(controller.trimMode);
+    final rawTotalDist = math.max(1.0, activity.rawTotalDistanceM);
     final sourceColor = _colorForLapSource(controller.lapSource);
-    final modalityLabel = s.workoutTargetLabel(det.workoutTargetModality);
-    final bool canApplyPhaseTrim = controller.canApplyPhaseTrim;
-    final bool hasFitLaps =
-        det.resolvedRawLaps.any((l) => l.rawDistanceM > 1e-6);
+    final modalityLabel = s.workoutTargetLabel(activity.workoutTargetModality);
+    final hasFitLaps =
+        prepared.resolvedRawLaps.any((l) => l.rawDistanceM > 1e-6);
     final isMobile = Responsive.isMobile(context);
 
     final actionButtons = <Widget>[
@@ -84,19 +42,13 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
           buttonKey: const ValueKey('lap_source_fit_btn'),
           label: s.lapSourceFitBtn,
           isSelected: controller.lapSource == LapSource.fitOriginal,
-          onPressed: () {
-            setState(() => _dragValues = null);
-            controller.resetLapsToFit();
-          },
+          onPressed: () => controller.resetToFitLaps(),
         ),
       _buildSourceResetButton(
         buttonKey: const ValueKey('lap_source_auto1km_btn'),
         label: s.lapSourceAuto1KmBtn,
         isSelected: controller.lapSource == LapSource.auto1Km,
-        onPressed: () {
-          setState(() => _dragValues = null);
-          controller.resetLapsToAuto1Km();
-        },
+        onPressed: () => controller.resetToAuto1Km(),
       ),
       OutlinedButton.icon(
         key: const ValueKey('edit_laps_btn'),
@@ -114,50 +66,36 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
       ),
-      if (canApplyPhaseTrim)
+      if (controller.canSelectActiveOnly)
         OutlinedButton.icon(
-          key: const ValueKey('apply_phase_trim_btn'),
-          onPressed: () {
-            setState(() => _dragValues = null);
-            controller.applyPhaseTrim();
-          },
-          icon: const Icon(Icons.auto_fix_high, size: 14),
+          key: const ValueKey('phase_filter_active_only_btn'),
+          onPressed: () => controller.selectActiveOnly(),
+          icon: const Icon(Icons.bolt, size: 14),
           label: Text(
-            s.lapApplyPhaseTrimBtn,
-            style: const TextStyle(fontSize: 11),
+            s.phaseFilterActiveOnlyBtn,
+            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
           ),
           style: OutlinedButton.styleFrom(
-            foregroundColor: LabTheme.primaryCyan,
-            side: BorderSide(
-              color: LabTheme.primaryCyan.withOpacity(0.6),
-            ),
-            padding: const EdgeInsets.symmetric(
-              horizontal: 10,
-              vertical: 6,
-            ),
+            foregroundColor: LabTheme.optimalGreen,
+            side: BorderSide(color: LabTheme.optimalGreen.withOpacity(0.65)),
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
             minimumSize: Size.zero,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
         ),
-      if (activeRange.isTrimmed)
+      if (activity.isFiltered)
         OutlinedButton.icon(
-          key: const ValueKey('view_full_activity_btn'),
-          onPressed: () {
-            setState(() => _dragValues = null);
-            controller.resetTrimToFull();
-          },
-          icon: const Icon(Icons.unfold_more, size: 14),
+          key: const ValueKey('phase_filter_all_laps_btn'),
+          onPressed: () => controller.selectAllLaps(),
+          icon: const Icon(Icons.select_all, size: 14),
           label: Text(
-            s.trimResetFullBtn,
-            style: const TextStyle(fontSize: 11),
+            s.phaseFilterAllLapsBtn,
+            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
           ),
           style: OutlinedButton.styleFrom(
             foregroundColor: LabTheme.textPrimary,
             side: const BorderSide(color: LabTheme.borderLight),
-            padding: const EdgeInsets.symmetric(
-              horizontal: 10,
-              vertical: 6,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
             minimumSize: Size.zero,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
@@ -165,10 +103,12 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
     ];
 
     final toggleBtn = IconButton(
-      key: const ValueKey('trim_panel_toggle_btn'),
-      onPressed: () => controller.toggleTrimPanelExpanded(),
+      key: const ValueKey('filter_panel_toggle_btn'),
+      onPressed: () => controller.toggleFilterPanelExpanded(),
       icon: Icon(
-        controller.isTrimPanelExpanded ? Icons.expand_less : Icons.expand_more,
+        controller.isFilterPanelExpanded
+            ? Icons.expand_less
+            : Icons.expand_more,
         color: LabTheme.textSecondary,
         size: 20,
       ),
@@ -182,7 +122,7 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
       runSpacing: 6,
       children: [
         Text(
-          s.trimLapEditorTitle,
+          s.lapFilterEditorTitle,
           style: const TextStyle(
             color: LabTheme.textPrimary,
             fontSize: 13,
@@ -191,19 +131,21 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
         ),
         _pillBadge(
           key: const ValueKey('lap_source_badge'),
-          label: s.lapSourceBadge(
-            controller.lapSource,
-            controller.editableLaps.length,
-          ),
+          label: activity.isFiltered
+              ? s.lapSourceFilteredBadge(
+                  controller.lapSource,
+                  activity.includedLaps.length,
+                  activity.editableLaps.length,
+                )
+              : s.lapSourceBadge(
+                  controller.lapSource,
+                  controller.editableLaps.length,
+                ),
           color: sourceColor,
         ),
-        _pillBadge(
-          label: s.trimModeLabel(controller.trimMode),
-          color: modeColor,
-        ),
-        if (det.workoutName != null && det.workoutName!.isNotEmpty)
+        if (activity.workoutName != null && activity.workoutName!.isNotEmpty)
           _pillBadge(
-            label: det.workoutName!,
+            label: activity.workoutName!,
             color: LabTheme.accentIndigo,
             icon: Icons.fitness_center,
           ),
@@ -212,26 +154,29 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
             label: modalityLabel,
             color: LabTheme.optimalGreen,
           ),
-        if (!controller.isTrimPanelExpanded)
-          _pillBadge(
-            label: s.trimCoreSummaryChip(
-              _fmtKm(previewRange.trimmedDistanceM),
-              _fmtKm(previewRange.rawTotalDistanceM),
-              (previewRange.coreFraction * 100).round(),
-            ),
-            color: LabTheme.textSecondary,
+        _pillBadge(
+          key: const ValueKey('phase_filter_summary_badge'),
+          label: s.phaseFilterSummaryBadge(
+            activity.includedLaps.length,
+            activity.editableLaps.length,
+            _fmtKm(activity.totalDistanceM),
+            _fmtKm(activity.rawTotalDistanceM),
           ),
+          color: activity.isFiltered
+              ? LabTheme.primaryCyan
+              : LabTheme.textSecondary,
+        ),
       ],
     );
 
     return Container(
-      key: const ValueKey('activity_trim_panel'),
+      key: const ValueKey('activity_phase_filter_panel'),
       margin: const EdgeInsets.only(bottom: 16),
       decoration: BoxDecoration(
         color: LabTheme.cardSurface,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: previewRange.isTrimmed
+          color: activity.isFiltered
               ? LabTheme.primaryCyan.withOpacity(0.45)
               : LabTheme.border,
           width: 1,
@@ -246,16 +191,20 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
               final useCompactHeader =
                   !Responsive.isDesktop(context) || constraints.maxWidth < 860.0;
               return InkWell(
-                onTap: () => controller.toggleTrimPanelExpanded(),
+                onTap: () => controller.toggleFilterPanelExpanded(),
                 borderRadius: BorderRadius.vertical(
                   top: const Radius.circular(12),
-                  bottom:
-                      Radius.circular(controller.isTrimPanelExpanded ? 0 : 12),
+                  bottom: Radius.circular(
+                    controller.isFilterPanelExpanded ? 0 : 12,
+                  ),
                 ),
                 child: Padding(
                   padding: isMobile
                       ? const EdgeInsets.symmetric(horizontal: 12, vertical: 10)
-                      : const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                      : const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 10,
+                        ),
                   child: useCompactHeader
                       ? Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -266,7 +215,7 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
                                 const Padding(
                                   padding: EdgeInsets.only(top: 2),
                                   child: Icon(
-                                    Icons.content_cut,
+                                    Icons.tune,
                                     size: 16,
                                     color: LabTheme.primaryCyan,
                                   ),
@@ -289,7 +238,7 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
                       : Row(
                           children: [
                             const Icon(
-                              Icons.content_cut,
+                              Icons.tune,
                               size: 16,
                               color: LabTheme.primaryCyan,
                             ),
@@ -313,7 +262,7 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
           ),
 
           // Collapsible Body
-          if (controller.isTrimPanelExpanded) ...[
+          if (controller.isFilterPanelExpanded) ...[
             const Divider(height: 1, color: LabTheme.border),
             Padding(
               padding: isMobile
@@ -322,55 +271,48 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // 1. Inline Dismissible Heuristic Suggestion Banner
-                  if (controller.trimMode == TrimMode.suggestedHeuristic &&
-                      !controller.isTrimSuggestionDismissed &&
-                      det.heuristicRange != null) ...[
+                  // 1. Inline Guardrail Feedback Banner
+                  if (controller.filterFeedbackReason != null &&
+                      controller.filterFeedbackReason !=
+                          FilterGuardrailReason.none) ...[
+                    _buildGuardrailBanner(
+                      s: s,
+                      reason: controller.filterFeedbackReason!,
+                      onDismiss: controller.clearFilterFeedback,
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+
+                  // 2. Present-Only Phase Filter Chips Bar
+                  _buildPhaseFilterChipsBar(
+                    s: s,
+                    summaries: activity.phaseSummaries,
+                  ),
+                  const SizedBox(height: 10),
+
+                  // 3. Repurposed Heuristic Suggestion Banner (Create & Exclude Phase Laps)
+                  if (controller.showHeuristicSuggestionBanner) ...[
                     _buildHeuristicSuggestionBanner(
                       s: s,
-                      det: det,
-                      suggestion: det.heuristicRange!,
-                      controller: controller,
+                      suggestion: prepared.heuristicSuggestion,
                       isMobile: isMobile,
                     ),
                     const SizedBox(height: 12),
                   ],
 
-                  // 2. Dual-Lane Interactive Trim & Lap Editor Track
+                  // 4. 2-Lane Interactive Lap & Phase Editor Track (Trim Sliders Removed)
                   LapEditorTrack(
                     controller: controller,
                     prepared: prepared,
-                    previewRange: previewRange,
-                    sliderValues: sliderValues,
                     rawTotalDist: rawTotalDist,
-                    minGap: minGap,
-                    onSliderChanged: (next) {
-                      final clamped = _clampSliderValues(
-                        next,
-                        sliderValues,
-                        rawTotalDist,
-                        minGap,
-                      );
-                      setState(() => _dragValues = clamped);
-                    },
-                    onSliderChangeEnd: (finalVals) {
-                      final clamped = _clampSliderValues(
-                        finalVals,
-                        sliderValues,
-                        rawTotalDist,
-                        minGap,
-                      );
-                      setState(() => _dragValues = null);
-                      controller.setManualTrimRange(clamped.start, clamped.end);
-                    },
                   ),
 
                   const SizedBox(height: 10),
 
-                  // 3. Live 3-Part Numeric Readout Bar
-                  _buildNumericReadoutBar(
+                  // 5. Compact 2-Tile Analyzed vs. Excluded Summary Bar
+                  _buildSummaryTilesBar(
                     s: s,
-                    previewRange: previewRange,
+                    activity: activity,
                     isMobile: isMobile,
                   ),
                 ],
@@ -382,52 +324,162 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
     );
   }
 
-  RangeValues _clampSliderValues(
-    RangeValues next,
-    RangeValues prev,
-    double rawTotalDist,
-    double minGap,
-  ) {
-    double start = next.start.clamp(0.0, rawTotalDist);
-    double end = next.end.clamp(0.0, rawTotalDist);
-    if (end - start < minGap) {
-      if ((start - prev.start).abs() > (end - prev.end).abs()) {
-        start = (end - minGap).clamp(0.0, rawTotalDist);
-      } else {
-        end = (start + minGap).clamp(0.0, rawTotalDist);
-      }
-    }
-    return RangeValues(start, end);
+  Widget _buildGuardrailBanner({
+    required AppStrings s,
+    required FilterGuardrailReason reason,
+    required VoidCallback onDismiss,
+  }) {
+    return Container(
+      key: const ValueKey('phase_filter_guardrail_banner'),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: LabTheme.actionRedBg.withOpacity(0.28),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: LabTheme.actionRed.withOpacity(0.65)),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.warning_amber_rounded,
+            size: 16,
+            color: LabTheme.actionRed,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              s.filterGuardrailMessage(reason),
+              style: const TextStyle(
+                color: LabTheme.textPrimary,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          InkWell(
+            onTap: onDismiss,
+            child: const Icon(
+              Icons.close,
+              size: 15,
+              color: LabTheme.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
-  Widget _buildSourceResetButton({
-    required Key buttonKey,
-    required String label,
-    required bool isSelected,
-    required VoidCallback onPressed,
+  Widget _buildPhaseFilterChipsBar({
+    required AppStrings s,
+    required List<PhaseGroupSummary> summaries,
   }) {
-    return OutlinedButton(
-      key: buttonKey,
-      onPressed: onPressed,
-      style: OutlinedButton.styleFrom(
-        backgroundColor: isSelected
-            ? LabTheme.primaryCyan.withOpacity(0.14)
-            : Colors.transparent,
-        foregroundColor: isSelected ? LabTheme.primaryCyan : LabTheme.textSecondary,
-        side: BorderSide(
-          color: isSelected
-              ? LabTheme.primaryCyan.withOpacity(0.75)
-              : LabTheme.borderLight,
+    final bool isSinglePhase = summaries.length == 1;
+
+    return Wrap(
+      key: const ValueKey('phase_filter_chips_bar'),
+      spacing: 8,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.filter_alt_outlined,
+              size: 13,
+              color: LabTheme.textSecondary,
+            ),
+            const SizedBox(width: 4),
+            Text(
+              '${s.phaseFilterBarLabel}:',
+              style: const TextStyle(
+                color: LabTheme.textSecondary,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-        minimumSize: Size.zero,
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+        for (final summary in summaries)
+          _buildPhaseChip(
+            s: s,
+            summary: summary,
+            isSinglePhase: isSinglePhase,
+          ),
+      ],
+    );
+  }
+
+  Widget _buildPhaseChip({
+    required AppStrings s,
+    required PhaseGroupSummary summary,
+    required bool isSinglePhase,
+  }) {
+    final color = _colorForPhaseGroup(summary.group);
+    final label = s.phaseFilterGroupLabel(summary.group);
+    final bool active = summary.isAllIncluded || summary.isPartiallyIncluded;
+    final String countText = summary.isPartiallyIncluded
+        ? '${summary.includedLaps}/${summary.totalLaps} • ${_fmtKm(summary.includedDistanceM)} km'
+        : '${summary.totalLaps} • ${_fmtKm(summary.totalDistanceM)} km';
+    final String zeroActiveSuffix =
+        summary.hasActiveTelemetry ? '' : ' • ${s.phaseChipZeroActiveSuffix}';
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: ValueKey('phase_chip_${summary.group.name}'),
+        onTap: () => controller.togglePhaseFilter(summary.group),
+        borderRadius: BorderRadius.circular(18),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 36.0),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: active
+                  ? color.withOpacity(0.18)
+                  : LabTheme.background.withOpacity(0.75),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: active ? color.withOpacity(0.85) : LabTheme.border,
+                width: active ? 1.2 : 0.9,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: active ? color : color.withOpacity(0.45),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    '$label ($countText$zeroActiveSuffix)',
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
+                    style: TextStyle(
+                      color: active ? Colors.white : LabTheme.textMuted,
+                      fontSize: 11,
+                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                  ),
+                ),
+                if (isSinglePhase) ...[
+                  const SizedBox(width: 5),
+                  Icon(Icons.lock_outline, size: 12, color: color),
+                ] else if (summary.isPartiallyIncluded) ...[
+                  const SizedBox(width: 5),
+                  Icon(Icons.remove, size: 13, color: color),
+                ] else if (summary.isAllIncluded) ...[
+                  const SizedBox(width: 5),
+                  Icon(Icons.check, size: 13, color: color),
+                ],
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -435,21 +487,22 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
 
   Widget _buildHeuristicSuggestionBanner({
     required AppStrings s,
-    required TrimDetectionResult det,
-    required ActivityTrimRange suggestion,
-    required AppController controller,
+    required HeuristicPhaseSuggestion suggestion,
     required bool isMobile,
   }) {
-    final wuSpan = det.hasHeuristicWarmup
-        ? '${s.trimLapPhaseWarmup}: 0.00–${_fmtKm(suggestion.startDistanceM)} km (${_fmtDuration(suggestion.startElapsedSec)})'
+    final wuEnd = suggestion.suggestedWarmupEndDistanceM;
+    final cdStart = suggestion.suggestedCooldownStartDistanceM;
+    final wuSpan = suggestion.hasSuggestedWarmup && wuEnd != null
+        ? '${s.lapPhaseWarmup}: 0.00–${_fmtKm(wuEnd)} km (${_fmtDuration(suggestion.warmupActiveSec)})'
         : null;
-    final cdSpan = det.hasHeuristicCooldown
-        ? '${s.trimLapPhaseCooldown}: ${_fmtKm(suggestion.endDistanceM)}–${_fmtKm(suggestion.rawTotalDistanceM)} km (${_fmtDuration(suggestion.excludedEndElapsedSec)})'
+    final cdSpan = suggestion.hasSuggestedCooldown && cdStart != null
+        ? '${s.lapPhaseCooldown}: ${_fmtKm(cdStart)}–${_fmtKm(suggestion.rawTotalDistanceM)} km (${_fmtDuration(suggestion.cooldownActiveSec)})'
         : null;
-    final spansSummary = [if (wuSpan != null) wuSpan, if (cdSpan != null) cdSpan].join('  •  ');
-    final primaryReason = det.startReason != TrimReason.none
-        ? det.startReason
-        : det.endReason;
+    final spansSummary =
+        [if (wuSpan != null) wuSpan, if (cdSpan != null) cdSpan].join('  •  ');
+    final primaryReason = suggestion.startReason != HeuristicSignalReason.none
+        ? suggestion.startReason
+        : suggestion.endReason;
 
     final infoColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -460,7 +513,7 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(
-              s.trimSuggestionBannerTitle,
+              s.heuristicCreateLapsBannerTitle,
               style: const TextStyle(
                 color: LabTheme.textPrimary,
                 fontSize: 12,
@@ -468,22 +521,23 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
               ),
             ),
             _pillBadge(
-              label: s.trimConfidenceLabel(det.confidence),
-              color: det.confidence == TrimConfidence.high
+              label: s.heuristicConfidenceLabel(suggestion.confidence),
+              color: suggestion.confidence == HeuristicConfidence.high
                   ? LabTheme.optimalGreen
-                  : (det.confidence == TrimConfidence.medium
+                  : (suggestion.confidence == HeuristicConfidence.medium
                       ? LabTheme.monitorAmber
                       : LabTheme.textSecondary),
             ),
             _pillBadge(
-              label: s.trimReasonLabel(primaryReason),
+              label: s.heuristicReasonLabel(primaryReason),
               color: LabTheme.primaryCyan,
             ),
           ],
         ),
         const SizedBox(height: 4),
         Text(
-          det.antiFatigueGuardTriggered && !det.hasHeuristicCooldown
+          suggestion.antiFatigueGuardTriggered &&
+                  !suggestion.hasSuggestedCooldown
               ? '$spansSummary  •  ${s.trimAntiFatigueNote}'
               : spansSummary,
           style: const TextStyle(
@@ -499,11 +553,8 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
       runSpacing: 6,
       children: [
         ElevatedButton(
-          key: const ValueKey('apply_suggested_trim_btn'),
-          onPressed: () {
-            setState(() => _dragValues = null);
-            controller.applySuggestedTrim();
-          },
+          key: const ValueKey('apply_heuristic_phase_laps_btn'),
+          onPressed: () => controller.applyHeuristicPhaseLaps(),
           style: ElevatedButton.styleFrom(
             backgroundColor: LabTheme.monitorAmber,
             foregroundColor: Colors.black,
@@ -512,16 +563,13 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
           child: Text(
-            s.trimSuggestionApplyBtn,
+            s.heuristicCreateLapsApplyBtn,
             style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
           ),
         ),
         TextButton(
-          key: const ValueKey('dismiss_suggested_trim_btn'),
-          onPressed: () {
-            setState(() => _dragValues = null);
-            controller.dismissTrimSuggestion();
-          },
+          key: const ValueKey('dismiss_heuristic_suggestion_btn'),
+          onPressed: () => controller.dismissHeuristicSuggestion(),
           style: TextButton.styleFrom(
             foregroundColor: LabTheme.textSecondary,
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -529,7 +577,7 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
           child: Text(
-            s.trimSuggestionDismissBtn,
+            s.heuristicCreateLapsDismissBtn,
             style: const TextStyle(fontSize: 11),
           ),
         ),
@@ -587,78 +635,106 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
     );
   }
 
-  Widget _buildNumericReadoutBar({
+  Widget _buildSummaryTilesBar({
     required AppStrings s,
-    required ActivityTrimRange previewRange,
+    required AnalyzedActivity activity,
     required bool isMobile,
   }) {
-    final pct = (previewRange.coreFraction * 100.0).round();
-    final startKm = _fmtKm(previewRange.startDistanceM);
-    final endKm = _fmtKm(previewRange.endDistanceM);
-    final totalKm = _fmtKm(previewRange.rawTotalDistanceM);
-    final coreKm = _fmtKm(previewRange.trimmedDistanceM);
-    final excludedEndKm = _fmtKm(previewRange.excludedEndDistanceM);
+    final pct = (activity.analyzedFraction * 100.0).round();
+    final includedCount = activity.includedLaps.length;
+    final excludedCount = activity.excludedLapCount;
+    final analyzedLapWord =
+        s.isIt ? 'lap' : (includedCount == 1 ? 'lap' : 'laps');
+    final excludedLapWord =
+        s.isIt ? 'lap' : (excludedCount == 1 ? 'lap' : 'laps');
+    final gapsCount = activity.discontinuities.length;
+    final gapsWord = s.isIt
+        ? (gapsCount == 1 ? 'salto' : 'salti')
+        : (gapsCount == 1 ? 'gap' : 'gaps');
 
-    final startTile = _readoutTile(
-      label: s.trimStartLabel,
-      primary: '0.00 -> $startKm km',
-      secondary: previewRange.excludedStartDistanceM > 1.0
-          ? '-$startKm km  (${_fmtDuration(previewRange.startElapsedSec)})'
-          : '00:00',
-      color: previewRange.excludedStartDistanceM > 1.0
-          ? LabTheme.monitorAmber
-          : LabTheme.textSecondary,
-    );
-
-    final coreTile = _readoutTile(
-      label: s.trimCoreWindowLabel,
-      primary: '$coreKm / $totalKm km ($pct%)',
+    final analyzedTile = _readoutTile(
+      key: const ValueKey('filter_analyzed_summary_tile'),
+      label: s.filterAnalyzedTileLabel,
+      primary:
+          '$includedCount/${activity.editableLaps.length} $analyzedLapWord • ${_fmtKm(activity.totalDistanceM)} / ${_fmtKm(activity.rawTotalDistanceM)} km ($pct%)',
       secondary:
-          '${_fmtDuration(previewRange.trimmedElapsedSec)}  •  $startKm – $endKm km',
+          '${_fmtDuration(activity.totalElapsedSec)}  •  $gapsCount $gapsWord',
       color: LabTheme.primaryCyan,
       highlight: true,
     );
 
-    final endTile = _readoutTile(
-      label: s.trimEndLabel,
-      primary: '$endKm -> $totalKm km',
-      secondary: previewRange.excludedEndDistanceM > 1.0
-          ? '-$excludedEndKm km  (${_fmtDuration(previewRange.excludedEndElapsedSec)})'
-          : '00:00',
-      color: previewRange.excludedEndDistanceM > 1.0
-          ? LabTheme.accentPurple
-          : LabTheme.textSecondary,
+    final excludedTile = _readoutTile(
+      key: const ValueKey('filter_excluded_summary_tile'),
+      label: s.filterExcludedTileLabel,
+      primary:
+          '$excludedCount $excludedLapWord • ${_fmtKm(activity.excludedDistanceM)} km',
+      secondary: activity.isFiltered
+          ? s.phaseFilterSummaryBadge(
+              activity.includedLaps.length,
+              activity.editableLaps.length,
+              _fmtKm(activity.totalDistanceM),
+              _fmtKm(activity.rawTotalDistanceM),
+            )
+          : (s.isIt ? 'Nessun lap escluso' : 'No excluded laps'),
+      color: activity.isFiltered ? LabTheme.monitorAmber : LabTheme.textSecondary,
     );
 
     if (isMobile) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          coreTile,
+          analyzedTile,
           const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(child: startTile),
-              const SizedBox(width: 8),
-              Expanded(child: endTile),
-            ],
-          ),
+          excludedTile,
         ],
       );
     }
 
     return Row(
       children: [
-        Expanded(child: startTile),
+        Expanded(flex: 2, child: analyzedTile),
         const SizedBox(width: 10),
-        Expanded(flex: 2, child: coreTile),
-        const SizedBox(width: 10),
-        Expanded(child: endTile),
+        Expanded(flex: 1, child: excludedTile),
       ],
     );
   }
 
+  Widget _buildSourceResetButton({
+    required Key buttonKey,
+    required String label,
+    required bool isSelected,
+    required VoidCallback onPressed,
+  }) {
+    return OutlinedButton(
+      key: buttonKey,
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        backgroundColor: isSelected
+            ? LabTheme.primaryCyan.withOpacity(0.14)
+            : Colors.transparent,
+        foregroundColor:
+            isSelected ? LabTheme.primaryCyan : LabTheme.textSecondary,
+        side: BorderSide(
+          color: isSelected
+              ? LabTheme.primaryCyan.withOpacity(0.75)
+              : LabTheme.borderLight,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+        minimumSize: Size.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+        ),
+      ),
+    );
+  }
+
   Widget _readoutTile({
+    Key? key,
     required String label,
     required String primary,
     required String secondary,
@@ -666,6 +742,7 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
     bool highlight = false,
   }) {
     return Container(
+      key: key,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
         color: highlight
@@ -673,7 +750,8 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
             : LabTheme.cardSurfaceLight,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: highlight ? LabTheme.primaryCyan.withOpacity(0.45) : LabTheme.border,
+          color:
+              highlight ? LabTheme.primaryCyan.withOpacity(0.45) : LabTheme.border,
           width: 0.9,
         ),
       ),
@@ -698,6 +776,7 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
               fontSize: 12.5,
               fontWeight: FontWeight.bold,
             ),
+            overflow: TextOverflow.ellipsis,
           ),
           Text(
             secondary,
@@ -705,6 +784,7 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
               color: LabTheme.textSecondary,
               fontSize: 10.5,
             ),
+            overflow: TextOverflow.ellipsis,
           ),
         ],
       ),
@@ -760,17 +840,17 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
     }
   }
 
-  static Color _colorForTrimMode(TrimMode mode) {
-    switch (mode) {
-      case TrimMode.autoExplicitFit:
-        return LabTheme.primaryCyan;
-      case TrimMode.suggestedHeuristic:
+  static Color _colorForPhaseGroup(PhaseFilterGroup group) {
+    switch (group) {
+      case PhaseFilterGroup.warmup:
         return LabTheme.monitorAmber;
-      case TrimMode.appliedHeuristic:
+      case PhaseFilterGroup.active:
         return LabTheme.optimalGreen;
-      case TrimMode.manual:
+      case PhaseFilterGroup.rest:
         return LabTheme.accentIndigo;
-      case TrimMode.untrimmed:
+      case PhaseFilterGroup.cooldown:
+        return LabTheme.accentPurple;
+      case PhaseFilterGroup.unstructured:
         return LabTheme.textSecondary;
     }
   }

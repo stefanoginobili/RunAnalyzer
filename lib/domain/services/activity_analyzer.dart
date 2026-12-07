@@ -1,21 +1,23 @@
 import 'dart:math' as math;
 
-import '../models/activity_trim.dart';
 import '../models/analyzed_activity.dart';
 import '../models/app_locale.dart';
 import '../models/editable_lap.dart';
+import '../models/heuristic_phase_detection.dart';
+import '../models/lap_filter_state.dart';
 import '../models/raw_fit_activity.dart';
 import '../models/runner_profile.dart';
 import '../models/sample_point.dart';
 import '../models/session_run_type.dart';
+import 'activity_phase_filter_service.dart';
 import 'biomechanics_engine.dart';
 import 'durability_engine.dart';
+import 'heuristic_warmup_detector.dart';
 import 'lap_editor_service.dart';
 import 'run_type_detector.dart';
 import 'signal_cleaner.dart';
 import 'split_calculator.dart';
 import 'threshold_evaluator.dart';
-import 'trim_detector_service.dart';
 import 'virtual_coach.dart';
 
 class ActivityAnalyzer {
@@ -26,7 +28,8 @@ class ActivityAnalyzer {
   final ThresholdEvaluator _thresholdEvaluator;
   final VirtualCoach _virtualCoach;
   final RunTypeDetector _runTypeDetector;
-  final TrimDetectorService _trimDetectorService;
+  final HeuristicWarmupDetector _heuristicDetector;
+  final ActivityPhaseFilterService _phaseFilterService;
   final LapEditorService _lapEditorService;
 
   const ActivityAnalyzer({
@@ -37,7 +40,9 @@ class ActivityAnalyzer {
     ThresholdEvaluator thresholdEvaluator = const ThresholdEvaluator(),
     VirtualCoach virtualCoach = const VirtualCoach(),
     RunTypeDetector runTypeDetector = const RunTypeDetector(),
-    TrimDetectorService trimDetectorService = const TrimDetectorService(),
+    HeuristicWarmupDetector heuristicDetector = const HeuristicWarmupDetector(),
+    ActivityPhaseFilterService phaseFilterService =
+        const ActivityPhaseFilterService(),
     LapEditorService lapEditorService = const LapEditorService(),
   })  : _signalCleaner = signalCleaner,
         _biomechanicsEngine = biomechanicsEngine,
@@ -46,148 +51,134 @@ class ActivityAnalyzer {
         _thresholdEvaluator = thresholdEvaluator,
         _virtualCoach = virtualCoach,
         _runTypeDetector = runTypeDetector,
-        _trimDetectorService = trimDetectorService,
+        _heuristicDetector = heuristicDetector,
+        _phaseFilterService = phaseFilterService,
         _lapEditorService = lapEditorService;
 
-  TrimDetectorService get trimDetector => _trimDetectorService;
+  HeuristicWarmupDetector get heuristicDetector => _heuristicDetector;
+  ActivityPhaseFilterService get phaseFilter => _phaseFilterService;
   LapEditorService get lapEditor => _lapEditorService;
 
   PreparedRawActivity prepare(RawFitActivity rawActivity) {
     final fullCleaned = _signalCleaner.cleanRecords(rawActivity.records);
-    final trimDetection = _trimDetectorService.detect(
+    final suggestion = _heuristicDetector.detect(
       raw: rawActivity,
       fullCleaned: fullCleaned,
     );
-    final fullRange = _trimDetectorService.fullRangeForCleaned(fullCleaned);
+    final totals = _heuristicDetector.computeRawTotals(fullCleaned);
     final fullSparkline = _buildSparkline(fullCleaned);
 
     return PreparedRawActivity(
       rawActivity: rawActivity,
       fullCleanedRecords: fullCleaned,
-      trimDetection: trimDetection,
+      heuristicSuggestion: suggestion,
       fullSparkline: fullSparkline,
-      fullRange: fullRange,
+      rawTotalDistanceM: totals.distanceM,
+      rawTotalElapsedSec: totals.elapsedSec,
+      rawTotalActiveSec: totals.activeSec,
     );
   }
 
   AnalyzedActivity analyze(
     RawFitActivity rawActivity,
     RunnerProfile profile, {
-    ActivityTrimRange? trimRange,
-    TrimMode? trimMode,
+    LapFilterState? filterState,
+    List<EditableLap>? editableLaps,
+    LapSource? lapSource,
     SessionRunType? manualRunType,
     AppLocale locale = AppLocale.en,
-    List<EditableLap>? editableLaps,
-    LapSource lapSource = LapSource.fitOriginal,
-    bool isPhaseAlignedStartTrim = false,
   }) {
     final prepared = prepare(rawActivity);
     return analyzePrepared(
       prepared,
       profile,
-      trimRange: trimRange,
-      trimMode: trimMode,
-      manualRunType: manualRunType,
-      locale: locale,
+      filterState: filterState,
       editableLaps: editableLaps,
       lapSource: lapSource,
-      isPhaseAlignedStartTrim: isPhaseAlignedStartTrim,
+      manualRunType: manualRunType,
+      locale: locale,
     );
   }
 
   AnalyzedActivity analyzePrepared(
     PreparedRawActivity prepared,
     RunnerProfile profile, {
-    ActivityTrimRange? trimRange,
-    TrimMode? trimMode,
+    LapFilterState? filterState,
+    List<EditableLap>? editableLaps,
+    LapSource? lapSource,
     SessionRunType? manualRunType,
     AppLocale locale = AppLocale.en,
-    List<EditableLap>? editableLaps,
-    LapSource lapSource = LapSource.fitOriginal,
-    bool isPhaseAlignedStartTrim = false,
   }) {
     final rawActivity = prepared.rawActivity;
-    final effectiveRange = trimRange ?? prepared.fullRange;
-    final effectiveMode = trimMode ??
-        (effectiveRange.isTrimmed
-            ? TrimMode.manual
-            : (prepared.trimDetection.recommendedInitialMode == TrimMode.suggestedHeuristic
-                ? TrimMode.suggestedHeuristic
-                : TrimMode.untrimmed));
-
     final hasPositiveFitLaps =
-        prepared.trimDetection.resolvedRawLaps.any((l) => l.rawDistanceM > 1e-6);
+        prepared.resolvedRawLaps.any((l) => l.rawDistanceM > 1e-6);
+
     final List<EditableLap> effectiveEditableLaps;
     final LapSource effectiveLapSource;
     if (editableLaps != null) {
       effectiveEditableLaps = editableLaps;
-      effectiveLapSource = lapSource;
+      effectiveLapSource = lapSource ?? LapSource.fitOriginal;
     } else {
       effectiveEditableLaps = _lapEditorService.fromFitLaps(
-        resolvedRawLaps: prepared.trimDetection.resolvedRawLaps,
-        rawTotalDistanceM: prepared.fullRange.rawTotalDistanceM,
+        resolvedRawLaps: prepared.resolvedRawLaps,
+        rawTotalDistanceM: prepared.rawTotalDistanceM,
       );
       effectiveLapSource =
           hasPositiveFitLaps ? LapSource.fitOriginal : LapSource.auto1Km;
     }
 
-    final List<CleanedRecordData> rawSlice;
-    if (!effectiveRange.isTrimmed) {
-      rawSlice = prepared.fullCleanedRecords;
-    } else {
-      rawSlice = prepared.fullCleanedRecords
-          .where((r) =>
-              r.distanceM >= effectiveRange.startDistanceM - 1e-6 &&
-              r.distanceM <= effectiveRange.endDistanceM + 1e-6)
-          .toList();
-    }
+    final effectiveFilterState = filterState ??
+        _phaseFilterService.defaultSelectedPhases(
+          editableLaps: effectiveEditableLaps,
+          fullCleaned: prepared.fullCleanedRecords,
+        );
 
-    // Total trimmed active seconds for Adaptive Warm-Up Gate G_eff (§7.4.1 & §8.2.3)
-    double trimmedActiveCumTotal = 0.0;
-    for (int i = 0; i < rawSlice.length; i++) {
-      if (rawSlice[i].isRunningActive) {
-        final dt = i > 0
-            ? (rawSlice[i].elapsedSec - rawSlice[i - 1].elapsedSec).clamp(0.0, 5.0)
-            : 1.0;
-        trimmedActiveCumTotal += dt;
-      }
-    }
+    final slice = _phaseFilterService.sliceActivity(
+      editableLaps: effectiveEditableLaps,
+      filterState: effectiveFilterState,
+      fullCleaned: prepared.fullCleanedRecords,
+    );
 
-    final gBase = math.min(600.0, 0.15 * prepared.fullRange.rawTotalActiveSec);
+    // Lap-filter-native Adaptive Warm-Up Gate G_eff (§10.5.1)
+    final gBase = math.min(600.0, 0.15 * slice.rawTotalActiveSec);
     final double gEff;
-    if ((effectiveMode == TrimMode.autoExplicitFit ||
-            isPhaseAlignedStartTrim) &&
-        effectiveRange.startActiveSec >= 180.0) {
+    if (slice.hasExcludedLeadingWarmup && slice.preExcludedActiveSec >= 180.0) {
       gEff = 0.0;
-    } else if (effectiveRange.startActiveSec > 0.0) {
+    } else if (slice.preExcludedActiveSec > 0.0) {
       gEff = math.min(
-        math.max(0.0, gBase - effectiveRange.startActiveSec),
-        0.25 * trimmedActiveCumTotal,
+        math.max(0.0, gBase - slice.preExcludedActiveSec),
+        0.25 * slice.filteredActiveSec,
       );
     } else {
-      gEff = math.min(600.0, 0.15 * trimmedActiveCumTotal);
+      gEff = math.min(600.0, 0.15 * slice.filteredActiveSec);
     }
-    final isShortDecouplingWindow = (trimmedActiveCumTotal - gEff) < 600.0;
 
-    // Re-zero coordinates cleanly to 0.00 km / 00:00 while retaining rawDistanceM
+    // Build concatenated cleaned records while respecting segmentId boundaries
     final slicedCleaned = <CleanedRecordData>[];
-    final rawDistances = <double>[];
-    double cumTrimmedActive = 0.0;
-    for (int idx = 0; idx < rawSlice.length; idx++) {
-      final r = rawSlice[idx];
-      if (r.isRunningActive) {
-        final dt = idx > 0
-            ? (r.elapsedSec - rawSlice[idx - 1].elapsedSec).clamp(0.0, 5.0)
-            : 1.0;
-        cumTrimmedActive += dt;
+    double cumFiltActive = 0.0;
+    int? prevSegId;
+    CleanedRecordData? prevRecordInBlock;
+    for (int idx = 0; idx < slice.records.length; idx++) {
+      final entry = slice.records[idx];
+      final r = entry.record;
+      if (entry.segmentId != prevSegId) {
+        prevSegId = entry.segmentId;
+        prevRecordInBlock = null;
       }
-      final isSteady = r.isRunningActive && (cumTrimmedActive >= gEff);
-      rawDistances.add(r.distanceM);
+      if (r.isRunningActive) {
+        final dt = prevRecordInBlock == null
+            ? 1.0
+            : (r.elapsedSec - prevRecordInBlock.elapsedSec).clamp(0.0, 5.0);
+        cumFiltActive += dt;
+      }
+      prevRecordInBlock = r;
+
+      final isSteady = r.isRunningActive && (cumFiltActive >= gEff);
       slicedCleaned.add(CleanedRecordData(
         index: idx,
         timestamp: r.timestamp,
-        elapsedSec: math.max(0.0, r.elapsedSec - effectiveRange.startElapsedSec),
-        distanceM: math.max(0.0, r.distanceM - effectiveRange.startDistanceM),
+        elapsedSec: entry.filteredElapsedSec,
+        distanceM: entry.filteredDistanceM,
         speedMs: r.speedMs,
         paceSecPerKm: r.paceSecPerKm,
         altitudeM: r.altitudeM,
@@ -206,25 +197,36 @@ class ActivityAnalyzer {
       ));
     }
 
-    // Preliminary pass with default/fallback run type to detect actual run type
+    // Preliminary pass to resolve session run type
     final prelimSamples = <SamplePoint>[];
     SamplePoint? prevP;
+    int? prevPrelimSeg;
     for (int i = 0; i < slicedCleaned.length; i++) {
+      final entry = slice.records[i];
+      if (entry.segmentId != prevPrelimSeg) {
+        prevP = null;
+        prevPrelimSeg = entry.segmentId;
+      }
       final s = _biomechanicsEngine.computeSamplePoint(
         cleaned: slicedCleaned[i],
         profile: profile,
         runType: manualRunType ?? SessionRunType.easyAerobic,
         previousSample: prevP,
-        rawDistanceM: rawDistances[i],
+        rawDistanceM: entry.rawDistanceM,
+        rawElapsedSec: entry.rawElapsedSec,
+        lapIndex: entry.lapIndex,
+        segmentId: entry.segmentId,
       );
       prelimSamples.add(s);
       prevP = s;
     }
+
     final prelimActive = prelimSamples.where((s) => s.isRunningActive).toList();
-    final prelimLaps = _splitCalculator.computeEditableLapsForTrim(
-      prelimSamples,
-      effectiveEditableLaps,
-      effectiveRange,
+    final prelimLaps = _splitCalculator.computeIncludedLapSummaries(
+      samples: prelimSamples,
+      includedLaps: slice.includedLaps,
+      fullCleaned: prepared.fullCleanedRecords,
+      contiguousBlocks: slice.blocks,
     );
 
     final autoDetectedRunType = _runTypeDetector.detectDefaultRunType(
@@ -232,67 +234,108 @@ class ActivityAnalyzer {
       activeSamples: prelimActive,
       laps: prelimLaps,
       profile: profile,
+      fullEditableLaps: effectiveEditableLaps,
+      analyzedDistanceM: slice.filteredDistanceM,
+      analyzedActiveSec: slice.filteredActiveSec,
     );
     final activeRunType = manualRunType ?? autoDetectedRunType;
     final isManualOverride = manualRunType != null;
 
-    // Full pass with calibrated activeRunType
+    // Full biomechanics pass calibrated to activeRunType
     final initialSamples = <SamplePoint>[];
     SamplePoint? prev;
+    int? prevFullSeg;
     for (int i = 0; i < slicedCleaned.length; i++) {
+      final entry = slice.records[i];
+      if (entry.segmentId != prevFullSeg) {
+        prev = null;
+        prevFullSeg = entry.segmentId;
+      }
       final s = _biomechanicsEngine.computeSamplePoint(
         cleaned: slicedCleaned[i],
         profile: profile,
         runType: activeRunType,
         previousSample: prev,
-        rawDistanceM: rawDistances[i],
+        rawDistanceM: entry.rawDistanceM,
+        rawElapsedSec: entry.rawElapsedSec,
+        lapIndex: entry.lapIndex,
+        segmentId: entry.segmentId,
       );
       initialSamples.add(s);
       prev = s;
     }
 
-    // Apply rolling averages (15s for primary streams, 30s for derived ratio streams)
+    // Discontinuity-clamped rolling averages (15s / 30s strictly inside segmentId)
     final samples = _applyRollingAverages(initialSamples);
     final active = samples.where((s) => s.isRunningActive).toList();
 
-    // Canonical unified trimmed laps + backward-compatible auto splits
     final autoSplits = _splitCalculator.computeAutoKmSplits(samples);
-    final trimmedLaps = _splitCalculator.computeEditableLapsForTrim(
-      samples,
-      effectiveEditableLaps,
-      effectiveRange,
+    final includedLapSummaries = _splitCalculator.computeIncludedLapSummaries(
+      samples: samples,
+      includedLaps: slice.includedLaps,
+      fullCleaned: prepared.fullCleanedRecords,
+      contiguousBlocks: slice.blocks,
     );
 
-    // Durability & Decoupling (Work-Bout Pa:Hr isolation for structured sessions)
-    final activeWorkLaps =
-        trimmedLaps.where((l) => l.lapPhase == LapPhase.active).toList();
-    final restRecoveryLaps = trimmedLaps
+    // Work-Bout Pa:Hr isolation (§10.5.2)
+    final incActiveLaps =
+        includedLapSummaries.where((l) => l.lapPhase == LapPhase.active).toList();
+    final incRestLaps = includedLapSummaries
         .where((l) =>
             l.lapPhase == LapPhase.rest || l.lapPhase == LapPhase.recovery)
         .toList();
+
+    bool hasInterleavedRestInFullSession = incRestLaps.isNotEmpty;
+    if (!hasInterleavedRestInFullSession &&
+        incActiveLaps.length >= 2 &&
+        effectiveEditableLaps.isNotEmpty) {
+      final minActiveIdx = incActiveLaps
+          .map((l) => l.originalLapIndex ?? l.splitIndex)
+          .reduce(math.min);
+      final maxActiveIdx = incActiveLaps
+          .map((l) => l.originalLapIndex ?? l.splitIndex)
+          .reduce(math.max);
+      hasInterleavedRestInFullSession = effectiveEditableLaps.any((lap) =>
+          lap.lapIndex > minActiveIdx &&
+          lap.lapIndex < maxActiveIdx &&
+          (lap.phase == LapPhase.rest || lap.phase == LapPhase.recovery));
+    }
+
     final isWorkBoutDecoupling =
-        activeWorkLaps.length >= 2 && restRecoveryLaps.isNotEmpty;
+        (incActiveLaps.length >= 2 && incRestLaps.isNotEmpty) ||
+            (incActiveLaps.length >= 2 &&
+                (hasInterleavedRestInFullSession || slice.blocks.length >= 2));
 
     var steady = samples.where((s) => s.isSteadyCardioValid).toList();
-    if (isWorkBoutDecoupling) {
-      steady = steady
-          .where((s) => activeWorkLaps.any((lap) =>
-              s.distanceM >= lap.startDistanceM - 1e-6 &&
-              s.distanceM <= lap.endDistanceM + 1e-6))
-          .toList();
+    if (incActiveLaps.length >= 2 && incRestLaps.isNotEmpty) {
+      final activeWorkLapIndices = {
+        for (final lap in incActiveLaps) lap.originalLapIndex ?? lap.splitIndex,
+      };
+      steady =
+          steady.where((s) => activeWorkLapIndices.contains(s.lapIndex)).toList();
     }
+
+    double steadyActiveSec = 0.0;
+    for (int i = 0; i < steady.length; i++) {
+      final dt = (i == 0 || steady[i].segmentId != steady[i - 1].segmentId)
+          ? 1.0
+          : (steady[i].rawElapsedSec - steady[i - 1].rawElapsedSec)
+              .clamp(0.0, 5.0);
+      steadyActiveSec += dt;
+    }
+    final isShortDecouplingWindow = steadyActiveSec < 600.0;
     final decoupling = _durabilityEngine.computeAerobicDecoupling(steady);
 
-    // Re-anchored T1/T3 fatigue drift windows (§7.4.2)
-    final double t1StartFrac = effectiveRange.startActiveSec >= 180.0 ? 0.0 : 0.10;
-    final double t1EndFrac = effectiveRange.startActiveSec >= 180.0 ? 0.33 : 0.35;
+    // Concatenated T1/T3 fatigue drift windows (§10.6)
+    final double t1StartFrac = slice.preExcludedActiveSec >= 180.0 ? 0.0 : 0.10;
+    final double t1EndFrac = slice.preExcludedActiveSec >= 180.0 ? 0.33 : 0.35;
     final double t3StartFrac =
-        effectiveRange.excludedEndDistanceM >= 300.0 ? 0.67 : 0.70;
-    final double t3EndFrac =
-        effectiveRange.excludedEndDistanceM >= 300.0 ? 1.00 : 0.95;
+        slice.postExcludedDistanceM >= 300.0 ? 0.67 : 0.70;
+    final double t3EndFrac = slice.postExcludedDistanceM >= 300.0 ? 1.00 : 0.95;
 
     final fatigueDrift = _durabilityEngine.computeBiomechanicalFatigueDrift(
       samples,
+      totalFilteredDistanceM: slice.filteredDistanceM,
       t1StartFrac: t1StartFrac,
       t1EndFrac: t1EndFrac,
       t3StartFrac: t3StartFrac,
@@ -300,27 +343,48 @@ class ActivityAnalyzer {
     );
     final paceBuckets = _durabilityEngine.computePaceBuckets(active);
 
-    // Run-wide active aggregates
-    final totalDist = effectiveRange.isTrimmed
-        ? effectiveRange.trimmedDistanceM
-        : (active.isNotEmpty ? active.last.distanceM : 0.0);
-    final totalElapsed = effectiveRange.isTrimmed
-        ? effectiveRange.trimmedElapsedSec
-        : (samples.isNotEmpty ? samples.last.elapsedSec : 0.0);
-    final totalActiveSec = active.length.toDouble();
+    // Discontinuity-safe aggregates (§10.4.2)
+    final totalDist = slice.filteredDistanceM;
+    final totalElapsed = slice.filteredElapsedSec;
+    final totalActiveSec = slice.filteredActiveSec;
 
-    final avgSpeed = _mean(active.map((s) => s.speedMs)) ?? 0.0;
+    double movingDistM = 0.0;
+    double movingSec = 0.0;
+    for (int i = 1; i < active.length; i++) {
+      if (active[i].segmentId != active[i - 1].segmentId) continue;
+      final dt = active[i].rawElapsedSec - active[i - 1].rawElapsedSec;
+      if (dt > 0.0 && dt <= 3.0) {
+        final dd = active[i].rawDistanceM - active[i - 1].rawDistanceM;
+        if (dd >= 0.0) {
+          movingDistM += dd;
+          movingSec += dt;
+        }
+      }
+    }
+
+    final double avgSpeed;
+    if (movingSec >= 5.0 && movingDistM > 5.0) {
+      avgSpeed = movingDistM / movingSec;
+    } else {
+      avgSpeed = _mean(active.map((s) => s.speedMs)) ?? 0.0;
+    }
     final avgPaceSec = avgSpeed > 0.1 ? 1000.0 / avgSpeed : 0.0;
-    final avgGapSpeed = _mean(active.map((s) => s.gapSpeedMs)) ?? avgSpeed;
-    final avgGapPaceSec = avgGapSpeed > 0.1 ? 1000.0 / avgGapSpeed : 0.0;
 
-    // NGP: 30s rolling GAP raised to 4th power
+    final meanGradeFactor = _mean(active.map((s) => s.gradeCostFactor));
+    final double avgGapSpeed;
+    if (meanGradeFactor != null && meanGradeFactor > 0.0) {
+      avgGapSpeed = avgSpeed * meanGradeFactor;
+    } else {
+      avgGapSpeed = _mean(active.map((s) => s.gapSpeedMs)) ?? avgSpeed;
+    }
+    final avgGapPace = avgGapSpeed > 0.1 ? 1000.0 / avgGapSpeed : 0.0;
+
     final ngpSpeed = _computeNgp(active);
 
-    // Elevation gain / loss
     double gain = 0.0;
     double loss = 0.0;
     for (int i = 1; i < active.length; i++) {
+      if (active[i].segmentId != active[i - 1].segmentId) continue;
       final dz = active[i].altitudeM - active[i - 1].altitudeM;
       if (dz > 0) gain += dz;
       if (dz < 0) loss += dz.abs();
@@ -369,7 +433,6 @@ class ActivityAnalyzer {
 
     final isStryd = profile.sensorTier == SensorPlacementTier.tier3Footpod;
 
-    // Health Pillar Scores (calibrated to profile + activeRunType)
     final healthScores = _thresholdEvaluator.computeHealthScores(
       profile: profile,
       runType: activeRunType,
@@ -393,7 +456,6 @@ class ActivityAnalyzer {
       isStrydPower: isStryd,
     );
 
-    // Coaching Strengths & 3-Layer Prescriptions
     final strengths = _virtualCoach.evaluateStrengths(
       profile: profile,
       runType: activeRunType,
@@ -407,8 +469,10 @@ class ActivityAnalyzer {
       isStrydPower: isStryd,
     );
 
-    final l0 = profile.effectiveLegLengthM > 0.1 ? profile.effectiveLegLengthM : 0.80;
-    final refSpm = (152.0 + (6.5 * avgSpeed)) * math.sqrt(0.85 / l0) + activeRunType.coefficients.cadenceShiftSpm;
+    final l0 =
+        profile.effectiveLegLengthM > 0.1 ? profile.effectiveLegLengthM : 0.80;
+    final refSpm = (152.0 + (6.5 * avgSpeed)) * math.sqrt(0.85 / l0) +
+        activeRunType.coefficients.cadenceShiftSpm;
     final prescriptions = _virtualCoach.evaluateRules(
       profile: profile,
       runType: activeRunType,
@@ -437,10 +501,23 @@ class ActivityAnalyzer {
       isRunTypeManualOverride: isManualOverride,
       samples: samples,
       autoKmSplits: autoSplits,
-      garminLaps: trimmedLaps,
-      trimmedLaps: trimmedLaps,
+      garminLaps: includedLapSummaries,
+      includedLapSummaries: includedLapSummaries,
+      filterState: effectiveFilterState,
       editableLaps: effectiveEditableLaps,
+      includedLaps: slice.includedLaps,
       lapSource: effectiveLapSource,
+      contiguousBlocks: slice.blocks,
+      discontinuities: slice.discontinuities,
+      phaseSummaries: slice.phaseSummaries,
+      rawTotalDistanceM: slice.rawTotalDistanceM,
+      rawTotalElapsedSec: slice.rawTotalElapsedSec,
+      rawTotalActiveSec: slice.rawTotalActiveSec,
+      preExcludedActiveSec: slice.preExcludedActiveSec,
+      hasExcludedLeadingWarmup: slice.hasExcludedLeadingWarmup,
+      heuristicSuggestion: prepared.heuristicSuggestion,
+      workoutName: rawActivity.workout?.name,
+      workoutTargetModality: rawActivity.workoutTargetModality,
       healthScores: healthScores,
       coachingStrengths: strengths,
       coachingPrescriptions: prescriptions,
@@ -451,7 +528,7 @@ class ActivityAnalyzer {
       avgSpeedMs: avgSpeed,
       avgPaceSecPerKm: avgPaceSec,
       avgGapSpeedMs: avgGapSpeed,
-      avgGapPaceSecPerKm: avgGapPaceSec,
+      avgGapPaceSecPerKm: avgGapPace,
       normalizedGradedSpeedMs: ngpSpeed,
       elevationGainM: gain,
       elevationLossM: loss,
@@ -491,6 +568,7 @@ class ActivityAnalyzer {
       efGapHalf2: decoupling.efGapHalf2,
       efPowerHalf1: decoupling.efPowerHalf1,
       efPowerHalf2: decoupling.efPowerHalf2,
+      decouplingSteadySamples: steady,
       biomechanicalFatigueDriftIndex: fatigueDrift.bfdi,
       fatigueDriftLegStiffnessPercent: fatigueDrift.deltaKLegPct,
       fatigueDriftGctPercent: fatigueDrift.deltaGctPct,
@@ -500,9 +578,6 @@ class ActivityAnalyzer {
       t1LegStiffnessKNm: fatigueDrift.t1LegStiffnessKNm,
       t3GctMs: fatigueDrift.t3GctMs,
       t3LegStiffnessKNm: fatigueDrift.t3LegStiffnessKNm,
-      trimRange: effectiveRange,
-      trimMode: effectiveMode,
-      trimDetection: prepared.trimDetection,
       effectiveWarmupGateSec: gEff,
       isWorkBoutDecoupling: isWorkBoutDecoupling,
       isShortDecouplingWindow: isShortDecouplingWindow,
@@ -553,7 +628,8 @@ class ActivityAnalyzer {
     for (int p = 0; p < maxPoints; p++) {
       final start = (p * n) ~/ maxPoints;
       final end = math.max(start + 1, ((p + 1) * n) ~/ maxPoints);
-      final repIdx = p == maxPoints - 1 ? n - 1 : (p == 0 ? 0 : (start + end) ~/ 2);
+      final repIdx =
+          p == maxPoints - 1 ? n - 1 : (p == 0 ? 0 : (start + end) ~/ 2);
 
       double gapSum = 0.0;
       int gapCount = 0;
@@ -562,7 +638,8 @@ class ActivityAnalyzer {
       for (int k = start; k < end; k++) {
         final r = fullCleaned[k];
         if (r.isRunningActive || r.speedMs > 0.5) {
-          gapSum += BiomechanicsEngine.computeGapSpeed(r.speedMs, r.gradePercent);
+          gapSum +=
+              BiomechanicsEngine.computeGapSpeed(r.speedMs, r.gradePercent);
           gapCount++;
         }
         if (r.heartRateBpm != null) {
@@ -586,40 +663,121 @@ class ActivityAnalyzer {
     return points;
   }
 
+  /// Discontinuity-clamped, allocation-free 15s and 30s rolling averages (§10.4.2).
   static List<SamplePoint> _applyRollingAverages(List<SamplePoint> rawList) {
     final n = rawList.length;
-    final result = <SamplePoint>[];
+    if (n == 0) return const [];
+
+    final blockStarts = List<int>.filled(n, 0);
+    final blockEnds = List<int>.filled(n, n - 1);
+    int bStart = 0;
+    for (int i = 1; i <= n; i++) {
+      if (i == n || rawList[i].segmentId != rawList[bStart].segmentId) {
+        final bEnd = i - 1;
+        for (int k = bStart; k <= bEnd; k++) {
+          blockStarts[k] = bStart;
+          blockEnds[k] = bEnd;
+        }
+        bStart = i;
+      }
+    }
+
+    final result = List<SamplePoint>.filled(n, rawList.first, growable: false);
 
     for (int i = 0; i < n; i++) {
       final s = rawList[i];
+      final bLo = blockStarts[i];
+      final bHi = blockEnds[i];
 
-      // 15s centered rolling window [i - 7, i + 7]
-      final start15 = math.max(0, i - 7);
-      final end15 = math.min(n - 1, i + 7);
-      final win15 = rawList.sublist(start15, end15 + 1);
+      // 15s centered rolling window clamped to [bLo, bHi]
+      final start15 = math.max(bLo, i - 7);
+      final end15 = math.min(bHi, i + 7);
+      double speedSum = 0.0;
+      int speedCount = 0;
+      double hrSum = 0.0;
+      int hrCount = 0;
+      double pwrSum = 0.0;
+      int pwrCount = 0;
+      double cadSum = 0.0;
+      int cadCount = 0;
+      double voSum = 0.0;
+      int voCount = 0;
+      double gctSum = 0.0;
+      int gctCount = 0;
 
-      // 30s centered rolling window [i - 15, i + 15]
-      final start30 = math.max(0, i - 15);
-      final end30 = math.min(n - 1, i + 15);
-      final win30 = rawList.sublist(start30, end30 + 1);
+      for (int k = start15; k <= end15; k++) {
+        final w = rawList[k];
+        speedSum += w.speedMs;
+        speedCount++;
+        if (w.heartRateBpm != null) {
+          hrSum += w.heartRateBpm!;
+          hrCount++;
+        }
+        if (w.powerWatts != null) {
+          pwrSum += w.powerWatts!;
+          pwrCount++;
+        }
+        if (w.cadenceSpm != null) {
+          cadSum += w.cadenceSpm!;
+          cadCount++;
+        }
+        if (w.verticalOscillationMm != null) {
+          voSum += w.verticalOscillationMm!;
+          voCount++;
+        }
+        if (w.stanceTimeMs != null) {
+          gctSum += w.stanceTimeMs!;
+          gctCount++;
+        }
+      }
 
-      final smSpeed = _mean(win15.map((w) => w.speedMs)) ?? s.speedMs;
+      final smSpeed = speedCount > 0 ? speedSum / speedCount : s.speedMs;
       final smPace = smSpeed > 0.1 ? 1000.0 / smSpeed : 0.0;
-      final smHr = _mean(win15.map((w) => w.heartRateBpm));
-      final smPwr = _mean(win15.map((w) => w.powerWatts));
-      final smCad = _mean(win15.map((w) => w.cadenceSpm));
-      final smVo = _mean(win15.map((w) => w.verticalOscillationMm));
-      final smGct = _mean(win15.map((w) => w.stanceTimeMs));
+      final smHr = hrCount > 0 ? hrSum / hrCount : null;
+      final smPwr = pwrCount > 0 ? pwrSum / pwrCount : null;
+      final smCad = cadCount > 0 ? cadSum / cadCount : null;
+      final smVo = voCount > 0 ? voSum / voCount : null;
+      final smGct = gctCount > 0 ? gctSum / gctCount : null;
 
-      final smKLeg = _mean(win30.map((w) => w.legStiffnessKNm));
-      final smEfGap = _mean(win30.map((w) => w.efficiencyFactorGap));
-      final smEfPwr = _mean(win30.map((w) => w.efficiencyFactorPower));
-      final smOri = _mean(win30.map((w) => w.overstridingRiskIndex));
+      // 30s centered rolling window clamped to [bLo, bHi]
+      final start30 = math.max(bLo, i - 15);
+      final end30 = math.min(bHi, i + 15);
+      double kLegSum = 0.0;
+      int kLegCount = 0;
+      double efGapSum = 0.0;
+      int efGapCount = 0;
+      double efPwrSum = 0.0;
+      int efPwrCount = 0;
+      double oriSum = 0.0;
+      int oriCount = 0;
 
-      result.add(SamplePoint(
+      for (int k = start30; k <= end30; k++) {
+        final w = rawList[k];
+        if (w.legStiffnessKNm != null) {
+          kLegSum += w.legStiffnessKNm!;
+          kLegCount++;
+        }
+        if (w.efficiencyFactorGap != null) {
+          efGapSum += w.efficiencyFactorGap!;
+          efGapCount++;
+        }
+        if (w.efficiencyFactorPower != null) {
+          efPwrSum += w.efficiencyFactorPower!;
+          efPwrCount++;
+        }
+        if (w.overstridingRiskIndex != null) {
+          oriSum += w.overstridingRiskIndex!;
+          oriCount++;
+        }
+      }
+
+      result[i] = SamplePoint(
         index: s.index,
+        lapIndex: s.lapIndex,
+        segmentId: s.segmentId,
         timestamp: s.timestamp,
         elapsedSec: s.elapsedSec,
+        rawElapsedSec: s.rawElapsedSec,
         distanceM: s.distanceM,
         rawDistanceM: s.rawDistanceM,
         speedMs: s.speedMs,
@@ -677,30 +835,48 @@ class ActivityAnalyzer {
         smoothedCadenceSpm: smCad,
         smoothedVerticalOscillationMm: smVo,
         smoothedStanceTimeMs: smGct,
-        smoothedLegStiffnessKNm: smKLeg,
-        smoothedEfGap: smEfGap,
-        smoothedEfPower: smEfPwr,
-        smoothedOri: smOri,
-      ));
+        smoothedLegStiffnessKNm: kLegCount > 0 ? kLegSum / kLegCount : null,
+        smoothedEfGap: efGapCount > 0 ? efGapSum / efGapCount : null,
+        smoothedEfPower: efPwrCount > 0 ? efPwrSum / efPwrCount : null,
+        smoothedOri: oriCount > 0 ? oriSum / oriCount : null,
+      );
     }
 
     return result;
   }
 
+  /// Discontinuity-clamped 30s NGP across all included active samples (§10.4.2).
   static double _computeNgp(List<SamplePoint> activeSamples) {
-    if (activeSamples.isEmpty) return 0.0;
-    double sum4th = 0.0;
-    int count = 0;
-    for (int i = 0; i < activeSamples.length; i++) {
-      final start = math.max(0, i - 15);
-      final end = math.min(activeSamples.length - 1, i + 15);
-      final win = activeSamples.sublist(start, end + 1);
-      final avgGap = _mean(win.map((w) => w.gapSpeedMs)) ?? activeSamples[i].speedMs;
-      sum4th += math.pow(avgGap, 4);
-      count++;
+    final n = activeSamples.length;
+    if (n == 0) return 0.0;
+
+    final blockStarts = List<int>.filled(n, 0);
+    final blockEnds = List<int>.filled(n, n - 1);
+    int bStart = 0;
+    for (int i = 1; i <= n; i++) {
+      if (i == n ||
+          activeSamples[i].segmentId != activeSamples[bStart].segmentId) {
+        final bEnd = i - 1;
+        for (int k = bStart; k <= bEnd; k++) {
+          blockStarts[k] = bStart;
+          blockEnds[k] = bEnd;
+        }
+        bStart = i;
+      }
     }
-    if (count == 0) return 0.0;
-    return math.pow(sum4th / count, 0.25).toDouble();
+
+    double sum4th = 0.0;
+    for (int i = 0; i < n; i++) {
+      final start = math.max(blockStarts[i], i - 15);
+      final end = math.min(blockEnds[i], i + 15);
+      double gapSum = 0.0;
+      for (int k = start; k <= end; k++) {
+        gapSum += activeSamples[k].gapSpeedMs ?? activeSamples[k].speedMs;
+      }
+      final avgGap = gapSum / (end - start + 1);
+      sum4th += math.pow(avgGap, 4);
+    }
+    return math.pow(sum4th / n, 0.25).toDouble();
   }
 
   static double? _mean(Iterable<double?> values) {

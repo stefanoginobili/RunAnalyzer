@@ -24,6 +24,7 @@ class FatigueDriftRadarChart extends StatelessWidget {
     final s = AppStrings.of(locale);
     final isIt = s.isIt;
     final isMobile = Responsive.isMobile(context);
+    final hasInsufficient = activity.hasInsufficientBfdiData;
     final bfdi = activity.biomechanicalFatigueDriftIndex ?? 0.0;
     final dKLeg = activity.fatigueDriftLegStiffnessPercent ?? 0.0;
     final dGct = activity.fatigueDriftGctPercent ?? 0.0;
@@ -44,33 +45,84 @@ class FatigueDriftRadarChart extends StatelessWidget {
       tierBadge: 'TIER 3 • CHART 7A',
       readingGuide: guide,
       locale: locale,
-      trailing: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        decoration: BoxDecoration(
-          color: bfdi < 20
-              ? LabTheme.optimalGreenBg.withOpacity(0.4)
-              : (bfdi < 45
-                  ? LabTheme.monitorAmberBg.withOpacity(0.4)
-                  : LabTheme.actionRedBg.withOpacity(0.4)),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: bfdi < 20
-                ? LabTheme.optimalGreen
-                : (bfdi < 45 ? LabTheme.monitorAmber : LabTheme.actionRed),
-          ),
-        ),
-        child: Text(
-          'BFDI: ${bfdi.toStringAsFixed(0)} / 100',
-          style: TextStyle(
-            color: bfdi < 20
-                ? LabTheme.optimalGreen
-                : (bfdi < 45 ? LabTheme.monitorAmber : LabTheme.actionRed),
-            fontWeight: FontWeight.bold,
-            fontSize: 12,
-          ),
-        ),
-      ),
-      child: Column(
+      trailing: hasInsufficient
+          ? Container(
+              key: const ValueKey('chart7a_insufficient_trailing_badge'),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: LabTheme.monitorAmberBg.withOpacity(0.25),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: LabTheme.monitorAmber),
+              ),
+              child: const Text(
+                'BFDI: N/A',
+                style: TextStyle(
+                  color: LabTheme.monitorAmber,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                ),
+              ),
+            )
+          : Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: bfdi < 20
+                    ? LabTheme.optimalGreenBg.withOpacity(0.4)
+                    : (bfdi < 45
+                        ? LabTheme.monitorAmberBg.withOpacity(0.4)
+                        : LabTheme.actionRedBg.withOpacity(0.4)),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: bfdi < 20
+                      ? LabTheme.optimalGreen
+                      : (bfdi < 45 ? LabTheme.monitorAmber : LabTheme.actionRed),
+                ),
+              ),
+              child: Text(
+                'BFDI: ${bfdi.toStringAsFixed(0)} / 100',
+                style: TextStyle(
+                  color: bfdi < 20
+                      ? LabTheme.optimalGreen
+                      : (bfdi < 45 ? LabTheme.monitorAmber : LabTheme.actionRed),
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                ),
+              ),
+            ),
+      child: hasInsufficient
+          ? Container(
+              key: const ValueKey('chart7a_insufficient_distance_notice'),
+              height: 140,
+              alignment: Alignment.center,
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: LabTheme.cardSurfaceLight.withOpacity(0.55),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: LabTheme.border),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.info_outline,
+                    size: 18,
+                    color: LabTheme.monitorAmber,
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      s.bfdiInsufficientDistanceBadge,
+                      style: const TextStyle(
+                        color: LabTheme.textSecondary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          : Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // Delta Pills Ribbon

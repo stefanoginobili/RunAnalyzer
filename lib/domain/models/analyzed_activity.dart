@@ -1,6 +1,9 @@
-import 'activity_trim.dart';
+import 'dart:math' as math;
+
 import 'coaching_insight.dart';
 import 'editable_lap.dart';
+import 'heuristic_phase_detection.dart';
+import 'lap_filter_state.dart';
 import 'raw_fit_activity.dart';
 import 'runner_profile.dart';
 import 'sample_point.dart';
@@ -49,12 +52,13 @@ class AnalyzedActivity {
   final List<SamplePoint> samples;
   final List<SplitSummary> autoKmSplits;
   final List<SplitSummary> garminLaps;
+  final List<SplitSummary> includedLapSummaries;
   final HealthPillarScores healthScores;
   final List<CoachingStrength> coachingStrengths;
   final List<CoachingPrescription> coachingPrescriptions;
   final List<PaceBucketSummary> paceBuckets;
 
-  // Macro Summary Aggregates
+  // Macro Summary Aggregates (Strictly over included laps)
   final double totalDistanceM;
   final double totalElapsedSec;
   final double totalActiveSec;
@@ -106,6 +110,7 @@ class AnalyzedActivity {
   final double? efGapHalf2;
   final double? efPowerHalf1;
   final double? efPowerHalf2;
+  final List<SamplePoint> decouplingSteadySamples;
 
   // Biomechanical Fatigue Drift (T1 vs T3 Iso-Pace)
   final double? biomechanicalFatigueDriftIndex; // BFDI 0..100
@@ -120,10 +125,23 @@ class AnalyzedActivity {
   final double? t3GctMs;
   final double? t3LegStiffnessKNm;
 
-  // Sprint 4: Trimming & Downstream Calibration Metadata
-  final ActivityTrimRange? trimRange;
-  final TrimMode trimMode;
-  final TrimDetectionResult? trimDetection;
+  // Sprint 7: Lap & Phase Filtering + Non-Contiguous Discontinuity Metadata
+  final LapFilterState filterState;
+  final List<EditableLap> editableLaps;
+  final List<EditableLap> includedLaps;
+  final LapSource lapSource;
+  final List<ContiguousBlock> contiguousBlocks;
+  final List<ExclusionDiscontinuity> discontinuities;
+  final List<PhaseGroupSummary> phaseSummaries;
+  final double rawTotalDistanceM;
+  final double rawTotalElapsedSec;
+  final double rawTotalActiveSec;
+  final double preExcludedActiveSec;
+  final bool hasExcludedLeadingWarmup;
+  final HeuristicPhaseSuggestion? heuristicSuggestion;
+  final String? workoutName;
+  final WorkoutTargetModality workoutTargetModality;
+
   final double effectiveWarmupGateSec;
   final bool isWorkBoutDecoupling;
   final bool isShortDecouplingWindow;
@@ -131,11 +149,6 @@ class AnalyzedActivity {
   final double t1EndFrac;
   final double t3StartFrac;
   final double t3EndFrac;
-
-  // Sprint 5: Unified Editable Laps & Phases Single Source of Truth
-  final List<EditableLap> editableLaps;
-  final LapSource lapSource;
-  final List<SplitSummary> trimmedLaps;
 
   const AnalyzedActivity({
     required this.rawActivity,
@@ -146,6 +159,7 @@ class AnalyzedActivity {
     required this.samples,
     required this.autoKmSplits,
     required this.garminLaps,
+    List<SplitSummary>? includedLapSummaries,
     required this.healthScores,
     required this.coachingStrengths,
     required this.coachingPrescriptions,
@@ -196,6 +210,7 @@ class AnalyzedActivity {
     this.efGapHalf2,
     this.efPowerHalf1,
     this.efPowerHalf2,
+    this.decouplingSteadySamples = const [],
     this.biomechanicalFatigueDriftIndex,
     this.fatigueDriftLegStiffnessPercent,
     this.fatigueDriftGctPercent,
@@ -205,9 +220,21 @@ class AnalyzedActivity {
     this.t1LegStiffnessKNm,
     this.t3GctMs,
     this.t3LegStiffnessKNm,
-    this.trimRange,
-    this.trimMode = TrimMode.untrimmed,
-    this.trimDetection,
+    this.filterState = const LapFilterState(),
+    this.editableLaps = const [],
+    this.includedLaps = const [],
+    this.lapSource = LapSource.fitOriginal,
+    this.contiguousBlocks = const [],
+    this.discontinuities = const [],
+    this.phaseSummaries = const [],
+    double? rawTotalDistanceM,
+    double? rawTotalElapsedSec,
+    double? rawTotalActiveSec,
+    this.preExcludedActiveSec = 0.0,
+    this.hasExcludedLeadingWarmup = false,
+    this.heuristicSuggestion,
+    this.workoutName,
+    this.workoutTargetModality = WorkoutTargetModality.none,
     this.effectiveWarmupGateSec = 600.0,
     this.isWorkBoutDecoupling = false,
     this.isShortDecouplingWindow = false,
@@ -215,18 +242,44 @@ class AnalyzedActivity {
     this.t1EndFrac = 0.35,
     this.t3StartFrac = 0.70,
     this.t3EndFrac = 0.95,
-    this.editableLaps = const [],
-    this.lapSource = LapSource.fitOriginal,
-    List<SplitSummary>? trimmedLaps,
-  }) : trimmedLaps = trimmedLaps ?? garminLaps;
+  })  : includedLapSummaries = includedLapSummaries ?? garminLaps,
+        rawTotalDistanceM = rawTotalDistanceM ?? totalDistanceM,
+        rawTotalElapsedSec = rawTotalElapsedSec ?? totalElapsedSec,
+        rawTotalActiveSec = rawTotalActiveSec ?? totalActiveSec;
 
-  bool get isTrimmed => trimRange?.isTrimmed ?? false;
+  bool get isFiltered =>
+      editableLaps.isNotEmpty && includedLaps.length < editableLaps.length;
 
-  List<SamplePoint> get activeSamples => samples.where((s) => s.isRunningActive).toList();
-  List<SamplePoint> get steadyCardioSamples => samples.where((s) => s.isSteadyCardioValid).toList();
+  int get excludedLapCount =>
+      math.max(0, editableLaps.length - includedLaps.length);
 
-  bool get isHillyCourse => (elevationGainM / (totalDistanceM > 0 ? (totalDistanceM / 1000.0) : 1.0)) >= 8.0;
+  double get excludedDistanceM =>
+      math.max(0.0, rawTotalDistanceM - totalDistanceM);
+
+  double get analyzedFraction => rawTotalDistanceM > 0.0
+      ? (totalDistanceM / rawTotalDistanceM).clamp(0.0, 1.0)
+      : 1.0;
+
+  bool get hasDiscontinuities => discontinuities.isNotEmpty;
+
+  bool get hasInsufficientDecouplingData =>
+      decouplingSteadySamples.length < 60 ||
+      aerobicDecouplingPaHrPercent == null;
+
+  bool get hasInsufficientBfdiData => biomechanicalFatigueDriftIndex == null;
+
+  List<SamplePoint> get activeSamples =>
+      samples.where((s) => s.isRunningActive).toList();
+  List<SamplePoint> get steadyCardioSamples =>
+      samples.where((s) => s.isSteadyCardioValid).toList();
+
+  bool get isHillyCourse =>
+      (elevationGainM /
+          (totalDistanceM > 0 ? (totalDistanceM / 1000.0) : 1.0)) >=
+      8.0;
 
   double? get avgRightStanceTimeBalancePercent =>
-      avgStanceTimeBalancePercent != null ? 100.0 - avgStanceTimeBalancePercent! : null;
+      avgStanceTimeBalancePercent != null
+          ? 100.0 - avgStanceTimeBalancePercent!
+          : null;
 }

@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import '../models/activity_trim.dart';
+import '../models/heuristic_phase_detection.dart';
 import '../models/raw_fit_activity.dart';
 import 'biomechanics_engine.dart';
 import 'signal_cleaner.dart';
@@ -31,23 +31,37 @@ enum _WarmupRuleHit { none, coupled, paceGuided, hrGuided, kinematic }
 
 enum _CooldownRuleHit { none, coupled, hrGuided, jogDown, kinematic }
 
-class TrimDetectorService {
-  const TrimDetectorService();
+class RawActivityTotals {
+  final double distanceM;
+  final double elapsedSec;
+  final double activeSec;
 
-  ActivityTrimRange fullRangeForCleaned(List<CleanedRecordData> fullCleaned) {
+  const RawActivityTotals({
+    required this.distanceM,
+    required this.elapsedSec,
+    required this.activeSec,
+  });
+}
+
+/// Retains §7.2's 30s active-bin GAP+HR estimator, Anti-Fatigue Guard,
+/// and raw FIT lap boundary resolution for Sprint 7 heuristic lap tagging.
+class HeuristicWarmupDetector {
+  const HeuristicWarmupDetector();
+
+  RawActivityTotals computeRawTotals(List<CleanedRecordData> fullCleaned) {
     if (fullCleaned.isEmpty) {
-      return ActivityTrimRange.full(
-        rawTotalDistanceM: 0.0,
-        rawTotalElapsedSec: 0.0,
-        rawTotalActiveSec: 0.0,
+      return const RawActivityTotals(
+        distanceM: 0.0,
+        elapsedSec: 0.0,
+        activeSec: 0.0,
       );
     }
-    final dists = _computeMonotonicDistances(fullCleaned);
-    final cumActive = _computeCumulativeActiveSec(fullCleaned);
-    return ActivityTrimRange.full(
-      rawTotalDistanceM: dists.last,
-      rawTotalElapsedSec: fullCleaned.last.elapsedSec,
-      rawTotalActiveSec: cumActive.last,
+    final dists = computeMonotonicDistances(fullCleaned);
+    final cumActive = computeCumulativeActiveSec(fullCleaned);
+    return RawActivityTotals(
+      distanceM: dists.last,
+      elapsedSec: fullCleaned.last.elapsedSec,
+      activeSec: cumActive.last,
     );
   }
 
@@ -57,7 +71,7 @@ class TrimDetectorService {
   ) {
     if (raw.laps.isEmpty) return const [];
 
-    final dists = _computeMonotonicDistances(fullCleaned);
+    final dists = computeMonotonicDistances(fullCleaned);
     final rawTotalDist = dists.isNotEmpty
         ? dists.last
         : raw.laps.fold<double>(0.0, (sum, l) => sum + l.totalDistanceM);
@@ -89,7 +103,6 @@ class TrimDetectorService {
         final tsLookup = _lookupByTimestamp(fullCleaned, dists, lap.endTime!);
         endDist = tsLookup.$1.clamp(startDist, rawTotalDist);
         endElapsed = tsLookup.$2.clamp(startElapsed, rawTotalElapsed);
-        // Guard against subtle 1-second timestamp mismatch vs cumulative distance on final lap
         if (k == raw.laps.length - 1 && (rawTotalDist - endDist).abs() <= 25.0) {
           endDist = rawTotalDist;
           endElapsed = rawTotalElapsed;
@@ -120,208 +133,29 @@ class TrimDetectorService {
     return resolved;
   }
 
-  ActivityTrimRange projectRangeFromDistance({
-    required List<CleanedRecordData> fullCleaned,
-    required double startDistanceM,
-    required double endDistanceM,
-  }) {
-    if (fullCleaned.isEmpty) {
-      return ActivityTrimRange.full(
-        rawTotalDistanceM: 0.0,
-        rawTotalElapsedSec: 0.0,
-        rawTotalActiveSec: 0.0,
-      );
-    }
-
-    final dists = _computeMonotonicDistances(fullCleaned);
-    final cumActive = _computeCumulativeActiveSec(fullCleaned);
-    final rawTotalDist = dists.last;
-    final rawTotalElapsed = fullCleaned.last.elapsedSec;
-    final rawTotalActive = cumActive.last;
-
-    if (rawTotalDist <= 0.0) {
-      return ActivityTrimRange.full(
-        rawTotalDistanceM: 0.0,
-        rawTotalElapsedSec: rawTotalElapsed,
-        rawTotalActiveSec: rawTotalActive,
-      );
-    }
-
-    final minGap = math.min(200.0, rawTotalDist);
-    final dStart = startDistanceM
-        .clamp(0.0, math.max(0.0, rawTotalDist - minGap))
-        .toDouble();
-    final dEnd = endDistanceM
-        .clamp(math.min(rawTotalDist, dStart + minGap), rawTotalDist)
-        .toDouble();
-
-    final startProj = dStart <= 0.0
-        ? (0.0, 0.0)
-        : _lookupByDistance(fullCleaned, dists, cumActive, dStart);
-    final endProj = dEnd >= rawTotalDist - 1e-9
-        ? (rawTotalElapsed, rawTotalActive)
-        : _lookupByDistance(fullCleaned, dists, cumActive, dEnd);
-
-    final startElapsed = startProj.$1.clamp(0.0, rawTotalElapsed);
-    final endElapsed = endProj.$1.clamp(startElapsed, rawTotalElapsed);
-    final startActive = startProj.$2.clamp(0.0, rawTotalActive);
-    final endActive = endProj.$2.clamp(startActive, rawTotalActive);
-
-    return ActivityTrimRange(
-      startDistanceM: dStart,
-      endDistanceM: dEnd,
-      rawTotalDistanceM: rawTotalDist,
-      startElapsedSec: startElapsed,
-      endElapsedSec: endElapsed,
-      rawTotalElapsedSec: rawTotalElapsed,
-      startActiveSec: startActive,
-      endActiveSec: endActive,
-      rawTotalActiveSec: rawTotalActive,
-    );
-  }
-
-  TrimDetectionResult detect({
+  HeuristicPhaseSuggestion detect({
     required RawFitActivity raw,
     required List<CleanedRecordData> fullCleaned,
   }) {
     final resolvedLaps = resolveRawLapBoundaries(raw, fullCleaned);
-    final fullRange = fullRangeForCleaned(fullCleaned);
+    final totals = computeRawTotals(fullCleaned);
 
-    // Pass 1: Explicit FIT Structured Workout Detection (§7.1)
-    final explicitResult = _detectExplicitFit(
-      raw: raw,
-      fullCleaned: fullCleaned,
-      resolvedLaps: resolvedLaps,
-      fullRange: fullRange,
-    );
-    if (explicitResult != null) {
-      return explicitResult;
-    }
-
-    // Pass 2: Dual-Signal 30s-Binned Heuristic Estimator (§7.2)
-    return _detectHeuristic(
-      raw: raw,
-      fullCleaned: fullCleaned,
-      resolvedLaps: resolvedLaps,
-      fullRange: fullRange,
-    );
-  }
-
-  TrimDetectionResult? _detectExplicitFit({
-    required RawFitActivity raw,
-    required List<CleanedRecordData> fullCleaned,
-    required List<ResolvedRawLap> resolvedLaps,
-    required ActivityTrimRange fullRange,
-  }) {
-    final kCount = resolvedLaps.length;
-    if (kCount == 0 || fullCleaned.isEmpty || fullRange.rawTotalDistanceM <= 0.0) {
-      return null;
-    }
-
-    // 1. Maximal contiguous leading warm-up prefix
-    int kWuCount = 0;
-    while (kWuCount < kCount &&
-        resolvedLaps[kWuCount].resolvedPhase == LapPhase.warmup) {
-      kWuCount++;
-    }
-
-    // 2. Maximal contiguous trailing cool-down suffix (+ trailing micro-lap rule)
-    int kCdStartIdx = kCount;
-    if (resolvedLaps.last.resolvedPhase == LapPhase.cooldown) {
-      int idx = kCount - 1;
-      while (idx >= 0 && resolvedLaps[idx].resolvedPhase == LapPhase.cooldown) {
-        kCdStartIdx = idx;
-        idx--;
-      }
-    } else if (kCount >= 2) {
-      final last = resolvedLaps[kCount - 1];
-      final prev = resolvedLaps[kCount - 2];
-      final rawInt = last.rawLap.intensity;
-      final isNeutralIntensity =
-          rawInt == null || (rawInt != 0 && rawInt != 1 && rawInt != 2 && rawInt != 3);
-      final isMicroLap =
-          last.rawDurationSec < 180.0 || last.rawDistanceM < 500.0;
-      if (last.rawLap.lapTrigger == 7 &&
-          last.rawLap.wktStepIndex == null &&
-          isNeutralIntensity &&
-          isMicroLap &&
-          prev.resolvedPhase == LapPhase.cooldown) {
-        int idx = kCount - 2;
-        while (idx >= 0 && resolvedLaps[idx].resolvedPhase == LapPhase.cooldown) {
-          kCdStartIdx = idx;
-          idx--;
-        }
-      }
-    }
-
-    final hasExplicitWu = kWuCount >= 1;
-    final hasExplicitCd = kCdStartIdx < kCount;
-
-    // 3. Core-Block Preservation Safety Guardrail (§7.1.3)
-    if (!hasExplicitWu && !hasExplicitCd) {
-      return null;
-    }
-    if (kWuCount >= kCdStartIdx) {
-      // Zero core laps remain between warm-up and cool-down
-      return null;
-    }
-
-    final dStart = hasExplicitWu ? resolvedLaps[kWuCount - 1].rawEndDistanceM : 0.0;
-    final dEnd = hasExplicitCd
-        ? resolvedLaps[kCdStartIdx].rawStartDistanceM
-        : fullRange.rawTotalDistanceM;
-
-    if (dEnd <= dStart) return null;
-    final dCore = dEnd - dStart;
-    if (dCore < math.max(400.0, 0.15 * fullRange.rawTotalDistanceM)) {
-      return null;
-    }
-
-    final projected = projectRangeFromDistance(
-      fullCleaned: fullCleaned,
-      startDistanceM: dStart,
-      endDistanceM: dEnd,
-    );
-
-    if (projected.trimmedActiveSec < 120.0 || !projected.isTrimmed) {
-      return null;
-    }
-
-    return TrimDetectionResult(
-      recommendedInitialMode: TrimMode.autoExplicitFit,
-      explicitFitRange: projected,
-      confidence: TrimConfidence.high,
-      startReason: hasExplicitWu ? TrimReason.explicitFitWorkout : TrimReason.none,
-      endReason: hasExplicitCd ? TrimReason.explicitFitWorkout : TrimReason.none,
-      workoutName: raw.workout?.name,
-      workoutTargetModality: raw.workoutTargetModality,
-      hasExplicitWarmup: hasExplicitWu,
-      hasExplicitCooldown: hasExplicitCd,
-      resolvedRawLaps: resolvedLaps,
-    );
-  }
-
-  TrimDetectionResult _detectHeuristic({
-    required RawFitActivity raw,
-    required List<CleanedRecordData> fullCleaned,
-    required List<ResolvedRawLap> resolvedLaps,
-    required ActivityTrimRange fullRange,
-  }) {
-    final baseNoSuggestion = TrimDetectionResult(
-      recommendedInitialMode: TrimMode.untrimmed,
-      confidence: TrimConfidence.high,
+    final baseNoSuggestion = HeuristicPhaseSuggestion(
+      rawTotalDistanceM: totals.distanceM,
+      rawTotalElapsedSec: totals.elapsedSec,
+      rawTotalActiveSec: totals.activeSec,
+      confidence: HeuristicConfidence.high,
       workoutName: raw.workout?.name,
       workoutTargetModality: raw.workoutTargetModality,
       resolvedRawLaps: resolvedLaps,
     );
 
     if (fullCleaned.isEmpty ||
-        fullRange.rawTotalActiveSec < 1200.0 ||
-        fullRange.rawTotalDistanceM < 3000.0) {
+        totals.activeSec < 1200.0 ||
+        totals.distanceM < 3000.0) {
       return baseNoSuggestion;
     }
 
-    // 1. Partition active samples into 30-second non-overlapping active bins
     final bins = _build30sActiveBins(fullCleaned);
     if (bins.length < 10) {
       return baseNoSuggestion;
@@ -333,7 +167,6 @@ class TrimDetectorService {
         .length;
     bool hasValidHr = activeTotal > 0 && (activeWithHr / activeTotal) >= 0.70;
 
-    // 2. Robust Core & Late-Core Baselines
     final mCount = bins.length;
     final coreStart = (0.25 * mCount).floor().clamp(0, mCount - 1);
     final coreEnd = (0.75 * mCount).ceil().clamp(coreStart + 1, mCount);
@@ -367,15 +200,14 @@ class TrimDetectorService {
       }
     }
 
-    // 3. Physiological Search Horizons (§7.2.2)
-    final rawTotalActive = fullRange.rawTotalActiveSec;
-    final rawTotalDist = fullRange.rawTotalDistanceM;
+    final rawTotalActive = totals.activeSec;
+    final rawTotalDist = totals.distanceM;
     final tauWuMax = math.min(1200.0, 0.25 * rawTotalActive);
     final dWuMax = math.min(3500.0, 0.25 * rawTotalDist);
     final tauCdMax = math.min(1200.0, 0.25 * rawTotalActive);
     final dCdMax = math.min(3500.0, 0.25 * rawTotalDist);
 
-    // 4. Leading Warm-Up Classification (§7.2.3)
+    // Leading Warm-Up Classification (§7.2.3)
     final wuHorizonBins = <_ActiveBin>[];
     for (final b in bins) {
       if (b.tauEnd <= tauWuMax && b.dEnd <= dWuMax) {
@@ -412,7 +244,6 @@ class TrimDetectorService {
       }
     }
 
-    // 2-bin hysteresis termination for leading warm-up
     int wuStopIdx = wuHorizonBins.length;
     int consecFalseWu = 0;
     for (int j = 0; j < wuHorizonBins.length; j++) {
@@ -432,7 +263,7 @@ class TrimDetectorService {
 
     bool acceptedWu = false;
     double dWu = 0.0;
-    TrimReason startReason = TrimReason.none;
+    HeuristicSignalReason startReason = HeuristicSignalReason.none;
     bool wuHasCoupled = false;
     bool wuHasDualAgreement = false;
     if (wuStopIdx > 0) {
@@ -446,18 +277,18 @@ class TrimDetectorService {
         final hasHr = activeHits.any((h) => h == _WarmupRuleHit.hrGuided);
         wuHasDualAgreement = wuHasCoupled || (hasPace && hasHr);
         if (wuHasCoupled || (hasPace && hasHr)) {
-          startReason = TrimReason.coupledPaceAndHr;
+          startReason = HeuristicSignalReason.coupledPaceAndHr;
         } else if (hasPace) {
-          startReason = TrimReason.paceGuided;
+          startReason = HeuristicSignalReason.paceGuided;
         } else if (hasHr) {
-          startReason = TrimReason.hrGuided;
+          startReason = HeuristicSignalReason.hrGuided;
         } else {
-          startReason = TrimReason.kinematicFallback;
+          startReason = HeuristicSignalReason.kinematicFallback;
         }
       }
     }
 
-    // 5. Trailing Cool-Down Classification + Mandatory Anti-Fatigue Guard (§7.2.4)
+    // Trailing Cool-Down Classification + Mandatory Anti-Fatigue Guard (§7.2.4)
     int cdHorizonStart = mCount;
     for (int j = mCount - 1; j >= 0; j--) {
       final b = bins[j];
@@ -482,7 +313,6 @@ class TrimDetectorService {
         final deltaH = hLate - b.hr!;
         final hSlope = _trailingHrSlopeBpmPerMin(bins, j);
 
-        // Mandatory Anti-Fatigue Guard
         if (deltaH <= 2.0) {
           final extremeJogDown = deltaV >= 0.18 && hSlope < -1.5;
           if (!extremeJogDown) {
@@ -516,10 +346,9 @@ class TrimDetectorService {
       }
     }
 
-    // 2-bin backward hysteresis termination for trailing cool-down
     bool acceptedCd = false;
     double dCd = rawTotalDist;
-    TrimReason endReason = TrimReason.none;
+    HeuristicSignalReason endReason = HeuristicSignalReason.none;
     bool cdHasCoupled = false;
     bool cdHasDualAgreement = false;
 
@@ -554,22 +383,25 @@ class TrimDetectorService {
           final hasJog = activeHits.any((h) => h == _CooldownRuleHit.jogDown);
           cdHasDualAgreement = cdHasCoupled || (hasHr && hasJog);
           if (cdHasCoupled || (hasHr && hasJog)) {
-            endReason = TrimReason.coupledPaceAndHr;
+            endReason = HeuristicSignalReason.coupledPaceAndHr;
           } else if (hasHr) {
-            endReason = TrimReason.hrGuided;
+            endReason = HeuristicSignalReason.hrGuided;
           } else if (hasJog) {
-            endReason = TrimReason.paceGuided;
+            endReason = HeuristicSignalReason.paceGuided;
           } else {
-            endReason = TrimReason.kinematicFallback;
+            endReason = HeuristicSignalReason.kinematicFallback;
           }
         }
       }
     }
 
     if (!acceptedWu && !acceptedCd) {
-      return TrimDetectionResult(
-        recommendedInitialMode: TrimMode.untrimmed,
-        confidence: hasValidHr ? TrimConfidence.high : TrimConfidence.low,
+      return HeuristicPhaseSuggestion(
+        rawTotalDistanceM: rawTotalDist,
+        rawTotalElapsedSec: totals.elapsedSec,
+        rawTotalActiveSec: rawTotalActive,
+        confidence:
+            hasValidHr ? HeuristicConfidence.high : HeuristicConfidence.low,
         workoutName: raw.workout?.name,
         workoutTargetModality: raw.workoutTargetModality,
         antiFatigueGuardTriggered: antiFatigueGuardTriggered,
@@ -577,13 +409,15 @@ class TrimDetectorService {
       );
     }
 
-    // 6. Enforce Minimum Preserved Core Block (§7.2.2)
+    // Enforce Minimum Preserved Core Block (§7.2.2)
     final double candStart = acceptedWu ? dWu : 0.0;
     final double candEnd = acceptedCd ? dCd : rawTotalDist;
     if (candStart >= candEnd) {
-      return TrimDetectionResult(
-        recommendedInitialMode: TrimMode.untrimmed,
-        confidence: TrimConfidence.low,
+      return HeuristicPhaseSuggestion(
+        rawTotalDistanceM: rawTotalDist,
+        rawTotalElapsedSec: totals.elapsedSec,
+        rawTotalActiveSec: rawTotalActive,
+        confidence: HeuristicConfidence.low,
         workoutName: raw.workout?.name,
         workoutTargetModality: raw.workoutTargetModality,
         antiFatigueGuardTriggered: antiFatigueGuardTriggered,
@@ -591,21 +425,26 @@ class TrimDetectorService {
       );
     }
 
-    final projected = projectRangeFromDistance(
-      fullCleaned: fullCleaned,
-      startDistanceM: candStart,
-      endDistanceM: candEnd,
-    );
+    final dists = computeMonotonicDistances(fullCleaned);
+    final cumActive = computeCumulativeActiveSec(fullCleaned);
+    final startActive = acceptedWu
+        ? lookupByDistance(fullCleaned, dists, cumActive, candStart).$2
+        : 0.0;
+    final endActive = acceptedCd
+        ? lookupByDistance(fullCleaned, dists, cumActive, candEnd).$2
+        : rawTotalActive;
 
+    final coreDist = candEnd - candStart;
+    final coreActiveSec = math.max(0.0, endActive - startActive);
     final minCoreSec = math.max(900.0, 0.50 * rawTotalActive);
     final minCoreDist = math.max(2000.0, 0.50 * rawTotalDist);
 
-    if (projected.trimmedActiveSec < minCoreSec ||
-        projected.trimmedDistanceM < minCoreDist ||
-        !projected.isTrimmed) {
-      return TrimDetectionResult(
-        recommendedInitialMode: TrimMode.untrimmed,
-        confidence: TrimConfidence.low,
+    if (coreActiveSec < minCoreSec || coreDist < minCoreDist) {
+      return HeuristicPhaseSuggestion(
+        rawTotalDistanceM: rawTotalDist,
+        rawTotalElapsedSec: totals.elapsedSec,
+        rawTotalActiveSec: rawTotalActive,
+        confidence: HeuristicConfidence.low,
         workoutName: raw.workout?.name,
         workoutTargetModality: raw.workoutTargetModality,
         antiFatigueGuardTriggered: antiFatigueGuardTriggered,
@@ -613,26 +452,33 @@ class TrimDetectorService {
       );
     }
 
-    final TrimConfidence confidence;
+    final HeuristicConfidence confidence;
     if (!hasValidHr) {
-      confidence = TrimConfidence.low;
+      confidence = HeuristicConfidence.low;
     } else if ((acceptedWu && wuHasDualAgreement) ||
         (acceptedCd && cdHasDualAgreement)) {
-      confidence = TrimConfidence.high;
+      confidence = HeuristicConfidence.high;
     } else {
-      confidence = TrimConfidence.medium;
+      confidence = HeuristicConfidence.medium;
     }
 
-    return TrimDetectionResult(
-      recommendedInitialMode: TrimMode.suggestedHeuristic,
-      heuristicRange: projected,
+    return HeuristicPhaseSuggestion(
+      suggestedWarmupEndDistanceM: acceptedWu ? candStart : null,
+      suggestedCooldownStartDistanceM: acceptedCd ? candEnd : null,
+      rawTotalDistanceM: rawTotalDist,
+      rawTotalElapsedSec: totals.elapsedSec,
+      rawTotalActiveSec: rawTotalActive,
+      warmupActiveSec: acceptedWu ? startActive : 0.0,
+      cooldownActiveSec:
+          acceptedCd ? math.max(0.0, rawTotalActive - endActive) : 0.0,
       confidence: confidence,
-      startReason: acceptedWu ? startReason : TrimReason.none,
-      endReason: acceptedCd ? endReason : TrimReason.none,
+      startReason:
+          acceptedWu ? startReason : HeuristicSignalReason.none,
+      endReason: acceptedCd ? endReason : HeuristicSignalReason.none,
       workoutName: raw.workout?.name,
       workoutTargetModality: raw.workoutTargetModality,
-      hasHeuristicWarmup: acceptedWu,
-      hasHeuristicCooldown: acceptedCd,
+      hasSuggestedWarmup: acceptedWu,
+      hasSuggestedCooldown: acceptedCd,
       antiFatigueGuardTriggered: antiFatigueGuardTriggered,
       resolvedRawLaps: resolvedLaps,
     );
@@ -666,8 +512,8 @@ class TrimDetectorService {
     }
     if (activeIndices.isEmpty) return const [];
 
-    final dists = _computeMonotonicDistances(fullCleaned);
-    final cumActive = _computeCumulativeActiveSec(fullCleaned);
+    final dists = computeMonotonicDistances(fullCleaned);
+    final cumActive = computeCumulativeActiveSec(fullCleaned);
 
     final bins = <_ActiveBin>[];
     int cursor = 0;
@@ -703,7 +549,6 @@ class TrimDetectorService {
         }
       }
 
-      // If trailing final sliver is tiny (< 10s), merge into previous bin
       if (binDuration < 10.0 && bins.isNotEmpty && endCursor == activeIndices.length) {
         final prev = bins.removeLast();
         final lastIdx = activeIndices[endCursor - 1];
@@ -766,7 +611,7 @@ class TrimDetectorService {
     return num / den;
   }
 
-  static List<double> _computeMonotonicDistances(
+  static List<double> computeMonotonicDistances(
     List<CleanedRecordData> fullCleaned,
   ) {
     final n = fullCleaned.length;
@@ -780,7 +625,7 @@ class TrimDetectorService {
     return dists;
   }
 
-  static List<double> _computeCumulativeActiveSec(
+  static List<double> computeCumulativeActiveSec(
     List<CleanedRecordData> fullCleaned,
   ) {
     final n = fullCleaned.length;
@@ -799,7 +644,7 @@ class TrimDetectorService {
     return cum;
   }
 
-  static (double, double) _lookupByDistance(
+  static (double, double) lookupByDistance(
     List<CleanedRecordData> fullCleaned,
     List<double> dists,
     List<double> cumActive,

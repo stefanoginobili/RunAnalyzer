@@ -307,3 +307,51 @@ Inspected Screenshots `19`, `20`, `22`, `23`, `24`, and `01`:
 
 #### 5. Verdict
 - **Status**: **`APPROVED_FOR_DEMO`** — Sprint 6 (`RunAnalyzer v1.5 — Mobile & Responsive Web UI`) satisfies 100% of Section 9's mathematical, biomechanical, visual readability, scientific tooltip retention, and multi-viewport requirements and is approved for Client Demo.
+
+
+---
+
+### Domain Review `DREV-07` — Sprint 7 (`TASK-32` through `TASK-37` — RunAnalyzer v1.6: Lap-Phase Activity Filtering, Non-Contiguous Biomechanics & Heuristic Lap Tagging)
+- **Date**: `2026-12-08`
+- **Fixtures Audited**:
+  1. `test/fixtures/25271317917.zip` (`25271317917_ACTIVITY.fit`, `4x1600m Threshold`, Garmin Track Mode `subSport = 4` — Scenario 1 Default `Active`-Only `4/10` `6.38 km`, Scenario 2 `Active + Rest` `7/10` `7.91 km`, Scenario 3 All Phases `10/10` `12.10 km`, Scenario 6 Per-Lap Override excluding `Lap 2` `3/10` `4.79 km`)
+  2. `test/fixtures/24915433799.zip` (`24915433799_ACTIVITY.fit`, $28.90\text{ km}$ unstructured Long Run — Scenario 4 Default Unfiltered baseline `29/29` `84/100`, Scenario 5 Heuristic Warm-Up Created & Excluded `28/29` `27.21 km`)
+- **Active Runner & Hardware Profile**: `Default Runner (Epix 2 Pro + HRM-200 + RD Pod)` ($m = 91.0\text{ kg}$, $H = 172.0\text{ cm}$, $L_0 = 80.0\text{ cm} = 0.80\text{ m}$, $\text{HR}_{\text{rest}} = 40\text{ bpm}$, $\text{HR}_{\max} = 180\text{ bpm}$, $\text{LTHR} = 165\text{ bpm}$, $\text{Threshold Pace} = 4\text{:}35\text{ /km}$, `Tier 1 — Waist / Pelvic CoM [Gold Standard]`)
+- **Outcome**: **`CORRECTIONS_REQUIRED`** *(1 targeted mathematical consistency defect in `ActivityAnalyzer` run-wide `avgSpeed` / `avgGapSpeed`; all other §10 scientific, visual, bilingual, and mobile requirements verified)*
+
+#### 1. Verified Passing Items (§10.1–§10.8)
+1. **Canonical Phase Filter Defaults, Hybrid Per-Lap Overrides & Heuristic Consolidation (§10.1–§10.3)**:
+   - **Verified (`25271317917.zip` Scenario 1)**: Rule `D1` defaults cleanly to `{ active }` only (`4/10` laps: `L2, L4, L6, L8`, `6.38 km`, `3` gaps, `Avg HR 160.7 bpm`, `Power 498.5 W`, `k_leg 9.29 kN/m`, `GCT 243.7 ms`, `ORI 43.2`, `G_eff = 0 min`, `Work-Bout Pa:Hr = 0.80% [true]`, `BFDI = 26.2 / 100`, `Overall 71 / 100`). Upgraded `RunTypeDetector` deterministically classifies `Active`-only as `Tempo / Lactate Threshold (CV)` via full-session interleaved rest topology (`§10.4.3`).
+   - **Verified (`25271317917.zip` Scenarios 2, 3 & 6)**: `Active + Rest` (`7/10`, `7.91 km`, `Pa:Hr 0.80%`, `BFDI 28.0`, `70/100`), All Phases (`10/10`, `12.10 km`, `G_eff = 9 min`, `68/100`), and Hybrid Per-Lap Override excluding `Lap 2` (`3/10`, `2` gaps, `4.79 km`, partial chip `Active (3/4 • 4.79 km) —`, `L2` dimmed/hatched in-place while retaining `Active ✓` phase pill) all behave deterministically.
+   - **Verified (`24915433799.zip` Scenarios 4 & 5)**: Default Unfiltered preserves **exact Sprint 1–6 invariance** (`29/29`, `28.90 km`, `Overall 84 / 100`, Pillars `81/85/84/86`, `Pa:Hr 4.20%`, `BFDI 0.9 / 100`, `G_eff = 10 min`). Applying **`Create & Exclude Phase Laps`** consolidates `Lap 1` (`0.00–1.69 km` `Warm-Up`, excluded), keeps `Laps 2–29` (`27.21 km`) as `Unstructured` with Anti-Fatigue Guard protecting `L28–L29`, sets `G_eff = 0 min (Warm-Up Lap Excluded)`, and yields `Pa:Hr 4.13%`, `BFDI 0.6 / 100`, `Overall 84 / 100`.
+2. **Discontinuity Rendering, Visual Fidelity, Italian (`IT`) & Mobile (`375 px`) Audit (§10.5–§10.8)**:
+   - Inspected `01`, `25`, `26`, `27`, `28`, `29`, and `30`:
+     - **2-Lane `LapEditorTrack`**: Bottom trim sliders completely removed; excluded laps cleanly dimmed & diagonally hatched across both phase ribbon and GAP+HR sparkline.
+     - **Chart 1 (`26`)**: Option A Concatenated Analyzed Axis with hard `moveTo` stroke breaks, `║` double-line discontinuity dividers, `L2 / L4 / L6 / L8` tags, and Dual Analyzed+Raw crosshair readout (`Lap 2 (Active) • 0.68 km (Raw 2.59 km)`).
+     - **Charts 3, 4 & 5 (`26`, `28`, `29`)**: Included laps only, `║` discontinuity dividers, dashed red ORI jump across gaps on Chart 3, diverging L/R bars on Chart 4, broken `EF_GAP` traces & `║` bout dividers on Chart 5.
+     - **Tier 4 (`27`, `29`)**: Raw activity spans (`1.91 – 3.51 km`), zero `Partial` badges, crisp skipped-lap divider rows (`— 1 excluded lap • 0.50 km skipped —` / `— 1 lap escluso • 0.53 km saltato —`).
+     - **Italian (`29`) & Mobile (`30`)**: Clean FIDAL/CONI terminology across editor, chips, Chart 5, and Tier 4; zero overflow on `375 px` mobile portrait and `Edit Laps & Phases` sheet with per-lap toggle switches.
+
+#### 2. Blocking Finding Requiring Correction (`DREV-07-F1`)
+- **Defect — Run-Wide `Avg Pace` / `Avg GAP` Mathematical Contradiction on Track Mode (`25271317917.zip`)**:
+  - In **Scenario 1 (`Active`-Only: `L2, L4, L6, L8`)**, every individual included lap pace in Tier 4 is between `4:24 /km` and `4:29 /km` (`Lap 2: 4:29`, `Lap 4: 4:24`, `Lap 6: 4:27`, `Lap 8: 4:26`; kinematic mean `6384.9 m / 1699.6 s = 4:26 /km`), yet `ActivityAnalyzer` reports **`Avg Pace = 4:19 /km`** / **`Avg GAP = 4:19 /km`** (`7 s/km` outside §10.8.2 target `4:26–4:27 /km` and `5 s/km` faster than the fastest included lap).
+  - In **Scenario 6 (`L4, L6, L8`: `4:24`, `4:27`, `4:26 /km`)**, `ActivityAnalyzer` reports **`4:18 /km`** (`6 s/km` faster than the fastest included lap).
+  - **Root Cause**: `ActivityAnalyzer` (`lib/domain/services/activity_analyzer.dart:351-354`) averages instantaneous 1 Hz `enhanced_speed` (`3.866 m/s`, which carries Garmin Track Mode `subSport = 4` curve over-read), whereas `SplitCalculator._aggregateChunk` (`lib/domain/services/split_calculator.dart:325-348`) and `RunTypeDetector` accurately compute kinematic speed via discontinuity-safe `movingDistM / movingSec` (`3.757 m/s = 4:26 /km`).
+  - **Mandatory Correction**: Update `ActivityAnalyzer` run-wide `avgSpeed` and `avgGapSpeed` to use the exact same discontinuity-safe `movingDistM / movingSec` (strictly within matching `segmentId`, `0 < dt <= 3.0 s`, `dd >= 0`) and `avgSpeed * mean(gradeCostFactor)` formulation used by `SplitCalculator._aggregateChunk`, add a Mean Value Theorem counter-test verifying run-wide pace lies within `[min(lapPace), max(lapPace)]`, and regenerate `diagnostic-report.{md,json}` + affected Golden PNGs.
+  - *(Optional non-blocking polish)*: Accent `Media Prima Metà (H1)` / `Media Seconda Metà (H2)` in `app_strings.dart` (`IT` Chart 5 legend).
+
+#### 3. Verdict
+- **Status**: **`CORRECTIONS_REQUIRED`** — Re-submit after resolving `DREV-07-F1` for rapid final `APPROVED_FOR_DEMO` sign-off.
+
+
+#### 4. Round 2 Re-Verification Addendum (`DREV-07-F1` Resolved)
+- **Date**: `2026-12-08`
+- **Re-Verified Artifacts**: `diagnostic-report.md` (Section 8, all 6 scenarios), `25-sprint7-active-only-filter-editor-and-tier1.png`, `29-sprint7-italian-phase-filter-ui.png`, `01-full-dashboard-overview.png`, and Mean Value Theorem counter-test (`139 / 139` passing Docker tests).
+- **Resolution Confirmed**:
+  1. **`DREV-07-F1` Closed**: Unifying `ActivityAnalyzer` run-wide `avgSpeed` and `avgGapSpeed` with `SplitCalculator._aggregateChunk`'s discontinuity-safe `movingDistM / movingSec` + `mean(gradeCostFactor)` kinematics eliminates the Garmin Track Mode (`subSport = 4`) contradiction:
+     - **Scenario 1 (`25271317917.zip` Default `Active`-Only `L2, L4, L6, L8`)**: **`Avg Pace / Avg GAP = 4:26 /km`** (exact match to `6.38 km / 28:20`, Tier 4 laps `4:29 / 4:24 / 4:27 / 4:26`, and §10.8.2 target `4:26–4:27 /km`), calibrating Tier 1 `Cadence Ref` to `188 spm` (`Optimal`), `GCT Ref` to `228 ms`, and `Step Length` (`1.29 m`) to `Monitor` consistent with `ORI 43 / 100` (`Overall 71 / 100`).
+     - **Scenario 6 (`25271317917.zip` Per-Lap Override `L4, L6, L8`)**: **`Avg Pace / Avg GAP = 4:25 /km`**, strictly bounded within `[4:24, 4:27]` (`Overall 70 / 100`).
+     - **Scenarios 2 & 3 (`25271317917.zip` `Active + Rest` / All Phases)**: True kinematic paces `4:43 /km` (`71 / 100`) and `4:53 /km` (`68 / 100`), preserving `Work-Bout Pa:Hr = 0.80%` and `Tempo / Lactate Threshold (CV)`.
+     - **Scenarios 4 & 5 (`24915433799.zip` Unfiltered & Heuristic Warm-Up Excluded)**: Preserves exact **`84 / 100`** (`81/85/84/86`, `28.90 km`, `Avg Pace 5:13 /km`, `GAP 5:09 /km`, `Pa:Hr 4.20%`, `BFDI 0.9 / 100`) and `27.21 km` (`G_eff = 0 min`, `Pa:Hr 4.13%`, `BFDI 0.6 / 100`, `84 / 100`).
+  2. **Italian Accent Polish Confirmed (`29`)**: Chart 5 Italian legend cleanly renders `Media Prima Metà (H1)` and `Media Seconda Metà (H2)` alongside aligned `PASSO MEDIO 4:26 /km` and Tier 4 lap rows.
+- **Final Verdict**: **`APPROVED_FOR_DEMO`** — Sprint 7 (`RunAnalyzer v1.6 — Lap-Phase Activity Filtering, Non-Contiguous Biomechanics & Heuristic Lap Tagging`) is 100% scientifically, biomechanically, visually, and linguistically verified against Section 10 and is approved for Client Demo.

@@ -1,7 +1,7 @@
 # User Demo & Feedback Log — RunAnalyzer
 
 > **Managed by**: `analyst` and `user`  
-> **Status**: `SPRINT_6_VALIDATED`
+> **Status**: `SPRINT_7_VALIDATED`
 
 This document tracks all alignment, discovery, and milestone validation sessions where the **Analyst** presents software progress to the **User** and collects their feedback.
 
@@ -281,3 +281,40 @@ This document tracks all alignment, discovery, and milestone validation sessions
 
 - **Validation Outcome**: **`VALIDATED`**
 - **Next Actions**: Sprint 6 (`RunAnalyzer v1.5 — Full Mobile & Responsive Web UI`) is 100% complete and approved by Tech Lead (`CREV-06`), Domain Expert (`DREV-06`), and Client (`VALIDATED`). Ready to test locally via `./scripts/build-and-serve.sh` or sync & release via `git-sync` + GitHub Actions Docker publish upon human request.
+
+
+---
+
+### 2026-12-07 — Sprint 7 (v1.6 Evolution) Incoming Client Feedback — Lap Phase-Based Activity Filtering
+
+- **Initiated By**: `user` (via Physical Human, after several days of real-world usage)
+- **Problem Statement**:
+  - After using RunAnalyzer in real-world training for several days, the client observed that the continuous start/end **trim slider mechanism does not work effectively** for real workouts—especially structured/interval sessions—because **interleaved recovery/rest pauses between repeats** sit inside the trimmed start/end range and contaminate overall averages, biomechanical KPIs, scores, and chart analyses.
+- **Client Proposal & Guidance**:
+  - **Remove the continuous start/end trim sliders completely** and replace trimming with **lap-phase-based activity filtering** (e.g., analyze only `Active` phases, or `Active` + `Warm-Up` phases, etc.).
+  - **Repurpose the automatic heuristic warm-up/cool-down detection action**: instead of moving trim sliders on unstructured runs, applying the auto-detection should **create/tag `Warm-Up` and `Cool-Down` laps** directly inside the Lap & Phase Editor, so they integrate seamlessly with phase-based filtering and remain fully editable (draggable pin / phase change / revert via `FIT Laps`).
+  - The client explicitly defers to the **Domain Expert (`domain-expert`)** for sports-science and biomechanical recommendations on the best way to select, filter, and analyze subsets of an activity (including how to handle non-contiguous filtered laps across time-series charts, splits, decoupling, fatigue drift, and unstructured runs).
+- **Status**: `CONFIRMED_FOR_SPRINT_7` (Formalized in [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md) §10 and [`docs/01-product/prd.md`](./prd.md) §11).
+
+
+---
+
+### 2026-12-08 — Sprint 7 (v1.6 Evolution) Client Demo & Validation (`US-37` through `US-42`)
+
+- **Artifacts & Visual Screenshots Demonstrated by `analyst`**:
+  - [`docs/04-reviews/screenshots/diagnostic-report.md`](../04-reviews/screenshots/diagnostic-report.md) & [`docs/04-reviews/screenshots/diagnostic-report.json`](../04-reviews/screenshots/diagnostic-report.json) (6-scenario dual-fixture quantitative verification: `25271317917.zip` Default `Active`-Only `4/10` `6.38 km` `4:26 /km` `160.7 bpm` `Work-Bout Pa:Hr 0.80%` `71/100`, `Active + Rest` `7/10` `7.91 km` `4:43 /km` `71/100`, All Phases `10/10` `12.10 km` `4:53 /km` `68/100`, Per-Lap Override excluding `Lap 2` `3/10` `4.79 km` `4:25 /km` `70/100`; `24915433799.zip` Default Unfiltered `29/29` `28.90 km` `84/100` invariance, and Heuristic Warm-Up Created & Excluded `28/29` `27.21 km` `G_eff = 0 min` `84/100`).
+  - [`25-sprint7-active-only-filter-editor-and-tier1.png`](../04-reviews/screenshots/25-sprint7-active-only-filter-editor-and-tier1.png) — `4x1600m Threshold` default `Active`-Only load (`L2, L4, L6, L8`, `4:26 /km`, `160.7 bpm`, `71/100`), 2-lane `Lap & Phase Filter Editor` (trim sliders removed), Present-Only Phase Filter Chips, and in-place dimmed/hatched excluded WU/Rest/CD laps.
+  - [`26-sprint7-noncontiguous-charts-discontinuities.png`](../04-reviews/screenshots/26-sprint7-noncontiguous-charts-discontinuities.png) — Charts 1, 3, 4, and 5 showing Option A concatenated analyzed axis, hard stroke breaks, `║` double-line discontinuity dividers, `L2/L4/L6/L8` tags, Dual Analyzed+Raw crosshair readout (`Lap 2 (Active) • 0.68 km (Raw 2.59 km)`), dashed ORI jumps, and `Work-Bout Pa:Hr 0.80%` with `║` bout dividers.
+  - [`27-sprint7-tier4-table-and-perlap-override.png`](../04-reviews/screenshots/27-sprint7-tier4-table-and-perlap-override.png) — Tier 4 `Chart 7B` with `FIT Laps (4/10)`, raw distance spans (`1.91 – 3.51 km`), zero `Partial` badges, slim skipped-lap separator rows (`— 1 excluded lap • 0.50 km skipped —`), and Hybrid Per-Lap Override excluding `Lap 2` (`Active (3/4 • 4.79 km)`).
+  - [`28-sprint7-heuristic-lap-creation-longrun.png`](../04-reviews/screenshots/28-sprint7-heuristic-lap-creation-longrun.png) — Unstructured `28.90 km` Long Run showing repurposed Heuristic Suggestion Banner (`Create & Exclude Phase Laps`) and post-apply consolidated `Lap 1 (Warm-Up: 0.00–1.69 km)` excluded while `Laps 2–29` remain `Unstructured` (`27.21 km`, `G_eff = 0 min`, `84/100`, Anti-Fatigue Guard protecting `Laps 28–29`).
+  - [`29-sprint7-italian-phase-filter-ui.png`](../04-reviews/screenshots/29-sprint7-italian-phase-filter-ui.png) — Complete native Italian (`IT`) localization (`Editor Lap e Filtro Fasi`, `Fasi Analizzate`, `Solo Attivi`, `Tutti i Lap`, `PASSO MEDIO 4:26 /km`, `Media Prima Metà (H1)`, `— 1 lap escluso • 0.53 km saltato —`).
+  - [`30-sprint7-mobile-phase-filter-and-edit-laps.png`](../04-reviews/screenshots/30-sprint7-mobile-phase-filter-and-edit-laps.png) & [`01-full-dashboard-overview.png`](../04-reviews/screenshots/01-full-dashboard-overview.png) — Smartphone Portrait (`390×844`) responsive `Lap & Phase Filter Editor`, frozen `SPLIT` column with skipped-lap divider, `"Edit Laps & Phases"` bottom sheet with per-lap toggle switches, and regression-free desktop baseline parity (`84/100`).
+
+- **User Feedback (`user`)**:
+  - **1. Solves the Real Interval Workout Problem (`25`)**: Praised automatic `Active`-Only isolation on `4x1600m Threshold` (`6.38 km` at true `4:26 /km` and `161 bpm`, `k_leg 9.29 kN/m`, `Work-Bout Pa:Hr 0.8%`), eliminating Warm-Up, Cool-Down, and interleaved Rest jog contamination completely.
+  - **2. Non-Contiguous Charts & Table Clarity (`26`, `27`)**: Validated Option A concatenated axis, hard stroke breaks, `║` discontinuity dividers, dashed ORI jumps, Dual Analyzed+Raw crosshair readouts, raw Tier 4 spans, and slim skipped-lap separator rows.
+  - **3. Hybrid Per-Lap Override & Heuristic Warm-Up Creation (`27`, `28`)**: Approved excluding single bad laps with indeterminate chip indicators (`Active (3/4 • 4.79 km)`) and repurposing the heuristic detector into editable `Create & Exclude Phase Laps` while protecting fatigued finishes (`Laps 28–29`).
+  - **4. Italian Localization & Mobile UX (`29`, `30`)**: Validated authentic Italian terminology and thumb-friendly Smartphone Portrait (`390×844`) phase chips, 2-lane track, and `"Edit Laps & Phases"` include/exclude switches.
+
+- **Validation Outcome**: **`VALIDATED`**
+- **Next Actions**: Sprint 7 (`RunAnalyzer v1.6 — Lap & Phase Filter Editor & Non-Contiguous Biomechanics`) is 100% complete and approved by Tech Lead (`CREV-07`), Domain Expert (`DREV-07`), and Client (`SPRINT_7_VALIDATED`). Ready to test live via `./scripts/build-and-serve.sh` or sync & release via `git-sync` upon human request.

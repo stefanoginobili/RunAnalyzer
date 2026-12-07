@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:run_analyzer/data/fit/activity_ingestor.dart';
 import 'package:run_analyzer/domain/models/app_locale.dart';
 import 'package:run_analyzer/domain/models/editable_lap.dart';
+import 'package:run_analyzer/domain/models/lap_filter_state.dart';
 import 'package:run_analyzer/domain/models/runner_profile.dart';
 import 'package:run_analyzer/domain/models/session_run_type.dart';
 import 'package:run_analyzer/domain/services/activity_analyzer.dart';
@@ -58,37 +59,150 @@ void main() {
       expect(en.tooltipSection3, equals('3. YOUR DYNAMIC TARGET'));
       expect(it.tooltipSection3, equals('3. IL TUO TARGET DINAMICO'));
 
-      // Sprint 4 §7.5 + Sprint 5 §8.4 Trimming & Lap Editor Glossary
-      expect(en.trimPanelTitle, equals('Activity Trim & Lap Editor'));
-      expect(it.trimPanelTitle, equals('Editor Taglio e Lap Attività'));
-      expect(en.trimStartLabel, equals('Start Trim (Warm-Up Excluded)'));
-      expect(it.trimStartLabel, equals('Taglio Iniziale (Riscaldamento Escluso)'));
-      expect(en.trimEndLabel, equals('End Trim (Cool-Down Excluded)'));
-      expect(it.trimEndLabel, equals('Taglio Finale (Defaticamento Escluso)'));
-      expect(en.trimCoreWindowLabel, equals('Analyzed Core Block'));
-      expect(it.trimCoreWindowLabel, equals('Blocco Centrale Analizzato'));
-      expect(en.trimFullActivityLabel, equals('Full Activity'));
-      expect(it.trimFullActivityLabel, equals('Intera Attività'));
-      expect(en.trimModeUntrimmed, equals('Untrimmed (Full Run)'));
-      expect(it.trimModeUntrimmed, equals('Non Tagliata (Corsa Completa)'));
-      expect(en.trimModeAutoFit, equals('FIT Workout Auto-Trim'));
-      expect(it.trimModeAutoFit, equals('Taglio Auto Allenamento FIT'));
-      expect(en.trimModeSuggested, equals('Trim Suggested'));
-      expect(it.trimModeSuggested, equals('Taglio Suggerito'));
-      expect(en.trimModeHeuristicApplied, equals('Suggested Trim Applied'));
-      expect(it.trimModeHeuristicApplied, equals('Taglio Stimato Applicato'));
-      expect(en.trimModeManual, equals('Manual Trim'));
-      expect(it.trimModeManual, equals('Taglio Manuale'));
-      expect(en.trimSuggestionBannerTitle, equals('Estimated Warm-Up / Cool-Down Detected'));
-      expect(it.trimSuggestionBannerTitle, equals('Riscaldamento / Defaticamento Stimato Rilevato'));
-      expect(en.trimSuggestionApplyBtn, equals('Apply Suggested Trim'));
-      expect(it.trimSuggestionApplyBtn, equals('Applica Taglio Suggerito'));
-      expect(en.trimSuggestionDismissBtn, equals('Dismiss'));
-      expect(it.trimSuggestionDismissBtn, equals('Ignora'));
-      expect(en.trimResetFullBtn, equals('View Full Activity'));
-      expect(it.trimResetFullBtn, equals('Mostra Intera Attività'));
-      expect(en.trimReapplyFitBtn, equals('Re-Apply FIT Trim'));
-      expect(it.trimReapplyFitBtn, equals('Riapplica Taglio FIT'));
+      // Sprint 7 §10.8.3 + PRD §11.4 Canonical Phase Filter & Discontinuity Glossary
+      expect(en.lapFilterEditorTitle, equals('Lap & Phase Filter Editor'));
+      expect(it.lapFilterEditorTitle, equals('Editor Lap e Filtro Fasi'));
+      expect(en.phaseFilterBarLabel, equals('Analyzed Phases'));
+      expect(it.phaseFilterBarLabel, equals('Fasi Analizzate'));
+      expect(en.phaseChipWarmup, equals('Warm-Up'));
+      expect(it.phaseChipWarmup, equals('Riscaldamento'));
+      expect(en.phaseChipActive, equals('Active'));
+      expect(it.phaseChipActive, equals('Attivo'));
+      expect(en.phaseChipRest, equals('Rest'));
+      expect(it.phaseChipRest, equals('Recupero'));
+      expect(en.phaseChipCooldown, equals('Cool-Down'));
+      expect(it.phaseChipCooldown, equals('Defaticamento'));
+      expect(en.phaseChipUnstructured, equals('Unstructured'));
+      expect(it.phaseChipUnstructured, equals('Non Strutturato'));
+      expect(en.phaseFilterAllLapsBtn, equals('All Laps'));
+      expect(it.phaseFilterAllLapsBtn, equals('Tutti i Lap'));
+      expect(en.phaseFilterActiveOnlyBtn, equals('Active Only'));
+      expect(it.phaseFilterActiveOnlyBtn, equals('Solo Attivi'));
+      expect(
+        en.phaseFilterSummaryBadge(4, 10, '6.38', '12.10'),
+        equals('Analyzing 4/10 laps • 6.38 of 12.10 km'),
+      );
+      expect(
+        it.phaseFilterSummaryBadge(4, 10, '6.38', '12.10'),
+        equals('Analisi 4/10 lap • 6.38 su 12.10 km'),
+      );
+      expect(en.phaseFilterMinOneGuard, equals('At least 1 active lap must remain included'));
+      expect(it.phaseFilterMinOneGuard, equals('Almeno 1 lap attivo deve rimanere incluso'));
+      expect(
+        en.phaseFilterNoActiveSamplesGuard,
+        equals('Selected phase contains no active running telemetry'),
+      );
+      expect(
+        it.phaseFilterNoActiveSamplesGuard,
+        equals('La fase selezionata non contiene telemetria di corsa attiva'),
+      );
+      expect(en.lapCtxExcludeLap(2), equals('Exclude Lap 2 from Analysis'));
+      expect(it.lapCtxExcludeLap(2), equals('Escludi Lap 2 dall\'Analisi'));
+      expect(en.lapCtxIncludeLap(2), equals('Include Lap 2 in Analysis'));
+      expect(it.lapCtxIncludeLap(2), equals('Includi Lap 2 in Analysis'.replaceAll('in Analysis', 'nell\'Analisi')));
+      expect(en.lapExcludedBadge, equals('Excluded'));
+      expect(it.lapExcludedBadge, equals('Escluso'));
+      expect(
+        en.heuristicCreateLapsBannerTitle,
+        equals('Estimated Warm-Up / Cool-Down Detected'),
+      );
+      expect(
+        it.heuristicCreateLapsBannerTitle,
+        equals('Riscaldamento / Defaticamento Stimato Rilevato'),
+      );
+      expect(en.heuristicCreateLapsApplyBtn, equals('Create & Exclude Phase Laps'));
+      expect(it.heuristicCreateLapsApplyBtn, equals('Crea ed Escludi Lap di Fase'));
+      expect(en.heuristicCreateLapsDismissBtn, equals('Dismiss'));
+      expect(it.heuristicCreateLapsDismissBtn, equals('Ignora'));
+      expect(
+        en.chartDiscontinuityTooltip(1, '0.49'),
+        equals('Skipped gap: 1 excluded lap(s) (0.49 km)'),
+      );
+      expect(
+        it.chartDiscontinuityTooltip(1, '0.49'),
+        equals('Salto: 1 lap esclusi (0.49 km)'),
+      );
+      expect(en.chartCrosshairRawCoord('2.15'), equals('Raw 2.15 km'));
+      expect(it.chartCrosshairRawCoord('2.15'), equals('Grezzo 2.15 km'));
+      expect(
+        en.tableSkippedLapsDivider(1, '0.49'),
+        equals('1 excluded lap • 0.49 km skipped'),
+      );
+      expect(
+        en.tableSkippedLapsDivider(2, '1.25'),
+        equals('2 excluded laps • 1.25 km skipped'),
+      );
+      expect(
+        it.tableSkippedLapsDivider(1, '0.49'),
+        equals('1 lap escluso • 0.49 km saltato'),
+      );
+      expect(
+        it.tableSkippedLapsDivider(2, '1.25'),
+        equals('2 lap esclusi • 1.25 km saltati'),
+      );
+      expect(
+        en.lapSourceFilteredBadge(LapSource.fitOriginal, 4, 10),
+        equals('FIT Laps (4/10)'),
+      );
+      expect(
+        it.lapSourceFilteredBadge(LapSource.fitOriginal, 4, 10),
+        equals('Lap FIT (4/10)'),
+      );
+      expect(
+        en.gateWarmupExcludedBadge,
+        equals('Warm-Up Gate: 0 min (Warm-Up Lap Excluded)'),
+      );
+      expect(
+        it.gateWarmupExcludedBadge,
+        equals('Soglia Riscaldamento: 0 min (Lap Riscaldamento Escluso)'),
+      );
+      expect(
+        en.bfdiInsufficientDistanceBadge,
+        equals('Insufficient Distance (< 300 m / 90 s)'),
+      );
+      expect(
+        it.bfdiInsufficientDistanceBadge,
+        equals('Distanza Insufficiente (< 300 m / 90 s)'),
+      );
+      expect(en.decouplingInsufficientDataBadge, equals('Insufficient Data (< 1 min)'));
+      expect(it.decouplingInsufficientDataBadge, equals('Dati Insufficienti (< 1 min)'));
+      expect(
+        en.lapFilterEditorHintBar,
+        equals(
+          'Drag top pins to adjust laps • Right-click track to split, merge, label phase, or exclude lap',
+        ),
+      );
+      expect(
+        it.lapFilterEditorHintBar,
+        equals(
+          'Trascina i pin in alto per spostare i lap • Clic destro per dividere, unire, cambiare fase o escludere un lap',
+        ),
+      );
+      expect(
+        en.mobileLapFilterEditorHintBar,
+        equals(
+          'Drag pins to move laps • Tap/long-press track or use Edit Laps to edit phases & exclusions',
+        ),
+      );
+      expect(
+        it.mobileLapFilterEditorHintBar,
+        equals(
+          'Trascina i pin per spostare i lap • Tocca/tieni premuto o usa Modifica Lap per gestire fasi ed esclusioni',
+        ),
+      );
+      expect(en.lapSyncedFromFilterEditorHint, equals('Synced with Lap & Phase Filter Editor'));
+      expect(it.lapSyncedFromFilterEditorHint, equals('Sincronizzato con Editor Lap e Filtro Fasi'));
+      expect(en.phaseChipZeroActiveSuffix, equals('0 active'));
+      expect(it.phaseChipZeroActiveSuffix, equals('0 attivi'));
+      expect(en.filterAnalyzedTileLabel, equals('Analyzed Selection'));
+      expect(it.filterAnalyzedTileLabel, equals('Selezione Analizzata'));
+      expect(en.filterExcludedTileLabel, equals('Excluded Laps'));
+      expect(it.filterExcludedTileLabel, equals('Lap Esclusi'));
+      expect(en.phaseFilterGroupLabel(PhaseFilterGroup.unstructured), equals('Unstructured'));
+      expect(
+        it.filterGuardrailMessage(FilterGuardrailReason.minOneActiveLapRequired),
+        equals('Almeno 1 lap attivo deve rimanere incluso'),
+      );
       expect(en.trimWorkoutTargetPace, equals('Pace Target'));
       expect(it.trimWorkoutTargetPace, equals('Target Passo'));
       expect(en.trimWorkoutTargetHr, equals('Heart Rate Target'));
@@ -99,22 +213,6 @@ void main() {
       expect(it.trimWorkoutTargetOpen, equals('Target Libero'));
       expect(en.trimWorkoutTargetMixed, equals('Mixed Targets'));
       expect(it.trimWorkoutTargetMixed, equals('Target Misti'));
-      expect(en.trimLapPartialBadge, equals('Partial'));
-      expect(it.trimLapPartialBadge, equals('Parziale'));
-      expect(en.trimLapPartialStartTooltip('0.60', '1.00'), equals('Partial lap (trimmed at start): 0.60 km of 1.00 km'));
-      expect(it.trimLapPartialStartTooltip('0.60', '1.00'), equals('Lap parziale (tagliato all\'inizio): 0.60 km su 1.00 km'));
-      expect(en.trimLapPartialEndTooltip('0.50', '1.00'), equals('Partial lap (trimmed at end): 0.50 km of 1.00 km'));
-      expect(it.trimLapPartialEndTooltip('0.50', '1.00'), equals('Lap parziale (tagliato alla fine): 0.50 km su 1.00 km'));
-      expect(en.trimLapPhaseWarmup, equals('Warm-Up'));
-      expect(it.trimLapPhaseWarmup, equals('Riscaldamento'));
-      expect(en.trimLapPhaseActive, equals('Active'));
-      expect(it.trimLapPhaseActive, equals('Attivo'));
-      expect(en.trimLapPhaseRest, equals('Rest'));
-      expect(it.trimLapPhaseRest, equals('Recupero'));
-      expect(en.trimLapPhaseCooldown, equals('Cool-Down'));
-      expect(it.trimLapPhaseCooldown, equals('Defaticamento'));
-      expect(en.trimGateBypassedBadge, equals('Warm-Up Gate: 0 min (Already Trimmed)'));
-      expect(it.trimGateBypassedBadge, equals('Soglia Riscaldamento: 0 min (Già Escluso)'));
       expect(en.trimGateScaledBadge('3.5'), equals('Warm-Up Gate: 3.5 min (Adjusted)'));
       expect(it.trimGateScaledBadge('3.5'), equals('Soglia Riscaldamento: 3.5 min (Adattata)'));
       expect(en.trimWorkBoutDecouplingBadge, equals('Work-Bout Pa:Hr'));
@@ -124,9 +222,7 @@ void main() {
       expect(en.samplesMenuBtn, equals('Samples'));
       expect(it.samplesMenuBtn, equals('Esempi'));
 
-      // Sprint 5 §8.4 Canonical Lap Editor Glossary (23 keys)
-      expect(en.trimLapEditorTitle, equals('Activity Trim & Lap Editor'));
-      expect(it.trimLapEditorTitle, equals('Editor Taglio e Lap Attività'));
+      // Sprint 5 §8.4 + Sprint 7 Retained Lap Editor Glossary
       expect(en.lapSourceFitBtn, equals('FIT Laps'));
       expect(it.lapSourceFitBtn, equals('Lap FIT'));
       expect(en.lapSourceAuto1KmBtn, equals('Auto 1 km'));
@@ -137,8 +233,6 @@ void main() {
       expect(it.lapSourceBadge(LapSource.auto1Km, 13), equals('Auto 1 km (13)'));
       expect(en.lapSourceBadge(LapSource.custom, 8), equals('Custom Laps (8)'));
       expect(it.lapSourceBadge(LapSource.custom, 8), equals('Lap Personalizzati (8)'));
-      expect(en.lapEditorHintBar, equals('Drag top pins to adjust laps • Right-click track to add, remove, or label phases'));
-      expect(it.lapEditorHintBar, equals('Trascina i pin in alto per spostare i lap • Clic destro per aggiungere, rimuovere o cambiare fase'));
       expect(en.lapCtxAddMarker('2.71'), equals('Add Lap Marker Here (2.71 km)'));
       expect(it.lapCtxAddMarker('2.71'), equals('Aggiungi Separatore Lap qui (2.71 km)'));
       expect(en.lapCtxAddMarkerDisabled, equals('Too close to boundary (min 50 m lap)'));
@@ -161,12 +255,8 @@ void main() {
       expect(it.lapPhaseCooldown, equals('Defaticamento'));
       expect(en.lapPhaseNeutral, equals('Unstructured'));
       expect(it.lapPhaseNeutral, equals('Non Strutturato'));
-      expect(en.lapApplyPhaseTrimBtn, equals('Apply Phase Trim'));
-      expect(it.lapApplyPhaseTrimBtn, equals('Applica Taglio Fasi'));
       expect(en.lapDragTooltip(1, 2, '1.91'), equals('Lap 1 / Lap 2 boundary: 1.91 km'));
       expect(it.lapDragTooltip(1, 2, '1.91'), equals('Confine Lap 1 / Lap 2: 1.91 km'));
-      expect(en.lapSyncedFromEditorHint, equals('Synced with Trim & Lap Editor'));
-      expect(it.lapSyncedFromEditorHint, equals('Sincronizzato con Editor Taglio e Lap'));
       expect(en.trimLegendGapSpeed, equals('GAP Speed'));
       expect(it.trimLegendGapSpeed, equals('Passo GAP'));
       expect(en.trimLegendHeartRate, equals('Heart Rate'));
@@ -329,6 +419,14 @@ void main() {
           expect(guide.whatItShows, isNotEmpty);
           expect(guide.howToReadIt, isNotEmpty);
           expect(guide.targetAndInterpretation, isNotEmpty);
+          if (chartId == 'chart7a_radar' && locale == AppLocale.en) {
+            expect(
+              guide.whatItShows,
+              contains('Stiffness, Flight, GCT, Vertical Economy, Symmetry, and EF_GAP'),
+            );
+            expect(guide.whatItShows, isNot(contains('Rigidezza')));
+            expect(guide.whatItShows, isNot(contains('Volo')));
+          }
         }
       }
     });

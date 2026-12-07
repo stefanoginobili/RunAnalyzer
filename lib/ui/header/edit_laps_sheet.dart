@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 
-import '../../domain/models/activity_trim.dart';
 import '../../domain/models/editable_lap.dart';
+import '../../domain/models/lap_filter_state.dart';
 import '../../domain/models/raw_fit_activity.dart';
 import '../../domain/services/lap_editor_service.dart';
 import '../../l10n/app_strings.dart';
 import '../../state/app_controller.dart';
 import '../theme/lab_theme.dart';
 
-/// Opens the thumb-friendly full-run Lap & Phase Editor bottom sheet.
+/// Opens the thumb-friendly full-run Lap & Phase Filter Editor bottom sheet.
 Future<void> showEditLapsSheet(
   BuildContext context,
   AppController controller,
@@ -43,11 +43,13 @@ class EditLapsSheet extends StatelessWidget {
       builder: (context, _) {
         final s = AppStrings.of(controller.locale);
         final laps = controller.editableLaps;
-        final activeRange = controller.activeTrimRange;
-        final det = controller.trimDetection;
-        final hasFitLaps = det != null &&
-            det.resolvedRawLaps.any((l) => l.rawDistanceM > 1e-6);
+        final prepared = controller.preparedActivity;
+        final activity = controller.analyzedActivity;
+        final hasFitLaps = prepared != null &&
+            prepared.resolvedRawLaps.any((l) => l.rawDistanceM > 1e-6);
         final sourceColor = _colorForLapSource(controller.lapSource);
+        final isFiltered = activity?.isFiltered ?? false;
+        final feedbackReason = controller.filterFeedbackReason;
 
         return ConstrainedBox(
           constraints: BoxConstraints(maxHeight: maxHeight),
@@ -110,10 +112,16 @@ class EditLapsSheet extends StatelessWidget {
                                     ),
                                   ),
                                   child: Text(
-                                    s.lapSourceBadge(
-                                      controller.lapSource,
-                                      laps.length,
-                                    ),
+                                    isFiltered && activity != null
+                                        ? s.lapSourceFilteredBadge(
+                                            controller.lapSource,
+                                            activity.includedLaps.length,
+                                            laps.length,
+                                          )
+                                        : s.lapSourceBadge(
+                                            controller.lapSource,
+                                            laps.length,
+                                          ),
                                     style: TextStyle(
                                       color: sourceColor,
                                       fontSize: 10.5,
@@ -155,7 +163,7 @@ class EditLapsSheet extends StatelessWidget {
                   ),
                 ),
 
-                // Quick Reset & Phase Trim Toolbar
+                // Quick Reset & Phase Filter Toolbar
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
                   child: Wrap(
@@ -168,28 +176,54 @@ class EditLapsSheet extends StatelessWidget {
                           label: s.lapSourceFitBtn,
                           isSelected:
                               controller.lapSource == LapSource.fitOriginal,
-                          onPressed: () => controller.resetLapsToFit(),
+                          onPressed: () => controller.resetToFitLaps(),
                         ),
                       _toolbarButton(
                         key: const ValueKey('edit_laps_auto1km_btn'),
                         label: s.lapSourceAuto1KmBtn,
                         isSelected: controller.lapSource == LapSource.auto1Km,
-                        onPressed: () => controller.resetLapsToAuto1Km(),
+                        onPressed: () => controller.resetToAuto1Km(),
                       ),
-                      if (controller.canApplyPhaseTrim)
+                      if (controller.canSelectActiveOnly)
                         OutlinedButton.icon(
-                          key: const ValueKey('edit_laps_apply_phase_trim_btn'),
-                          onPressed: () => controller.applyPhaseTrim(),
-                          icon: const Icon(Icons.auto_fix_high, size: 14),
+                          key: const ValueKey('edit_laps_active_only_btn'),
+                          onPressed: () => controller.selectActiveOnly(),
+                          icon: const Icon(Icons.bolt, size: 14),
                           label: Text(
-                            s.lapApplyPhaseTrimBtn,
-                            style: const TextStyle(fontSize: 11.5),
+                            s.phaseFilterActiveOnlyBtn,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                           style: OutlinedButton.styleFrom(
-                            foregroundColor: LabTheme.primaryCyan,
+                            foregroundColor: LabTheme.optimalGreen,
                             side: BorderSide(
-                              color: LabTheme.primaryCyan.withOpacity(0.65),
+                              color: LabTheme.optimalGreen.withOpacity(0.65),
                             ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 7,
+                            ),
+                            minimumSize: const Size(0, 34),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                        ),
+                      if (isFiltered)
+                        OutlinedButton.icon(
+                          key: const ValueKey('edit_laps_all_laps_btn'),
+                          onPressed: () => controller.selectAllLaps(),
+                          icon: const Icon(Icons.select_all, size: 14),
+                          label: Text(
+                            s.phaseFilterAllLapsBtn,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: LabTheme.textPrimary,
+                            side: const BorderSide(color: LabTheme.borderLight),
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
                               vertical: 7,
@@ -201,6 +235,54 @@ class EditLapsSheet extends StatelessWidget {
                     ],
                   ),
                 ),
+
+                if (feedbackReason != null &&
+                    feedbackReason != FilterGuardrailReason.none)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                    child: Container(
+                      key: const ValueKey('edit_laps_guardrail_banner'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: LabTheme.actionRedBg.withOpacity(0.28),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: LabTheme.actionRed.withOpacity(0.65),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.warning_amber_rounded,
+                            size: 16,
+                            color: LabTheme.actionRed,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              s.filterGuardrailMessage(feedbackReason),
+                              style: const TextStyle(
+                                color: LabTheme.textPrimary,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          InkWell(
+                            onTap: controller.clearFilterFeedback,
+                            child: const Icon(
+                              Icons.close,
+                              size: 15,
+                              color: LabTheme.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
 
                 const Divider(height: 1, color: LabTheme.border),
 
@@ -216,7 +298,6 @@ class EditLapsSheet extends StatelessWidget {
                         lap: lap,
                         index: index,
                         laps: laps,
-                        activeRange: activeRange,
                         s: s,
                       );
                     },
@@ -234,12 +315,10 @@ class EditLapsSheet extends StatelessWidget {
     required EditableLap lap,
     required int index,
     required List<EditableLap> laps,
-    required ActivityTrimRange? activeRange,
     required AppStrings s,
   }) {
-    final isOutsideTrim = activeRange != null &&
-        (lap.endDistanceM <= activeRange.startDistanceM + 1.0 ||
-            lap.startDistanceM >= activeRange.endDistanceM - 1.0);
+    final bool isIncluded = controller.filterState.isIncluded(lap);
+    final bool isExcluded = !isIncluded;
     final mid = (lap.startDistanceM + lap.endDistanceM) / 2.0;
     final canSplit = lap.distanceM >= (2.0 * LapEditorService.minLapDistanceM) &&
         const LapEditorService().canAddMarkerAt(laps, mid);
@@ -257,12 +336,12 @@ class EditLapsSheet extends StatelessWidget {
       key: ValueKey('edit_laps_card_${lap.lapIndex}'),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: isOutsideTrim
+        color: isExcluded
             ? LabTheme.cardSurface.withOpacity(0.55)
             : LabTheme.cardSurfaceLight,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: isOutsideTrim
+          color: isExcluded
               ? LabTheme.border.withOpacity(0.6)
               : LabTheme.borderLight,
           width: 1,
@@ -271,66 +350,94 @@ class EditLapsSheet extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Top row: Lap #, Distance Span, Length & Trim Status
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          // Top row: Lap #, Distance Span, Length, Excluded Badge & Thumb-Friendly Include Switch (>= 44 px)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Text(
-                'Lap ${lap.lapIndex}',
-                style: TextStyle(
-                  color: isOutsideTrim
-                      ? LabTheme.textSecondary
-                      : LabTheme.primaryCyan,
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w800,
+              Expanded(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      'Lap ${lap.lapIndex}',
+                      style: TextStyle(
+                        color: isExcluded
+                            ? LabTheme.textSecondary
+                            : LabTheme.primaryCyan,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      '${_fmtKm(lap.startDistanceM)} – ${_fmtKm(lap.endDistanceM)} km',
+                      style: const TextStyle(
+                        color: LabTheme.textSecondary,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: LabTheme.background,
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(color: LabTheme.border),
+                      ),
+                      child: Text(
+                        '${_fmtKm(lap.distanceM)} km',
+                        style: const TextStyle(
+                          color: LabTheme.textPrimary,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (isExcluded)
+                      Container(
+                        key: ValueKey('edit_laps_excluded_badge_${lap.lapIndex}'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: LabTheme.border.withOpacity(0.35),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          s.lapExcludedBadge,
+                          style: const TextStyle(
+                            color: LabTheme.textMuted,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
-              Text(
-                '${_fmtKm(lap.startDistanceM)} – ${_fmtKm(lap.endDistanceM)} km',
-                style: const TextStyle(
-                  color: LabTheme.textSecondary,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: LabTheme.background,
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: LabTheme.border),
-                ),
-                child: Text(
-                  '${_fmtKm(lap.distanceM)} km',
-                  style: const TextStyle(
-                    color: LabTheme.textPrimary,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              if (isOutsideTrim)
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: LabTheme.border.withOpacity(0.35),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    s.isIt ? 'Escluso dal taglio' : 'Outside trim',
-                    style: const TextStyle(
-                      color: LabTheme.textMuted,
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w600,
+              const SizedBox(width: 8),
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
+                child: Center(
+                  child: Switch.adaptive(
+                    key: ValueKey('edit_laps_include_switch_${lap.lapIndex}'),
+                    value: isIncluded,
+                    activeColor: LabTheme.optimalGreen,
+                    onChanged: (next) => controller.toggleLapInclusion(
+                      lap.lapIndex,
+                      forceInclude: next,
                     ),
                   ),
                 ),
+              ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
 
           // 5-Phase Color-Coded Pill Selector
           Wrap(
@@ -356,8 +463,7 @@ class EditLapsSheet extends StatelessWidget {
             children: [
               OutlinedButton.icon(
                 key: ValueKey('edit_laps_split_${lap.lapIndex}'),
-                onPressed:
-                    canSplit ? () => controller.addLapMarker(mid) : null,
+                onPressed: canSplit ? () => controller.splitLapAt(mid) : null,
                 icon: const Icon(Icons.call_split, size: 15),
                 label: Text(
                   s.mobileSplitLapBtn,
@@ -385,7 +491,7 @@ class EditLapsSheet extends StatelessWidget {
               if (canMergeNext)
                 OutlinedButton.icon(
                   key: ValueKey('edit_laps_merge_${lap.lapIndex}'),
-                  onPressed: () => controller.removeLapMarker(index),
+                  onPressed: () => controller.removeLapBoundary(index),
                   icon: const Icon(Icons.merge_type, size: 15),
                   label: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -430,7 +536,7 @@ class EditLapsSheet extends StatelessWidget {
   }) {
     return InkWell(
       key: ValueKey('edit_laps_phase_${lapIndex}_${phase.name}'),
-      onTap: () => controller.setLapPhase(lapIndex, phase),
+      onTap: () => controller.updateLapPhase(lapIndex, phase),
       borderRadius: BorderRadius.circular(16),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),

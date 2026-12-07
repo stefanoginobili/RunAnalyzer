@@ -33,6 +33,9 @@ class BiomechanicsEngine {
     SessionRunType runType = SessionRunType.easyAerobic,
     SamplePoint? previousSample,
     double? rawDistanceM,
+    double? rawElapsedSec,
+    int lapIndex = 1,
+    int segmentId = 1,
   }) {
     final m = profile.weightKg;
     final statureM = profile.heightM;
@@ -218,8 +221,11 @@ class BiomechanicsEngine {
 
     return SamplePoint(
       index: cleaned.index,
+      lapIndex: lapIndex,
+      segmentId: segmentId,
       timestamp: cleaned.timestamp,
       elapsedSec: cleaned.elapsedSec,
+      rawElapsedSec: rawElapsedSec ?? cleaned.elapsedSec,
       distanceM: cleaned.distanceM,
       rawDistanceM: rawDistanceM ?? cleaned.distanceM,
       speedMs: v,

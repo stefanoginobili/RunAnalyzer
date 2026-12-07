@@ -3,14 +3,16 @@ import 'package:flutter/services.dart' show rootBundle;
 
 import '../data/fit/activity_ingestor.dart';
 import '../data/repositories/profile_repository.dart';
-import '../domain/models/activity_trim.dart';
 import '../domain/models/analyzed_activity.dart';
 import '../domain/models/app_locale.dart';
 import '../domain/models/editable_lap.dart';
+import '../domain/models/heuristic_phase_detection.dart';
+import '../domain/models/lap_filter_state.dart';
 import '../domain/models/raw_fit_activity.dart';
 import '../domain/models/runner_profile.dart';
 import '../domain/models/session_run_type.dart';
 import '../domain/services/activity_analyzer.dart';
+import '../domain/services/lap_editor_service.dart';
 import '../platform/file_picker_adapter.dart';
 import '../platform/storage_adapter.dart';
 
@@ -53,24 +55,20 @@ class AppController extends ChangeNotifier {
   bool _isRunTypeManualOverride = false;
   int _analysisRevision = 0;
 
-  // Sprint 4: Activity Trimming & Dual Sample State
-  ActivityTrimRange? _activeTrimRange;
-  TrimMode _trimMode = TrimMode.untrimmed;
-  bool _isTrimSuggestionDismissed = false;
-  bool _isTrimPanelExpanded = false;
-  SampleFixtureId? _activeSampleFixture;
-
-  // Sprint 5: In-Memory Editable Lap & Phase Session State
+  // Sprint 7: Lap & Phase Filter Session State (in-memory only)
   List<EditableLap> _editableLaps = const [];
   LapSource _lapSource = LapSource.fitOriginal;
-  bool _isPhaseAlignedStartTrim = false;
+  LapFilterState _filterState = const LapFilterState();
+  bool _isHeuristicSuggestionDismissed = false;
+  bool _isFilterPanelExpanded = false;
+  FilterGuardrailReason? _filterFeedbackReason;
+  SampleFixtureId? _activeSampleFixture;
 
   // UI Interactive Toggles
   bool _useDistanceXAxis = true;
   bool _useSmoothedStream = true;
   int? _hoveredSampleIndex;
-  int _selectedScatterMode = 0; // 0: GCT vs k_leg, 1: Cadence vs GCT, 2: Pace vs VR, 3: Grade vs k_leg
-  bool _showGarminLapsInTable = false;
+  int _selectedScatterMode = 0;
 
   AppController({
     ProfileRepository? profileRepo,
@@ -94,45 +92,43 @@ class AppController extends ChangeNotifier {
   bool get isRunTypeManualOverride => _isRunTypeManualOverride;
   int get analysisRevision => _analysisRevision;
 
-  ActivityTrimRange? get activeTrimRange => _activeTrimRange;
-  TrimMode get trimMode => _trimMode;
-  bool get isTrimSuggestionDismissed => _isTrimSuggestionDismissed;
-  bool get isTrimPanelExpanded => _isTrimPanelExpanded;
-  TrimDetectionResult? get trimDetection => _preparedActivity?.trimDetection;
-  SampleFixtureId? get activeSampleFixture => _activeSampleFixture;
-
   List<EditableLap> get editableLaps => _editableLaps;
   LapSource get lapSource => _lapSource;
+  LapFilterState get filterState => _filterState;
+  bool get isHeuristicSuggestionDismissed => _isHeuristicSuggestionDismissed;
+  bool get isFilterPanelExpanded => _isFilterPanelExpanded;
+  FilterGuardrailReason? get filterFeedbackReason => _filterFeedbackReason;
+  HeuristicPhaseSuggestion? get heuristicSuggestion =>
+      _preparedActivity?.heuristicSuggestion;
+  SampleFixtureId? get activeSampleFixture => _activeSampleFixture;
 
-  ActivityTrimRange? get availablePhaseTrimRange {
+  bool get showHeuristicSuggestionBanner {
     final prepared = _preparedActivity;
-    if (prepared == null) return null;
-    if (_lapSource == LapSource.fitOriginal &&
-        prepared.trimDetection.hasExplicitFitTrim &&
-        prepared.trimDetection.explicitFitRange != null &&
-        _editableLaps.every((l) => !l.isPhaseManuallyEdited)) {
-      return prepared.trimDetection.explicitFitRange;
-    }
-    return activityAnalyzer.lapEditor.detectPhaseTrimRange(
-      editableLaps: _editableLaps,
-      fullCleaned: prepared.fullCleanedRecords,
-      trimDetector: activityAnalyzer.trimDetector,
+    if (prepared == null || _isHeuristicSuggestionDismissed) return false;
+    if (!prepared.heuristicSuggestion.hasSuggestion) return false;
+    final hasWarmupOrCooldown = _editableLaps.any(
+      (l) => l.phase == LapPhase.warmup || l.phase == LapPhase.cooldown,
     );
+    return !hasWarmupOrCooldown;
   }
 
-  bool get canApplyPhaseTrim {
-    final candidate = availablePhaseTrimRange;
-    final active = _activeTrimRange;
-    if (candidate == null || active == null) return false;
-    return (candidate.startDistanceM - active.startDistanceM).abs() > 5.0 ||
-        (candidate.endDistanceM - active.endDistanceM).abs() > 5.0;
+  bool get canSelectActiveOnly {
+    final activity = _analyzedActivity;
+    if (activity == null) return false;
+    final activeSummaries = activity.phaseSummaries
+        .where((s) => s.group == PhaseFilterGroup.active && s.hasActiveTelemetry)
+        .toList();
+    if (activeSummaries.isEmpty) return false;
+    const activeOnlyState = LapFilterState(
+      selectedPhases: {PhaseFilterGroup.active},
+    );
+    return _filterState != activeOnlyState;
   }
 
   bool get useDistanceXAxis => _useDistanceXAxis;
   bool get useSmoothedStream => _useSmoothedStream;
   int? get hoveredSampleIndex => _hoveredSampleIndex;
   int get selectedScatterMode => _selectedScatterMode;
-  bool get showGarminLapsInTable => _showGarminLapsInTable;
 
   RunnerProfile get activeProfile => profileRepo.activeProfile;
   RunnerProfile get currentProfile => activeProfile;
@@ -143,8 +139,8 @@ class AppController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      // 1. Resolve Locale (localStorage -> system language -> 'en')
-      final storedLocale = await _storage.getString('run_analyzer.preferred_locale_v1');
+      final storedLocale =
+          await _storage.getString('run_analyzer.preferred_locale_v1');
       if (storedLocale != null && storedLocale.isNotEmpty) {
         _locale = AppLocale.fromCode(storedLocale);
       } else if (systemLanguageCode != null) {
@@ -170,7 +166,10 @@ class AppController extends ChangeNotifier {
   Future<void> setLocale(AppLocale newLocale) async {
     if (_locale != newLocale) {
       _locale = newLocale;
-      await _storage.setString('run_analyzer.preferred_locale_v1', newLocale.code);
+      await _storage.setString(
+        'run_analyzer.preferred_locale_v1',
+        newLocale.code,
+      );
       _analysisRevision++;
       reanalyze();
     }
@@ -199,7 +198,8 @@ class AppController extends ChangeNotifier {
 
     try {
       final byteData = await rootBundle.load(fixture.assetPath);
-      final bytes = byteData.buffer.asUint8List(byteData.offsetInBytes, byteData.lengthInBytes);
+      final bytes = byteData.buffer
+          .asUint8List(byteData.offsetInBytes, byteData.lengthInBytes);
       ingestAndAnalyzeBytes(bytes, fixture.fileName, sampleFixture: fixture);
     } catch (e) {
       _errorMessage = 'Could not load bundled sample: $e';
@@ -236,17 +236,18 @@ class AppController extends ChangeNotifier {
       _rawActivity = activityIngestor.ingestBytes(bytes, fileName: fileName);
       _preparedActivity = activityAnalyzer.prepare(_rawActivity!);
       _activeSampleFixture = sampleFixture;
-      _isRunTypeManualOverride = false; // Reset to auto-detection on new file
-      _isTrimSuggestionDismissed = false;
+      _isRunTypeManualOverride = false;
+      _isHeuristicSuggestionDismissed = false;
+      _filterFeedbackReason = null;
       _hoveredSampleIndex = null;
 
-      final det = _preparedActivity!.trimDetection;
-      final fullDist = _preparedActivity!.fullRange.rawTotalDistanceM;
+      final prepared = _preparedActivity!;
+      final fullDist = prepared.rawTotalDistanceM;
       final hasPositiveFitLaps =
-          det.resolvedRawLaps.any((l) => l.rawDistanceM > 1e-6);
+          prepared.resolvedRawLaps.any((l) => l.rawDistanceM > 1e-6);
       if (hasPositiveFitLaps) {
         _editableLaps = activityAnalyzer.lapEditor.fromFitLaps(
-          resolvedRawLaps: det.resolvedRawLaps,
+          resolvedRawLaps: prepared.resolvedRawLaps,
           rawTotalDistanceM: fullDist,
         );
         _lapSource = LapSource.fitOriginal;
@@ -257,188 +258,292 @@ class AppController extends ChangeNotifier {
         _lapSource = LapSource.auto1Km;
       }
 
-      if (det.hasExplicitFitTrim && det.explicitFitRange != null) {
-        _activeTrimRange = det.explicitFitRange!;
-        _trimMode = TrimMode.autoExplicitFit;
-        _isPhaseAlignedStartTrim = det.hasExplicitWarmup;
-        _isTrimPanelExpanded = true;
-      } else if (det.hasHeuristicSuggestion && det.heuristicRange != null) {
-        _activeTrimRange = _preparedActivity!.fullRange;
-        _trimMode = TrimMode.suggestedHeuristic;
-        _isPhaseAlignedStartTrim = false;
-        _isTrimPanelExpanded = true;
-      } else {
-        _activeTrimRange = _preparedActivity!.fullRange;
-        _trimMode = TrimMode.untrimmed;
-        _isPhaseAlignedStartTrim = false;
-        _isTrimPanelExpanded = false;
-      }
+      _filterState = activityAnalyzer.phaseFilter.defaultSelectedPhases(
+        editableLaps: _editableLaps,
+        fullCleaned: prepared.fullCleanedRecords,
+      );
 
       _runAnalyzePrepared();
+      _isFilterPanelExpanded =
+          (_analyzedActivity?.isFiltered ?? false) || showHeuristicSuggestionBanner;
     } catch (e) {
       _errorMessage = 'Error processing activity: $e';
     }
     notifyListeners();
   }
 
-  void applySuggestedTrim() {
-    final suggested = _preparedActivity?.trimDetection.heuristicRange;
-    if (_preparedActivity == null || suggested == null) return;
-    _activeTrimRange = suggested;
-    _trimMode = TrimMode.appliedHeuristic;
-    _isPhaseAlignedStartTrim = false;
-    _isTrimSuggestionDismissed = false;
-    _hoveredSampleIndex = null;
-    _runAnalyzePrepared();
-    notifyListeners();
-  }
-
-  void dismissTrimSuggestion() {
-    _isTrimSuggestionDismissed = true;
-    if (_trimMode == TrimMode.suggestedHeuristic && _preparedActivity != null) {
-      _trimMode = TrimMode.untrimmed;
-      _isPhaseAlignedStartTrim = false;
-      _runAnalyzePrepared();
-    }
-    notifyListeners();
-  }
-
-  void reapplyExplicitFitTrim() {
-    final explicit = _preparedActivity?.trimDetection.explicitFitRange;
-    if (_preparedActivity == null || explicit == null) return;
-    _activeTrimRange = explicit;
-    _trimMode = TrimMode.autoExplicitFit;
-    _isPhaseAlignedStartTrim = _preparedActivity!.trimDetection.hasExplicitWarmup;
-    _hoveredSampleIndex = null;
-    _runAnalyzePrepared();
-    notifyListeners();
-  }
-
-  void applyPhaseTrim() {
+  bool togglePhaseFilter(PhaseFilterGroup group) {
     final prepared = _preparedActivity;
-    final target = availablePhaseTrimRange;
-    if (prepared == null || target == null) return;
-
-    final explicit = prepared.trimDetection.explicitFitRange;
-    final matchesFit = explicit != null &&
-        _lapSource == LapSource.fitOriginal &&
-        (explicit.startDistanceM - target.startDistanceM).abs() <= 5.0 &&
-        (explicit.endDistanceM - target.endDistanceM).abs() <= 5.0;
-
-    _activeTrimRange = target;
-    _isPhaseAlignedStartTrim = target.startDistanceM > 5.0;
-    _trimMode = matchesFit ? TrimMode.autoExplicitFit : TrimMode.manual;
-    _hoveredSampleIndex = null;
-    _runAnalyzePrepared();
-    notifyListeners();
-  }
-
-  void resetTrimToFull() {
-    final prepared = _preparedActivity;
-    if (prepared == null) return;
-    _activeTrimRange = prepared.fullRange;
-    _isPhaseAlignedStartTrim = false;
-    if (prepared.trimDetection.hasHeuristicSuggestion && !_isTrimSuggestionDismissed) {
-      _trimMode = TrimMode.suggestedHeuristic;
-    } else {
-      _trimMode = TrimMode.untrimmed;
-    }
-    _hoveredSampleIndex = null;
-    _runAnalyzePrepared();
-    notifyListeners();
-  }
-
-  void setManualTrimRange(double startM, double endM) {
-    final prepared = _preparedActivity;
-    if (prepared == null) return;
-    final projected = activityAnalyzer.trimDetector.projectRangeFromDistance(
+    if (prepared == null) return false;
+    final res = activityAnalyzer.phaseFilter.togglePhaseGroup(
+      current: _filterState,
+      group: group,
+      editableLaps: _editableLaps,
       fullCleaned: prepared.fullCleanedRecords,
-      startDistanceM: startM,
-      endDistanceM: endM,
     );
-    _activeTrimRange = projected;
-    _isPhaseAlignedStartTrim = false;
-    if (!projected.isTrimmed) {
-      if (prepared.trimDetection.hasHeuristicSuggestion && !_isTrimSuggestionDismissed) {
-        _trimMode = TrimMode.suggestedHeuristic;
-      } else {
-        _trimMode = TrimMode.untrimmed;
-      }
-    } else {
-      _trimMode = TrimMode.manual;
+    if (!res.accepted) {
+      _filterFeedbackReason = res.guardrailReason;
+      notifyListeners();
+      return false;
     }
+    _filterState = res.filterState;
+    _filterFeedbackReason = null;
+    _hoveredSampleIndex = null;
+    _runAnalyzePrepared();
+    notifyListeners();
+    return true;
+  }
+
+  bool toggleLapInclusion(int lapIndex, {bool? forceInclude}) {
+    final prepared = _preparedActivity;
+    if (prepared == null) return false;
+    final res = activityAnalyzer.phaseFilter.toggleLapOverride(
+      current: _filterState,
+      lapIndex: lapIndex,
+      editableLaps: _editableLaps,
+      fullCleaned: prepared.fullCleanedRecords,
+      forceInclude: forceInclude,
+    );
+    if (!res.accepted) {
+      _filterFeedbackReason = res.guardrailReason;
+      notifyListeners();
+      return false;
+    }
+    _filterState = res.filterState;
+    _filterFeedbackReason = null;
+    _hoveredSampleIndex = null;
+    _runAnalyzePrepared();
+    notifyListeners();
+    return true;
+  }
+
+  void selectAllLaps() {
+    if (_preparedActivity == null) return;
+    final allGroups = {
+      for (final lap in _editableLaps) PhaseFilterGroup.fromLapPhase(lap.phase),
+    };
+    _filterState = LapFilterState(selectedPhases: allGroups);
+    _filterFeedbackReason = null;
     _hoveredSampleIndex = null;
     _runAnalyzePrepared();
     notifyListeners();
   }
 
-  void resetLapsToFit() {
+  void selectActiveOnly() {
     final prepared = _preparedActivity;
     if (prepared == null) return;
-    final det = prepared.trimDetection;
-    final fullDist = prepared.fullRange.rawTotalDistanceM;
+    const candidate = LapFilterState(
+      selectedPhases: {PhaseFilterGroup.active},
+    );
+    final guardrail = activityAnalyzer.phaseFilter.validateFilterState(
+      candidate: candidate,
+      editableLaps: _editableLaps,
+      fullCleaned: prepared.fullCleanedRecords,
+    );
+    if (guardrail != FilterGuardrailReason.none) {
+      _filterFeedbackReason = guardrail;
+      notifyListeners();
+      return;
+    }
+    _filterState = candidate;
+    _filterFeedbackReason = null;
+    _hoveredSampleIndex = null;
+    _runAnalyzePrepared();
+    notifyListeners();
+  }
+
+  void applyHeuristicPhaseLaps() {
+    final prepared = _preparedActivity;
+    if (prepared == null) return;
+    final suggestion = prepared.heuristicSuggestion;
+    if (!suggestion.hasSuggestion) return;
+
+    final updated = activityAnalyzer.lapEditor.applyHeuristicPhaseLaps(
+      laps: _editableLaps,
+      suggestion: suggestion,
+      rawTotalDistanceM: prepared.rawTotalDistanceM,
+      rawTotalActiveSec: prepared.rawTotalActiveSec,
+      fullCleaned: prepared.fullCleanedRecords,
+    );
+
+    final summaries = activityAnalyzer.phaseFilter.computePhaseSummaries(
+      editableLaps: updated,
+      filterState: const LapFilterState(),
+      fullCleaned: prepared.fullCleanedRecords,
+    );
+    final nonEmpty = {
+      for (final s in summaries)
+        if (s.hasActiveTelemetry) s.group,
+    };
+    final coreSelection = (nonEmpty.isNotEmpty
+            ? nonEmpty
+            : {
+                for (final s in summaries) s.group,
+              })
+        .where((g) =>
+            g != PhaseFilterGroup.warmup && g != PhaseFilterGroup.cooldown)
+        .toSet();
+    final nextSelected = coreSelection.isNotEmpty
+        ? coreSelection
+        : {
+            for (final s in summaries)
+              if (s.hasActiveTelemetry) s.group,
+          };
+
+    _editableLaps = updated;
+    _lapSource = LapSource.custom;
+    _filterState = LapFilterState(selectedPhases: nextSelected);
+    _isHeuristicSuggestionDismissed = true;
+    _filterFeedbackReason = null;
+    _hoveredSampleIndex = null;
+    _runAnalyzePrepared();
+    notifyListeners();
+  }
+
+  void dismissHeuristicSuggestion() {
+    _isHeuristicSuggestionDismissed = true;
+    notifyListeners();
+  }
+
+  void resetToFitLaps() {
+    final prepared = _preparedActivity;
+    if (prepared == null) return;
     final hasPositiveFitLaps =
-        det.resolvedRawLaps.any((l) => l.rawDistanceM > 1e-6);
-    final updated = activityAnalyzer.lapEditor.fromFitLaps(
-      resolvedRawLaps: det.resolvedRawLaps,
-      rawTotalDistanceM: fullDist,
+        prepared.resolvedRawLaps.any((l) => l.rawDistanceM > 1e-6);
+    _editableLaps = activityAnalyzer.lapEditor.fromFitLaps(
+      resolvedRawLaps: prepared.resolvedRawLaps,
+      rawTotalDistanceM: prepared.rawTotalDistanceM,
     );
-    _commitEditableLaps(
-      updated,
-      hasPositiveFitLaps ? LapSource.fitOriginal : LapSource.auto1Km,
+    _lapSource = hasPositiveFitLaps ? LapSource.fitOriginal : LapSource.auto1Km;
+    _filterState = activityAnalyzer.phaseFilter.defaultSelectedPhases(
+      editableLaps: _editableLaps,
+      fullCleaned: prepared.fullCleanedRecords,
     );
+    _isHeuristicSuggestionDismissed = false;
+    _filterFeedbackReason = null;
+    _hoveredSampleIndex = null;
+    _runAnalyzePrepared();
+    notifyListeners();
   }
 
-  void resetLapsToAuto1Km() {
+  void resetToAuto1Km() {
     final prepared = _preparedActivity;
     if (prepared == null) return;
-    final updated = activityAnalyzer.lapEditor.fromAuto1Km(
-      rawTotalDistanceM: prepared.fullRange.rawTotalDistanceM,
+    _editableLaps = activityAnalyzer.lapEditor.fromAuto1Km(
+      rawTotalDistanceM: prepared.rawTotalDistanceM,
     );
-    _commitEditableLaps(updated, LapSource.auto1Km);
+    _lapSource = LapSource.auto1Km;
+    _filterState = const LapFilterState(
+      selectedPhases: {PhaseFilterGroup.unstructured},
+    );
+    _filterFeedbackReason = null;
+    _hoveredSampleIndex = null;
+    _runAnalyzePrepared();
+    notifyListeners();
   }
 
-  void addLapMarker(double distanceM) {
-    if (_preparedActivity == null) return;
+  void splitLapAt(double distanceM) {
+    final prepared = _preparedActivity;
+    if (prepared == null) return;
+    int? targetLapIdx;
+    for (final lap in _editableLaps) {
+      if (distanceM >= lap.startDistanceM + LapEditorService.minLapDistanceM - 1e-6 &&
+          distanceM <= lap.endDistanceM - LapEditorService.minLapDistanceM + 1e-6) {
+        targetLapIdx = lap.lapIndex;
+        break;
+      }
+    }
     final updated = activityAnalyzer.lapEditor.addMarkerAt(_editableLaps, distanceM);
     if (identical(updated, _editableLaps)) return;
+    if (targetLapIdx != null) {
+      _filterState = activityAnalyzer.phaseFilter.shiftOverridesAfterSplit(
+        current: _filterState,
+        beforeLaps: _editableLaps,
+        splitLapIndex: targetLapIdx,
+      );
+    }
     _commitEditableLaps(updated, LapSource.custom);
   }
 
-  void removeLapMarker(int markerIndex) {
-    if (_preparedActivity == null) return;
-    final updated =
-        activityAnalyzer.lapEditor.removeMarkerAt(_editableLaps, markerIndex);
-    if (identical(updated, _editableLaps)) return;
-    _commitEditableLaps(updated, LapSource.custom);
-  }
-
-  void moveLapMarker(int markerIndex, double newDistanceM) {
-    if (_preparedActivity == null) return;
+  void moveLapBoundary(int markerIndex, double newDistanceM) {
+    final prepared = _preparedActivity;
+    if (prepared == null) return;
     final updated = activityAnalyzer.lapEditor
         .moveMarkerTo(_editableLaps, markerIndex, newDistanceM);
     if (identical(updated, _editableLaps)) return;
+    final guardrail = activityAnalyzer.phaseFilter.validateFilterState(
+      candidate: _filterState,
+      editableLaps: updated,
+      fullCleaned: prepared.fullCleanedRecords,
+    );
+    if (guardrail != FilterGuardrailReason.none) {
+      _filterFeedbackReason = guardrail;
+      notifyListeners();
+      return;
+    }
     _commitEditableLaps(updated, LapSource.custom);
   }
 
-  void setLapPhase(int lapIndex, LapPhase phase) {
-    if (_preparedActivity == null) return;
+  void removeLapBoundary(int markerIndex) {
+    final prepared = _preparedActivity;
+    if (prepared == null) return;
+    final updated =
+        activityAnalyzer.lapEditor.removeMarkerAt(_editableLaps, markerIndex);
+    if (identical(updated, _editableLaps)) return;
+    _filterState = activityAnalyzer.phaseFilter.shiftOverridesAfterMerge(
+      current: _filterState,
+      beforeLaps: _editableLaps,
+      afterLaps: updated,
+      markerIndex: markerIndex,
+      fullCleaned: prepared.fullCleanedRecords,
+    );
+    _commitEditableLaps(updated, LapSource.custom);
+  }
+
+  void updateLapPhase(int lapIndex, LapPhase phase) {
+    final prepared = _preparedActivity;
+    if (prepared == null) return;
+    EditableLap? beforeLap;
+    for (final lap in _editableLaps) {
+      if (lap.lapIndex == lapIndex) {
+        beforeLap = lap;
+        break;
+      }
+    }
+    if (beforeLap == null) return;
     final updated =
         activityAnalyzer.lapEditor.setLapPhase(_editableLaps, lapIndex, phase);
+    _filterState = activityAnalyzer.phaseFilter.applyPhaseMutationCoupling(
+      current: _filterState,
+      beforeLaps: _editableLaps,
+      afterLaps: updated,
+      mutatedLapIndex: lapIndex,
+      oldPhase: beforeLap.phase,
+      newPhase: phase,
+      fullCleaned: prepared.fullCleanedRecords,
+    );
     _commitEditableLaps(updated, LapSource.custom);
   }
 
   void _commitEditableLaps(List<EditableLap> updated, LapSource source) {
     _editableLaps = updated;
     _lapSource = source;
+    _filterFeedbackReason = null;
     _hoveredSampleIndex = null;
     _runAnalyzePrepared();
     notifyListeners();
   }
 
-  void toggleTrimPanelExpanded() {
-    _isTrimPanelExpanded = !_isTrimPanelExpanded;
+  void toggleFilterPanelExpanded() {
+    _isFilterPanelExpanded = !_isFilterPanelExpanded;
     notifyListeners();
+  }
+
+  void clearFilterFeedback() {
+    if (_filterFeedbackReason != null) {
+      _filterFeedbackReason = null;
+      notifyListeners();
+    }
   }
 
   void reanalyze() {
@@ -468,13 +573,11 @@ class AppController extends ChangeNotifier {
     _analyzedActivity = activityAnalyzer.analyzePrepared(
       _preparedActivity!,
       activeProfile,
-      trimRange: _activeTrimRange,
-      trimMode: _trimMode,
-      manualRunType: _isRunTypeManualOverride ? _activeRunType : null,
-      locale: _locale,
+      filterState: _filterState,
       editableLaps: _editableLaps,
       lapSource: _lapSource,
-      isPhaseAlignedStartTrim: _isPhaseAlignedStartTrim,
+      manualRunType: _isRunTypeManualOverride ? _activeRunType : null,
+      locale: _locale,
     );
     _autoDetectedRunType = _analyzedActivity!.autoDetectedRunType;
     if (!_isRunTypeManualOverride) {
@@ -550,11 +653,6 @@ class AppController extends ChangeNotifier {
 
   void setScatterMode(int mode) {
     _selectedScatterMode = mode;
-    notifyListeners();
-  }
-
-  void toggleLapTable(bool showGarminLaps) {
-    _showGarminLapsInTable = showGarminLaps;
     notifyListeners();
   }
 }

@@ -96,6 +96,7 @@ class DurabilityEngine {
 
   FatigueDriftResult computeBiomechanicalFatigueDrift(
     List<SamplePoint> allSamples, {
+    double? totalFilteredDistanceM,
     double t1StartFrac = 0.10,
     double t1EndFrac = 0.35,
     double t3StartFrac = 0.70,
@@ -106,19 +107,27 @@ class DurabilityEngine {
       return const FatigueDriftResult();
     }
 
-    final totalDist = active.last.distanceM;
-    if (totalDist <= 100.0) {
+    final totalDist = totalFilteredDistanceM ?? active.last.filteredDistanceM;
+    if (totalDist < 300.0) {
       return const FatigueDriftResult();
     }
 
-    // Parameterized T1 & T3 distance windows (defaults 10%-35% and 70%-95%; re-anchored on trim)
+    // Parameterized T1 & T3 concatenated filtered-distance windows (§10.6)
     final t1DistMin = t1StartFrac * totalDist;
     final t1DistMax = t1EndFrac * totalDist;
     final t3DistMin = t3StartFrac * totalDist;
     final t3DistMax = t3EndFrac * totalDist;
 
-    final t1Raw = active.where((s) => s.distanceM >= t1DistMin && s.distanceM <= t1DistMax).toList();
-    final t3Raw = active.where((s) => s.distanceM >= t3DistMin && s.distanceM <= t3DistMax).toList();
+    final t1Raw = active
+        .where((s) =>
+            s.filteredDistanceM >= t1DistMin &&
+            s.filteredDistanceM <= t1DistMax)
+        .toList();
+    final t3Raw = active
+        .where((s) =>
+            s.filteredDistanceM >= t3DistMin &&
+            s.filteredDistanceM <= t3DistMax)
+        .toList();
 
     if (t1Raw.isEmpty || t3Raw.isEmpty) {
       return const FatigueDriftResult();

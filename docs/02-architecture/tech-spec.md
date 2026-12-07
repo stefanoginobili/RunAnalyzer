@@ -978,3 +978,329 @@ Refactor `lib/ui/common/metric_tooltip.dart` around a single DRY helper while pr
      - `22-sprint6-mobile-portrait-tier4-frozen-and-sheet.png` (`390×844` showing Tier 4 frozen `SPLIT` column scrolled horizontally + tap-triggered 3-zone Scientific Bottom Sheet)
      - `23-sprint6-mobile-edit-laps-and-profile-sheets.png` (side-by-side dual `MediaQuery(size: Size(390, 844))` frames in Italian `IT`: `EditLapsSheet` on left + Mobile `ProfileManagerModal` on right)
      - `24-sprint6-mobile-landscape-and-tablet.png` (stacked dual `MediaQuery` frames: `812×375` mobile landscape on top + `768×1024` tablet below)
+
+---
+
+## 11. Sprint 7 (`v1.6 Evolution`) Architecture — Lap & Phase Filter Editor & Non-Contiguous Biomechanics (`US-37` – `US-42`)
+
+> **Author**: `tech-lead`  
+> **Status**: `APPROVED_FOR_DEVELOPMENT`  
+> **Scope**: `US-37` (Canonical 5-Group `PhaseFilterGroup`, Present-Only Filter Chips, `D1`/`D2`/`D3` Smart Defaults & Guardrails), `US-38` (2-Lane `Lap & Phase Filter Editor`, Trim Sliders Removed, Dimmed/Hatched Track & Hybrid Per-Lap Overrides), `US-39` (Repurposed Heuristic Warm-Up / Cool-Down → Editable Consolidated Phase Laps), `US-40` (Discontinuity-Safe Non-Contiguous `ActivityAnalyzer`, `RunTypeDetector`, `G_eff`, `Work-Bout Pa:Hr` & Concatenated `BFDI`), `US-41` (Unified Non-Contiguous Discontinuity Rendering Across Charts 1–7B & Updated Guides), `US-42` (Dual-Fixture Diagnostic Report, Full Docker Regression Suite & Golden PNGs `25`–`30`).
+
+---
+
+### 11.1 Pure-Dart Domain Models & Legacy Trim Removal (`US-37`, `US-38`, `US-39`)
+
+Sprint 7 eliminates continuous start/end trim ranges (`ActivityTrimRange`, `TrimMode`) and mid-lap `Partial` cuts completely — leaving zero dead trim abstractions in `lib/domain/`. All models remain 100% Pure Dart (zero Flutter UI imports) and immutable.
+
+#### 11.1.1 File Layout & Migration Map
+
+| Action | File Path | Purpose |
+| :--- | :--- | :--- |
+| **CREATE** | `lib/domain/models/lap_filter_state.dart` | `PhaseFilterGroup`, `LapFilterState`, `PhaseGroupSummary`, `ExclusionDiscontinuity`, `ContiguousBlock`, `SlicedRecordEntry`, `FilteredActivitySlice`, `FilterGuardrailReason`, `FilterMutationResult` |
+| **CREATE** | `lib/domain/models/heuristic_phase_detection.dart` | Replaces `activity_trim.dart`: `HeuristicConfidence`, `HeuristicSignalReason`, `ResolvedRawLap`, `FullRunSparklinePoint`, `HeuristicPhaseSuggestion`, `PreparedRawActivity` |
+| **CREATE** | `lib/domain/services/heuristic_warmup_detector.dart` | Replaces `trim_detector_service.dart`: retains `resolveRawLapBoundaries`, `computeRawTotals`, and verbatim §7.2 30 s `GAP + HR` estimator + Anti-Fatigue Guard |
+| **CREATE** | `lib/domain/services/activity_phase_filter_service.dart` | Pure-Dart filter & slicing engine (`defaultSelectedPhases`, `togglePhaseGroup`, `toggleLapOverride`, `applyPhaseMutationCoupling`, `shiftOverridesAfterSplit`/`Merge`, `computePhaseSummaries`, `sliceActivity`) |
+| **DELETE** | `lib/domain/models/activity_trim.dart` | Superseded by `lap_filter_state.dart` + `heuristic_phase_detection.dart` |
+| **DELETE** | `lib/domain/services/trim_detector_service.dart` | Superseded by `heuristic_warmup_detector.dart` + `activity_phase_filter_service.dart` |
+| **MODIFY** | `lib/domain/models/sample_point.dart` | Add `lapIndex`, `segmentId`, `rawElapsedSec`, and `filteredDistanceM`/`filteredElapsedSec` aliases |
+| **MODIFY** | `lib/domain/models/split_summary.dart` | Remove `isPartialStart`, `isPartialEnd`, `isPartial`, `originalDistanceM`; add `filteredStartDistanceM`, `filteredEndDistanceM`, `segmentId` while keeping `startDistanceM`/`endDistanceM` as **Raw Activity Distance Spans** |
+| **MODIFY** | `lib/domain/models/analyzed_activity.dart` | Remove `trimRange`, `trimMode`, `trimDetection`, `isTrimmed`; add `filterState`, `includedLaps`, `includedLapSummaries`, `contiguousBlocks`, `discontinuities`, `phaseSummaries`, `rawTotalDistanceM`/`ElapsedSec`/`ActiveSec`, `preExcludedActiveSec`, `hasExcludedLeadingWarmup`, `heuristicSuggestion`, `workoutName`, `workoutTargetModality`, `decouplingSteadySamples` |
+| **MODIFY** | `lib/domain/services/lap_editor_service.dart` | Remove `detectPhaseTrimRange`; add `applyHeuristicPhaseLaps` (`120.0 m` snap tolerance + single-block consolidation + `Unstructured` core preservation) |
+
+#### 11.1.2 Core Data Contracts (`lib/domain/models/lap_filter_state.dart`)
+
+1. **`PhaseFilterGroup`** (declared in exact canonical display order):
+   ```dart
+   enum PhaseFilterGroup {
+     warmup,
+     active,
+     rest,
+     cooldown,
+     unstructured;
+
+     static PhaseFilterGroup fromLapPhase(LapPhase phase) {
+       switch (phase) {
+         case LapPhase.warmup:
+           return PhaseFilterGroup.warmup;
+         case LapPhase.active:
+           return PhaseFilterGroup.active;
+         case LapPhase.rest:
+         case LapPhase.recovery:
+           return PhaseFilterGroup.rest;
+         case LapPhase.cooldown:
+           return PhaseFilterGroup.cooldown;
+         case LapPhase.interval:
+         case LapPhase.other:
+         case LapPhase.unknown:
+           return PhaseFilterGroup.unstructured;
+       }
+     }
+   }
+   ```
+2. **`LapFilterState`** (Hybrid Two-Level Inclusion Model, §10.3):
+   - `final Set<PhaseFilterGroup> selectedPhases;` (unmodifiable set)
+   - `final Map<int, bool> lapInclusionOverrides;` (unmodifiable map keyed by 1-based full-run `lapIndex`: `true` = force-include, `false` = force-exclude, absent = inherit from `selectedPhases`)
+   - **Single Canonical Inclusion Predicate** consumed by every domain service and UI widget:
+     ```dart
+     bool isIncluded(EditableLap lap) =>
+         lapInclusionOverrides[lap.lapIndex] ??
+         selectedPhases.contains(PhaseFilterGroup.fromLapPhase(lap.phase));
+     ```
+   - `bool hasOverride(int lapIndex) => lapInclusionOverrides.containsKey(lapIndex);`
+3. **`PhaseGroupSummary`** (pre-computed in domain so UI chips perform zero sample scans in `build()`):
+   - `group`, `totalLaps`, `includedLaps`, `totalDistanceM`, `includedDistanceM`, `activeSampleCount`
+   - Getters: `isAllIncluded`, `isPartiallyIncluded`, `isNoneIncluded`, `hasActiveTelemetry` (`activeSampleCount > 0`).
+4. **`ExclusionDiscontinuity` & `ContiguousBlock` & `FilteredActivitySlice`**:
+   - **`ExclusionDiscontinuity`**: `afterLapIndex` ($k_r$), `beforeLapIndex` ($k_{r+1} > k_r + 1$), `skippedLapCount` ($k_{r+1} - k_r - 1$), `skippedDistanceM` ($d_{\text{start},k_{r+1}} - d_{\text{end},k_r}$), `filteredDistanceM`, `filteredElapsedSec`, `precedingSegmentId`, `followingSegmentId`.
+   - **`ContiguousBlock`**: `segmentId` (1-based `1..C`), `laps`, `rawStartDistanceM`, `rawEndDistanceM`, `filteredStartDistanceM`, `filteredEndDistanceM`, `rawStartElapsedSec`, `rawEndElapsedSec`, `filteredStartElapsedSec`, `filteredEndElapsedSec`, `activeSec`, `startSampleIndex`, `endSampleIndex`.
+   - **`SlicedRecordEntry`**: pairs `CleanedRecordData record` with `lapIndex`, `segmentId`, `rawDistanceM`, `rawElapsedSec`, `filteredDistanceM`, `filteredElapsedSec`.
+   - **`FilteredActivitySlice`**: aggregates `fullEditableLaps`, `includedLaps`, `blocks`, `discontinuities`, `phaseSummaries`, `records`, `filteredDistanceM`, `filteredElapsedSec`, `filteredActiveSec`, `rawTotalDistanceM`, `rawTotalElapsedSec`, `rawTotalActiveSec`, `preExcludedActiveSec` ($\tau_{\text{preExcluded}}$ across $\mathcal{L}_{\text{pre}}$), `hasExcludedLeadingWarmup`, `postExcludedDistanceM` ($D_{\text{postExcluded}}$ across $\mathcal{L}_{\text{post}}$), and getters `isFiltered`, `excludedLapCount`, `excludedDistanceM`, `analyzedFraction`.
+5. **Guardrail Result Types**:
+   - `enum FilterGuardrailReason { none, minOneActiveLapRequired, selectedPhaseHasNoActiveTelemetry }`
+   - `class FilterMutationResult { final LapFilterState filterState; final bool accepted; final FilterGuardrailReason guardrailReason; }`
+6. **`SamplePoint` & `SplitSummary` Extensions**:
+   - `SamplePoint` adds `final int lapIndex` (default `1`), `final int segmentId` (default `1`), `final double rawElapsedSec` (defaults to `elapsedSec`), and exposes `double get filteredDistanceM => distanceM;` and `double get filteredElapsedSec => elapsedSec;` (zero memory duplication while making raw vs. concatenated coordinates self-documenting).
+   - `SplitSummary` removes `isPartialStart`, `isPartialEnd`, `isPartial`, `originalDistanceM`; retains `startDistanceM`/`endDistanceM` as **Raw Activity Distance Span** (`1.91 – 3.51 km` for Tier 4); adds `filteredStartDistanceM`, `filteredEndDistanceM` (concatenated span for Chart 1), and `segmentId` (default `1`).
+
+---
+
+### 11.2 `ActivityPhaseFilterService`, `HeuristicWarmupDetector` & `LapEditorService` Contracts (`US-37`, `US-38`, `US-39`)
+
+#### 11.2.1 `ActivityPhaseFilterService` (`lib/domain/services/activity_phase_filter_service.dart`)
+
+1. **Half-Open Ownership & `O(N + K)` Two-Pointer Record Assignment**:
+   - Assigns each `CleanedRecordData r` at monotonic `r.distanceM` to at most one `EditableLap E_k` ($1 \le k \le K$):
+     - For $1 \le k < K$: $d_{\text{start},k} \le r.\text{distanceM} < d_{\text{end},k}$ (with `-1e-6` guard on $k = 1$ start `0.0`).
+     - For $k = K$: $d_{\text{start},K} \le r.\text{distanceM} \le d_{\text{end},K} + 1\text{e-}6$.
+   - Uses a single linear cursor over sorted records so per-lap active sample counts, `phaseSummaries`, and `sliceActivity` run in $O(N + K)$ with zero nested $O(N \cdot K)$ filters.
+2. **`defaultSelectedPhases` (`D1` / `D2` / `D3`, §10.1.3)**:
+   - Evaluates top-to-bottom over `editableLaps` + `fullCleaned`:
+     - Let $\mathcal{P}_{\text{nonEmpty}} = \{ P \in \mathcal{P}_{\text{present}} : \text{activeSamples}(P) \ge 1 \}$.
+     - **Rule D1**: If `active` $\in \mathcal{P}_{\text{nonEmpty}}$ AND (`P_nonEmpty.length == 1` OR ($D_{\text{active}} \ge \max(400.0,\; 0.15 \cdot D_{\text{raw,total}})$ AND $T_{\text{active}} \ge 120.0$)) $\implies$ `LapFilterState(selectedPhases: { PhaseFilterGroup.active })`.
+     - **Rule D2**: Else if `unstructured` $\in \mathcal{P}_{\text{nonEmpty}}$ AND (`warmup` $\in \mathcal{P}_{\text{present}}$ OR `cooldown` $\in \mathcal{P}_{\text{present}}$) AND ($D_{\text{unstr}} \ge \max(400.0,\; 0.15 \cdot D_{\text{raw,total}})$ AND $T_{\text{unstr}} \ge 120.0$) $\implies$ `LapFilterState(selectedPhases: { PhaseFilterGroup.unstructured })`.
+     - **Rule D3**: Else $\implies$ `LapFilterState(selectedPhases: P_nonEmpty.isNotEmpty ? P_nonEmpty : P_present)` (100% unfiltered baseline invariance on `24915433799.zip` and `Auto 1 km`).
+3. **Tri-State `togglePhaseGroup` (§10.3 & §10.8.1)**:
+   - Strips all entries in `current.lapInclusionOverrides` belonging to laps of `group`.
+   - If **all** laps of `group` were effectively included $\implies$ proposes removing `group` from `selectedPhases`; validates §10.8.1 guardrail (`_validateFilterState`):
+     - If `0` laps remain included $\implies$ rejects with `FilterGuardrailReason.minOneActiveLapRequired`.
+     - If $\ge 1$ lap remains included, raw activity has $> 0$ active samples, yet included laps contain `0` active running samples (e.g., user attempted to isolate a standing `Rest` phase) $\implies$ rejects with `FilterGuardrailReason.selectedPhaseHasNoActiveTelemetry`.
+   - If **none** OR **partial** laps of `group` were included $\implies$ adds `group` to `selectedPhases` (selecting 100% of `group` laps).
+4. **Per-Lap `toggleLapOverride` (§10.3 & §10.8.1)**:
+   - Computes `targetIncluded = forceInclude ?? !current.isIncluded(lap)`.
+   - Canonicalizes overrides: if `targetIncluded == current.selectedPhases.contains(group)`, removes `lapIndex` from `lapInclusionOverrides`; else sets `lapInclusionOverrides[lapIndex] = targetIncluded`.
+   - Runs `_validateFilterState`; blocks excluding the last qualifying active lap cleanly with `FilterGuardrailReason.minOneActiveLapRequired` (or `selectedPhaseHasNoActiveTelemetry`).
+5. **Interactive Phase-Mutation Coupling `applyPhaseMutationCoupling` (§10.1.4)**:
+   - Clears `mutatedLapIndex` from `lapInclusionOverrides`.
+   - Prunes `pOld` from `selectedPhases` if zero laps remain in `pOld`.
+   - If `pNew` was **not** present before the edit: initializes `warmup`/`cooldown`/`rest` as **excluded** (auto-including only if excluding violates §10.8.1) and initializes `active`/`unstructured` as **included**.
+   - If `pNew` **was** already present: preserves `pNew`'s membership in `selectedPhases` (auto-including only if moving `Lap k` into an excluded phase would leave `0` active samples).
+6. **Structural Override Key Shifting (`shiftOverridesAfterSplit` & `shiftOverridesAfterMerge`, §10.3)**:
+   - **Split `Lap k` (`targetIdx = k - 1`)**: both new halves (`k` and `k + 1`) inherit `Lap k`'s effective inclusion state (recording overrides iff `effIncluded != phaseDefault`); every existing override key `j > k` shifts to `j + 1`.
+   - **Merge `Lap k` & `Lap k + 1` (`markerIndex = k - 1`)**: merged `Lap k` inherits dominant segment's effective inclusion state (`right.distanceM > left.distanceM ? right : left`, tie → `left`); every override key `j > k + 1` shifts to `j - 1`; prunes any emptied phase from `selectedPhases` and enforces §10.8.1 guardrail.
+7. **`sliceActivity`**:
+   - Partitions `includedLaps` into maximal `ContiguousBlock`s (`k_{r+1} == k_r + 1`), emitting an `ExclusionDiscontinuity` whenever `k_{r+1} > k_r + 1`.
+   - Computes concatenated coordinates per record inside block $\mathcal{B}_c$:
+     - $d_{\text{filt},i} = \sum_{u < c} D_{\mathcal{B}_u} + (r.\text{distanceM} - d_{\text{blockStart},c})$
+     - $\tau_{\text{filt},i} = \sum_{u < c} T_{\mathcal{B}_u} + (r.\text{elapsedSec} - t_{\text{blockStart},c})$
+   - Computes `filteredDistanceM` strictly as $\sum_{E_k \in \mathcal{L}_{\text{inc}}} (d_{\text{end},k} - d_{\text{start},k})$, `filteredElapsedSec` as $\sum_c T_{\mathcal{B}_c}$, and `filteredActiveSec` summing clamped per-record `dt` strictly inside each block (first record of each block uses `dt = 1.0 s`).
+
+#### 11.2.2 `HeuristicWarmupDetector` & `LapEditorService.applyHeuristicPhaseLaps` (`US-39`, §10.2)
+
+1. **`HeuristicWarmupDetector` (`lib/domain/services/heuristic_warmup_detector.dart`)**:
+   - Retains §7.2's exact 30-second active-bin dual-signal `GAP + HR` estimator, 2-bin hysteresis, Minimum Preserved Core Block ($\ge \max(900\text{ s}, 50\%\text{ time})$ and $\ge \max(2000\text{ m}, 50\%\text{ dist})$), and **Mandatory Anti-Fatigue Guard** verbatim, returning `HeuristicPhaseSuggestion`.
+   - Retains `resolveRawLapBoundaries` and `computeRawTotals` verbatim.
+2. **`LapEditorService.applyHeuristicPhaseLaps`** (`heuristicSnapToleranceM = 120.0`, `minHeuristicPhaseDistanceM = 500.0`):
+   - Resolves $d^*_{\text{wu}}$ (if `suggestion.hasSuggestedWarmup`): snaps to nearest existing interior boundary $b_{\text{near}}$ iff $|d_{\text{wu}} - b_{\text{near}}| \le 120.0\text{ m}$, $b_{\text{near}} \ge 500.0\text{ m}$, and §7.2.2 core preservation holds; else splits the enclosing lap at $d_{\text{wu}}$.
+   - Resolves $d^*_{\text{cd}}$ symmetrically (if `suggestion.hasSuggestedCooldown`).
+   - **Single-Block Consolidation**: removes all interior markers strictly inside $(0.0,\; d^*_{\text{wu}})$ into a single `Lap 1` (`LapPhase.warmup`, `isPhaseManuallyEdited: true`), and removes all interior markers strictly inside $(d^*_{\text{cd}},\; D_{\text{raw,total}})$ into a single trailing `Lap K'` (`LapPhase.cooldown`, `isPhaseManuallyEdited: true`).
+   - **Core Phase Preservation Invariant**: every lap inside $[d^*_{\text{wu}},\; d^*_{\text{cd}}]$ keeps its existing interior boundaries and original `phase` (remaining `Unstructured` — **never** promoted to `Active`).
+   - Renumbers sequentially `1..K'`. On `24915433799.zip`, produces `Lap 1 (Warm-Up: 0.00–1.69 km)` + `Laps 2–29 (Unstructured: 1.69–28.90 km)` (`28/29` included = `27.21 km`).
+
+---
+
+### 11.3 Discontinuity-Safe Analysis Engine & Reactive `AppController` (`US-40`)
+
+#### 11.3.1 Discontinuity-Safe `ActivityAnalyzer`, `SplitCalculator`, `RunTypeDetector` & `DurabilityEngine`
+
+1. **`ActivityAnalyzer.analyzePrepared` (`lib/domain/services/activity_analyzer.dart`)**:
+   - Accepts `PreparedRawActivity prepared`, `RunnerProfile profile`, optional `LapFilterState? filterState`, `List<EditableLap>? editableLaps`, `LapSource lapSource = LapSource.fitOriginal`, `SessionRunType? manualRunType`, `AppLocale locale = AppLocale.en`.
+   - When `editableLaps == null` or `filterState == null`, defaults deterministically via `LapEditorService.fromFitLaps` and `ActivityPhaseFilterService.defaultSelectedPhases` (preserving clean Pure-Dart testability).
+   - **Lap-Filter-Native Adaptive Warm-Up Gate ($G_{\text{eff}}$, §10.5.1)**:
+     - `gBase = math.min(600.0, 0.15 * slice.rawTotalActiveSec)`
+     - If `slice.hasExcludedLeadingWarmup && slice.preExcludedActiveSec >= 180.0` $\implies G_{\text{eff}} = 0.0\text{ s}$.
+     - Else if `slice.preExcludedActiveSec > 0.0` $\implies G_{\text{eff}} = \min(\max(0.0,\; G_{\text{base}} - \tau_{\text{preExcluded}}),\; 0.25 \cdot T_{\text{filt,active}})$.
+     - Else ($k_1 = 1$) $\implies G_{\text{eff}} = \min(600.0,\; 0.15 \cdot T_{\text{filt,active}})$ (exact Sprint 1–6 invariance).
+   - **Biomechanics Pass**: Resets `previousSample = null` on every `segmentId` transition; tags every `SamplePoint` with `lapIndex`, `segmentId`, `rawDistanceM`, `rawElapsedSec`, `distanceM = filteredDistanceM`, `elapsedSec = filteredElapsedSec`.
+   - **Discontinuity-Safe, Allocation-Free Rolling Averages (`_applyRollingAverages`)**:
+     - Pre-computes `[blockStart[segId], blockEnd[segId]]` bounds in $O(N)$.
+     - Clamps 15 s (`[i - 7, i + 7]`) and 30 s (`[i - 15, i + 15]`) windows strictly inside `[blockStart, blockEnd]` using direct index loops (zero `List.sublist` GC churn inside loops).
+   - **Discontinuity-Safe Elevation & $v_{\text{NGP}}$**:
+     - Accumulates `elevationGainM` / `elevationLossM` strictly when `active[i].segmentId == active[i - 1].segmentId` (zero phantom elevation climbs across skipped laps).
+     - Computes 30 s rolling GAP for $v_{\text{NGP}}$ strictly clamped within each `segmentId` block, then takes the global 4th-power root across all included active samples.
+   - **Totals & Averages**: Uses `slice.filteredDistanceM`, `slice.filteredElapsedSec`, `slice.filteredActiveSec` (never `last.rawDistanceM - first.rawDistanceM`).
+2. **`SplitCalculator.computeIncludedLapSummaries` (`lib/domain/services/split_calculator.dart`)**:
+   - Groups `samples` by `s.lapIndex` in a single $O(N)$ pass (already half-open owned — zero boundary double-counting).
+   - Emits one `SplitSummary` per `EditableLap` in `slice.includedLaps` with raw `startDistanceM`/`endDistanceM` (for Tier 4), concatenated `filteredStartDistanceM`/`filteredEndDistanceM` (for Chart 1), and `segmentId`.
+   - If an included lap has `0` active running samples (e.g., user explicitly includes standing `Rest` alongside `Active`), emits a clean zero-speed/non-NaN `SplitSummary` using its raw records' duration & HR without throwing.
+3. **Upgraded `RunTypeDetector` (`lib/domain/services/run_type_detector.dart`, §10.4.3)**:
+   - Accepts `fullEditableLaps`, `analyzedDistanceM`, and `analyzedActiveSec` alongside `activeSamples`, `laps` (`includedLapSummaries`), and `profile`.
+   - Computes:
+     - `hasInterleavedRestInFullSession`: `true` iff either any included lap is `rest`/`recovery`, OR $\exists$ two included `active` laps $E_{k_a}, E_{k_b}$ ($k_a < k_b$) with at least one `rest`/`recovery` lap $E_r \in \texttt{fullEditableLaps}$ ($k_a < r < k_b$).
+     - `isNonContiguousActiveBouts`: `incActiveLaps.length >= 2` AND distinct `segmentId`s among `incActiveLaps` $\ge 2$.
+   - Triggers Structured Rules `0A`/`0B`/`0C` whenever `incActiveLaps.length >= 2 && (hasInterleavedRestInFullSession || isNonContiguousActiveBouts)`.
+   - Clamps internal 30 s `_computeNgp` and 30 s `CV_v` bins strictly within each `segmentId` block.
+   - Adds **Rule 1B**: `if (ifGap >= 1.06 && tMin <= 25.0) return SessionRunType.intervalSpeed;`.
+4. **Lap-Filter-Native `Work-Bout Pa:Hr` & Concatenated `BFDI` (`durability_engine.dart`, §10.5–10.6)**:
+   - Sets `isWorkBoutDecoupling = true` whenever `(incActiveLaps.length >= 2 && incRestLaps.isNotEmpty)` OR `(incActiveLaps.length >= 2 && (hasInterleavedRestInFullSession || slice.blocks.length >= 2))`.
+   - Filters `decouplingSteadySamples` to `activeWorkLapIndices.contains(s.lapIndex)` when mixed `Active + Rest` are included, and stores `decouplingSteadySamples` directly on `AnalyzedActivity` so Chart 5 renders the exact sample set used by `DurabilityEngine`.
+   - Enforces `steady.length >= 60` (`null` ⇒ `Insufficient Data (< 1 min)`) and `steadyActiveSec < 600.0` (`isShortDecouplingWindow = true`).
+   - Computes `BFDI` on concatenated `s.filteredDistanceM` with `t1 = [0.00, 0.33]` if `preExcludedActiveSec >= 180.0` else `[0.10, 0.35]`, and `t3 = [0.67, 1.00]` if `postExcludedDistanceM >= 300.0` else `[0.70, 0.95]`; upgrades minimum guardrail to **`active.length >= 90 && totalFilteredDist >= 300.0`** (`null` ⇒ `Insufficient Distance (< 300 m / 90 s)`).
+
+#### 11.3.2 Reactive `AppController` Contract (`lib/state/app_controller.dart`)
+
+- **Session State** (in-memory only; zero `StorageAdapter` persistence for lap/filter edits):
+  - `List<EditableLap> _editableLaps`, `LapSource _lapSource`, `LapFilterState _filterState`, `bool _isHeuristicSuggestionDismissed`, `bool _isFilterPanelExpanded`, `FilterGuardrailReason? _filterFeedbackReason`.
+- **On File Load (`ingestAndAnalyzeBytes`)**:
+  - Builds `_editableLaps` (`FIT Laps`, falling back to `Auto 1 km` if 0 positive FIT laps).
+  - Computes `_filterState = _phaseFilterService.defaultSelectedPhases(...)` (`D1`/`D2`/`D3`).
+  - Sets `_isFilterPanelExpanded = _analyzedActivity!.isFiltered || showHeuristicSuggestionBanner`.
+- **Canonical Reactive Mutations** (all clear `_filterFeedbackReason` on accepted mutation and trigger synchronous `< 15 ms` `_runAnalyzePrepared()` + `notifyListeners()`):
+  - `bool togglePhaseFilter(PhaseFilterGroup group)` — sets `_filterFeedbackReason` and returns `false` if blocked by §10.8.1 guardrail.
+  - `bool toggleLapInclusion(int lapIndex, {bool? forceInclude})` — sets `_filterFeedbackReason` and returns `false` if blocked by §10.8.1 guardrail.
+  - `void selectAllLaps()` — selects all present phases and clears `lapInclusionOverrides`.
+  - `void selectActiveOnly()` — sets `selectedPhases = { PhaseFilterGroup.active }` and clears overrides (no-op if no active running samples in `Active`).
+  - `void applyHeuristicPhaseLaps()` — invokes `LapEditorService.applyHeuristicPhaseLaps`, sets `LapSource.custom`, clears overrides, sets `selectedPhases = P_nonEmpty \ { warmup, cooldown }`, and dismisses the banner.
+  - `void dismissHeuristicSuggestion()` — sets `_isHeuristicSuggestionDismissed = true`.
+  - `void resetToFitLaps()` — restores FIT laps, clears overrides, re-evaluates `defaultSelectedPhases`, resets `_isHeuristicSuggestionDismissed = false`.
+  - `void resetToAuto1Km()` — builds neutral `Auto 1 km` laps, clears overrides, selects `{ PhaseFilterGroup.unstructured }`.
+  - `void splitLapAt(double distanceM)` — splits via `LapEditorService.addMarkerAt`, shifts overrides via `shiftOverridesAfterSplit`, sets `LapSource.custom`.
+  - `void moveLapBoundary(int markerIndex, double newDistanceM)` — resizes adjacent laps via `LapEditorService.moveMarkerTo` (`50.0 m` clamped), validates §10.8.1 guardrail (no-op if moving empties all active samples), sets `LapSource.custom`.
+  - `void removeLapBoundary(int markerIndex)` — merges via `LapEditorService.removeMarkerAt`, shifts overrides via `shiftOverridesAfterMerge`, sets `LapSource.custom`.
+  - `void updateLapPhase(int lapIndex, LapPhase phase)` — updates phase via `LapEditorService.setLapPhase`, applies `applyPhaseMutationCoupling`, sets `LapSource.custom`.
+  - `void toggleFilterPanelExpanded()` & `void clearFilterFeedback()`.
+
+---
+
+### 11.4 Responsive `ActivityPhaseFilterPanel`, 2-Lane `LapEditorTrack`, `EditLapsSheet` & `ActivityBanner` (`US-37`, `US-38`, `US-39`)
+
+1. **`ActivityPhaseFilterPanel` (`lib/ui/header/activity_phase_filter_panel.dart`, replacing `activity_trim_panel.dart`)**:
+   - Mounted directly above Tier 1 in `DashboardScreen` (`ValueKey('activity_phase_filter_panel')`).
+   - **Header Strip** (single-row on `>= 860 px`; stacked title + wrapped action bar on `< 860 px` / mobile):
+     - `Icons.tune` + `s.lapFilterEditorTitle` (`Lap & Phase Filter Editor` / `Editor Lap e Filtro Fasi`).
+     - Live source & inclusion badge (`ValueKey('lap_source_badge')`): `s.lapSourceFilteredBadge(...)` when filtered (`FIT Laps (4/10)`), else `s.lapSourceBadge(...)` (`FIT Laps (29)`).
+     - Workout name & target modality pills (when present).
+     - Summary badge (`ValueKey('phase_filter_summary_badge')`): `s.phaseFilterSummaryBadge(included, total, analyzedKm, rawKm)`.
+     - Actions: `FIT Laps` (`lap_source_fit_btn`), `Auto 1 km` (`lap_source_auto1km_btn`), `Edit Laps` (`edit_laps_btn`), conditional `Active Only` (`phase_filter_active_only_btn`), conditional `All Laps` (`phase_filter_all_laps_btn`), collapse toggle (`filter_panel_toggle_btn`).
+   - **Collapsible Body**:
+     1. **Inline Guardrail Feedback Pill** (`ValueKey('phase_filter_guardrail_banner')`, shown when `controller.filterFeedbackReason != null`): non-intrusive amber/red bar displaying `s.phaseFilterMinOneGuard` or `s.phaseFilterNoActiveSamplesGuard` with close icon.
+     2. **Present-Only Phase Filter Chips Bar (`ValueKey('phase_filter_chips_bar')`)**:
+        - Label `s.phaseFilterBarLabel` + `Wrap(spacing: 8, runSpacing: 6)` over `activity.phaseSummaries` (canonical order).
+        - Each chip (`ValueKey('phase_chip_${summary.group.name}')`, `minHeight: 36.0`) displays semantic dot + localized name + telemetry:
+          - Full/none: `Active (4 • 6.38 km)`
+          - Partial override: `Active (3/4 • 4.78 km)` with indeterminate dash icon
+          - Zero active samples: appends `• ${s.phaseChipZeroActiveSuffix}`
+          - Single-phase activity (`phaseSummaries.length == 1`): renders locked-on check/lock cue.
+     3. **Repurposed Heuristic Suggestion Banner (`ValueKey('heuristic_suggestion_banner')`)**:
+        - Shown iff `controller.showHeuristicSuggestionBanner`.
+        - Displays `s.heuristicCreateLapsBannerTitle`, confidence + signal pills, detected span(s), Anti-Fatigue Guard note, **`Create & Exclude Phase Laps`** (`ValueKey('apply_heuristic_phase_laps_btn')`), and **`Dismiss`** (`ValueKey('dismiss_heuristic_suggestion_btn')`).
+     4. **2-Lane `LapEditorTrack` (`lib/ui/header/lap_editor_track.dart`)**:
+        - **Bottom-Lane `RangeSlider` removed completely** (zero trim-slider props or gesture lanes).
+        - **Top Lane (`32 px` desktop / `44 px` mobile)**: Contiguous phase ribbon + draggable interior boundary pins (`50.0 m` min separation, `11 px` desktop / `22 px` touch hit radius). Excluded laps render dimmed (`0.28` opacity) with diagonal hatch overlay (`paintDiagonalHatch`) clipped to the lap `RRect`.
+        - **Middle Lane (`72 px`)**: Normalized full-run `GAP + HR` sparkline + vertical dashed boundary drop-lines + matching **dimmed dark overlay (`Colors.black.withOpacity(0.55)`) + diagonal hatch** strictly over every excluded lap span `[x0, x1]`.
+        - Updated bilingual micro-legend and hint bar (`s.lapFilterEditorHintBar` desktop / `s.mobileLapFilterEditorHintBar` touch).
+        - **Per-Lap Override Menu Parity**: Both Desktop Right-Click `showMenu` and Mobile Tap/Long-Press Bottom Action Sheet expose **`Exclude Lap {N} from Analysis` / `Include Lap {N} in Analysis`** (`ValueKey('ctx_toggle_include_lap_${lap.lapIndex}')` / `ValueKey('touch_sheet_toggle_include_${lap.lapIndex}')`) on segments and Left/Right laps on markers.
+     5. **Compact 2-Tile Analyzed vs. Excluded Summary Bar**:
+        - Desktop: `Row` (`flex: 2` highlighted `Analyzed Selection` tile + `flex: 1` `Excluded Laps` tile).
+        - Mobile (`< 600 px`): Compact stacked `Column` (zero overflow at `375 px`).
+2. **Upgraded `EditLapsSheet` (`lib/ui/header/edit_laps_sheet.dart`)**:
+   - Toolbar exposes `FIT Laps`, `Auto 1 km`, conditional `Active Only`, conditional `All Laps` (no `Apply Phase Trim`).
+   - Renders inline guardrail feedback banner if `controller.filterFeedbackReason != null` while inside the sheet.
+   - Each lap card adds a thumb-friendly **Include/Exclude `Switch.adaptive` (`ValueKey('edit_laps_include_switch_${lap.lapIndex}')`, `minHeight: 44 px`)**, replaces `Outside trim` with **`Excluded` (`Escluso`)** badge + muted styling, and keeps 5-phase chips, midpoint `Split` (`>= 100 m`), and `Merge ↓` live-synced.
+3. **Upgraded `ActivityBanner` (`lib/ui/header/activity_banner.dart`)**:
+   - Replaces `activity_banner_trim_pill` with `ValueKey('activity_banner_filter_pill')` (`Icons.filter_alt`) showing `s.phaseFilterSummaryBadge(...)` whenever `activity.isFiltered == true`.
+
+---
+
+### 11.5 Unified Non-Contiguous Discontinuity Rendering Across Charts 1–7A & Updated Guides (`US-41`)
+
+1. **Shared Painter Utility (`lib/ui/common/discontinuity_painter.dart`)**:
+   - `paintDiscontinuityDivider(Canvas canvas, {required double x, required double topY, required double bottomY, Color? lineColor, Color? gapFillColor})`: paints a `3.5 px` dark vertical channel (`LabTheme.background.withOpacity(0.85)`) flanked by paired `1.1 px` dashed lines at `x - 1.75` and `x + 1.75` (`LabTheme.textSecondary.withOpacity(0.48)`, `4 px` dash / `3 px` gap) so `║` discontinuity breaks are visually identical across Charts 1, 3, 4, and 5.
+   - `paintDiagonalHatch(Canvas canvas, Rect rect, {Color? color, double spacing = 7.0})`: clips to `rect` and draws subtle `-45°` hatch lines for excluded laps on `LapEditorTrack`.
+2. **Chart 1 (`lib/ui/tier2_timeseries/synchronized_explorer_chart.dart`, Option A — §10.7.1)**:
+   - Plots strictly on concatenated analyzed axis (`filteredDistanceM` / `filteredElapsedSec`).
+   - **Hard `moveTo` Stroke Breaks**:
+     - Shaded elevation backdrop renders one closed sub-polygon per contiguous `segmentId` block (dropping cleanly to `y = h` at the last sample of block `c` and restarting at `y = h` at the first sample of block `c + 1`).
+     - Primary & Secondary traces issue `path.moveTo(x, y)` whenever `activeSamples[i].segmentId != prevSegmentId` (zero cross-gap bridging ramps).
+   - **Discontinuity vs. Contiguous Dividers**:
+     - For each interior lap transition `(laps[j], laps[j + 1])`, locates the exact transition index in `activeSamples` (first sample with `lapIndex >= laps[j + 1].originalLapIndex`) — accurate in **both** `Distance` and `Time` X-axis modes.
+     - Calls `paintDiscontinuityDivider` (`║`) when `laps[j + 1].originalLapIndex > laps[j].originalLapIndex + 1` (or `segmentId` changes), else draws single faint dashed line (`0.20` opacity).
+     - Preserves full-run `L*` top tags (`L2`, `L4`, `L6`, `L8`) obeying §9.1.1 clearance (`>= 28 px` desktop / `>= 36 px` mobile `< 600 px`).
+   - **Dual Analyzed + Raw Crosshair Readout**:
+     - Displays `Lap ${s.lapIndex} (${phaseLabel})` + analyzed X coordinate; whenever `(s.rawDistanceM - s.filteredDistanceM).abs() > 5.0`, appends `(${strings.chartCrosshairRawCoord(rawKm)})` on both desktop hover and mobile touch scrubbing.
+3. **Charts 3 & 4 (`gait_duty_ribbon_chart.dart`, `gct_asymmetry_chart.dart`, `adaptive_lap_labels.dart`, `chart_layout.dart`)**:
+   - Bind `activity.includedLapSummaries`.
+   - `adaptive_lap_labels.dart` removes `*` partial suffix completely (`'L$lapNum'`).
+   - Extend `computeAdaptiveBarLayout(..., bool hasDiscontinuities = false)`: when `hasDiscontinuities == true`, ensures `gap >= 6.0` (both fit and scroll modes) so the `3.5 px` `║` divider centered at `xGap = sideMargin + i * pitch + barWidth + (gap / 2.0)` never collides with adjacent bars while preserving the zero-clipping invariant.
+   - Chart 3 paints the red ORI polyline **solid** between contiguous laps and **dashed** (`3 px` dash / `3 px` gap, `0.65` opacity) across every non-contiguous gap.
+4. **Chart 5 (`aerobic_decoupling_chart.dart`)**:
+   - Consumes `activity.decouplingSteadySamples`.
+   - When `activity.hasInsufficientDecouplingData` (`steady.length < 60` or `paHr == null`), displays a clean dark-lab notice with `s.decouplingInsufficientDataBadge` instead of `0.0%`.
+   - Breaks `EF_GAP` stroke (`moveTo`) on every `segmentId` change and paints `paintDiscontinuityDivider` (`║`) + compact top bout tags (`L2`, `L4`, `L6`, `L8`) alongside `H1`/`H2` means and global OLS trendline.
+   - Displays `s.gateWarmupExcludedBadge` (`Warm-Up Gate: 0 min (Warm-Up Lap Excluded)`) when `activity.hasExcludedLeadingWarmup && activity.effectiveWarmupGateSec <= 1.0`.
+5. **Charts 2, 7A & KPI Cards 4.2/4.3**:
+   - Chart 7A renders `s.bfdiInsufficientDistanceBadge` when `activity.hasInsufficientBfdiData` (`biomechanicalFatigueDriftIndex == null`), and Chart 2 omits the `T1→T3` vector with a compact badge when `t1GctMs == null || t3GctMs == null`.
+   - `KpiCardsGrid` surfaces `s.decouplingInsufficientDataBadge` / `s.bfdiInsufficientDistanceBadge` / `s.gateWarmupExcludedBadge` cleanly when applicable.
+6. **Updated Bilingual Copy & Guides (`app_strings.dart`, `chart_reading_guide_builder.dart`, `kpi_tooltip_builder.dart`)**:
+   - Implements all 25 canonical keys from Domain §10.8.3 + all 6 UX hint keys from PRD §11.4 (31 bilingual `en`/`it` keys total) and updates Chart 1, 3, 4, 5, 7A, 7B `ⓘ How to Read` guides and KPI 4.2/4.3 tooltips to document lap-phase filtering and `║` discontinuity dividers (zero leftover trim-slider copy).
+
+---
+
+### 11.6 Tier 4 (`Chart 7B`) Synchronized Frozen-Column Table with Skipped-Lap Separators (`US-41`)
+
+To guarantee **pixel-exact vertical alignment** between the frozen Column 1 (`SPLIT`) and horizontally scrollable Columns 2–18 (`DIST`–`ORI`) across mixed row heights (`40 px` header, `52 px` data rows, **`28 px` slim discontinuity separator rows**) without Flutter `DataTable`'s uniform-row-height limitation, refactor `SplitsHeatmapTable` (`lib/ui/tier4_splits/splits_heatmap_table.dart`) cleanly:
+
+1. **Interleaved Row Model**:
+   - Build `List<_SplitTableEntry>` iterating `activity.includedLapSummaries`: insert a `_DiscontinuityRowEntry(discontinuity)` immediately before `splits[i]` whenever `i > 0 && splits[i].originalLapIndex > splits[i - 1].originalLapIndex + 1`.
+2. **Locked Shared Heights & Explicit Column Widths**:
+   - `_kHeadingRowHeight = 40.0`, `_kDataRowHeight = 52.0`, `_kSeparatorRowHeight = 28.0`, `_kFrozenColWidth = 132.0`.
+   - Explicit 17-column width vector `_kMetricColWidths` (e.g., `DIST: 58`, `PACE: 66`, `GAP: 66`, `GRADE: 62`, `HR: 68`, `POWER: 68`, `RE_GAP: 66`, `CAD: 72`, `STEP: 68`, `GCT: 66`, `FLIGHT: 66`, `DF: 66`, `V.OSC: 68`, `V.RAT: 68`, `BAL: 76`, `k_leg: 70`, `ORI: 56`; total fixed width `_kTotalMetricsWidth = 1134.0 px`) used identically for the header row and every data row — eliminating `DataTable` intrinsic multi-pass overhead.
+3. **Frozen Left Column (`ValueKey('tier4_frozen_split_column')`)**:
+   - Header (`40 px`): `ScientificHeaderTooltip(spec: splitTooltip)`.
+   - Data row (`52 px`): `Lap N` + color-coded Phase pill + **Raw Activity Distance Span** (`1.91 – 3.51 km`); `Partial` badge and `(orig)` notation **removed completely**.
+   - Discontinuity Separator row (`28 px`, `ValueKey('tier4_discontinuity_stub_${d.afterLapIndex}_${d.beforeLapIndex}')`): muted dark-lab strip displaying vertical `║` accent + `– ${d.skippedLapCount} lap`.
+4. **Horizontally Scrollable Right Pane (`ValueKey('tier4_metrics_scroll_view')`)**:
+   - Header (`40 px`): 17 `ScientificHeaderTooltip` headers (`DIST` through `ORI`).
+   - Data row (`52 px`): 17 cells retaining all 15 color-coded heatmap cells (`Optimal`/`Monitor`/`Action Needed`).
+   - Discontinuity Separator row (`28 px`, `ValueKey('tier4_discontinuity_row_${d.afterLapIndex}_${d.beforeLapIndex}')`): single full-width (`_kTotalMetricsWidth`) muted dashed-border strip centered/left-aligned with `⋯ ${s.tableSkippedLapsDivider(d.skippedLapCount, skippedKm)} ⋯`.
+5. **Header Sync Pill**:
+   - Renders `s.lapSourceFilteredBadge(...)` (`FIT Laps (4/10)`) when `activity.isFiltered`, else `s.lapSourceBadge(...)` (`FIT Laps (29)`), paired with `s.lapSyncedFromFilterEditorHint` (`Synced with Lap & Phase Filter Editor` / `Sincronizzato con Editor Lap e Filtro Fasi`).
+
+---
+
+### 11.7 Verification, Test Migration & Sprint 7 Visual Evidence Plan (`US-42`, Docker-Only)
+
+All verification executes strictly inside Docker (`./scripts/analyze.sh`, `./scripts/test.sh`, `./scripts/generate-reports.sh`).
+
+1. **New Unit & Counter-Test Suite (`test/unit/phase_filter_test.dart` + updated `test/unit/lap_editor_test.dart` & `test/unit/activity_trimming_test.dart`)**:
+   - `PhaseFilterGroup` mapping & Present-Only canonical ordering; `defaultSelectedPhases` Rules `D1` (`25271317917.zip` $\rightarrow$ `{active}` `4/10` `6.38 km`), `D2`, `D3` (`24915433799.zip` $\rightarrow$ `29/29` `28.90 km` `84/100` invariance).
+   - Interactive phase-mutation coupling (newly introduced `warmup`/`rest`/`cooldown` auto-excluded; `active`/`unstructured` auto-included; pre-existing state preserved; empty old phase pruned).
+   - Hybrid tri-state phase chip clicks & per-lap overrides (`Lap 2` excluded $\rightarrow$ `3/10` `4.78 km` `Active (3/4)`); structural `split`/`merge` override key shifting (+1 / -1, dominant-segment inheritance).
+   - `applyHeuristicPhaseLaps`: `120.0 m` snap tolerance counter-test (snaps at `<= 120 m`, splits at `> 120 m`), single-block consolidation (`24915433799.zip` $\rightarrow$ `Lap 1 Warm-Up 0.00–1.69 km` + `Laps 2–29 Unstructured` = `28/29` `27.21 km`, Anti-Fatigue Guard preserves `L28–L29`), and 1-click `resetToFitLaps()` revert.
+   - Discontinuity-safe mathematics counter-tests: synthetic 2-block run with `50 m` altitude jump across skipped middle lap proves **zero phantom elevation gain**; synthetic speed step across skipped gap proves **zero cross-gap 15 s / 30 s rolling bleed** and exact clamped `NGP`/`CV_v`; half-open ownership proves **zero boundary sample double-counting**.
+   - `RunTypeDetector` `Active`-only counter-tests: `25271317917.zip` `Active`-only $\rightarrow$ `tempoThreshold`; synthetic `6x800m` `Active`-only ($IF_{\text{work}} \ge 1.04$) $\rightarrow$ `intervalSpeed`; Rule `1B` suprathreshold guard; `Rest`-only (`L3, L5, L7`) $\rightarrow$ `easyAerobic`/`recovery` (`isWorkBoutDecoupling == false`).
+   - Adaptive $G_{\text{eff}}$ & `Work-Bout Pa:Hr` invariance (`~0.80%` identical between `Active`-only and `Active + Rest` on `25271317917.zip`); concatenated `T1`/`T3` `BFDI` (`>= 90` active samples & `>= 300 m` guardrail); `< 60` steady samples decoupling guardrail; non-empty active & zero-active-sample standing phase guardrails; single-lap inspection.
+2. **Multi-Viewport Zero-Overflow & Interaction Widget Tests (`test/widget/phase_filter_widget_test.dart` + migrated `activity_trimming_widget_test.dart`, `lap_editor_widget_test.dart`, `mobile_responsive_widget_test.dart`)**:
+   - Zero `FlutterError` / `RenderFlex` overflow across `375×812`, `812×375`, `768×1024`, and `1440×900` in `EN` and `IT` (Empty State, `24915433799.zip`, `25271317917.zip` `Active`-only & `All Laps`, heuristic-applied state).
+   - Verifies zero `RangeSlider` widgets exist anywhere, phase chip toggling + guardrail banner on last-active deselect, `Create & Exclude Phase Laps` + `FIT Laps` revert, desktop right-click & mobile `EditLapsSheet` per-lap Include/Exclude switch, Chart 1 Dual Analyzed+Raw crosshair readout, and Tier 4 synchronized frozen `SPLIT` column + skipped-lap separator rows (`tier4_discontinuity_row_*`).
+3. **Upgraded Dual-Fixture Diagnostic Report (`diagnostic_exporter.dart` & `test/reports/diagnostic_report_generator_test.dart`)**:
+   - Reports all 6 Sprint 7 scenarios in `diagnostic-report.json` & `diagnostic-report.md` (5 targets from §10.8.2 + `25271317917.zip` per-lap override excluding `Lap 2` $\rightarrow$ `3/10` `4.78 km`), verifying every quantitative target via automated `expect(...)` assertions.
+4. **Golden Screenshot Suite (`test/goldens/dashboard_screenshots_test.dart`, `01`–`30`)**:
+   - Migrates existing Sprint 4/5/6 tests (`10`–`18`, `20`, `22`, `23`) off removed trim APIs (`setManualTrimRange`, `resetTrimToFull`, `ActivityTrimPanel`) onto `ActivityPhaseFilterPanel` (`selectAllLaps`, `toggleLapInclusion`, `applyHeuristicPhaseLaps`) so all `01`–`24` render cleanly without errors.
+   - Appends the 6 new Sprint 7 Golden PNGs emitted automatically by `./scripts/generate-reports.sh`:
+     - `25-sprint7-active-only-filter-editor-and-tier1.png` (`1440 px`)
+     - `26-sprint7-noncontiguous-charts-discontinuities.png` (`1440 px`)
+     - `27-sprint7-tier4-table-and-perlap-override.png` (`1440 px`)
+     - `28-sprint7-heuristic-lap-creation-longrun.png` (`1440 px`)
+     - `29-sprint7-italian-phase-filter-ui.png` (`1440 px`)
+     - `30-sprint7-mobile-phase-filter-and-edit-laps.png` (`390 px` mobile portrait frames)

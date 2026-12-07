@@ -131,8 +131,8 @@ void main() {
               fixture: SampleFixtureId.longRun24915433799,
               locale: locale,
             );
-            // Apply partial manual trim to exercise Partial badges too
-            controller.setManualTrimRange(1400.0, 27500.0);
+            // Apply heuristic Warm-Up phase consolidation & exclusion
+            controller.applyHeuristicPhaseLaps();
 
             final errors = await pumpWithCapturedErrors(
               tester,
@@ -223,14 +223,14 @@ void main() {
     );
 
     testWidgets(
-      'Touch Bottom Sheets open on tap at 375x812 for KPI cards, How-to-read guides, Tier 4 headers & Partial badges with zero truncation',
+      'Touch Bottom Sheets open on tap at 375x812 for KPI cards, How-to-read guides, and Tier 4 SPLIT headers with zero truncation',
       (tester) async {
         final controller = await createController(
           zipBytes: longRunZipBytes,
           fileName: '24915433799.zip',
           fixture: SampleFixtureId.longRun24915433799,
         );
-        controller.setManualTrimRange(1400.0, 27500.0);
+        controller.applyHeuristicPhaseLaps();
 
         final errors = await pumpWithCapturedErrors(
           tester,
@@ -279,16 +279,8 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('scientific_sheet_close_btn')));
         await tester.pumpAndSettle();
 
-        // 4. Tap Partial badge -> Partial lap details bottom sheet
-        final partialFinder = find.text('Partial').first;
-        await tester.ensureVisible(partialFinder);
-        await tester.pumpAndSettle();
-        await tester.tap(partialFinder);
-        await tester.pumpAndSettle();
-
-        expect(find.textContaining('Partial lap'), findsAtLeastNWidgets(1));
-        await tester.tap(find.byKey(const ValueKey('scientific_sheet_close_btn')));
-        await tester.pumpAndSettle();
+        // 4. Confirm zero legacy Partial badges are rendered in Sprint 7 Tier 4 table
+        expect(find.text('Partial'), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );
@@ -334,7 +326,7 @@ void main() {
     );
 
     testWidgets(
-      'EditLapsSheet splits, enforces <100m midpoint split guardrail, merges, labels phases (zero slider jump) & track long-press opens touch sheet',
+      'EditLapsSheet toggles per-lap include switches, splits, enforces <100m guardrail, merges, labels phases & track long-press opens touch sheet',
       (tester) async {
         final controller = await createController(
           zipBytes: thresholdZipBytes,
@@ -351,16 +343,36 @@ void main() {
         expect(errors, isEmpty);
 
         // Dynamic touch hint bar is shown on <1024px
-        expect(find.text(en.mobileLapEditorHintBar), findsOneWidget);
-
-        // Record trim window before lap edits (must remain invariant — zero forced slider jump)
-        final trimBeforeStart = controller.activeTrimRange!.startDistanceM;
-        final trimBeforeEnd = controller.activeTrimRange!.endDistanceM;
+        expect(find.text(en.mobileLapFilterEditorHintBar), findsOneWidget);
 
         // Open Edit Laps sheet
         await tester.tap(find.byKey(const ValueKey('edit_laps_btn')));
         await tester.pumpAndSettle();
         expect(find.text(en.mobileEditLapsTitle), findsOneWidget);
+
+        // Toggle Lap 2 Include Switch (>= 44px touch target) -> excludes Lap 2 (3/10)
+        final lap2Switch = find.byKey(const ValueKey('edit_laps_include_switch_2'));
+        await tester.ensureVisible(lap2Switch);
+        await tester.pumpAndSettle();
+        expect(tester.getRect(lap2Switch).height, greaterThanOrEqualTo(44.0));
+        await tester.tap(lap2Switch);
+        await tester.pumpAndSettle();
+        expect(controller.analyzedActivity!.includedLapSummaries.length, equals(3));
+
+        // Re-include Lap 2 via Switch -> restores 4/10
+        await tester.tap(lap2Switch);
+        await tester.pumpAndSettle();
+        expect(controller.analyzedActivity!.includedLapSummaries.length, equals(4));
+
+        // Scroll ListView back to top so Lap 1's edit_laps_split_1 is mounted
+        final sheetScrollFinder = find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byType(Scrollable),
+        );
+        if (sheetScrollFinder.evaluate().isNotEmpty) {
+          tester.state<ScrollableState>(sheetScrollFinder.first).position.jumpTo(0.0);
+          await tester.pumpAndSettle();
+        }
 
         final initialLapCount = controller.editableLaps.length;
 
@@ -393,7 +405,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(controller.editableLaps.length, equals(initialLapCount + 4));
 
-        // 3. Assign Rest phase to Lap 1 -> updates phase & trim window does NOT jump
+        // 3. Assign Rest phase to Lap 1 -> updates phase
         final listFinder = find.descendant(
           of: find.byType(BottomSheet),
           matching: find.byType(Scrollable),
@@ -410,20 +422,12 @@ void main() {
         await tester.tap(phaseBtn);
         await tester.pumpAndSettle();
         expect(controller.editableLaps.first.phase, equals(LapPhase.rest));
-        expect(
-          controller.activeTrimRange!.startDistanceM,
-          closeTo(trimBeforeStart, 0.01),
-        );
-        expect(
-          controller.activeTrimRange!.endDistanceM,
-          closeTo(trimBeforeEnd, 0.01),
-        );
 
         // Close Edit Laps sheet
         await tester.tap(find.byKey(const ValueKey('edit_laps_close_btn')));
         await tester.pumpAndSettle();
 
-        // 4. Long-press on LapEditorTrack inside Lap 2 midpoint opens touch bottom action sheet & splits lap
+        // 4. Long-press on LapEditorTrack inside longest lap midpoint opens touch bottom action sheet & splits lap
         final countBeforeLongPress = controller.editableLaps.length;
         final middleBandFinder =
             find.byKey(const ValueKey('lap_editor_middle_band'));
@@ -435,13 +439,17 @@ void main() {
         );
         final lapMidM =
             (longestLap.startDistanceM + longestLap.endDistanceM) / 2.0;
-        final totalM = controller.activeTrimRange!.rawTotalDistanceM;
+        final totalM = controller.preparedActivity!.rawTotalDistanceM;
         final tapX = middleRect.left +
             14.0 +
             ((lapMidM / totalM) * (middleRect.width - 28.0));
         await tester.longPressAt(Offset(tapX, middleRect.center.dy));
         await tester.pumpAndSettle();
 
+        expect(
+          find.byKey(ValueKey('touch_sheet_toggle_include_${longestLap.lapIndex}')),
+          findsOneWidget,
+        );
         final addMarkerBtn =
             find.byKey(const ValueKey('touch_sheet_add_marker_btn'));
         expect(addMarkerBtn, findsOneWidget);

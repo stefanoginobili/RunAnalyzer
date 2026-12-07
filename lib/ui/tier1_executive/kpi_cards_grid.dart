@@ -171,18 +171,42 @@ class KpiCardsGrid extends StatelessWidget {
           // 4.2 Aerobic Decoupling
           _kpiCard(
             context: context,
-            spec: kpi.buildAerobicDecoupling(profile: profile, runType: runType, locale: locale, isHillyCourse: activity.isHillyCourse),
-            value: activity.aerobicDecouplingPaHrPercent != null ? '${activity.aerobicDecouplingPaHrPercent!.toStringAsFixed(1)}%' : '-',
+            spec: kpi.buildAerobicDecoupling(
+              profile: profile,
+              runType: runType,
+              locale: locale,
+              isHillyCourse: activity.isHillyCourse,
+            ),
+            value: activity.hasInsufficientDecouplingData
+                ? 'N/A'
+                : '${activity.aerobicDecouplingPaHrPercent!.toStringAsFixed(1)}%',
             subValue: _decouplingSubValue(s),
-            zone: activity.aerobicDecouplingPaHrPercent != null ? evaluator.evaluateAerobicDecoupling(activity.aerobicDecouplingPaHrPercent!, runType, isHillyCourse: activity.isHillyCourse) : MetricStatusZone.optimal,
+            zone: activity.hasInsufficientDecouplingData
+                ? MetricStatusZone.monitor
+                : evaluator.evaluateAerobicDecoupling(
+                    activity.aerobicDecouplingPaHrPercent!,
+                    runType,
+                    isHillyCourse: activity.isHillyCourse,
+                  ),
           ),
           // 4.3 BFDI
           _kpiCard(
             context: context,
             spec: kpi.buildBfdi(runType: runType, locale: locale),
-            value: activity.biomechanicalFatigueDriftIndex != null ? '${activity.biomechanicalFatigueDriftIndex!.toStringAsFixed(0)} / 100' : '-',
-            subValue: activity.fatigueDriftLegStiffnessPercent != null ? 'Δk_leg: ${activity.fatigueDriftLegStiffnessPercent!.toStringAsFixed(1)}%' : '',
-            zone: activity.biomechanicalFatigueDriftIndex != null ? evaluator.evaluateBfdi(activity.biomechanicalFatigueDriftIndex!, runType) : MetricStatusZone.optimal,
+            value: activity.hasInsufficientBfdiData
+                ? 'N/A'
+                : '${activity.biomechanicalFatigueDriftIndex!.toStringAsFixed(0)} / 100',
+            subValue: activity.hasInsufficientBfdiData
+                ? s.bfdiInsufficientDistanceBadge
+                : (activity.fatigueDriftLegStiffnessPercent != null
+                    ? 'Δk_leg: ${activity.fatigueDriftLegStiffnessPercent!.toStringAsFixed(1)}%'
+                    : ''),
+            zone: activity.hasInsufficientBfdiData
+                ? MetricStatusZone.monitor
+                : evaluator.evaluateBfdi(
+                    activity.biomechanicalFatigueDriftIndex!,
+                    runType,
+                  ),
           ),
           // 4.4 Fatigue Asymmetry Shift
           _kpiCard(
@@ -198,6 +222,9 @@ class KpiCardsGrid extends StatelessWidget {
   }
 
   String _decouplingSubValue(AppStrings s) {
+    if (activity.hasInsufficientDecouplingData) {
+      return s.decouplingInsufficientDataBadge;
+    }
     final parts = <String>[];
     if (activity.aerobicDecouplingPwHrPercent != null) {
       parts.add('Pw:Hr: ${activity.aerobicDecouplingPwHrPercent!.toStringAsFixed(1)}%');
@@ -206,6 +233,9 @@ class KpiCardsGrid extends StatelessWidget {
       parts.add(s.trimWorkBoutDecouplingBadge);
     } else if (activity.isShortDecouplingWindow) {
       parts.add(s.trimShortWindowBadge);
+    } else if (activity.hasExcludedLeadingWarmup &&
+        activity.effectiveWarmupGateSec <= 1.0) {
+      parts.add(s.gateWarmupExcludedBadge);
     } else if (activity.effectiveWarmupGateSec <= 1.0) {
       parts.add(s.isIt ? 'Soglia Risc.: 0 min' : 'Gate: 0 min');
     }

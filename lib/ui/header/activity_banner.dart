@@ -25,8 +25,7 @@ class ActivityBanner extends StatelessWidget {
     final activeMin = (activity.totalActiveSec / 60.0).toStringAsFixed(1);
     final paceStr = _formatPace(activity.avgPaceSecPerKm);
     final gapStr = _formatPace(activity.avgGapPaceSecPerKm);
-    final trimRange = activity.trimRange;
-    final workoutName = activity.trimDetection?.workoutName ?? raw.workout?.name;
+    final workoutName = activity.workoutName ?? raw.workout?.name;
     final isMobile = Responsive.isMobile(context);
 
     return Container(
@@ -101,9 +100,9 @@ class ActivityBanner extends StatelessWidget {
                     ],
                   ),
                 ),
-              if (activity.isTrimmed && trimRange != null)
+              if (activity.isFiltered)
                 Container(
-                  key: const ValueKey('activity_banner_trim_pill'),
+                  key: const ValueKey('activity_banner_filter_pill'),
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
                     color: LabTheme.primaryCyan.withOpacity(0.15),
@@ -116,17 +115,18 @@ class ActivityBanner extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.content_cut,
+                      const Icon(Icons.filter_alt,
                           size: 11, color: LabTheme.primaryCyan),
                       const SizedBox(width: 4),
                       Flexible(
                         child: Text(
-                          s.trimCoreSummaryChip(
-                            (trimRange.trimmedDistanceM / 1000.0)
+                          s.phaseFilterSummaryBadge(
+                            activity.includedLaps.length,
+                            activity.editableLaps.length,
+                            (activity.totalDistanceM / 1000.0)
                                 .toStringAsFixed(2),
-                            (trimRange.rawTotalDistanceM / 1000.0)
+                            (activity.rawTotalDistanceM / 1000.0)
                                 .toStringAsFixed(2),
-                            (trimRange.coreFraction * 100).round(),
                           ),
                           overflow: TextOverflow.ellipsis,
                           maxLines: 1,

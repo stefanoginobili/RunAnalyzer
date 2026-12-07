@@ -34,7 +34,7 @@ class DiagnosticExporter {
   ) {
     const encoder = JsonEncoder.withIndent('  ');
     final map = toJsonMap(baseline);
-    map['sprint4ValidationScenarios'] = {
+    map['sprint7ValidationScenarios'] = {
       for (final scenario in scenarios) scenario.key: toJsonMap(scenario.activity),
     };
     return encoder.convert(map);
@@ -52,19 +52,21 @@ class DiagnosticExporter {
         'parsedAt': raw.parsedAt.toIso8601String(),
         'totalRecords': raw.records.length,
         'activeSamplesCount': active.length,
-        'steadyCardioSamplesCount': a.steadyCardioSamples.length,
+        'steadyCardioSamplesCount': a.decouplingSteadySamples.length,
         'sport': raw.session?.sport,
         'subSport': raw.session?.subSport,
       },
-      'hardwareSensors': raw.devices.map((d) => {
-        'deviceIndex': d.deviceIndex,
-        'deviceType': d.deviceType,
-        'manufacturerId': d.manufacturerId,
-        'productId': d.productId,
-        'serialNumber': d.serialNumber,
-        'softwareVersion': d.softwareVersion,
-        'displayName': d.displayName,
-      }).toList(),
+      'hardwareSensors': raw.devices
+          .map((d) => {
+                'deviceIndex': d.deviceIndex,
+                'deviceType': d.deviceType,
+                'manufacturerId': d.manufacturerId,
+                'productId': d.productId,
+                'serialNumber': d.serialNumber,
+                'softwareVersion': d.softwareVersion,
+                'displayName': d.displayName,
+              })
+          .toList(),
       'runnerProfile': {
         'id': p.id,
         'name': p.name,
@@ -87,10 +89,12 @@ class DiagnosticExporter {
         'springMassElasticity': a.healthScores.springMassElasticity,
         'gaitPropulsionEconomy': a.healthScores.gaitPropulsionEconomy,
         'bilateralSymmetry': a.healthScores.bilateralSymmetry,
-        'cardiovascularNeuromuscularDurability': a.healthScores.cardiovascularNeuromuscularDurability,
+        'cardiovascularNeuromuscularDurability':
+            a.healthScores.cardiovascularNeuromuscularDurability,
       },
       'runWideSummary': {
         'totalDistanceM': a.totalDistanceM,
+        'rawTotalDistanceM': a.rawTotalDistanceM,
         'totalElapsedSec': a.totalElapsedSec,
         'totalActiveSec': a.totalActiveSec,
         'avgSpeedMs': a.avgSpeedMs,
@@ -106,25 +110,41 @@ class DiagnosticExporter {
         'stepLengthM': _stats(active.map((s) => s.stepLengthM)),
         'stanceTimeMs': _stats(active.map((s) => s.stanceTimeMs)),
         'flightTimeMs': _stats(active.map((s) => s.flightTimeMs)),
-        'stepDutyFactorPercent': _stats(active.map((s) => s.stepDutyFactorPercent)),
-        'verticalOscillationCm': _stats(active.map((s) => s.verticalOscillationCm)),
-        'verticalRatioPercent': _stats(active.map((s) => s.verticalRatioPercent)),
-        'stanceTimeBalancePercent': _stats(active.map((s) => s.stanceTimeBalancePercent)),
-        'contactTimeAsymmetryMs': _stats(active.map((s) => s.contactTimeAsymmetryMs)),
+        'stepDutyFactorPercent':
+            _stats(active.map((s) => s.stepDutyFactorPercent)),
+        'verticalOscillationCm':
+            _stats(active.map((s) => s.verticalOscillationCm)),
+        'verticalRatioPercent':
+            _stats(active.map((s) => s.verticalRatioPercent)),
+        'stanceTimeBalancePercent':
+            _stats(active.map((s) => s.stanceTimeBalancePercent)),
+        'contactTimeAsymmetryMs':
+            _stats(active.map((s) => s.contactTimeAsymmetryMs)),
         'peakForceN': _stats(active.map((s) => s.peakForceN)),
         'peakForceBw': _stats(active.map((s) => s.peakForceBw)),
-        'verticalStiffnessKNm': _stats(active.map((s) => s.verticalStiffnessKNm)),
-        'massNormalizedVerticalStiffness': _stats(active.map((s) => s.massNormalizedVerticalStiffness)),
+        'verticalStiffnessKNm':
+            _stats(active.map((s) => s.verticalStiffnessKNm)),
+        'massNormalizedVerticalStiffness':
+            _stats(active.map((s) => s.massNormalizedVerticalStiffness)),
         'legStiffnessKNm': _stats(active.map((s) => s.legStiffnessKNm)),
-        'massNormalizedLegStiffness': _stats(active.map((s) => s.massNormalizedLegStiffness)),
-        'sensorVerticalStiffnessKNm': _stats(active.map((s) => s.sensorVerticalStiffnessKNm)),
-        'runningEffectiveness': _stats(active.map((s) => s.runningEffectiveness)),
-        'runningEffectivenessGap': _stats(active.map((s) => s.gradeAdjustedRunningEffectiveness)),
-        'specificMechanicalCostJPerKgPerM': _stats(active.map((s) => s.specificMechanicalCostJPerKgPerM)),
-        'stanceElasticFractionPercent': _stats(active.map((s) => s.stanceElasticFractionPercent)),
-        'propulsionEfficiencyRatio': _stats(active.map((s) => s.propulsionEfficiencyRatio)),
-        'dimensionlessLegStiffness': _stats(active.map((s) => s.dimensionlessLegStiffness)),
-        'overstridingRiskIndex': _stats(active.map((s) => s.overstridingRiskIndex)),
+        'massNormalizedLegStiffness':
+            _stats(active.map((s) => s.massNormalizedLegStiffness)),
+        'sensorVerticalStiffnessKNm':
+            _stats(active.map((s) => s.sensorVerticalStiffnessKNm)),
+        'runningEffectiveness':
+            _stats(active.map((s) => s.runningEffectiveness)),
+        'runningEffectivenessGap':
+            _stats(active.map((s) => s.gradeAdjustedRunningEffectiveness)),
+        'specificMechanicalCostJPerKgPerM':
+            _stats(active.map((s) => s.specificMechanicalCostJPerKgPerM)),
+        'stanceElasticFractionPercent':
+            _stats(active.map((s) => s.stanceElasticFractionPercent)),
+        'propulsionEfficiencyRatio':
+            _stats(active.map((s) => s.propulsionEfficiencyRatio)),
+        'dimensionlessLegStiffness':
+            _stats(active.map((s) => s.dimensionlessLegStiffness)),
+        'overstridingRiskIndex':
+            _stats(active.map((s) => s.overstridingRiskIndex)),
       },
       'sessionRunType': {
         'active': a.sessionRunType.name,
@@ -133,21 +153,97 @@ class DiagnosticExporter {
         'isManualOverride': a.isRunTypeManualOverride,
       },
       'metricStatusZones': {
-        'power': const ThresholdEvaluator().evaluatePower(a.avgPowerWatts ?? 250.0, p, a.sessionRunType, isStrydPower: p.sensorTier == SensorPlacementTier.tier3Footpod).displayName,
-        'cadence': const ThresholdEvaluator().evaluateCadence(a.avgCadenceSpm ?? 175.0, a.avgSpeedMs, p, a.sessionRunType).displayName,
-        'groundContactTime': const ThresholdEvaluator().evaluateGct(a.avgStanceTimeMs ?? 250.0, a.avgSpeedMs, p, a.sessionRunType).displayName,
-        'flightTime': const ThresholdEvaluator().evaluateFlightTime(a.avgFlightTimeMs ?? 80.0, a.sessionRunType).displayName,
-        'stepDutyFactor': const ThresholdEvaluator().evaluateDutyFactor(a.avgStepDutyFactorPercent ?? 75.0, a.sessionRunType).displayName,
-        'verticalRatio': const ThresholdEvaluator().evaluateVerticalRatio(a.avgVerticalRatioPercent ?? 7.0, a.sessionRunType).displayName,
-        'verticalOscillation': const ThresholdEvaluator().evaluateVerticalOscillation(a.avgVerticalOscillationCm ?? 7.5, p, a.sessionRunType).displayName,
-        'legStiffness': const ThresholdEvaluator().evaluateLegStiffness(a.legStiffnessKNm ?? 10.0, p, a.sessionRunType).displayName,
-        'normalizedLegStiffness': const ThresholdEvaluator().evaluateNormalizedLegStiffness(a.massNormalizedLegStiffness ?? 0.12, a.sessionRunType).displayName,
-        'normalizedVerticalStiffness': const ThresholdEvaluator().evaluateNormalizedVerticalStiffness(a.massNormalizedVerticalStiffness ?? 0.35, a.sessionRunType).displayName,
-        'gctBalance': const ThresholdEvaluator().evaluateGctBalance(a.avgStanceTimeBalancePercent ?? 50.0).displayName,
-        'runningEffectiveness': const ThresholdEvaluator().evaluateRunningEffectiveness(a.runningEffectivenessGap ?? 0.75, a.sessionRunType, isStrydPower: p.sensorTier == SensorPlacementTier.tier3Footpod).displayName,
-        'overstridingRiskIndex': const ThresholdEvaluator().evaluateOri(a.overstridingRiskIndex ?? 25.0).displayName,
-        'aerobicDecoupling': const ThresholdEvaluator().evaluateAerobicDecoupling(a.aerobicDecouplingPaHrPercent ?? 0.0, a.sessionRunType, isHillyCourse: a.isHillyCourse).displayName,
-        'bfdi': const ThresholdEvaluator().evaluateBfdi(a.biomechanicalFatigueDriftIndex ?? 0.0, a.sessionRunType).displayName,
+        'power': const ThresholdEvaluator()
+            .evaluatePower(
+              a.avgPowerWatts ?? 250.0,
+              p,
+              a.sessionRunType,
+              isStrydPower: p.sensorTier == SensorPlacementTier.tier3Footpod,
+            )
+            .displayName,
+        'cadence': const ThresholdEvaluator()
+            .evaluateCadence(
+              a.avgCadenceSpm ?? 175.0,
+              a.avgSpeedMs,
+              p,
+              a.sessionRunType,
+            )
+            .displayName,
+        'groundContactTime': const ThresholdEvaluator()
+            .evaluateGct(
+              a.avgStanceTimeMs ?? 250.0,
+              a.avgSpeedMs,
+              p,
+              a.sessionRunType,
+            )
+            .displayName,
+        'flightTime': const ThresholdEvaluator()
+            .evaluateFlightTime(a.avgFlightTimeMs ?? 80.0, a.sessionRunType)
+            .displayName,
+        'stepDutyFactor': const ThresholdEvaluator()
+            .evaluateDutyFactor(
+              a.avgStepDutyFactorPercent ?? 75.0,
+              a.sessionRunType,
+            )
+            .displayName,
+        'verticalRatio': const ThresholdEvaluator()
+            .evaluateVerticalRatio(
+              a.avgVerticalRatioPercent ?? 7.0,
+              a.sessionRunType,
+            )
+            .displayName,
+        'verticalOscillation': const ThresholdEvaluator()
+            .evaluateVerticalOscillation(
+              a.avgVerticalOscillationCm ?? 7.5,
+              p,
+              a.sessionRunType,
+            )
+            .displayName,
+        'legStiffness': const ThresholdEvaluator()
+            .evaluateLegStiffness(
+              a.legStiffnessKNm ?? 10.0,
+              p,
+              a.sessionRunType,
+            )
+            .displayName,
+        'normalizedLegStiffness': const ThresholdEvaluator()
+            .evaluateNormalizedLegStiffness(
+              a.massNormalizedLegStiffness ?? 0.12,
+              a.sessionRunType,
+            )
+            .displayName,
+        'normalizedVerticalStiffness': const ThresholdEvaluator()
+            .evaluateNormalizedVerticalStiffness(
+              a.massNormalizedVerticalStiffness ?? 0.35,
+              a.sessionRunType,
+            )
+            .displayName,
+        'gctBalance': const ThresholdEvaluator()
+            .evaluateGctBalance(a.avgStanceTimeBalancePercent ?? 50.0)
+            .displayName,
+        'runningEffectiveness': const ThresholdEvaluator()
+            .evaluateRunningEffectiveness(
+              a.runningEffectivenessGap ?? 0.75,
+              a.sessionRunType,
+              isStrydPower: p.sensorTier == SensorPlacementTier.tier3Footpod,
+            )
+            .displayName,
+        'overstridingRiskIndex': const ThresholdEvaluator()
+            .evaluateOri(a.overstridingRiskIndex ?? 25.0)
+            .displayName,
+        'aerobicDecoupling': const ThresholdEvaluator()
+            .evaluateAerobicDecoupling(
+              a.aerobicDecouplingPaHrPercent ?? 0.0,
+              a.sessionRunType,
+              isHillyCourse: a.isHillyCourse,
+            )
+            .displayName,
+        'bfdi': const ThresholdEvaluator()
+            .evaluateBfdi(
+              a.biomechanicalFatigueDriftIndex ?? 0.0,
+              a.sessionRunType,
+            )
+            .displayName,
       },
       'durabilityAndFatigue': {
         'aerobicDecouplingPaHrPercent': a.aerobicDecouplingPaHrPercent,
@@ -160,77 +256,103 @@ class DiagnosticExporter {
         'fatigueDriftLegStiffnessPercent': a.fatigueDriftLegStiffnessPercent,
         'fatigueDriftGctPercent': a.fatigueDriftGctPercent,
         'fatigueDriftVrPercent': a.fatigueDriftVrPercent,
-        'fatigueDriftAsymmetryShiftPercent': a.fatigueDriftAsymmetryShiftPercent,
+        'fatigueDriftAsymmetryShiftPercent':
+            a.fatigueDriftAsymmetryShiftPercent,
         't1GctMs': a.t1GctMs,
         't1LegStiffnessKNm': a.t1LegStiffnessKNm,
         't3GctMs': a.t3GctMs,
         't3LegStiffnessKNm': a.t3LegStiffnessKNm,
       },
-      'paceBuckets': a.paceBuckets.map((b) => {
-        'label': b.label,
-        'sampleCount': b.sampleCount,
-        'avgSpeedMs': b.avgSpeedMs,
-        'avgCadenceSpm': b.avgCadenceSpm,
-        'theoreticalCadenceSpm': b.theoreticalCadenceSpm,
-        'avgStanceTimeMs': b.avgStanceTimeMs,
-        'theoreticalStanceTimeMs': b.theoreticalStanceTimeMs,
-        'avgStepLengthM': b.avgStepLengthM,
-        'avgVerticalOscillationCm': b.avgVerticalOscillationCm,
-        'avgVerticalRatioPercent': b.avgVerticalRatioPercent,
-        'avgLegStiffnessKNm': b.avgLegStiffnessKNm,
-      }).toList(),
-      'trimming': {
-        'trimMode': a.trimMode.name,
+      'paceBuckets': a.paceBuckets
+          .map((b) => {
+                'label': b.label,
+                'sampleCount': b.sampleCount,
+                'avgSpeedMs': b.avgSpeedMs,
+                'avgCadenceSpm': b.avgCadenceSpm,
+                'theoreticalCadenceSpm': b.theoreticalCadenceSpm,
+                'avgStanceTimeMs': b.avgStanceTimeMs,
+                'theoreticalStanceTimeMs': b.theoreticalStanceTimeMs,
+                'avgStepLengthM': b.avgStepLengthM,
+                'avgVerticalOscillationCm': b.avgVerticalOscillationCm,
+                'avgVerticalRatioPercent': b.avgVerticalRatioPercent,
+                'avgLegStiffnessKNm': b.avgLegStiffnessKNm,
+              })
+          .toList(),
+      'lapPhaseFiltering': {
         'lapSource': a.lapSource.name,
+        'selectedPhases':
+            a.filterState.selectedPhases.map((g) => g.name).toList()..sort(),
+        'lapInclusionOverrides': {
+          for (final e in a.filterState.lapInclusionOverrides.entries)
+            '${e.key}': e.value,
+        },
         'editableLapsCount': a.editableLaps.length,
-        'isTrimmed': a.isTrimmed,
-        'startDistanceM': a.trimRange?.startDistanceM ?? 0.0,
-        'endDistanceM': a.trimRange?.endDistanceM ?? a.totalDistanceM,
-        'trimmedDistanceM': a.trimRange?.trimmedDistanceM ?? a.totalDistanceM,
-        'rawTotalDistanceM': a.trimRange?.rawTotalDistanceM ?? a.totalDistanceM,
-        'coreFraction': a.trimRange?.coreFraction ?? 1.0,
+        'includedLapsCount': a.includedLaps.length,
+        'excludedLapCount': a.excludedLapCount,
+        'isFiltered': a.isFiltered,
+        'filteredDistanceM': a.totalDistanceM,
+        'rawTotalDistanceM': a.rawTotalDistanceM,
+        'analyzedFraction': a.analyzedFraction,
+        'contiguousBlocksCount': a.contiguousBlocks.length,
+        'discontinuityCount': a.discontinuities.length,
+        'discontinuities': a.discontinuities
+            .map((d) => {
+                  'afterLapIndex': d.afterLapIndex,
+                  'beforeLapIndex': d.beforeLapIndex,
+                  'skippedLapCount': d.skippedLapCount,
+                  'skippedDistanceM': d.skippedDistanceM,
+                  'filteredDistanceM': d.filteredDistanceM,
+                })
+            .toList(),
         'effectiveWarmupGateSec': a.effectiveWarmupGateSec,
+        'hasExcludedLeadingWarmup': a.hasExcludedLeadingWarmup,
         'isWorkBoutDecoupling': a.isWorkBoutDecoupling,
         'isShortDecouplingWindow': a.isShortDecouplingWindow,
         't1StartFrac': a.t1StartFrac,
         't1EndFrac': a.t1EndFrac,
         't3StartFrac': a.t3StartFrac,
         't3EndFrac': a.t3EndFrac,
-        'detection': a.trimDetection == null
+        'workoutName': a.workoutName,
+        'workoutTargetModality': a.workoutTargetModality.name,
+        'heuristicSuggestion': a.heuristicSuggestion == null
             ? null
             : {
-                'workoutName': a.trimDetection!.workoutName,
-                'workoutTargetModality': a.trimDetection!.workoutTargetModality.name,
-                'confidence': a.trimDetection!.confidence.name,
-                'startReason': a.trimDetection!.startReason.name,
-                'endReason': a.trimDetection!.endReason.name,
-                'hasExplicitWarmup': a.trimDetection!.hasExplicitWarmup,
-                'hasExplicitCooldown': a.trimDetection!.hasExplicitCooldown,
-                'hasHeuristicWarmup': a.trimDetection!.hasHeuristicWarmup,
-                'hasHeuristicCooldown': a.trimDetection!.hasHeuristicCooldown,
-                'antiFatigueGuardTriggered': a.trimDetection!.antiFatigueGuardTriggered,
-                'explicitStartDistanceM': a.trimDetection!.explicitFitRange?.startDistanceM,
-                'explicitEndDistanceM': a.trimDetection!.explicitFitRange?.endDistanceM,
-                'heuristicStartDistanceM': a.trimDetection!.heuristicRange?.startDistanceM,
-                'heuristicEndDistanceM': a.trimDetection!.heuristicRange?.endDistanceM,
+                'hasSuggestedWarmup':
+                    a.heuristicSuggestion!.hasSuggestedWarmup,
+                'hasSuggestedCooldown':
+                    a.heuristicSuggestion!.hasSuggestedCooldown,
+                'suggestedWarmupEndDistanceM':
+                    a.heuristicSuggestion!.suggestedWarmupEndDistanceM,
+                'suggestedCooldownStartDistanceM':
+                    a.heuristicSuggestion!.suggestedCooldownStartDistanceM,
+                'confidence': a.heuristicSuggestion!.confidence.name,
+                'startReason': a.heuristicSuggestion!.startReason.name,
+                'endReason': a.heuristicSuggestion!.endReason.name,
+                'antiFatigueGuardTriggered':
+                    a.heuristicSuggestion!.antiFatigueGuardTriggered,
               },
       },
       'autoKmSplits': a.autoKmSplits.map(_splitToJson).toList(),
       'garminLaps': a.garminLaps.map(_splitToJson).toList(),
-      'trimmedLaps': a.trimmedLaps.map(_splitToJson).toList(),
-      'virtualCoachPrescriptions': a.coachingPrescriptions.map((cp) => {
-        'ruleId': cp.ruleId,
-        'title': cp.title,
-        'severity': cp.severity.label,
-        'diagnosis': cp.diagnosis,
-        'mentalCues': cp.mentalCues,
-        'correctiveDrills': cp.correctiveDrills,
-      }).toList(),
-      'coachingStrengths': a.coachingStrengths.map((cs) => {
-        'title': cs.title,
-        'description': cs.description,
-        'highlight': cs.metricHighlight,
-      }).toList(),
+      'includedLapSummaries':
+          a.includedLapSummaries.map(_splitToJson).toList(),
+      'virtualCoachPrescriptions': a.coachingPrescriptions
+          .map((cp) => {
+                'ruleId': cp.ruleId,
+                'title': cp.title,
+                'severity': cp.severity.label,
+                'diagnosis': cp.diagnosis,
+                'mentalCues': cp.mentalCues,
+                'correctiveDrills': cp.correctiveDrills,
+              })
+          .toList(),
+      'coachingStrengths': a.coachingStrengths
+          .map((cs) => {
+                'title': cs.title,
+                'description': cs.description,
+                'highlight': cs.metricHighlight,
+              })
+          .toList(),
     };
   }
 
@@ -242,10 +364,18 @@ class DiagnosticExporter {
     buf.writeln('# RunAnalyzer Biomechanical & Physiological Diagnostic Report');
     buf.writeln();
     buf.writeln('> **Generated**: ${DateTime.now().toUtc().toIso8601String()}  ');
-    buf.writeln('> **Activity File**: `${raw.fileName}` (${(raw.fileSizeBytes / 1024).toStringAsFixed(1)} KB)  ');
-    buf.writeln('> **Active Runner Profile**: `${p.name}` (mass=${p.weightKg} kg, height=${p.heightCm} cm, L0=${p.effectiveLegLengthM.toStringAsFixed(2)} m)  ');
-    buf.writeln('> **Session Run Type**: `${a.sessionRunType.displayName}` (Auto-detected: `${a.autoDetectedRunType.displayName}`, Manual Override: ${a.isRunTypeManualOverride})  ');
-    buf.writeln('> **Activity Trim Mode**: `${a.trimMode.name}` (Trimmed: ${a.isTrimmed}, Core: ${((a.trimRange?.startDistanceM ?? 0.0) / 1000.0).toStringAsFixed(2)} -> ${((a.trimRange?.endDistanceM ?? a.totalDistanceM) / 1000.0).toStringAsFixed(2)} km, Warm-Up Gate: ${(a.effectiveWarmupGateSec / 60.0).toStringAsFixed(0)} min)');
+    buf.writeln(
+      '> **Activity File**: `${raw.fileName}` (${(raw.fileSizeBytes / 1024).toStringAsFixed(1)} KB)  ',
+    );
+    buf.writeln(
+      '> **Active Runner Profile**: `${p.name}` (mass=${p.weightKg} kg, height=${p.heightCm} cm, L0=${p.effectiveLegLengthM.toStringAsFixed(2)} m)  ',
+    );
+    buf.writeln(
+      '> **Session Run Type**: `${a.sessionRunType.displayName}` (Auto-detected: `${a.autoDetectedRunType.displayName}`, Manual Override: ${a.isRunTypeManualOverride})  ',
+    );
+    buf.writeln(
+      '> **Lap & Phase Filter**: `${a.includedLaps.length}/${a.editableLaps.length}` laps (${(a.totalDistanceM / 1000.0).toStringAsFixed(2)} of ${(a.rawTotalDistanceM / 1000.0).toStringAsFixed(2)} km, ${a.discontinuities.length} gap(s), Warm-Up Gate: ${(a.effectiveWarmupGateSec / 60.0).toStringAsFixed(0)} min)',
+    );
     buf.writeln();
 
     buf.writeln('---');
@@ -253,29 +383,51 @@ class DiagnosticExporter {
     buf.writeln();
     buf.writeln('| Health Pillar | Score (0-100) | Status |');
     buf.writeln('| :--- | :---: | :--- |');
-    buf.writeln('| **Overall Biomechanical Health** | **${a.healthScores.overallScore} / 100** | ${_statusForScore(a.healthScores.overallScore)} |');
-    buf.writeln('| Spring-Mass Elasticity | ${a.healthScores.springMassElasticity} / 100 | ${_statusForScore(a.healthScores.springMassElasticity)} |');
-    buf.writeln('| Gait & Propulsion Economy | ${a.healthScores.gaitPropulsionEconomy} / 100 | ${_statusForScore(a.healthScores.gaitPropulsionEconomy)} |');
-    buf.writeln('| Bilateral Symmetry | ${a.healthScores.bilateralSymmetry} / 100 | ${_statusForScore(a.healthScores.bilateralSymmetry)} |');
-    buf.writeln('| Cardiovascular & Neuromuscular Durability | ${a.healthScores.cardiovascularNeuromuscularDurability} / 100 | ${_statusForScore(a.healthScores.cardiovascularNeuromuscularDurability)} |');
+    buf.writeln(
+      '| **Overall Biomechanical Health** | **${a.healthScores.overallScore} / 100** | ${_statusForScore(a.healthScores.overallScore)} |',
+    );
+    buf.writeln(
+      '| Spring-Mass Elasticity | ${a.healthScores.springMassElasticity} / 100 | ${_statusForScore(a.healthScores.springMassElasticity)} |',
+    );
+    buf.writeln(
+      '| Gait & Propulsion Economy | ${a.healthScores.gaitPropulsionEconomy} / 100 | ${_statusForScore(a.healthScores.gaitPropulsionEconomy)} |',
+    );
+    buf.writeln(
+      '| Bilateral Symmetry | ${a.healthScores.bilateralSymmetry} / 100 | ${_statusForScore(a.healthScores.bilateralSymmetry)} |',
+    );
+    buf.writeln(
+      '| Cardiovascular & Neuromuscular Durability | ${a.healthScores.cardiovascularNeuromuscularDurability} / 100 | ${_statusForScore(a.healthScores.cardiovascularNeuromuscularDurability)} |',
+    );
     buf.writeln();
 
     buf.writeln('---');
     buf.writeln('## 2. Telemetry Ingestion, Sensor Discovery & Signal Hygiene');
     buf.writeln();
     buf.writeln('- **Total Records Parsed**: ${raw.records.length} samples');
-    buf.writeln('- **Active Running Samples (Stage 2 Gate)**: ${a.activeSamples.length} samples (${(a.activeSamples.length / 60.0).toStringAsFixed(1)} min)');
-    buf.writeln('- **Steady Cardio Samples (Adaptive Warmup Gate ${(a.effectiveWarmupGateSec / 60.0).toStringAsFixed(0)} min)**: ${a.steadyCardioSamples.length} samples');
-    buf.writeln('- **Total Distance Covered**: ${(a.totalDistanceM / 1000.0).toStringAsFixed(2)} km');
-    buf.writeln('- **Trimming State**: mode=`${a.trimMode.name}`, workBoutDecoupling=${a.isWorkBoutDecoupling}, shortWindow=${a.isShortDecouplingWindow}');
-    buf.writeln('- **Elevation Gain / Loss**: +${a.elevationGainM.toStringAsFixed(0)} m / -${a.elevationLossM.toStringAsFixed(0)} m');
+    buf.writeln(
+      '- **Active Running Samples (Stage 2 Gate)**: ${a.activeSamples.length} samples (${(a.activeSamples.length / 60.0).toStringAsFixed(1)} min)',
+    );
+    buf.writeln(
+      '- **Steady Cardio Samples (Adaptive Warmup Gate ${(a.effectiveWarmupGateSec / 60.0).toStringAsFixed(0)} min)**: ${a.decouplingSteadySamples.length} samples',
+    );
+    buf.writeln(
+      '- **Analyzed Distance**: ${(a.totalDistanceM / 1000.0).toStringAsFixed(2)} km (Raw: ${(a.rawTotalDistanceM / 1000.0).toStringAsFixed(2)} km)',
+    );
+    buf.writeln(
+      '- **Phase Filter State**: phases=${a.filterState.selectedPhases.map((g) => g.name).toList()..sort()}, discontinuities=${a.discontinuities.length}, workBoutDecoupling=${a.isWorkBoutDecoupling}, shortWindow=${a.isShortDecouplingWindow}',
+    );
+    buf.writeln(
+      '- **Elevation Gain / Loss**: +${a.elevationGainM.toStringAsFixed(0)} m / -${a.elevationLossM.toStringAsFixed(0)} m',
+    );
     buf.writeln();
     buf.writeln('### Discovered Hardware Sensors:');
     if (raw.devices.isEmpty) {
       buf.writeln('*No device_info records discovered (degraded mode).*');
     } else {
       for (final d in raw.devices) {
-        buf.writeln('- **${d.displayName}**: DevType ${d.deviceType}, Mfg ${d.manufacturerId}, Prod ${d.productId}, SN ${d.serialNumber ?? 'N/A'}, SW ${d.softwareVersion ?? 'N/A'}');
+        buf.writeln(
+          '- **${d.displayName}**: DevType ${d.deviceType}, Mfg ${d.manufacturerId}, Prod ${d.productId}, SN ${d.serialNumber ?? 'N/A'}, SW ${d.softwareVersion ?? 'N/A'}',
+        );
       }
     }
     buf.writeln();
@@ -283,58 +435,263 @@ class DiagnosticExporter {
     buf.writeln('---');
     buf.writeln('## 3. Biomechanical & Physiological Metric Diagnostics');
     buf.writeln();
-    buf.writeln('*Spring-mass stiffness computed via Morin (2005) sine-wave ground reaction force formulation.*');
+    buf.writeln(
+      '*Spring-mass stiffness computed via Morin (2005) sine-wave ground reaction force formulation.*',
+    );
     buf.writeln();
-    buf.writeln('| Category | Metric | Mean | Min / Max | p5 / p50 / p95 | Status Zone |');
+    buf.writeln(
+      '| Category | Metric | Mean | Min / Max | p5 / p50 / p95 | Status Zone |',
+    );
     buf.writeln('| :--- | :--- | :---: | :---: | :---: | :---: |');
     const evaluator = ThresholdEvaluator();
     final v = a.avgSpeedMs;
 
-    _writeMetricRow(buf, 'Pace', 'Running Pace', _stats(a.activeSamples.map((s) => s.paceSecPerKm), isPace: true), 'Optimal');
-    _writeMetricRow(buf, 'Pace', 'Grade-Adjusted Pace (GAP)', _stats(a.activeSamples.map((s) => s.gapPaceSecPerKm), isPace: true), 'Optimal');
-    _writeMetricRow(buf, 'Physiology', 'Heart Rate (bpm)', _stats(a.activeSamples.map((s) => s.heartRateBpm)), evaluator.evaluateHeartRate(a.avgHeartRateBpm ?? 150.0, p, a.sessionRunType).displayName);
-    _writeMetricRow(buf, 'Power', 'Running Power (W)', _stats(a.activeSamples.map((s) => s.powerWatts)), evaluator.evaluatePower(a.avgPowerWatts ?? 250.0, p, a.sessionRunType, isStrydPower: p.sensorTier == SensorPlacementTier.tier3Footpod).displayName);
-    _writeMetricRow(buf, 'Economy', 'Running Effectiveness (RE_GAP)', _stats(a.activeSamples.map((s) => s.gradeAdjustedRunningEffectiveness)), evaluator.evaluateRunningEffectiveness(a.runningEffectivenessGap ?? 0.75, a.sessionRunType, isStrydPower: p.sensorTier == SensorPlacementTier.tier3Footpod).displayName);
-    _writeMetricRow(buf, 'Economy', 'Specific Mech. Cost (J/kg/m)', _stats(a.activeSamples.map((s) => s.specificMechanicalCostJPerKgPerM)), 'Optimal');
-    _writeMetricRow(buf, 'Temporal', 'Cadence (spm)', _stats(a.activeSamples.map((s) => s.cadenceSpm)), evaluator.evaluateCadence(a.avgCadenceSpm ?? 175.0, v, p, a.sessionRunType).displayName);
-    _writeMetricRow(buf, 'Temporal', 'Ground Contact Time (ms)', _stats(a.activeSamples.map((s) => s.stanceTimeMs)), evaluator.evaluateGct(a.avgStanceTimeMs ?? 250.0, v, p, a.sessionRunType).displayName);
-    _writeMetricRow(buf, 'Temporal', 'Flight Time (ms)', _stats(a.activeSamples.map((s) => s.flightTimeMs)), evaluator.evaluateFlightTime(a.avgFlightTimeMs ?? 80.0, a.sessionRunType).displayName);
-    _writeMetricRow(buf, 'Temporal', 'Step Duty Factor (%)', _stats(a.activeSamples.map((s) => s.stepDutyFactorPercent)), evaluator.evaluateDutyFactor(a.avgStepDutyFactorPercent ?? 75.0, a.sessionRunType).displayName);
-    _writeMetricRow(buf, 'Spring-Mass', 'Peak vGRF (N)', _stats(a.activeSamples.map((s) => s.peakForceN)), 'Optimal');
-    _writeMetricRow(buf, 'Spring-Mass', 'Peak vGRF (BW)', _stats(a.activeSamples.map((s) => s.peakForceBw)), 'Optimal');
-    _writeMetricRow(buf, 'Spring-Mass', 'Leg Stiffness k_leg (kN/m)', _stats(a.activeSamples.map((s) => s.legStiffnessKNm)), evaluator.evaluateLegStiffness(a.legStiffnessKNm ?? 10.0, p, a.sessionRunType).displayName);
-    _writeMetricRow(buf, 'Spring-Mass', 'Norm. Leg Stiffness (kN/m/kg)', _stats(a.activeSamples.map((s) => s.massNormalizedLegStiffness)), evaluator.evaluateNormalizedLegStiffness(a.massNormalizedLegStiffness ?? 0.12, a.sessionRunType).displayName);
-    _writeMetricRow(buf, 'Spring-Mass', 'Vertical Stiffness k_vert (kN/m)', _stats(a.activeSamples.map((s) => s.verticalStiffnessKNm)), evaluator.evaluateNormalizedVerticalStiffness(a.massNormalizedVerticalStiffness ?? 0.35, a.sessionRunType).displayName);
-    _writeMetricRow(buf, 'Spatial', 'Step Length (m)', _stats(a.activeSamples.map((s) => s.stepLengthM)), 'Optimal');
-    _writeMetricRow(buf, 'Spatial', 'Vertical Oscillation (cm)', _stats(a.activeSamples.map((s) => s.verticalOscillationCm)), evaluator.evaluateVerticalOscillation(a.avgVerticalOscillationCm ?? 7.5, p, a.sessionRunType).displayName);
-    _writeMetricRow(buf, 'Spatial', 'Vertical Ratio (%)', _stats(a.activeSamples.map((s) => s.verticalRatioPercent)), evaluator.evaluateVerticalRatio(a.avgVerticalRatioPercent ?? 7.0, a.sessionRunType).displayName);
-    _writeMetricRow(buf, 'Spatial', 'Overstriding Risk Index (ORI)', _stats(a.activeSamples.map((s) => s.overstridingRiskIndex)), evaluator.evaluateOri(a.overstridingRiskIndex ?? 25.0).displayName);
-    _writeMetricRow(buf, 'Symmetry', 'GCT Balance (% Left)', _stats(a.activeSamples.map((s) => s.stanceTimeBalancePercent)), evaluator.evaluateGctBalance(a.avgStanceTimeBalancePercent ?? 50.0).displayName);
-    _writeMetricRow(buf, 'Symmetry', 'Contact Time Delta (ms)', _stats(a.activeSamples.map((s) => s.contactTimeAsymmetryMs)), evaluator.evaluateContactTimeAsymmetry(a.avgContactTimeAsymmetryMs ?? 0.0).displayName);
+    _writeMetricRow(
+      buf,
+      'Pace',
+      'Running Pace',
+      _stats(a.activeSamples.map((s) => s.paceSecPerKm), isPace: true),
+      'Optimal',
+    );
+    _writeMetricRow(
+      buf,
+      'Pace',
+      'Grade-Adjusted Pace (GAP)',
+      _stats(a.activeSamples.map((s) => s.gapPaceSecPerKm), isPace: true),
+      'Optimal',
+    );
+    _writeMetricRow(
+      buf,
+      'Physiology',
+      'Heart Rate (bpm)',
+      _stats(a.activeSamples.map((s) => s.heartRateBpm)),
+      evaluator
+          .evaluateHeartRate(a.avgHeartRateBpm ?? 150.0, p, a.sessionRunType)
+          .displayName,
+    );
+    _writeMetricRow(
+      buf,
+      'Power',
+      'Running Power (W)',
+      _stats(a.activeSamples.map((s) => s.powerWatts)),
+      evaluator
+          .evaluatePower(
+            a.avgPowerWatts ?? 250.0,
+            p,
+            a.sessionRunType,
+            isStrydPower: p.sensorTier == SensorPlacementTier.tier3Footpod,
+          )
+          .displayName,
+    );
+    _writeMetricRow(
+      buf,
+      'Economy',
+      'Running Effectiveness (RE_GAP)',
+      _stats(a.activeSamples.map((s) => s.gradeAdjustedRunningEffectiveness)),
+      evaluator
+          .evaluateRunningEffectiveness(
+            a.runningEffectivenessGap ?? 0.75,
+            a.sessionRunType,
+            isStrydPower: p.sensorTier == SensorPlacementTier.tier3Footpod,
+          )
+          .displayName,
+    );
+    _writeMetricRow(
+      buf,
+      'Economy',
+      'Specific Mech. Cost (J/kg/m)',
+      _stats(a.activeSamples.map((s) => s.specificMechanicalCostJPerKgPerM)),
+      'Optimal',
+    );
+    _writeMetricRow(
+      buf,
+      'Temporal',
+      'Cadence (spm)',
+      _stats(a.activeSamples.map((s) => s.cadenceSpm)),
+      evaluator
+          .evaluateCadence(a.avgCadenceSpm ?? 175.0, v, p, a.sessionRunType)
+          .displayName,
+    );
+    _writeMetricRow(
+      buf,
+      'Temporal',
+      'Ground Contact Time (ms)',
+      _stats(a.activeSamples.map((s) => s.stanceTimeMs)),
+      evaluator
+          .evaluateGct(a.avgStanceTimeMs ?? 250.0, v, p, a.sessionRunType)
+          .displayName,
+    );
+    _writeMetricRow(
+      buf,
+      'Temporal',
+      'Flight Time (ms)',
+      _stats(a.activeSamples.map((s) => s.flightTimeMs)),
+      evaluator
+          .evaluateFlightTime(a.avgFlightTimeMs ?? 80.0, a.sessionRunType)
+          .displayName,
+    );
+    _writeMetricRow(
+      buf,
+      'Temporal',
+      'Step Duty Factor (%)',
+      _stats(a.activeSamples.map((s) => s.stepDutyFactorPercent)),
+      evaluator
+          .evaluateDutyFactor(
+            a.avgStepDutyFactorPercent ?? 75.0,
+            a.sessionRunType,
+          )
+          .displayName,
+    );
+    _writeMetricRow(
+      buf,
+      'Spring-Mass',
+      'Peak vGRF (N)',
+      _stats(a.activeSamples.map((s) => s.peakForceN)),
+      'Optimal',
+    );
+    _writeMetricRow(
+      buf,
+      'Spring-Mass',
+      'Peak vGRF (BW)',
+      _stats(a.activeSamples.map((s) => s.peakForceBw)),
+      'Optimal',
+    );
+    _writeMetricRow(
+      buf,
+      'Spring-Mass',
+      'Leg Stiffness k_leg (kN/m)',
+      _stats(a.activeSamples.map((s) => s.legStiffnessKNm)),
+      evaluator
+          .evaluateLegStiffness(a.legStiffnessKNm ?? 10.0, p, a.sessionRunType)
+          .displayName,
+    );
+    _writeMetricRow(
+      buf,
+      'Spring-Mass',
+      'Norm. Leg Stiffness (kN/m/kg)',
+      _stats(a.activeSamples.map((s) => s.massNormalizedLegStiffness)),
+      evaluator
+          .evaluateNormalizedLegStiffness(
+            a.massNormalizedLegStiffness ?? 0.12,
+            a.sessionRunType,
+          )
+          .displayName,
+    );
+    _writeMetricRow(
+      buf,
+      'Spring-Mass',
+      'Vertical Stiffness k_vert (kN/m)',
+      _stats(a.activeSamples.map((s) => s.verticalStiffnessKNm)),
+      evaluator
+          .evaluateNormalizedVerticalStiffness(
+            a.massNormalizedVerticalStiffness ?? 0.35,
+            a.sessionRunType,
+          )
+          .displayName,
+    );
+    _writeMetricRow(
+      buf,
+      'Spatial',
+      'Step Length (m)',
+      _stats(a.activeSamples.map((s) => s.stepLengthM)),
+      'Optimal',
+    );
+    _writeMetricRow(
+      buf,
+      'Spatial',
+      'Vertical Oscillation (cm)',
+      _stats(a.activeSamples.map((s) => s.verticalOscillationCm)),
+      evaluator
+          .evaluateVerticalOscillation(
+            a.avgVerticalOscillationCm ?? 7.5,
+            p,
+            a.sessionRunType,
+          )
+          .displayName,
+    );
+    _writeMetricRow(
+      buf,
+      'Spatial',
+      'Vertical Ratio (%)',
+      _stats(a.activeSamples.map((s) => s.verticalRatioPercent)),
+      evaluator
+          .evaluateVerticalRatio(
+            a.avgVerticalRatioPercent ?? 7.0,
+            a.sessionRunType,
+          )
+          .displayName,
+    );
+    _writeMetricRow(
+      buf,
+      'Spatial',
+      'Overstriding Risk Index (ORI)',
+      _stats(a.activeSamples.map((s) => s.overstridingRiskIndex)),
+      evaluator.evaluateOri(a.overstridingRiskIndex ?? 25.0).displayName,
+    );
+    _writeMetricRow(
+      buf,
+      'Symmetry',
+      'GCT Balance (% Left)',
+      _stats(a.activeSamples.map((s) => s.stanceTimeBalancePercent)),
+      evaluator
+          .evaluateGctBalance(a.avgStanceTimeBalancePercent ?? 50.0)
+          .displayName,
+    );
+    _writeMetricRow(
+      buf,
+      'Symmetry',
+      'Contact Time Delta (ms)',
+      _stats(a.activeSamples.map((s) => s.contactTimeAsymmetryMs)),
+      evaluator
+          .evaluateContactTimeAsymmetry(a.avgContactTimeAsymmetryMs ?? 0.0)
+          .displayName,
+    );
     buf.writeln();
 
     buf.writeln('---');
     buf.writeln('## 4. Durability, Decoupling & Late-Run Fatigue Drift');
     buf.writeln();
     buf.writeln('### Aerobic Decoupling (H1 vs H2):');
-    buf.writeln('- **Pa:Hr Decoupling**: ${a.aerobicDecouplingPaHrPercent != null ? '${a.aerobicDecouplingPaHrPercent!.toStringAsFixed(2)}%' : 'N/A'} (EF_GAP: ${a.efGapHalf1?.toStringAsFixed(2)} -> ${a.efGapHalf2?.toStringAsFixed(2)} m/beat, workBout=${a.isWorkBoutDecoupling}, shortWindow=${a.isShortDecouplingWindow})');
-    buf.writeln('- **Pw:Hr Decoupling**: ${a.aerobicDecouplingPwHrPercent != null ? '${a.aerobicDecouplingPwHrPercent!.toStringAsFixed(2)}%' : 'N/A'} (EF_Power: ${a.efPowerHalf1?.toStringAsFixed(2)} -> ${a.efPowerHalf2?.toStringAsFixed(2)} W/bpm)');
+    buf.writeln(
+      '- **Pa:Hr Decoupling**: ${a.aerobicDecouplingPaHrPercent != null ? '${a.aerobicDecouplingPaHrPercent!.toStringAsFixed(2)}%' : 'N/A'} (EF_GAP: ${a.efGapHalf1?.toStringAsFixed(2)} -> ${a.efGapHalf2?.toStringAsFixed(2)} m/beat, workBout=${a.isWorkBoutDecoupling}, shortWindow=${a.isShortDecouplingWindow})',
+    );
+    buf.writeln(
+      '- **Pw:Hr Decoupling**: ${a.aerobicDecouplingPwHrPercent != null ? '${a.aerobicDecouplingPwHrPercent!.toStringAsFixed(2)}%' : 'N/A'} (EF_Power: ${a.efPowerHalf1?.toStringAsFixed(2)} -> ${a.efPowerHalf2?.toStringAsFixed(2)} W/bpm)',
+    );
     buf.writeln();
-    buf.writeln('### Biomechanical Fatigue Drift (Iso-Pace T1 [${(a.t1StartFrac * 100).toStringAsFixed(0)}-${(a.t1EndFrac * 100).toStringAsFixed(0)}%] -> T3 [${(a.t3StartFrac * 100).toStringAsFixed(0)}-${(a.t3EndFrac * 100).toStringAsFixed(0)}%]):');
-    buf.writeln('- **Composite BFDI**: ${a.biomechanicalFatigueDriftIndex?.toStringAsFixed(1) ?? 'N/A'} / 100');
-    buf.writeln('- **Leg Stiffness Decay (Δk_leg)**: ${a.fatigueDriftLegStiffnessPercent != null ? '${a.fatigueDriftLegStiffnessPercent!.toStringAsFixed(2)}%' : 'N/A'}');
-    buf.writeln('- **GCT Inflation (Δt_c)**: ${a.fatigueDriftGctPercent != null ? '${a.fatigueDriftGctPercent!.toStringAsFixed(2)}%' : 'N/A'}');
-    buf.writeln('- **Vertical Ratio Drift (ΔVR)**: ${a.fatigueDriftVrPercent != null ? '${a.fatigueDriftVrPercent!.toStringAsFixed(2)}%' : 'N/A'}');
-    buf.writeln('- **Asymmetry Drift Shift (Δ|AI_GCT|)**: ${a.fatigueDriftAsymmetryShiftPercent != null ? '${a.fatigueDriftAsymmetryShiftPercent!.toStringAsFixed(2)}%' : 'N/A'}');
+    buf.writeln(
+      '### Biomechanical Fatigue Drift (Iso-Pace T1 [${(a.t1StartFrac * 100).toStringAsFixed(0)}-${(a.t1EndFrac * 100).toStringAsFixed(0)}%] -> T3 [${(a.t3StartFrac * 100).toStringAsFixed(0)}-${(a.t3EndFrac * 100).toStringAsFixed(0)}%]):',
+    );
+    buf.writeln(
+      '- **Composite BFDI**: ${a.biomechanicalFatigueDriftIndex?.toStringAsFixed(1) ?? 'N/A'} / 100',
+    );
+    buf.writeln(
+      '- **Leg Stiffness Decay (Δk_leg)**: ${a.fatigueDriftLegStiffnessPercent != null ? '${a.fatigueDriftLegStiffnessPercent!.toStringAsFixed(2)}%' : 'N/A'}',
+    );
+    buf.writeln(
+      '- **GCT Inflation (Δt_c)**: ${a.fatigueDriftGctPercent != null ? '${a.fatigueDriftGctPercent!.toStringAsFixed(2)}%' : 'N/A'}',
+    );
+    buf.writeln(
+      '- **Vertical Ratio Drift (ΔVR)**: ${a.fatigueDriftVrPercent != null ? '${a.fatigueDriftVrPercent!.toStringAsFixed(2)}%' : 'N/A'}',
+    );
+    buf.writeln(
+      '- **Asymmetry Drift Shift (Δ|AI_GCT|)**: ${a.fatigueDriftAsymmetryShiftPercent != null ? '${a.fatigueDriftAsymmetryShiftPercent!.toStringAsFixed(2)}%' : 'N/A'}',
+    );
     buf.writeln();
 
     buf.writeln('---');
     buf.writeln('## 5. Speed-Stratified Pace Buckets');
     buf.writeln();
-    buf.writeln('| Pace Bucket | Samples | Mean Speed | Cadence (spm) | SPM Ref | GCT (ms) | GCT Ref | Step Length | Vert Osc | Leg Stiffness |');
-    buf.writeln('| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |');
+    buf.writeln(
+      '| Pace Bucket | Samples | Mean Speed | Cadence (spm) | SPM Ref | GCT (ms) | GCT Ref | Step Length | Vert Osc | Leg Stiffness |',
+    );
+    buf.writeln(
+      '| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |',
+    );
     for (final b in a.paceBuckets) {
-      buf.writeln('| ${b.label} | ${b.sampleCount} | ${b.avgSpeedMs.toStringAsFixed(2)} m/s | ${b.avgCadenceSpm.toStringAsFixed(1)} | ${b.theoreticalCadenceSpm.toStringAsFixed(1)} | ${b.avgStanceTimeMs.toStringAsFixed(1)} | ${b.theoreticalStanceTimeMs.toStringAsFixed(1)} | ${b.avgStepLengthM.toStringAsFixed(2)} m | ${b.avgVerticalOscillationCm.toStringAsFixed(1)} cm | ${b.avgLegStiffnessKNm.toStringAsFixed(2)} kN/m |');
+      buf.writeln(
+        '| ${b.label} | ${b.sampleCount} | ${b.avgSpeedMs.toStringAsFixed(2)} m/s | ${b.avgCadenceSpm.toStringAsFixed(1)} | ${b.theoreticalCadenceSpm.toStringAsFixed(1)} | ${b.avgStanceTimeMs.toStringAsFixed(1)} | ${b.theoreticalStanceTimeMs.toStringAsFixed(1)} | ${b.avgStepLengthM.toStringAsFixed(2)} m | ${b.avgVerticalOscillationCm.toStringAsFixed(1)} cm | ${b.avgLegStiffnessKNm.toStringAsFixed(2)} kN/m |',
+      );
     }
     buf.writeln();
 
@@ -343,11 +700,15 @@ class DiagnosticExporter {
     buf.writeln();
     _writeSplitsMarkdownTable(buf, a.autoKmSplits, includeLapAlignment: false);
 
-    if (a.garminLaps.isNotEmpty) {
+    if (a.includedLapSummaries.isNotEmpty) {
       buf.writeln('---');
-      buf.writeln('## 6B. Garmin FIT Laps Table');
+      buf.writeln('## 6B. Included Laps Table');
       buf.writeln();
-      _writeSplitsMarkdownTable(buf, a.garminLaps, includeLapAlignment: true);
+      _writeSplitsMarkdownTable(
+        buf,
+        a.includedLapSummaries,
+        includeLapAlignment: true,
+      );
     }
 
     buf.writeln('---');
@@ -356,13 +717,17 @@ class DiagnosticExporter {
     if (a.coachingStrengths.isNotEmpty) {
       buf.writeln('### Confirmed Biomechanical Strengths:');
       for (final s in a.coachingStrengths) {
-        buf.writeln('- **${s.title}** (${s.metricHighlight}): ${s.description}');
+        buf.writeln(
+          '- **${s.title}** (${s.metricHighlight}): ${s.description}',
+        );
       }
       buf.writeln();
     }
 
     if (a.coachingPrescriptions.isEmpty) {
-      buf.writeln('*All evaluated biomechanical rules are in the Optimal zone. No corrective prescriptions required!*');
+      buf.writeln(
+        '*All evaluated biomechanical rules are in the Optimal zone. No corrective prescriptions required!*',
+      );
     } else {
       for (final p in a.coachingPrescriptions) {
         buf.writeln('### [${p.severity.label}] ${p.title}');
@@ -395,24 +760,31 @@ class DiagnosticExporter {
 
     buf.writeln();
     buf.writeln('---');
-    buf.writeln('## 8. Sprint 4 & Sprint 5 Multi-Fixture Trimming, Lap Editing & Unified Alignment Validation');
+    buf.writeln(
+      '## 8. Sprint 7 Multi-Fixture Phase Filtering, Non-Contiguous Biomechanics & Heuristic Lap Tagging Validation',
+    );
     buf.writeln();
-    buf.writeln('| Scenario | File | Trim Mode | Lap Source | Core Span | Warm-Up Gate | Run Type | Pa:Hr | Work-Bout | BFDI | Laps |');
-    buf.writeln('| :--- | :--- | :--- | :--- | :---: | :---: | :--- | :---: | :---: | :---: | :---: |');
+    buf.writeln(
+      '| Scenario | File | Included Laps | Gaps | D_filt | Avg Pace / GAP | Avg HR | G_eff | Auto RunType | Pa:Hr (Work-Bout) | BFDI | Overall Score |',
+    );
+    buf.writeln(
+      '| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- | :---: | :---: | :---: |',
+    );
     for (final s in scenarios) {
       final a = s.activity;
-      final startKm = ((a.trimRange?.startDistanceM ?? 0.0) / 1000.0).toStringAsFixed(2);
-      final endKm = ((a.trimRange?.endDistanceM ?? a.totalDistanceM) / 1000.0).toStringAsFixed(2);
       final distKm = (a.totalDistanceM / 1000.0).toStringAsFixed(2);
       final gateMin = (a.effectiveWarmupGateSec / 60.0).toStringAsFixed(0);
       final pahr = a.aerobicDecouplingPaHrPercent != null
-          ? '${a.aerobicDecouplingPaHrPercent!.toStringAsFixed(2)}%'
-          : 'N/A';
+          ? '${a.aerobicDecouplingPaHrPercent!.toStringAsFixed(2)}% (${a.isWorkBoutDecoupling})'
+          : 'N/A (${a.isWorkBoutDecoupling})';
       final bfdi = a.biomechanicalFatigueDriftIndex != null
           ? '${a.biomechanicalFatigueDriftIndex!.toStringAsFixed(1)}/100'
           : 'N/A';
+      final hrStr = a.avgHeartRateBpm != null
+          ? '${a.avgHeartRateBpm!.toStringAsFixed(1)} bpm'
+          : 'N/A';
       buf.writeln(
-        '| ${s.title} | `${a.rawActivity.fileName}` | `${a.trimMode.name}` | `${a.lapSource.name}` | $startKm–$endKm km ($distKm km) | $gateMin min | `${a.sessionRunType.displayName}` | $pahr | ${a.isWorkBoutDecoupling} | $bfdi | ${a.trimmedLaps.length} |',
+        '| ${s.title} | `${a.rawActivity.fileName}` | ${a.includedLaps.length}/${a.editableLaps.length} | ${a.discontinuities.length} | $distKm km | ${_formatPace(a.avgPaceSecPerKm)} / ${_formatPace(a.avgGapPaceSecPerKm)} | $hrStr | $gateMin min | `${a.sessionRunType.displayName}` | $pahr | $bfdi | ${a.healthScores.overallScore}/100 |',
       );
     }
     buf.writeln();
@@ -422,20 +794,31 @@ class DiagnosticExporter {
       buf.writeln('### ${s.title}');
       buf.writeln('*${s.subtitle}*');
       buf.writeln();
-      final det = a.trimDetection;
-      if (det != null) {
+      final sug = a.heuristicSuggestion;
+      if (sug != null) {
         buf.writeln(
-          '- **Trim Detection**: workout=`${det.workoutName ?? 'None'}`, targetModality=`${det.workoutTargetModality.name}`, confidence=`${det.confidence.name}`, startReason=`${det.startReason.name}`, endReason=`${det.endReason.name}`, antiFatigueGuardTriggered=${det.antiFatigueGuardTriggered}',
+          '- **Heuristic & Metadata**: workout=`${a.workoutName ?? 'None'}`, targetModality=`${a.workoutTargetModality.name}`, confidence=`${sug.confidence.name}`, antiFatigueGuardTriggered=${sug.antiFatigueGuardTriggered}',
         );
       }
       buf.writeln(
-        '- **Macro Aggregates**: Distance=${(a.totalDistanceM / 1000.0).toStringAsFixed(2)} km, AvgPace=${_formatPace(a.avgPaceSecPerKm)}, AvgGAP=${_formatPace(a.avgGapPaceSecPerKm)}, AvgHR=${a.avgHeartRateBpm?.toStringAsFixed(1) ?? 'N/A'} bpm, OverallScore=${a.healthScores.overallScore}/100',
+        '- **Macro Aggregates**: Included=${a.includedLaps.length}/${a.editableLaps.length}, Distance=${(a.totalDistanceM / 1000.0).toStringAsFixed(2)} km (Raw ${(a.rawTotalDistanceM / 1000.0).toStringAsFixed(2)} km), AvgPace=${_formatPace(a.avgPaceSecPerKm)}, AvgGAP=${_formatPace(a.avgGapPaceSecPerKm)}, AvgHR=${a.avgHeartRateBpm?.toStringAsFixed(1) ?? 'N/A'} bpm, k_leg=${a.legStiffnessKNm?.toStringAsFixed(2) ?? 'N/A'} kN/m, GCT=${a.avgStanceTimeMs?.toStringAsFixed(0) ?? 'N/A'} ms, ORI=${a.overstridingRiskIndex?.toStringAsFixed(1) ?? 'N/A'}, OverallScore=${a.healthScores.overallScore}/100',
       );
+      if (a.discontinuities.isNotEmpty) {
+        final gapsDesc = a.discontinuities
+            .map((d) =>
+                'L${d.afterLapIndex}->L${d.beforeLapIndex} (skipped ${d.skippedLapCount}, ${(d.skippedDistanceM / 1000.0).toStringAsFixed(2)} km)')
+            .join('; ');
+        buf.writeln('- **Discontinuities**: $gapsDesc');
+      }
       buf.writeln();
-      if (a.garminLaps.isNotEmpty) {
-        buf.writeln('#### Garmin FIT Laps (18-Column Aligned View)');
+      if (a.includedLapSummaries.isNotEmpty) {
+        buf.writeln('#### Included Laps (Raw Activity Spans)');
         buf.writeln();
-        _writeSplitsMarkdownTable(buf, a.garminLaps, includeLapAlignment: true);
+        _writeSplitsMarkdownTable(
+          buf,
+          a.includedLapSummaries,
+          includeLapAlignment: true,
+        );
       }
     }
 
@@ -446,15 +829,14 @@ class DiagnosticExporter {
     return {
       'split': s.splitIndex,
       'originalLapIndex': s.originalLapIndex,
+      'segmentId': s.segmentId,
       'name': s.name,
       'isGarminLap': s.isGarminLap,
       'startDistanceM': s.startDistanceM,
       'endDistanceM': s.endDistanceM,
+      'filteredStartDistanceM': s.filteredStartDistanceM,
+      'filteredEndDistanceM': s.filteredEndDistanceM,
       'distanceM': s.distanceM,
-      'originalDistanceM': s.originalDistanceM,
-      'isPartialStart': s.isPartialStart,
-      'isPartialEnd': s.isPartialEnd,
-      'isPartial': s.isPartial,
       'lapPhase': s.lapPhase.name,
       'durationSec': s.durationSec,
       'pace': _formatPace(s.avgPaceSecPerKm),
@@ -482,11 +864,19 @@ class DiagnosticExporter {
     required bool includeLapAlignment,
   }) {
     if (includeLapAlignment) {
-      buf.writeln('| Split | Orig | Phase | Partial | Shifted Span | Distance (Orig) | Pace | GAP | Grade | HR | Power | RE | Cadence | Step L | GCT | Flight | DF | Vert Osc | VR | Balance (L/R) | k_leg | ORI |');
-      buf.writeln('| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |');
+      buf.writeln(
+        '| Split | Orig | Phase | Raw Span | Distance | Pace | GAP | Grade | HR | Power | RE | Cadence | Step L | GCT | Flight | DF | Vert Osc | VR | Balance (L/R) | k_leg | ORI |',
+      );
+      buf.writeln(
+        '| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |',
+      );
     } else {
-      buf.writeln('| Split | Distance | Pace | GAP | Grade | HR | Power | RE | Cadence | Step L | GCT | Flight | DF | Vert Osc | VR | Balance (L/R) | k_leg | ORI |');
-      buf.writeln('| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |');
+      buf.writeln(
+        '| Split | Distance | Pace | GAP | Grade | HR | Power | RE | Cadence | Step L | GCT | Flight | DF | Vert Osc | VR | Balance (L/R) | k_leg | ORI |',
+      );
+      buf.writeln(
+        '| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |',
+      );
     }
 
     for (final s in splits) {
@@ -494,24 +884,32 @@ class DiagnosticExporter {
           '${_formatPace(s.avgPaceSecPerKm)} | ${_formatPace(s.avgGapPaceSecPerKm)} | ${s.avgGradePercent.toStringAsFixed(1)}% | ${s.avgHeartRateBpm?.toStringAsFixed(0) ?? '-'} | ${s.avgPowerWatts?.toStringAsFixed(0) ?? '-'} | ${s.avgRunningEffectiveness?.toStringAsFixed(2) ?? '-'} | ${s.avgCadenceSpm?.toStringAsFixed(0) ?? '-'} | ${s.avgStepLengthM?.toStringAsFixed(2) ?? '-'} | ${s.avgStanceTimeMs?.toStringAsFixed(0) ?? '-'} | ${s.avgFlightTimeMs?.toStringAsFixed(0) ?? '-'} | ${s.avgStepDutyFactorPercent?.toStringAsFixed(1) ?? '-'}% | ${s.avgVerticalOscillationCm?.toStringAsFixed(1) ?? '-'} | ${s.avgVerticalRatioPercent?.toStringAsFixed(1) ?? '-'}% | ${s.avgStanceTimeBalancePercent?.toStringAsFixed(1) ?? '-'}% | ${s.avgLegStiffnessKNm?.toStringAsFixed(2) ?? '-'} | ${s.avgOverstridingRiskIndex?.toStringAsFixed(0) ?? '-'} |';
 
       if (includeLapAlignment) {
-        final partialLabel = s.isPartial ? 'Partial' : 'Full';
         final spanLabel =
             '${(s.startDistanceM / 1000.0).toStringAsFixed(2)}–${(s.endDistanceM / 1000.0).toStringAsFixed(2)} km';
-        final distLabel =
-            '${(s.distanceM / 1000.0).toStringAsFixed(2)} (${(s.originalDistanceM / 1000.0).toStringAsFixed(2)}) km';
+        final distLabel = '${(s.distanceM / 1000.0).toStringAsFixed(2)} km';
         buf.writeln(
-          '| ${s.name} | ${s.originalLapIndex ?? s.splitIndex} | ${s.lapPhase.name} | $partialLabel | $spanLabel | $distLabel | $metrics',
+          '| ${s.name} | ${s.originalLapIndex ?? s.splitIndex} | ${s.lapPhase.name} | $spanLabel | $distLabel | $metrics',
         );
       } else {
-        buf.writeln('| ${s.name} | ${(s.distanceM / 1000.0).toStringAsFixed(2)} km | $metrics');
+        buf.writeln(
+          '| ${s.name} | ${(s.distanceM / 1000.0).toStringAsFixed(2)} km | $metrics',
+        );
       }
     }
     buf.writeln();
   }
 
-  static void _writeMetricRow(StringBuffer buf, String cat, String name, Map<String, dynamic> st, String zone) {
+  static void _writeMetricRow(
+    StringBuffer buf,
+    String cat,
+    String name,
+    Map<String, dynamic> st,
+    String zone,
+  ) {
     if (st.isEmpty) return;
-    buf.writeln('| $cat | $name | ${st['mean']} | ${st['min']} / ${st['max']} | ${st['p5']} / ${st['p50']} / ${st['p95']} | $zone |');
+    buf.writeln(
+      '| $cat | $name | ${st['mean']} | ${st['min']} / ${st['max']} | ${st['p5']} / ${st['p50']} / ${st['p95']} | $zone |',
+    );
   }
 
   static String _statusForScore(int score) {
@@ -520,7 +918,10 @@ class DiagnosticExporter {
     return 'Action Needed (Red)';
   }
 
-  static Map<String, dynamic> _stats(Iterable<double?> iter, {bool isPace = false}) {
+  static Map<String, dynamic> _stats(
+    Iterable<double?> iter, {
+    bool isPace = false,
+  }) {
     final list = iter.whereType<double>().toList()..sort();
     if (list.isEmpty) return {};
 

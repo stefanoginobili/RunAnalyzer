@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../domain/models/analyzed_activity.dart';
@@ -7,6 +8,7 @@ import '../../domain/services/chart_reading_guide_builder.dart';
 import '../../l10n/app_strings.dart';
 import '../common/adaptive_lap_labels.dart';
 import '../common/chart_layout.dart';
+import '../common/discontinuity_painter.dart';
 import '../common/responsive.dart';
 import '../common/section_card.dart';
 import '../theme/lab_theme.dart';
@@ -23,12 +25,14 @@ class GaitDutyRibbonChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final splits = activity.trimmedLaps;
+    final splits = activity.includedLapSummaries;
     if (splits.isEmpty) return const SizedBox.shrink();
 
     final s = AppStrings.of(locale);
     final isIt = s.isIt;
     final isMobile = Responsive.isMobile(context);
+    final bool hasDiscontinuities = _hasDiscontinuities(splits);
+
     final guide = const ChartReadingGuideBuilder().buildGuide(
       chartId: 'chart3_gait_duty',
       profile: activity.profile,
@@ -53,6 +57,7 @@ class GaitDutyRibbonChart extends StatelessWidget {
                 viewportWidth: constraints.maxWidth,
                 isMobile: isMobile,
                 desktopSideMargin: 30.0,
+                hasDiscontinuities: hasDiscontinuities,
               );
 
               final chartCanvas = RepaintBoundary(
@@ -137,6 +142,19 @@ class GaitDutyRibbonChart extends StatelessWidget {
     );
   }
 
+  static bool _hasDiscontinuities(List<SplitSummary> splits) {
+    for (int i = 0; i < splits.length - 1; i++) {
+      final curIdx = splits[i].originalLapIndex ?? splits[i].splitIndex;
+      final nextIdx =
+          splits[i + 1].originalLapIndex ?? splits[i + 1].splitIndex;
+      if (nextIdx > curIdx + 1 ||
+          splits[i + 1].segmentId != splits[i].segmentId) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   Widget _legendBox(Color color, String text) {
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -207,12 +225,12 @@ class _GaitDutyPainter extends CustomPainter {
     final stancePaint = Paint()..color = LabTheme.accentIndigo.withOpacity(0.85);
     final flightPaint = Paint()..color = LabTheme.primaryCyan.withOpacity(0.75);
 
-    // 1. Draw Stance vs Flight stacked bars
+    // 1. Stance vs Flight stacked bars + ║ Discontinuity Dividers
     for (int i = 0; i < n; i++) {
       final s = splits[i];
       final tc = s.avgStanceTimeMs ?? 250.0;
       final tf = s.avgFlightTimeMs ?? 80.0;
-      final totalStep = tc + tf;
+      final totalStep = math.max(1.0, tc + tf);
 
       final normTc = (tc / totalStep).clamp(0.0, 1.0);
       final normTf = (tf / totalStep).clamp(0.0, 1.0);
@@ -237,48 +255,57 @@ class _GaitDutyPainter extends CustomPainter {
         ),
         flightPaint,
       );
-    }
 
-    // 2. Draw continuous ORI trend line
-    final oriPath = Path();
-    bool started = false;
-    for (int i = 0; i < n; i++) {
-      final ori = splits[i].avgOverstridingRiskIndex ?? 20.0;
-      final x = layout.sideMargin + i * layout.pitch + (layout.barWidth / 2.0);
-      final normY = (ori / 100.0).clamp(0.0, 1.0);
-      final y = (h - 40) * (1.0 - normY) + 10;
-
-      if (!started) {
-        oriPath.moveTo(x, y);
-        started = true;
-      } else {
-        oriPath.lineTo(x, y);
+      if (i < n - 1 && _isDiscontinuityAfter(i)) {
+        final xGap = x + layout.barWidth + (layout.gap / 2.0);
+        paintDiscontinuityDivider(
+          canvas,
+          x: xGap,
+          topY: 8.0,
+          bottomY: h - 20.0,
+        );
       }
     }
 
-    canvas.drawPath(
-      oriPath,
-      Paint()
-        ..color = LabTheme.actionRed
-        ..strokeWidth = 2.0
-        ..style = PaintingStyle.stroke,
-    );
+    // 2. ORI Trend Line (solid between contiguous laps, dashed jump across discontinuities)
+    final solidOriPaint = Paint()
+      ..color = LabTheme.actionRed
+      ..strokeWidth = 2.0
+      ..style = PaintingStyle.stroke;
+    final dashedOriPaint = Paint()
+      ..color = LabTheme.actionRed.withOpacity(0.65)
+      ..strokeWidth = 1.8
+      ..style = PaintingStyle.stroke;
+
+    Offset pointFor(int idx) {
+      final ori = splits[idx].avgOverstridingRiskIndex ?? 20.0;
+      final x =
+          layout.sideMargin + idx * layout.pitch + (layout.barWidth / 2.0);
+      final normY = (ori / 100.0).clamp(0.0, 1.0);
+      final y = (h - 40) * (1.0 - normY) + 10;
+      return Offset(x, y);
+    }
+
+    for (int i = 0; i < n - 1; i++) {
+      final p0 = pointFor(i);
+      final p1 = pointFor(i + 1);
+      if (_isDiscontinuityAfter(i)) {
+        _drawDashedSegment(canvas, p0, p1, dashedOriPaint);
+      } else {
+        canvas.drawLine(p0, p1, solidOriPaint);
+      }
+    }
 
     final double dotRadius = isMobile ? 2.5 : 3.5;
     for (int i = 0; i < n; i++) {
-      final ori = splits[i].avgOverstridingRiskIndex ?? 20.0;
-      final x = layout.sideMargin + i * layout.pitch + (layout.barWidth / 2.0);
-      final normY = (ori / 100.0).clamp(0.0, 1.0);
-      final y = (h - 40) * (1.0 - normY) + 10;
-
       canvas.drawCircle(
-        Offset(x, y),
+        pointFor(i),
         dotRadius,
         Paint()..color = LabTheme.actionRed,
       );
     }
 
-    // 3. Decluttered Unified X-Axis Lap Labels preserving first & last anchors
+    // 3. Decluttered Unified X-Axis Lap Labels (`L*`, zero `*` partial suffix)
     paintAdaptiveLapLabels(
       canvas: canvas,
       size: size,
@@ -288,10 +315,44 @@ class _GaitDutyPainter extends CustomPainter {
     );
   }
 
+  bool _isDiscontinuityAfter(int i) {
+    final curIdx = splits[i].originalLapIndex ?? splits[i].splitIndex;
+    final nextIdx = splits[i + 1].originalLapIndex ?? splits[i + 1].splitIndex;
+    return nextIdx > curIdx + 1 ||
+        splits[i + 1].segmentId != splits[i].segmentId;
+  }
+
+  static void _drawDashedSegment(
+    Canvas canvas,
+    Offset p0,
+    Offset p1,
+    Paint paint,
+  ) {
+    final dx = p1.dx - p0.dx;
+    final dy = p1.dy - p0.dy;
+    final dist = math.sqrt(dx * dx + dy * dy);
+    if (dist <= 1e-3) return;
+    const double dashLen = 3.0;
+    const double gapLen = 3.0;
+    double traveled = 0.0;
+    while (traveled < dist) {
+      final double endT = math.min(dist, traveled + dashLen);
+      final f0 = traveled / dist;
+      final f1 = endT / dist;
+      canvas.drawLine(
+        Offset(p0.dx + dx * f0, p0.dy + dy * f0),
+        Offset(p0.dx + dx * f1, p0.dy + dy * f1),
+        paint,
+      );
+      traveled += dashLen + gapLen;
+    }
+  }
+
   @override
   bool shouldRepaint(covariant _GaitDutyPainter oldDelegate) =>
       oldDelegate.splits != splits ||
       oldDelegate.layout.canvasWidth != layout.canvasWidth ||
       oldDelegate.layout.barWidth != layout.barWidth ||
+      oldDelegate.layout.gap != layout.gap ||
       oldDelegate.isMobile != isMobile;
 }

@@ -1706,3 +1706,293 @@ Deploying RunAnalyzer publicly on smartphones introduces narrow portrait viewpor
 - `mobile_explorer_touch_hint`: `Tap or drag chart to inspect` / `Tocca o trascina sul grafico per ispezionare`
 - `mobile_edit_laps_btn`: `Edit Laps` / `Modifica Lap`
 - `mobile_sheet_close_btn`: `Close` / `Chiudi`
+
+
+---
+
+## 10. Sprint 7 (v1.6) — Lap-Phase Activity Filtering, Non-Contiguous Biomechanics & Heuristic Lap Tagging
+
+Real-world structured running sessions (e.g., `4x1600m Threshold + 3 min Rest` in `test/fixtures/25271317917.zip`, fartleks, and track intervals) alternate high-intensity work bouts with slow recovery jogs or standing pauses. Continuous start/end trim sliders (`[d_trimStart, d_trimEnd]`, §7.3) cannot exclude interleaved `Rest` laps (`Laps 3, 5, 7`), causing recovery-jog mechanics to contaminate run-wide averages, Tier 1 Health Pillar Scores, Virtual Coach rules, and Charts 1–7B.
+
+Section 10 **supersedes continuous start/end trim sliders (§7.3) and `Partial` mid-lap cuts** with **Lap-Phase-Based Activity Filtering** directly coupled to the full-run `EditableLap` & Phase Editor (§8), establishing exact phase-filter defaults, heuristic-to-lap creation rules, hybrid per-lap overrides, discontinuity-safe kinematics for non-contiguous bouts, reformulated `G_eff` / `Pa:Hr` / `BFDI` equations, Chart 1–7B coordinate conventions, fixture validation targets, and bilingual (`en`/`it`) terminology.
+
+---
+
+### 10.1 Canonical Phase Filter Model, Visibility & Default Selection Rules
+
+#### 10.1.1 Canonical 5-Group Phase Mapping (`PhaseFilterGroup`)
+
+Every full-run `EditableLap` $E_k \in \mathcal{L} = (E_1, \dots, E_K)$ carries a fine-grained `LapPhase` enum. For filtering and visual grouping, map `LapPhase` deterministically onto **5 canonical UI Phase Filter Groups** via $\phi(\text{LapPhase}) \to \text{PhaseFilterGroup}$:
+
+| Canonical Filter Group | Enum Key | Mapped `LapPhase` Values | Semantic Color | Physiological Role |
+| :--- | :--- | :--- | :--- | :--- |
+| **Warm-Up** | `warmup` | `LapPhase.warmup` | Amber | Progressive metabolic & neuromuscular ramp-up |
+| **Active** | `active` | `LapPhase.active` | Emerald | Structured primary work bouts / repeats |
+| **Rest** | `rest` | `LapPhase.rest`, `LapPhase.recovery` | Indigo | Interleaved recovery jogs or standing pauses |
+| **Cool-Down** | `cooldown` | `LapPhase.cooldown` | Purple | Voluntary post-workout unloading & HR recovery |
+| **Unstructured** | `unstructured` | `LapPhase.interval`, `LapPhase.unknown` | Neutral Slate | Free-run, Garmin auto-1 km laps, or `Auto 1 km` splits |
+
+*(Physiological Rationale: FIT `intensity == 1` [`rest`] and `intensity == 4` [`recovery`] represent the same physiological recovery state; FIT `intensity == 5` [`interval`, emitted by Garmin watches on unstructured 1 km auto-laps such as `24915433799.zip`] and `LapPhase.unknown` represent unstructured running.)*
+
+#### 10.1.2 Dynamic Filter Chip Visibility
+
+- **Present-Only Rule**: Render **ONLY** the `PhaseFilterGroup` chips currently present in `editableLaps` ($\mathcal{P}_{\text{present}} = \{ \phi(E_k.\text{phase}) : E_k \in \mathcal{L} \}$), ordered canonically: `Warm-Up` $\rightarrow$ `Active` $\rightarrow$ `Rest` $\rightarrow$ `Cool-Down` $\rightarrow$ `Unstructured`.
+- **Live Chip Telemetry**: Each chip displays its localized phase label, live lap count, and summed distance (e.g., `Active (4 • 6.38 km)`). When a per-lap override creates a partial inclusion within a phase (§10.3), display `included/total` counts (e.g., `Active (3/4 • 4.78 km)`).
+- **Single-Phase Activity Display**: When $|\mathcal{P}_{\text{present}}| = 1$ (e.g., `24915433799.zip` on load: `Unstructured (29 • 28.90 km)`), display the single chip locked-on (`active`, non-deselectable per §10.8.1) so the runner immediately sees that 100% of laps are included.
+
+#### 10.1.3 Deterministic Default Selection Rules (`defaultSelectedPhases`)
+
+Let $\mathcal{P}_{\text{nonEmpty}} \subseteq \mathcal{P}_{\text{present}}$ be the subset of present phase groups containing at least one lap with $\ge 1$ `isRunningActive` sample. For any group $P$, let $D_P$ and $T_P$ denote its summed raw distance and active running seconds. Evaluate top-to-bottom on file load and resets:
+
+1. **Rule D1 — Structured Workout (`Active` Present & Qualifying)**:
+   - **Condition**: `active` $\in \mathcal{P}_{\text{nonEmpty}}$ **and** either `active` is the sole non-empty group OR $(D_{\text{active}} \ge \max(400.0\text{ m},\; 0.15 \cdot D_{\text{raw,total}}) \;\land\; T_{\text{active}} \ge 120.0\text{ s})$.
+   - **Default Selection**: **`{ active }` ONLY** (`Warm-Up`, `Rest`, `Cool-Down`, and any stray `Unstructured` laps start **excluded**).
+   - *Empirical Effect on `25271317917.zip`*: Automatically isolates `Laps 2, 4, 6, 8` (`6.38 km`, `4:26–4:27 /km`, `161 bpm`), completely eliminating recovery-jog contamination (`Laps 3, 5, 7`) from every KPI, Health Score, Virtual Coach rule, and Chart 1–7B.
+2. **Rule D2 — Semi-Structured Run (`Unstructured` Core with `Warm-Up` and/or `Cool-Down`)**:
+   - **Condition**: Rule D1 did not trigger, `unstructured` $\in \mathcal{P}_{\text{nonEmpty}}$, (`warmup` $\in \mathcal{P}_{\text{present}}$ $\lor$ `cooldown` $\in \mathcal{P}_{\text{present}}$), and $(D_{\text{unstr}} \ge \max(400.0\text{ m},\; 0.15 \cdot D_{\text{raw,total}}) \;\land\; T_{\text{unstr}} \ge 120.0\text{ s})$.
+   - **Default Selection**: **`{ unstructured }`** (`Warm-Up`, `Cool-Down`, and `Rest` excluded).
+3. **Rule D3 — Pure Unstructured Run / Fallback**:
+   - **Condition**: Otherwise (including `24915433799.zip` on load and `Auto 1 km` reset).
+   - **Default Selection**: **All non-empty present groups ($\mathcal{P}_{\text{nonEmpty}}$)** — `100%` of laps included, guaranteeing **exact Sprint 1–6 baseline invariance** (`28.90 km`, `84/100` on `24915433799.zip`).
+4. **Reset & Quick-Filter Actions**:
+   - **`FIT Laps` Reset**: Restores original `.fit` lap boundaries & resolved phases (`LapSource.fitOriginal`), clears all per-lap overrides (§10.3), and re-evaluates `defaultSelectedPhases(editableLaps)`.
+   - **`Auto 1 km` Reset**: Generates uniform `1000.0 m` `LapPhase.unknown` (`unstructured`) laps (`LapSource.auto1Km`, §8.1.2), clears all per-lap overrides, and selects `{ unstructured }`.
+   - **Quick-Filter Shortcuts**: Whenever the activity is partially filtered, expose a one-click **`All Laps`** (`Tutti i Lap`) button (selects all present phases and clears all per-lap overrides); when `active` laps exist and the current selection differs from `{ active }`, expose a one-click **`Active Only`** (`Solo Attivi`) shortcut.
+
+#### 10.1.4 Interactive Phase-Mutation Coupling Rules
+
+When the user manually changes `Lap k`'s phase from $p_{\text{old}} = \phi(\text{oldPhase})$ to $p_{\text{new}} = \phi(\text{newPhase})$ (while current selection is $S$):
+
+1. **Clear Per-Lap Override on `Lap k`**: Remove any manual per-lap inclusion override on `Lap k` so it cleanly follows its newly assigned phase.
+2. **Prune Empty Old Phase**: If no laps remain with phase group $p_{\text{old}}$, remove $p_{\text{old}}$ from $S$.
+3. **Newly Introduced Phase ($p_{\text{new}} \notin \mathcal{P}_{\text{present,before}}$)**:
+   - If $p_{\text{new}} \in \{\texttt{warmup},\; \texttt{cooldown},\; \texttt{rest}\}$: **Initialize $p_{\text{new}}$ as EXCLUDED ($p_{\text{new}} \notin S$)** *provided* the remaining included laps still contain $\ge 1$ active running sample. *(Ergonomic & Clinical Rationale: Tagging `Lap 1` as `Warm-Up` on an unstructured run or tagging recovery jogs as `Rest` on a fartlek immediately excludes them from core analytics in a single gesture, while surfacing the unchecked chip for 1-click re-inclusion.)* If excluding $p_{\text{new}}$ would violate the non-empty active guardrail (§10.8.1), include $p_{\text{new}}$ automatically.
+   - If $p_{\text{new}} \in \{\texttt{active},\; \texttt{unstructured}\}$: **Initialize $p_{\text{new}}$ as INCLUDED ($p_{\text{new}} \in S$)**.
+4. **Pre-Existing Phase ($p_{\text{new}} \in \mathcal{P}_{\text{present,before}}$)**:
+   - **Preserve $p_{\text{new}}$'s current toggle state in $S$** without flipping it (e.g., if `Warm-Up` is already excluded and the user tags `Lap 2` as `Warm-Up`, `Lap 2` cleanly joins `Lap 1` as excluded).
+   - Enforce §10.8.1: if moving `Lap k` into an excluded phase leaves `0` included active samples, automatically toggle $p_{\text{new}}$ ON to prevent an empty state.
+
+---
+
+### 10.2 Heuristic Auto-Detect Warm-Up / Cool-Down → Lap Creation & Tagging Rules
+
+On unstructured runs, the validated **Dual-Signal `GAP + HR` Estimator + Mandatory Anti-Fatigue Guard (§7.2.1–7.2.4)** is retained verbatim to compute candidate distances $d_{\text{wu}}$ and/or $d_{\text{cd}}$. Instead of moving trim sliders, applying the suggestion mutates `editableLaps` directly into editable, revertible laps:
+
+#### 10.2.1 Boundary Insertion & Nearby-Marker Snap Tolerance ($\epsilon_{\text{snap}} = 120.0\text{ m}$)
+
+Because §7.2 operates on **30-second active bins** ($\sim 90\text{–}120\text{ m}$ spatial quantization at endurance speeds), inserting a boundary within $\le 120\text{ m}$ of an existing lap marker creates artificial quantization slivers rather than true physiological transitions:
+
+1. **Leading Warm-Up Boundary ($d^*_{\text{wu}}$)** (when §7.2 detects a valid $d_{\text{wu}}$):
+   - Find the nearest existing interior boundary $b_{\text{near}} = \arg\min_{b_m \in \{b_1, \dots, b_{K-1}\}} |d_{\text{wu}} - b_m|$.
+   - **Snap Rule**: If $|d_{\text{wu}} - b_{\text{near}}| \le \epsilon_{\text{snap}} = 120.0\text{ m}$, $b_{\text{near}} \ge 500.0\text{ m}$, and the remaining core satisfies §7.2.2's Minimum Preserved Core Block ($\ge \max(900\text{ s}, 50\%\text{ time})$ and $\ge \max(2000\text{ m}, 50\%\text{ dist})$), set $d^*_{\text{wu}} = b_{\text{near}}$ (reuse existing marker).
+   - **Split Rule**: Otherwise, insert a new interior boundary marker at $d^*_{\text{wu}} = d_{\text{wu}}$ (guaranteed $\ge 120.0\text{ m} > \Delta d_{\min} = 50.0\text{ m}$ from both adjacent boundaries).
+2. **Trailing Cool-Down Boundary ($d^*_{\text{cd}}$)** (when §7.2 detects a valid $d_{\text{cd}}$ passing the Anti-Fatigue Guard):
+   - Symmetric snap rule: snap to $b_{\text{near}}$ iff $|d_{\text{cd}} - b_{\text{near}}| \le 120.0\text{ m}$, $(D_{\text{raw,total}} - b_{\text{near}}) \ge 500.0\text{ m}$, and core preservation passes; otherwise insert a new marker at $d^*_{\text{cd}} = d_{\text{cd}}$.
+
+#### 10.2.2 Phase Consolidation, Core Phase Preservation & Post-Apply State
+
+1. **Single-Block Consolidation**:
+   - **Warm-Up**: Remove all interior markers strictly inside $(0.0,\; d^*_{\text{wu}})$, consolidating $[0.0,\; d^*_{\text{wu}}]$ into a **single `Warm-Up` lap (`Lap 1`)** with `phase = LapPhase.warmup` and `isPhaseManuallyEdited = true`.
+   - **Cool-Down**: Remove all interior markers strictly inside $(d^*_{\text{cd}},\; D_{\text{raw,total}})$, consolidating $[d^*_{\text{cd}},\; D_{\text{raw,total}}]$ into a **single `Cool-Down` lap (`Lap K'`)** with `phase = LapPhase.cooldown` and `isPhaseManuallyEdited = true`.
+   - *Scientific & Ergonomic Rationale*: Mirrors real Garmin structured workouts (`25271317917.zip` has one `Lap 1: Warm-Up`) and exposes a single unconstrained draggable pin at $d^*_{\text{wu}}$ (and $d^*_{\text{cd}}$) with zero trapped interior pins, while leaving every core lap boundary inside $[d^*_{\text{wu}},\; d^*_{\text{cd}}]$ completely untouched!
+2. **Core Lap Phase Invariant**: All laps strictly inside $[d^*_{\text{wu}},\; d^*_{\text{cd}}]$ **retain their original phase** (remaining `Unstructured` on unstructured runs — **never** falsely promoted to `Active`).
+3. **Renumbering & Source**: Renumber all laps sequentially `1 .. K'`, set `LapSource = LapSource.custom`, clear per-lap overrides, and set `selectedPhases = P_nonEmpty \ { warmup, cooldown }` (auto-excluding the newly created `Warm-Up` / `Cool-Down` laps).
+4. **Banner Eligibility & Reversibility**:
+   - Display the non-intrusive Heuristic Suggestion Banner **only** when `editableLaps` currently contains **zero** `Warm-Up` laps AND **zero** `Cool-Down` laps, and §7.2 returns a valid suggestion (`hasSuggestedWarmup || hasSuggestedCooldown`).
+   - Clicking **`FIT Laps`** or **`Auto 1 km`** reverts cleanly to the original partition in 1 click.
+
+---
+
+### 10.3 Hybrid Two-Level Lap Inclusion Model (Phase Filter Chips + Per-Lap Override)
+
+**Definitive Sports-Science Recommendation**: Implement a **Hybrid Two-Level Inclusion Model** combining **Primary Phase Filter Chips** with a **Secondary Per-Lap Include/Exclude Override** — NOT pure phase-only filtering.
+
+- **Clinical Justification**: Real-world running activities frequently require excluding a single anomalous lap without corrupting its physiological phase label (e.g., excluding a single traffic-light or GPS-glitched `Lap 14` on an unstructured long run without mislabeling it as `Rest`, or excluding `Lap 2` from a `4x1600m` session to inspect Repeats 2–4 cleanly).
+- **Exact State Model**:
+  - Level 1 (Primary): `Set<PhaseFilterGroup> selectedPhases`
+  - Level 2 (Secondary Override): `Map<int, bool> lapInclusionOverrides` keyed by full-run `lapIndex` $k$ (`true` = force-include, `false` = force-exclude, absent = inherit from `selectedPhases`).
+  - **Canonical Effective Inclusion Predicate** (sole inclusion contract consumed by all downstream engines):
+    $$\text{isIncluded}(E_k) = \begin{cases} \texttt{lapInclusionOverrides}[k] & \text{if } k \in \texttt{lapInclusionOverrides} \\ \phi(E_k.\text{phase}) \in \texttt{selectedPhases} & \text{otherwise} \end{cases}$$
+- **Tri-State Phase Chip Click Semantics**:
+  - Clicking Phase Chip $P$ **clears all entries in `lapInclusionOverrides` belonging to laps of phase $P$**, and:
+    - If **all** laps of phase $P$ were included $\implies$ removes $P$ from `selectedPhases` (deselects all of $P$, subject to §10.8.1).
+    - If **none** OR **only a subset (partial)** of laps of phase $P$ were included $\implies$ adds $P$ to `selectedPhases` (selects all of $P$).
+- **Structural Edit Coupling**:
+  - **Split `Lap k`**: Both resulting laps inherit `Lap k`'s effective inclusion state (preserving overrides if distinct from phase default) and shift subsequent override keys $+1$.
+  - **Merge `Lap k` & `Lap k+1`**: Merged lap inherits the dominant segment's effective inclusion state (matching §8.1.3) and shifts subsequent override keys $-1$.
+  - **Re-Tag Phase / Reset (`FIT Laps`, `Auto 1 km`, `All Laps`)**: Clears the affected override(s) cleanly.
+- **UI Placement (Zero Clutter)**: Primary Phase Filter Chips sit in the top Editor Bar; Per-Lap Exclude/Include lives inside the Desktop Editor Track right-click context menu and the Mobile `Edit Laps` sheet switch (where all full-run laps are always accessible).
+
+---
+
+### 10.4 Exact Discontinuity-Safe Mathematics for Non-Contiguous Filtered Laps
+
+Let the chronologically ordered included laps be $\mathcal{L}_{\text{inc}} = (E_{k_1}, E_{k_2}, \dots, E_{k_m})$ ($1 \le k_1 < \dots < k_m \le K$, $m \ge 1$).
+
+#### 10.4.1 Contiguous Block Partitioning & Half-Open Sample Ownership
+
+1. **Maximal Contiguous Blocks ($\mathcal{B}_1, \dots, \mathcal{B}_C$)**: Group consecutive laps $E_{k_r}, E_{k_{r+1}} \in \mathcal{L}_{\text{inc}}$ into the **same** contiguous block iff $k_{r+1} = k_r + 1$. Whenever $k_{r+1} > k_r + 1$, record an **Exclusion Discontinuity** $\mathcal{G}_r$ representing skipped laps $\{E_{k_r+1}, \dots, E_{k_{r+1}-1}\}$ with skipped distance $\Delta d_{\text{gap},r} = d_{\text{start},k_{r+1}} - d_{\text{end},k_r}$ and skipped lap count $n_{\text{gap},r} = k_{r+1} - k_r - 1$.
+2. **Half-Open Sample Ownership (Zero Double-Counting)**: Each raw cleaned record $r_i$ at raw cumulative distance $d_{\text{raw},i}$ belongs to **at most one** lap $E_k$:
+   - For $1 \le k < K$: $d_{\text{start},k} \le d_{\text{raw},i} < d_{\text{end},k}$
+   - For $k = K$: $d_{\text{start},K} \le d_{\text{raw},i} \le d_{\text{end},K}$
+   - Tag every included sample $s_i$ with immutable `lapIndex` ($k$), `segmentId` ($c \in \{1, \dots, C\}$), raw coordinates $(d_{\text{raw},i}, t_{\text{raw},i})$, and **concatenated analyzed coordinates**:
+     $$d_{\text{filt},i} = \sum_{u=1}^{c-1} D_{\mathcal{B}_u} + \big(d_{\text{raw},i} - d_{\text{blockStart},c}\big), \qquad \tau_{\text{filt},i} = \sum_{u=1}^{c-1} T_{\mathcal{B}_u} + \big(t_{\text{raw},i} - t_{\text{blockStart},c}\big)$$
+
+#### 10.4.2 Discontinuity-Safe Aggregates, Kinematics & Rolling Filters
+
+1. **Total Analyzed Distance & Duration**:
+   $$D_{\text{filt}} = \sum_{E_k \in \mathcal{L}_{\text{inc}}} \big(d_{\text{end},k} - d_{\text{start},k}\big), \qquad T_{\text{filt,elapsed}} = \sum_{c=1}^{C} T_{\mathcal{B}_c}, \qquad T_{\text{filt,active}} = \sum_{c=1}^{C} \sum_{\substack{i \in \mathcal{B}_c \\ \text{isRunningActive}_i}} \Delta t_i^{(c)}$$
+   *(Never compute $D_{\text{filt}}$ as `last.rawDistanceM - first.rawDistanceM`, which erroneously includes excluded interior laps! Within each block $\mathcal{B}_c$, the first sample uses $\Delta t = 1.0\text{ s}$ and `previousSample = null`.)*
+2. **Elevation Gain & Loss (Zero Phantom Climb)**:
+   Compute altitude deltas **strictly within each contiguous block $\mathcal{B}_c$** (resetting `prevAlt` whenever `segmentId` changes):
+   $$\text{ElevGain}_{\text{filt}} = \sum_{c=1}^{C} \sum_{j=2}^{|\mathcal{B}_c|} \max\big(0,\; z_{c,j} - z_{c,j-1}\big), \qquad \text{ElevLoss}_{\text{filt}} = \sum_{c=1}^{C} \sum_{j=2}^{|\mathcal{B}_c|} \max\big(0,\; z_{c,j-1} - z_{c,j}\big)$$
+3. **Terrain Grade, 15 s / 30 s Rolling Averages & $v_{\text{NGP}}$**:
+   - **Terrain Grade ($g_i$)**: Pre-computed in Stage 3 (`SignalCleaner`) over the **full raw continuous altitude/distance stream** prior to filtering so true road slope is preserved right up to lap edges.
+   - **15 s / 30 s Rolling Averages (Stage 4)**: Every centered rolling window $[i - W, i + W]$ MUST be **strictly clamped to `[blockStartIdx(c), blockEndIdx(c)]`** — zero cross-gap bleeding between non-contiguous laps.
+   - **Normalized Graded Speed ($v_{\text{NGP}}$)**: Compute $\overline{v}_{\text{GAP},30\text{s}}^{(c)}(t_k)$ strictly within each contiguous block $\mathcal{B}_c$, then compute the global 4th-power root across all included active samples:
+     $$v_{\text{NGP}} = \left(\frac{1}{N_{\text{active}}} \sum_{c=1}^{C} \sum_{k \in \mathcal{B}_c^{\text{active}}} \big(\overline{v}_{\text{GAP},30\text{s}}^{(c)}(t_k)\big)^4\right)^{1/4}$$
+   - **30-Second Rolling Speed CV ($CV_v$)**: Likewise construct 30 s bins strictly within each contiguous block $\mathcal{B}_c$.
+4. **Run-Wide KPIs, Health Pillar Scores & Virtual Coach**: Computed strictly over all `isRunningActive == true` samples belonging to $\mathcal{L}_{\text{inc}}$.
+
+#### 10.4.3 Upgraded `RunTypeDetector` — Fixing the `Active`-Only Edge Case
+
+In Sprint 4–6 (§7.4.3), structured Rules `0A`/`0B`/`0C` required `restRecoveryLaps.isNotEmpty` inside the *filtered* lap list. When `Rest` laps are filtered out (leaving `Active`-only laps such as `Laps 2, 4, 6, 8`), `restRecoveryLaps` becomes `0`, which would bypass Rules `0A`/`0B` and misclassify fast `VO2max` repeat sessions (e.g., `6x800m`) as `tempo_threshold` due to low within-bout $CV_v$.
+
+**Upgraded Rule Contract**: Pass **both** `fullEditableLaps` ($\mathcal{L}$) and `includedLaps` ($\mathcal{L}_{\text{inc}}$) into `RunTypeDetector.detectDefaultRunType`:
+
+1. Let `incActiveLaps` $= \{ L \in \mathcal{L}_{\text{inc}} : L.\text{phase} == \texttt{active} \}$.
+2. Define structural interval topology over the full session:
+   - `hasInterleavedRestInFullSession` = `true` iff either $\exists\, L \in \mathcal{L}_{\text{inc}}$ with `phase` $\in \{\texttt{rest}, \texttt{recovery}\}$, **OR** there exist two laps $E_{k_a}, E_{k_b} \in \texttt{incActiveLaps}$ ($k_a < k_b$) with at least one lap $E_r \in \mathcal{L}$ ($k_a < r < k_b$) having `phase` $\in \{\texttt{rest}, \texttt{recovery}\}$.
+   - `isNonContiguousActiveBouts` = `true` iff $|\texttt{incActiveLaps}| \ge 2$ and $C \ge 2$ (at least one exclusion gap separates included `Active` bouts).
+3. **Structured Active-Bout Rules `0A / 0B / 0C`**: Trigger whenever $|\texttt{incActiveLaps}| \ge 2 \;\land\; (\texttt{hasInterleavedRestInFullSession} \;\lor\; \texttt{isNonContiguousActiveBouts})$. Compute distance-weighted $IF_{\text{work}} = \overline{v}_{\text{GAP,work}} / v_{\text{LT}}$, $R_{\text{HR,work}} = \overline{\text{HR}}_{\text{work}} / \text{LTHR}$, and mean bout distance $\bar{D}_{\text{bout}}$ across `incActiveLaps`:
+   - **Rule 0A (`interval_speed`)**: $IF_{\text{work}} \ge 1.04 \;\lor\; (\bar{D}_{\text{bout}} \le 1200.0\text{ m} \;\land\; IF_{\text{work}} \ge 1.01)$.
+   - **Rule 0B (`tempo_threshold`)**: $IF_{\text{work}} \in [0.95,\; 1.04) \;\lor\; (IF_{\text{work}} \ge 0.92 \;\land\; R_{\text{HR,work}} \ge 0.94)$.
+   - **Rule 0C**: Fall through to Rules 2–6 evaluated on $IF_{\text{work}}, R_{\text{HR,work}}, D_{\text{filt}}, T_{\text{filt}}$.
+4. **Suprathreshold Guard (`Rule 1B` for Single/Unstructured High-Speed Filtering)**: In standard Rule 1 (`interval_speed`), also classify as **`interval_speed`** if $IF_{\text{GAP}} \ge 1.06 \;\land\; T_{\text{filt,min}} \le 25.0\text{ min}$.
+5. **Verification on `25271317917.zip` (`Active`-Only: `Laps 2, 4, 6, 8`, Default Profile $v_{\text{LT}} = 3.636\text{ m/s}$, $\text{LTHR} = 165\text{ bpm}$)**:
+   - $|\texttt{incActiveLaps}| = 4$, `hasInterleavedRestInFullSession = true` (`L3, L5, L7` in $\mathcal{L}$), $\bar{D}_{\text{bout}} \approx 1595\text{ m} > 1200\text{ m}$, $IF_{\text{work}} \approx 1.032 < 1.04$, $R_{\text{HR,work}} \approx 0.974 \implies$ Rule 0A `false`, Rule 0B **`true`** $\implies$ **`Tempo / Lactate Threshold (CV)`** (`tempo_threshold`).
+
+---
+
+### 10.5 Adaptive Warm-Up Gate ($G_{\text{eff}}$) & Non-Contiguous Aerobic Decoupling on Chart 5
+
+#### 10.5.1 Lap-Filter-Native Adaptive Warm-Up Gate ($G_{\text{eff}}$)
+
+Let $k_1$ be the full-run `lapIndex` of the first included lap in $\mathcal{L}_{\text{inc}}$, and let $\mathcal{L}_{\text{pre}} = \{ E_1, \dots, E_{k_1 - 1} \}$ be the leading excluded prefix (empty if $k_1 = 1$). Let $\tau_{\text{preExcluded}}$ be the total `isRunningActive` seconds across $\mathcal{L}_{\text{pre}}$, `hasExcludedLeadingWarmup` $= (\exists\, E_k \in \mathcal{L}_{\text{pre}} : E_k.\text{phase} == \texttt{warmup})$, and $G_{\text{base}} = \min(600.0\text{ s},\; 0.15 \cdot T_{\text{raw,active}})$.
+
+Apply $G_{\text{eff}}$ along the concatenated included active timeline ($\tau_{\text{filt,active}} \ge G_{\text{eff}}$):
+
+$$G_{\text{eff}} = \begin{cases} 0.0\text{ s} & \text{if } \texttt{hasExcludedLeadingWarmup} \;\land\; \tau_{\text{preExcluded}} \ge 180.0\text{ s} \\[4pt] \min\Big(\max\big(0.0,\; G_{\text{base}} - \tau_{\text{preExcluded}}\big),\; 0.25 \cdot T_{\text{filt,active}}\Big) & \text{if } \tau_{\text{preExcluded}} > 0.0\text{ s} \;\text{ (non-warmup leading laps excluded, or warmup } < 180\text{ s)} \\[4pt] \min\big(600.0\text{ s},\; 0.15 \cdot T_{\text{filt,active}}\big) & \text{if } k_1 = 1 \;\text{ (Lap 1 included — exact Sprint 1–6 invariance)} \end{cases}$$
+
+#### 10.5.2 Non-Contiguous Work-Bout `Pa:Hr` / `Pw:Hr` & Chart 5 Visualization
+
+1. **Automatic `Work-Bout Pa:Hr` Isolation (`isWorkBoutDecoupling`)**:
+   Set `isWorkBoutDecoupling = true` whenever **either**:
+   - **Mixed `Active + Rest` Included**: $\mathcal{L}_{\text{inc}}$ contains $\ge 2$ `active` laps AND $\ge 1$ `rest`/`recovery` lap $\implies$ automatically restrict Chart 5's `steadySamples` strictly to the `active` laps (preventing recovery jogs from distorting cardiac drift); **OR**
+   - **Non-Contiguous `Active`-Only Included**: $|\texttt{incActiveLaps}| \ge 2$ AND (`hasInterleavedRestInFullSession` $\lor$ $C \ge 2$) $\implies$ `steadySamples` already contains pure `active` work bouts (`L2, L4, L6, L8`) and surfaces the **`Work-Bout Pa:Hr` / `Pa:Hr Frazioni Attive`** badge cleanly.
+   - *Exact Invariance*: On `25271317917.zip`, both `Active`-only (`L2, L4, L6, L8`) and `Active + Rest` (`L2–L8`) evaluate `H1 = L2 + L4` vs. `H2 = L6 + L8` with $G_{\text{eff}} = 0.0\text{ s}$, producing identical `Work-Bout Pa:Hr ≈ 0.80%`.
+2. **Chart 5 Visual Rendering Across Discontinuities**:
+   - Plot concatenated post-gate steady time ($\tau_{\text{steady}} \in [0, T_{\text{steady}}]$) so `H1` (left 50%) and `H2` (right 50%) occupy equal visual spans.
+   - **Break `EF_GAP` and `EF_Power` line paths** at every `segmentId` transition (never bridge across excluded rest gaps) and draw vertical **double-line discontinuity dividers (`║`)** topped with compact bout tags (`L2`, `L4`, `L6`, `L8`).
+   - Retain horizontal `H1`/`H2` mean dashed lines and the global OLS drift trendline across the steady sequence.
+3. **Minimum Guardrails**:
+   - Require `steadySamples.length >= 60` (`>= 1 min` post-gate); if `< 60`, return `null` (`Insufficient Data (< 1 min)`).
+   - If post-gate active duration `< 600.0 s` (`< 10 min`), compute `Pa:Hr`/`Pw:Hr` and display the **`Short Window (< 10 min)`** / **`Finestra Breve (< 10 min)`** badge.
+
+---
+
+### 10.6 Concatenated `T1` vs `T3` Fatigue Drift (`BFDI`, Chart 2, Chart 7A) Across Non-Contiguous Bouts
+
+Evaluate `T1` (Early Fresh) and `T3` (Late Fatigued) strictly along the **concatenated filtered distance coordinate** $d_{\text{filt},i} \in [0.0,\; D_{\text{filt}}]$:
+
+1. **Lap-Filter-Anchored Window Fractions**:
+   Let $\tau_{\text{preExcluded}}$ be active running seconds across leading excluded laps $\mathcal{L}_{\text{pre}} = \{E_1, \dots, E_{k_1 - 1}\}$, and $D_{\text{postExcluded}}$ be summed raw distance across trailing excluded laps $\mathcal{L}_{\text{post}} = \{E_{k_m + 1}, \dots, E_K\}$ ($0.0$ if $k_m = K$):
+   $$[t_{1,\text{start}}, t_{1,\text{end}}] = \begin{cases} [0.00,\; 0.33] & \text{if } \tau_{\text{preExcluded}} \ge 180.0\text{ s} \\ [0.10,\; 0.35] & \text{otherwise} \end{cases}, \qquad [t_{3,\text{start}}, t_{3,\text{end}}] = \begin{cases} [0.67,\; 1.00] & \text{if } D_{\text{postExcluded}} \ge 300.0\text{ m} \\ [0.70,\; 0.95] & \text{otherwise} \end{cases}$$
+2. **Uniform Repeats & Asymmetric Ladders**:
+   - On uniform repeats (`4x1600m` `Active`-only, $D_{\text{filt}} = 6.38\text{ km}$): $T_1 = [0.00, 2.11]\text{ km}$ (`L2` + early `L4`) vs. $T_3 = [4.27, 6.38]\text{ km}$ (late `L6` + `L8`) — 100% pure work-bout mechanics.
+   - On asymmetric ladders (e.g., `400m–800m–1600m–800m–400m` or cut-downs): equal $33\%$ distance windows prevent short final bouts from dominating or skewing `T3` against long opening bouts.
+3. **Iso-Pace / Quasi-Flat Filter & Minimum Guardrails**:
+   - Filter `T1` and `T3` to $|g_i| \le 2.5\%$ and $|v_i - v_{\text{med}}| \le 0.10 \cdot v_{\text{med}}$ (where $v_{\text{med}}$ is median included active speed); fall back to unfiltered `T1`/`T3` individually if fewer than `20` samples match.
+   - **Minimum Guardrail**: Compute `BFDI`, Chart 2 `T1→T3` Centroid Vector, and Chart 7A 6-Axis Radar iff `includedActiveSamples.length >= 90` **and** $D_{\text{filt}} \ge 300.0\text{ m}$; otherwise return `null` and display a clean `"Insufficient Distance (< 300 m / 90 s)"` indicator.
+
+---
+
+### 10.7 Unified Coordinate System & Visual Representation Across Editor Track & Charts 1–7B
+
+#### 10.7.1 Chart 1 (`SynchronizedExplorerChart`) — Definitive Choice: Option A (Concatenated Analyzed Axis)
+
+**Decision**: Chart 1 plots strictly on the **Concatenated Analyzed Axis** ($d_{\text{filt}} \in [0.00,\; D_{\text{filt}}/1000]\text{ km}$ in `Distance` mode; $\tau_{\text{filt}} \in [0.00,\; T_{\text{filt,elapsed}}/60]\text{ min}$ in `Time` mode) — NOT a raw timeline with empty gaps.
+
+- **Scientific & Responsive Justification**: On interval workouts (`25271317917.zip` is $52.7\%$ active; `10x400m` sessions are $\sim 30\%$ active), a raw timeline wastes $47\%\text{–}70\%$ of horizontal plot width on dead gaps, collapsing work bouts into unreadable slivers on `375 px` mobile screens. Because the **Full-Raw `LapEditorTrack`** directly above Chart 1 already displays the entire raw timeline `[0.00, D_raw_total]`, pairing a **Full-Raw Overview Track** with a **Concatenated High-Resolution Signal Explorer** delivers both macro spatial context and maximum forensic precision.
+- **Zero Deceptive Continuity Rules (Desktop & Mobile)**:
+  1. **Hard Stroke Breaks**: Break (`moveTo`) all Primary/Secondary telemetry curves AND the shaded elevation polygon across every `segmentId` discontinuity — **never** draw false connecting ramps across excluded laps.
+  2. **Double-Line Discontinuity Dividers (`║`)**: Render contiguous interior lap boundaries as faint single vertical dashed lines (`18–22%` opacity); render non-contiguous exclusion boundaries as a distinct **`3–4 px` vertical break band with paired dashed lines (`║`, `~45%` opacity)** so skipped gaps are unmistakable at a glance.
+  3. **Preserved `L*` Tagging**: Top lap annotations retain full-run `Lap N` numbers (`L2`, `L4`, `L6`, `L8`), obeying §9.1.1's responsive clearance guard (`>= 28 px` desktop, `>= 36 px` mobile `< 600 px`).
+  4. **Dual-Coordinate Crosshair Readout**: Whenever any lap prior to the hovered sample is excluded, show **Analyzed coordinate + Lap/Phase + Raw Activity coordinate** (e.g., `Lap 4 (Active) • 2.10 km (Raw 4.55 km)`) on both desktop hover and mobile touch scrubbing strip.
+  5. **Full-Run Parity**: When 100% of laps are included, $d_{\text{filt}} \equiv d_{\text{raw}}$, zero discontinuities exist, and Chart 1 is pixel-identical to Sprint 6.
+
+#### 10.7.2 Editor Track (`LapEditorTrack`) & Charts 2–7B Visual Contract
+
+| Component | Coordinate System & Visual Representation in Sprint 7 (v1.6) |
+| :--- | :--- |
+| **Lap & Phase Editor Track (`LapEditorTrack`)** | Always spans **Full Raw Activity** $[0.0,\; D_{\text{raw,total}}]$. **Bottom-Lane Trim Sliders REMOVED completely.** 2-lane precision layout: **Top Lane** (phase-colored ribbon + draggable boundary pins enforcing $\Delta d_{\min} = 50\text{ m}$) + **Middle Lane** (`GAP + HR` sparkline). Excluded laps (via phase chip or per-lap override) render **dimmed (`~28%` opacity) with subtle diagonal hatch overlay** in-place across both lanes. Header hosts Present-Only Phase Filter Chips, Workout Badge, Heuristic Suggestion Banner (when eligible), and `FIT Laps` / `Auto 1 km` / `All Laps` actions. |
+| **Chart 2 (`StiffnessScatterChart`)** | Active samples strictly from $\mathcal{L}_{\text{inc}}$; `T1` and `T3` centroids & drift vector computed via concatenated $d_{\text{filt}}$ (§10.6). |
+| **Chart 3 (`GaitDutyRibbonChart`)** | Included laps $\mathcal{L}_{\text{inc}}$ only, preserving full-run `L*` numbering (`L2`, `L4`, `L6`, `L8`). **`Partial` marker (`*`) removed.** Insert vertical **double-line discontinuity markers (`║`)** between non-contiguous bars and render the red **ORI curve as a dashed/broken jump** across non-contiguous gaps. Retains §9.1.2 mobile scroll & zero-clipping invariants. |
+| **Chart 4 (`GctAsymmetryChart`)** | Included laps $\mathcal{L}_{\text{inc}}$ only, preserving full-run `L*` numbering, with vertical **double-line discontinuity markers (`║`)** between non-contiguous diverging bars. Retains §9.1.2 mobile invariants. |
+| **Chart 5 (`AerobicDecouplingChart`)** | Concatenated post-$G_{\text{eff}}$ steady time with broken `EF` strokes and `║` bout dividers (§10.5.2). |
+| **Chart 6 (`PaceBucketProfileChart`)** | $0\text{:}15\text{/km}$ pace buckets strictly from included active samples (min 5 samples/bucket). |
+| **Chart 7A (`FatigueDriftRadarChart`)** | 6-axis `T1` vs `T3` radar strictly from included active samples using §10.6 $d_{\text{filt}}$ windows. |
+| **Tier 4 — Chart 7B (`SplitsHeatmapTable`)** | Included laps $\mathcal{L}_{\text{inc}}$ only, preserving full-run `Lap N` numbering and phase pill. **`Partial` badge and `(orig)` distance column notation REMOVED completely.** Frozen `SPLIT` column displays **Raw Activity Distance Span** (e.g., `Lap 2 • Active • 1.91 – 3.51 km`). Between non-contiguous rows ($k_{r+1} > k_r + 1$), insert a slim muted **Discontinuity Separator Row** (`⋯ 1 excluded lap • 0.53 km skipped ⋯`). Source pill shows included/total count when filtered (e.g., `FIT Laps (4 / 10)`). |
+
+---
+
+### 10.8 Edge Cases, Guardrails, Expected Fixture Outcomes & Bilingual (`en` / `it`) Glossary
+
+#### 10.8.1 Mandatory Edge-Case Guardrails
+
+1. **Non-Empty Active Selection Invariant**: Every filter mutation MUST preserve **$\ge 1$ included lap containing $\ge 1$ `isRunningActive == true` sample** (unless the entire raw activity contains `0` active running samples, in which case preserve $\ge 1$ included lap). Attempting to deselect the last qualifying phase chip or exclude the last active lap is blocked cleanly with a brief bilingual hint.
+2. **Zero-Active-Sample Phase Handling** (e.g., standing track recoveries where $v < 1.80\text{ m/s}$ for every sample): Render the phase chip normally (annotated as `0 active` / `Standing`), allow toggling it ON alongside active phases (it contributes `0` active running samples), and prevent isolating it as the sole selected phase via Guardrail 1.
+3. **Single-Lap Inspection**: Permitted cleanly across all tiers (`Chart 3/4` render 1 bar, `Chart 7B` renders 1 row); `Pa:Hr` applies adaptive $G_{\text{eff}}$ + `< 600 s` / `< 60 s` guardrails; `BFDI` computes intra-lap `T1`/`T3` if `activeSamples >= 90` and $D_{\text{filt}} \ge 300\text{ m}$, else degrades to `N/A`.
+4. **Mixed `Unstructured` + `Warm-Up` & `Rest`-Only / `Warm-Up`-Only Inspection**:
+   - Mixed `Unstructured` (included) + `Warm-Up` (excluded $\ge 180\text{ s}$) sets $G_{\text{eff}} = 0.0\text{ s}$ and runs standard `RunTypeDetector` on the `Unstructured` core.
+   - `Rest`-only or `Warm-Up`-only inspection (when running samples exist, e.g., jogging recoveries on `25271317917.zip`) is permitted: `isWorkBoutDecoupling = false`, `RunTypeDetector` evaluates Rules 2–6 directly on those laps' pace & HR (`easy_aerobic` or `recovery`), and all KPIs/charts recalibrate cleanly.
+
+#### 10.8.2 Expected Quantitative Validation Targets on Real Fixtures (Default Reference Profile: `91 kg`, `172 cm`, `L0 = 80 cm`, `LT = 4:35 /km`, `LTHR = 165 bpm`)
+
+| Fixture & Scenario | Included Laps | $D_{\text{filt}}$ | Avg Pace / GAP | Avg HR | $G_{\text{eff}}$ | Auto `RunType` | `Pa:Hr` (`Work-Bout`) | `BFDI` | Overall Score |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- | :---: | :---: | :---: |
+| **`25271317917.zip` — Default (`Active` Only: `L2, L4, L6, L8`)** | `4 / 10` (`3` gaps) | `6.38 km` | `4:26–4:27 /km` | `~160.8 bpm` | `0 min` | `Tempo / Lactate Threshold (CV)` | `~0.80%` (`true`) | `~15–32 / 100` | `~66–74 / 100` *(pure threshold work: `k_leg ~9.3 kN/m`, `GCT ~244 ms`, `ORI ~43`)* |
+| **`25271317917.zip` — `Active + Rest` (`L2–L8`)** | `7 / 10` (`0` gaps) | `7.91 km` | `4:35 /km` | `156.7 bpm` | `0 min` | `Tempo / Lactate Threshold (CV)` | `0.80%` (`true`) | `28.1 / 100` | `70 / 100` *(Sprint 4–6 parity)* |
+| **`25271317917.zip` — All Phases (`L1–L10`)** | `10 / 10` (`0` gaps) | `12.10 km` | `4:44 /km` | `152.5 bpm` | `9 min` | `Tempo / Lactate Threshold (CV)` | `0.80%` (`true`) | `35.2 / 100` | `68 / 100` *(Sprint 4–6 parity)* |
+| **`24915433799.zip` — Default Unfiltered (`Unstructured` `L1–L29`)** | `29 / 29` (`0` gaps) | `28.90 km` | `5:15 / 5:15 /km` | `153.6 bpm` | `10 min` | `Long Endurance Run (LL)` | `4.20%` (`false`) | `0.9 / 100` | **`84 / 100`** *(exact Sprint 1–6 invariance)* |
+| **`24915433799.zip` — Heuristic Warm-Up Applied & Excluded (`L2–L29`)** | `28 / 29` (`L1: 0–1.69 km` WU excluded) | `27.21 km` | `5:13 / 5:08 /km` | `154.7 bpm` | `0 min` | `Long Endurance Run (LL)` | `~4.2%` (`false`) | `~0.5–1.5 / 100` | `83–84 / 100` *(Anti-Fatigue Guard preserves `L28–L29`)* |
+
+#### 10.8.3 Canonical Bilingual (`en` / `it`) Sprint 7 Phase Filtering & Discontinuity Terminology Glossary
+
+| Localization Key | English (`en`) | Italian (`it`) |
+| :--- | :--- | :--- |
+| `lap_filter_editor_title` | `Lap & Phase Filter Editor` | `Editor Lap e Filtro Fasi` |
+| `phase_filter_bar_label` | `Analyzed Phases` | `Fasi Analizzate` |
+| `phase_chip_warmup` | `Warm-Up` | `Riscaldamento` |
+| `phase_chip_active` | `Active` | `Attivo` |
+| `phase_chip_rest` | `Rest` | `Recupero` |
+| `phase_chip_cooldown` | `Cool-Down` | `Defaticamento` |
+| `phase_chip_unstructured` | `Unstructured` | `Non Strutturato` |
+| `phase_filter_all_laps_btn` | `All Laps` | `Tutti i Lap` |
+| `phase_filter_active_only_btn` | `Active Only` | `Solo Attivi` |
+| `phase_filter_summary_badge` | `Analyzing {Included}/{Total} laps • {AnalyzedKm} of {RawKm} km` | `Analisi {Included}/{Total} lap • {AnalyzedKm} su {RawKm} km` |
+| `phase_filter_min_one_guard` | `At least 1 active lap must remain included` | `Almeno 1 lap attivo deve rimanere incluso` |
+| `phase_filter_no_active_samples_guard` | `Selected phase contains no active running telemetry` | `La fase selezionata non contiene telemetria di corsa attiva` |
+| `lap_ctx_exclude_lap` | `Exclude Lap {LapIndex} from Analysis` | `Escludi Lap {LapIndex} dall'Analisi` |
+| `lap_ctx_include_lap` | `Include Lap {LapIndex} in Analysis` | `Includi Lap {LapIndex} nell'Analisi` |
+| `lap_excluded_badge` | `Excluded` | `Escluso` |
+| `heuristic_create_laps_banner_title` | `Estimated Warm-Up / Cool-Down Detected` | `Riscaldamento / Defaticamento Stimato Rilevato` |
+| `heuristic_create_laps_apply_btn` | `Create & Exclude Phase Laps` | `Crea ed Escludi Lap di Fase` |
+| `heuristic_create_laps_dismiss_btn` | `Dismiss` | `Ignora` |
+| `chart_discontinuity_tooltip` | `Skipped gap: {SkippedCount} excluded lap(s) ({SkippedKm} km)` | `Salto: {SkippedCount} lap esclusi ({SkippedKm} km)` |
+| `chart_crosshair_raw_coord` | `Raw {RawKm} km` | `Grezzo {RawKm} km` |
+| `table_skipped_laps_divider` | `{SkippedCount} excluded lap(s) • {SkippedKm} km skipped` | `{SkippedCount} lap esclusi • {SkippedKm} km saltati` |
+| `lap_source_filtered_badge` | `{SourceLabel} ({Included}/{Total})` | `{SourceLabel} ({Included}/{Total})` |
+| `gate_warmup_excluded_badge` | `Warm-Up Gate: 0 min (Warm-Up Lap Excluded)` | `Soglia Riscaldamento: 0 min (Lap Riscaldamento Escluso)` |
+| `bfdi_insufficient_distance_badge` | `Insufficient Distance (< 300 m / 90 s)` | `Distanza Insufficiente (< 300 m / 90 s)` |
+| `decoupling_insufficient_data_badge` | `Insufficient Data (< 1 min)` | `Dati Insufficienti (< 1 min)` |

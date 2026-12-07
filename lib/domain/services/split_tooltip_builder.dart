@@ -166,7 +166,7 @@ class SplitTooltipBuilder {
             ? 'Distingue gli split standard da 1,00 km dalle frazioni finali parziali o dalle ripetute a distanza variabile.'
             : 'Identifies standard 1.00 km auto-splits versus partial final splits or variable-distance interval bouts.',
         optimalRange: isIt ? '0,95 – 1,05 km (Auto-Split Standard da 1 km)' : '0.95 – 1.05 km (Standard 1 km Split)',
-        monitorRange: isIt ? '0,50 – 0,95 km o 1,05 – 2,00 km (Lap Personalizzato o Frazione)' : '0.50 – 0.95 km or 1.05 – 2.00 km (Partial / Custom Lap)',
+        monitorRange: isIt ? '0,50 – 0,95 km o 1,05 – 2,00 km (Lap Personalizzato o Frazione)' : '0.50 – 0.95 km or 1.05 – 2.00 km (Custom / Interval Lap)',
         actionNeededRange: isIt ? '< 0,50 km (Frazione Breve o Allungo)' : '< 0.50 km (Short Bout / Stride)',
         calibrationDrivers: isIt ? 'Distanza Totale Sessione: $totalDistKm km ($runTypeLabel)' : 'Total Session Distance: $totalDistKm km ($runTypeLabel)',
       ),

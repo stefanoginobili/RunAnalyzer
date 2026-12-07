@@ -3,35 +3,27 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show BrowserContextMenu;
 
-import '../../domain/models/activity_trim.dart';
 import '../../domain/models/editable_lap.dart';
+import '../../domain/models/heuristic_phase_detection.dart';
+import '../../domain/models/lap_filter_state.dart';
 import '../../domain/models/raw_fit_activity.dart';
 import '../../domain/services/lap_editor_service.dart';
 import '../../l10n/app_strings.dart';
 import '../../state/app_controller.dart';
+import '../common/discontinuity_painter.dart';
 import '../common/responsive.dart';
 import '../theme/lab_theme.dart';
 
 class LapEditorTrack extends StatefulWidget {
   final AppController controller;
   final PreparedRawActivity prepared;
-  final ActivityTrimRange previewRange;
-  final RangeValues sliderValues;
   final double rawTotalDist;
-  final double minGap;
-  final ValueChanged<RangeValues> onSliderChanged;
-  final ValueChanged<RangeValues> onSliderChangeEnd;
 
   const LapEditorTrack({
     super.key,
     required this.controller,
     required this.prepared,
-    required this.previewRange,
-    required this.sliderValues,
     required this.rawTotalDist,
-    required this.minGap,
-    required this.onSliderChanged,
-    required this.onSliderChangeEnd,
   });
 
   @override
@@ -75,10 +67,9 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
     final isMobile = Responsive.isMobile(context);
     final useTouch = Responsive.useTouchSheets(context);
     final double topLaneHeight = isMobile ? 44.0 : 32.0;
-    final double bottomLaneHeight = isMobile ? 40.0 : 32.0;
-    final double thumbRadius = isMobile ? 9.5 : 7.5;
     final double pinHitRadius = useTouch ? 22.0 : _kPinHitRadiusPx;
     final baseLaps = controller.editableLaps;
+    final filterState = controller.filterState;
     final previewLaps = (_draggingMarkerIndex != null &&
             _draggingMarkerDistanceM != null)
         ? const LapEditorService().moveMarkerTo(
@@ -102,6 +93,7 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
+            key: const ValueKey('lap_editor_2lane_track'),
             decoration: BoxDecoration(
               color: LabTheme.background,
               borderRadius: BorderRadius.circular(8),
@@ -119,7 +111,7 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // 1. Top Lane (44 px mobile / 32 px desktop): Lap Phase Ribbon + Draggable Boundary Pins
+                    // 1. Top Lane (44 px mobile / 32 px desktop): Phase Ribbon + Draggable Pins + In-Place Dimmed/Hatched Exclusions
                     SizedBox(
                       height: topLaneHeight,
                       child: Stack(
@@ -215,7 +207,7 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                                     _draggingMarkerDistanceM = null;
                                   });
                                   if (mIdx != null && dist != null) {
-                                    controller.moveLapMarker(mIdx, dist);
+                                    controller.moveLapBoundary(mIdx, dist);
                                   }
                                 },
                                 onHorizontalDragCancel: () {
@@ -225,11 +217,11 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                                     _draggingMarkerDistanceM = null;
                                   });
                                 },
-                                onSecondaryTapDown: (d) =>
-                                    _openContextMenu(
+                                onSecondaryTapDown: (d) => _openContextMenu(
                                   context: context,
                                   details: d,
                                   laps: baseLaps,
+                                  filterState: filterState,
                                   innerWidth: innerWidth,
                                   hitRadius: pinHitRadius,
                                 ),
@@ -240,6 +232,7 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                                             context: context,
                                             localDx: d.localPosition.dx,
                                             laps: baseLaps,
+                                            filterState: filterState,
                                             innerWidth: innerWidth,
                                             hitRadius: 12.0,
                                           );
@@ -251,6 +244,7 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                                           context: context,
                                           localDx: d.localPosition.dx,
                                           laps: baseLaps,
+                                          filterState: filterState,
                                           innerWidth: innerWidth,
                                           hitRadius: 12.0,
                                         )
@@ -264,11 +258,8 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                                     child: CustomPaint(
                                       painter: _TopLapRibbonPainter(
                                         laps: previewLaps,
+                                        filterState: filterState,
                                         rawTotalDistanceM: widget.rawTotalDist,
-                                        trimStartM:
-                                            widget.previewRange.startDistanceM,
-                                        trimEndM:
-                                            widget.previewRange.endDistanceM,
                                         highlightedMarkerIndex:
                                             dragIdx ?? _hoveredMarkerIndex,
                                       ),
@@ -298,7 +289,7 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
 
                     const Divider(height: 1, color: LabTheme.border),
 
-                    // 2. Middle Band (72 px): Normalized GAP+HR Sparkline + Dashed Lap Drop-Lines
+                    // 2. Middle Lane (72 px): Full-Run GAP+HR Sparkline + Boundary Drop-Lines + Dimmed/Hatched Exclusion Shading
                     SizedBox(
                       height: 72,
                       child: GestureDetector(
@@ -308,6 +299,7 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                           context: context,
                           details: d,
                           laps: baseLaps,
+                          filterState: filterState,
                           innerWidth: innerWidth,
                           hitRadius: pinHitRadius,
                         ),
@@ -316,6 +308,7 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                                   context: context,
                                   localDx: d.localPosition.dx,
                                   laps: baseLaps,
+                                  filterState: filterState,
                                   innerWidth: innerWidth,
                                   hitRadius: 8.0,
                                 )
@@ -325,6 +318,7 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                                   context: context,
                                   localDx: d.localPosition.dx,
                                   laps: baseLaps,
+                                  filterState: filterState,
                                   innerWidth: innerWidth,
                                   hitRadius: 8.0,
                                 )
@@ -339,50 +333,13 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                               painter: _MiddleSparklinePainter(
                                 sparkline: widget.prepared.fullSparkline,
                                 laps: previewLaps,
+                                filterState: filterState,
                                 rawTotalDistanceM: widget.rawTotalDist,
-                                startDistanceM:
-                                    widget.previewRange.startDistanceM,
-                                endDistanceM: widget.previewRange.endDistanceM,
                                 highlightedMarkerIndex:
                                     dragIdx ?? _hoveredMarkerIndex,
                               ),
                             ),
                           ),
-                        ),
-                      ),
-                    ),
-
-                    const Divider(height: 1, color: LabTheme.border),
-
-                    // 3. Bottom Lane (40 px mobile / 32 px desktop): Isolated Continuous Free-Range Trim Slider
-                    SizedBox(
-                      height: bottomLaneHeight,
-                      child: SliderTheme(
-                        data: SliderTheme.of(context).copyWith(
-                          trackHeight: 2.5,
-                          activeTrackColor: LabTheme.primaryCyan,
-                          inactiveTrackColor:
-                              LabTheme.borderLight.withOpacity(0.45),
-                          thumbColor: LabTheme.primaryCyan,
-                          overlayColor: LabTheme.primaryCyan.withOpacity(0.18),
-                          overlayShape: const RoundSliderOverlayShape(
-                            overlayRadius: _kTrackHorizontalInset,
-                          ),
-                          rangeThumbShape: RoundRangeSliderThumbShape(
-                            enabledThumbRadius: thumbRadius,
-                            elevation: 2,
-                          ),
-                          rangeTrackShape:
-                              const RoundedRectRangeSliderTrackShape(),
-                        ),
-                        child: RangeSlider(
-                          key: const ValueKey('activity_trim_range_slider'),
-                          values: widget.sliderValues,
-                          min: 0.0,
-                          max: widget.rawTotalDist,
-                          divisions: null,
-                          onChanged: widget.onSliderChanged,
-                          onChangeEnd: widget.onSliderChangeEnd,
                         ),
                       ),
                     ),
@@ -421,7 +378,7 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
               const SizedBox(width: 5),
               Expanded(
                 child: Text(
-                  useTouch ? s.mobileLapEditorHintBar : s.lapEditorHintBar,
+                  useTouch ? s.mobileLapFilterEditorHintBar : s.lapFilterEditorHintBar,
                   key: const ValueKey('lap_editor_hint_bar'),
                   style: const TextStyle(
                     color: LabTheme.textMuted,
@@ -480,14 +437,14 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
     required BuildContext context,
     required double localDx,
     required List<EditableLap> laps,
+    required LapFilterState filterState,
     required double innerWidth,
     required double hitRadius,
   }) async {
     if (laps.isEmpty || widget.rawTotalDist <= 0.0) return;
 
     final s = AppStrings.of(widget.controller.locale);
-    final distanceM =
-        _dxToDistance(localDx, innerWidth, widget.rawTotalDist);
+    final distanceM = _dxToDistance(localDx, innerWidth, widget.rawTotalDist);
     final hitMarkerIdx = _findHitMarkerIndex(
       localDx,
       laps,
@@ -569,7 +526,7 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                       key: const ValueKey('touch_sheet_remove_marker_btn'),
                       onPressed: () {
                         Navigator.of(ctx).pop();
-                        widget.controller.removeLapMarker(hitMarkerIdx);
+                        widget.controller.removeLapBoundary(hitMarkerIdx);
                       },
                       icon: const Icon(
                         Icons.delete_sweep,
@@ -598,6 +555,21 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                         ),
                       ),
                     ),
+                    const SizedBox(height: 10),
+                    _buildTouchToggleIncludeButton(
+                      ctx: ctx,
+                      s: s,
+                      lap: laps[hitMarkerIdx],
+                      isIncluded: filterState.isIncluded(laps[hitMarkerIdx]),
+                    ),
+                    const SizedBox(height: 8),
+                    _buildTouchToggleIncludeButton(
+                      ctx: ctx,
+                      s: s,
+                      lap: laps[hitMarkerIdx + 1],
+                      isIncluded:
+                          filterState.isIncluded(laps[hitMarkerIdx + 1]),
+                    ),
                     const SizedBox(height: 14),
                     _buildTouchPhaseSection(
                       ctx: ctx,
@@ -625,7 +597,7 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                           onPressed: canAdd
                               ? () {
                                   Navigator.of(ctx).pop();
-                                  widget.controller.addLapMarker(distanceM);
+                                  widget.controller.splitLapAt(distanceM);
                                 }
                               : null,
                           icon: Icon(
@@ -667,6 +639,15 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                       },
                     ),
                     if (_findContainingLap(laps, distanceM) != null) ...[
+                      const SizedBox(height: 10),
+                      _buildTouchToggleIncludeButton(
+                        ctx: ctx,
+                        s: s,
+                        lap: _findContainingLap(laps, distanceM)!,
+                        isIncluded: filterState.isIncluded(
+                          _findContainingLap(laps, distanceM)!,
+                        ),
+                      ),
                       const SizedBox(height: 14),
                       _buildTouchPhaseSection(
                         ctx: ctx,
@@ -684,6 +665,42 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildTouchToggleIncludeButton({
+    required BuildContext ctx,
+    required AppStrings s,
+    required EditableLap lap,
+    required bool isIncluded,
+  }) {
+    final color = isIncluded ? LabTheme.monitorAmber : LabTheme.optimalGreen;
+    return OutlinedButton.icon(
+      key: ValueKey('touch_sheet_toggle_include_${lap.lapIndex}'),
+      onPressed: () {
+        Navigator.of(ctx).pop();
+        widget.controller.toggleLapInclusion(lap.lapIndex);
+      },
+      icon: Icon(
+        isIncluded ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+        size: 17,
+        color: color,
+      ),
+      label: Text(
+        isIncluded
+            ? s.lapCtxExcludeLap(lap.lapIndex)
+            : s.lapCtxIncludeLap(lap.lapIndex),
+        style: const TextStyle(
+          color: LabTheme.textPrimary,
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      style: OutlinedButton.styleFrom(
+        alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        side: BorderSide(color: color.withOpacity(0.55)),
+      ),
     );
   }
 
@@ -722,7 +739,7 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                 key: ValueKey('touch_sheet_phase_${lap.lapIndex}_${phase.name}'),
                 onTap: () {
                   Navigator.of(ctx).pop();
-                  widget.controller.setLapPhase(lap.lapIndex, phase);
+                  widget.controller.updateLapPhase(lap.lapIndex, phase);
                 },
                 borderRadius: BorderRadius.circular(16),
                 child: Container(
@@ -780,6 +797,7 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
     required BuildContext context,
     required TapDownDetails details,
     required List<EditableLap> laps,
+    required LapFilterState filterState,
     required double innerWidth,
     double hitRadius = _kPinHitRadiusPx,
   }) async {
@@ -791,8 +809,7 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
     if (overlayBox == null) return;
 
     final localDx = details.localPosition.dx;
-    final distanceM =
-        _dxToDistance(localDx, innerWidth, widget.rawTotalDist);
+    final distanceM = _dxToDistance(localDx, innerWidth, widget.rawTotalDist);
     final hitMarkerIdx = _findHitMarkerIndex(
       localDx,
       laps,
@@ -810,7 +827,7 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
         PopupMenuItem<VoidCallback>(
           key: const ValueKey('ctx_remove_marker_item'),
           height: 36,
-          value: () => widget.controller.removeLapMarker(hitMarkerIdx),
+          value: () => widget.controller.removeLapBoundary(hitMarkerIdx),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -830,6 +847,16 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
           ),
         ),
       );
+      items.add(_buildToggleIncludeMenuItem(
+        s: s,
+        lap: leftLap,
+        isIncluded: filterState.isIncluded(leftLap),
+      ));
+      items.add(_buildToggleIncludeMenuItem(
+        s: s,
+        lap: rightLap,
+        isIncluded: filterState.isIncluded(rightLap),
+      ));
       items.add(const PopupMenuDivider(height: 8));
       items.addAll(_buildPhaseMenuEntries(
         s: s,
@@ -849,9 +876,7 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
           key: const ValueKey('ctx_add_marker_item'),
           enabled: canAdd,
           height: 36,
-          value: canAdd
-              ? () => widget.controller.addLapMarker(distanceM)
-              : null,
+          value: canAdd ? () => widget.controller.splitLapAt(distanceM) : null,
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -879,6 +904,11 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
       );
       final targetLap = _findContainingLap(laps, distanceM);
       if (targetLap != null) {
+        items.add(_buildToggleIncludeMenuItem(
+          s: s,
+          lap: targetLap,
+          isIncluded: filterState.isIncluded(targetLap),
+        ));
         items.add(const PopupMenuDivider(height: 8));
         items.addAll(_buildPhaseMenuEntries(
           s: s,
@@ -906,6 +936,44 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
       items: items,
     );
     selectedAction?.call();
+  }
+
+  PopupMenuItem<VoidCallback> _buildToggleIncludeMenuItem({
+    required AppStrings s,
+    required EditableLap lap,
+    required bool isIncluded,
+  }) {
+    final color = isIncluded ? LabTheme.monitorAmber : LabTheme.optimalGreen;
+    return PopupMenuItem<VoidCallback>(
+      key: ValueKey('ctx_toggle_include_lap_${lap.lapIndex}'),
+      height: 36,
+      value: () => widget.controller.toggleLapInclusion(lap.lapIndex),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            isIncluded
+                ? Icons.visibility_off_outlined
+                : Icons.visibility_outlined,
+            size: 16,
+            color: color,
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              isIncluded
+                  ? s.lapCtxExcludeLap(lap.lapIndex)
+                  : s.lapCtxIncludeLap(lap.lapIndex),
+              style: const TextStyle(
+                color: LabTheme.textPrimary,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   List<PopupMenuEntry<VoidCallback>> _buildPhaseMenuEntries({
@@ -938,7 +1006,7 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
         PopupMenuItem<VoidCallback>(
           key: ValueKey('ctx_phase_${lap.lapIndex}_${phase.name}'),
           height: 32,
-          value: () => widget.controller.setLapPhase(lap.lapIndex, phase),
+          value: () => widget.controller.updateLapPhase(lap.lapIndex, phase),
           child: Row(
             children: [
               Container(
@@ -1082,16 +1150,14 @@ Color _lapPhaseColor(LapPhase phase) {
 
 class _TopLapRibbonPainter extends CustomPainter {
   final List<EditableLap> laps;
+  final LapFilterState filterState;
   final double rawTotalDistanceM;
-  final double trimStartM;
-  final double trimEndM;
   final int? highlightedMarkerIndex;
 
   _TopLapRibbonPainter({
     required this.laps,
+    required this.filterState,
     required this.rawTotalDistanceM,
-    required this.trimStartM,
-    required this.trimEndM,
     this.highlightedMarkerIndex,
   });
 
@@ -1101,7 +1167,7 @@ class _TopLapRibbonPainter extends CustomPainter {
     final h = size.height;
     if (w <= 1 || h <= 4 || rawTotalDistanceM <= 0 || laps.isEmpty) return;
 
-    // 1. Contiguous Phase-Colored Lap Segments
+    // 1. Contiguous Phase-Colored Lap Segments with In-Place Dimmed/Hatched Exclusions
     for (final lap in laps) {
       final x0 = (lap.startDistanceM / rawTotalDistanceM).clamp(0.0, 1.0) * w;
       final x1 = (lap.endDistanceM / rawTotalDistanceM).clamp(0.0, 1.0) * w;
@@ -1111,26 +1177,37 @@ class _TopLapRibbonPainter extends CustomPainter {
       final isNeutral = lap.phase == LapPhase.unknown ||
           lap.phase == LapPhase.interval ||
           lap.phase == LapPhase.other;
-      final isOutsideTrim =
-          lap.endDistanceM <= trimStartM + 1.0 ||
-          lap.startDistanceM >= trimEndM - 1.0;
+      final isExcluded = !filterState.isIncluded(lap);
 
       final baseColor = _lapPhaseColor(lap.phase);
       final double opacity = isNeutral
-          ? (isOutsideTrim ? 0.45 : 0.90)
-          : (isOutsideTrim ? 0.30 : 0.72);
+          ? (isExcluded ? 0.28 : 0.90)
+          : (isExcluded ? 0.26 : 0.72);
 
       final rect = RRect.fromRectAndRadius(
         Rect.fromLTRB(x0 + 0.5, 2, x1 - 0.5, h - 2),
         const Radius.circular(3),
       );
       canvas.drawRRect(rect, Paint()..color = baseColor.withOpacity(opacity));
+
+      if (isExcluded) {
+        canvas.save();
+        canvas.clipRRect(rect);
+        paintDiagonalHatch(
+          canvas,
+          rect.outerRect,
+          color: LabTheme.textMuted.withOpacity(0.28),
+          spacing: 6.0,
+        );
+        canvas.restore();
+      }
+
       canvas.drawRRect(
         rect,
         Paint()
           ..color = isNeutral
-              ? LabTheme.borderLight.withOpacity(0.55)
-              : baseColor.withOpacity(0.9)
+              ? LabTheme.borderLight.withOpacity(isExcluded ? 0.30 : 0.55)
+              : baseColor.withOpacity(isExcluded ? 0.40 : 0.90)
           ..strokeWidth = 0.8
           ..style = PaintingStyle.stroke,
       );
@@ -1140,7 +1217,7 @@ class _TopLapRibbonPainter extends CustomPainter {
           text: TextSpan(
             text: 'L${lap.lapIndex}',
             style: TextStyle(
-              color: isOutsideTrim ? LabTheme.textMuted : Colors.white,
+              color: isExcluded ? LabTheme.textMuted : Colors.white,
               fontSize: 9.5,
               fontWeight: FontWeight.w700,
               fontFamily: 'Roboto',
@@ -1197,9 +1274,8 @@ class _TopLapRibbonPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _TopLapRibbonPainter oldDelegate) {
     return oldDelegate.laps != laps ||
+        oldDelegate.filterState != filterState ||
         oldDelegate.rawTotalDistanceM != rawTotalDistanceM ||
-        oldDelegate.trimStartM != trimStartM ||
-        oldDelegate.trimEndM != trimEndM ||
         oldDelegate.highlightedMarkerIndex != highlightedMarkerIndex;
   }
 }
@@ -1207,17 +1283,15 @@ class _TopLapRibbonPainter extends CustomPainter {
 class _MiddleSparklinePainter extends CustomPainter {
   final List<FullRunSparklinePoint> sparkline;
   final List<EditableLap> laps;
+  final LapFilterState filterState;
   final double rawTotalDistanceM;
-  final double startDistanceM;
-  final double endDistanceM;
   final int? highlightedMarkerIndex;
 
   _MiddleSparklinePainter({
     required this.sparkline,
     required this.laps,
+    required this.filterState,
     required this.rawTotalDistanceM,
-    required this.startDistanceM,
-    required this.endDistanceM,
     this.highlightedMarkerIndex,
   });
 
@@ -1310,29 +1384,20 @@ class _MiddleSparklinePainter extends CustomPainter {
       }
     }
 
-    // 3. Translucent Excluded Trim Masks & Cut Lines
-    final startX = (startDistanceM / rawTotalDistanceM).clamp(0.0, 1.0) * w;
-    final endX = (endDistanceM / rawTotalDistanceM).clamp(0.0, 1.0) * w;
-    final maskPaint = Paint()..color = Colors.black.withOpacity(0.58);
-
-    if (startX > 0.5) {
-      canvas.drawRect(Rect.fromLTRB(0, 0, startX, h), maskPaint);
-      canvas.drawLine(
-        Offset(startX, 0),
-        Offset(startX, h),
-        Paint()
-          ..color = LabTheme.primaryCyan
-          ..strokeWidth = 1.6,
-      );
-    }
-    if (endX < w - 0.5) {
-      canvas.drawRect(Rect.fromLTRB(endX, 0, w, h), maskPaint);
-      canvas.drawLine(
-        Offset(endX, 0),
-        Offset(endX, h),
-        Paint()
-          ..color = LabTheme.primaryCyan
-          ..strokeWidth = 1.6,
+    // 3. In-Place Dimmed + Diagonal Hatched Shading over Excluded Laps
+    final maskPaint = Paint()..color = Colors.black.withOpacity(0.55);
+    for (final lap in laps) {
+      if (filterState.isIncluded(lap)) continue;
+      final x0 = (lap.startDistanceM / rawTotalDistanceM).clamp(0.0, 1.0) * w;
+      final x1 = (lap.endDistanceM / rawTotalDistanceM).clamp(0.0, 1.0) * w;
+      if (x1 - x0 <= 0.5) continue;
+      final rect = Rect.fromLTRB(x0, 0, x1, h);
+      canvas.drawRect(rect, maskPaint);
+      paintDiagonalHatch(
+        canvas,
+        rect,
+        color: LabTheme.textMuted.withOpacity(0.20),
+        spacing: 7.0,
       );
     }
   }
@@ -1341,9 +1406,8 @@ class _MiddleSparklinePainter extends CustomPainter {
   bool shouldRepaint(covariant _MiddleSparklinePainter oldDelegate) {
     return oldDelegate.sparkline != sparkline ||
         oldDelegate.laps != laps ||
+        oldDelegate.filterState != filterState ||
         oldDelegate.rawTotalDistanceM != rawTotalDistanceM ||
-        oldDelegate.startDistanceM != startDistanceM ||
-        oldDelegate.endDistanceM != endDistanceM ||
         oldDelegate.highlightedMarkerIndex != highlightedMarkerIndex;
   }
 }

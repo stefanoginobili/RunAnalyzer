@@ -56,6 +56,46 @@ class _StiffnessScatterChartState extends State<StiffnessScatterChart> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (act.hasInsufficientBfdiData ||
+              act.t1GctMs == null ||
+              act.t3GctMs == null) ...[
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
+                key: const ValueKey('chart2_insufficient_distance_badge'),
+                margin: const EdgeInsets.only(bottom: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: LabTheme.monitorAmberBg.withOpacity(0.22),
+                  borderRadius: BorderRadius.circular(5),
+                  border: Border.all(
+                    color: LabTheme.monitorAmber.withOpacity(0.55),
+                    width: 0.8,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.info_outline,
+                      size: 12,
+                      color: LabTheme.monitorAmber,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      s.bfdiInsufficientDistanceBadge,
+                      style: const TextStyle(
+                        color: LabTheme.monitorAmber,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
           SizedBox(
             height: 260,
             child: LayoutBuilder(

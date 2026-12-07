@@ -1,13 +1,15 @@
 import 'dart:math' as math;
 
-import '../models/activity_trim.dart';
 import '../models/editable_lap.dart';
+import '../models/heuristic_phase_detection.dart';
 import '../models/raw_fit_activity.dart';
+import 'heuristic_warmup_detector.dart';
 import 'signal_cleaner.dart';
-import 'trim_detector_service.dart';
 
 class LapEditorService {
   static const double minLapDistanceM = 50.0;
+  static const double heuristicSnapToleranceM = 120.0;
+  static const double minHeuristicPhaseDistanceM = 500.0;
 
   const LapEditorService();
 
@@ -28,7 +30,8 @@ class LapEditorService {
     for (int i = 0; i < positive.length; i++) {
       final resolved = positive[i];
       final startDist = i == 0 ? 0.0 : out.last.endDistanceM;
-      final rawEnd = resolved.rawEndDistanceM.clamp(startDist, totalDist).toDouble();
+      final rawEnd =
+          resolved.rawEndDistanceM.clamp(startDist, totalDist).toDouble();
       final endDist =
           i == positive.length - 1 ? math.max(startDist, totalDist) : rawEnd;
       out.add(EditableLap(
@@ -167,56 +170,157 @@ class LapEditorService {
         .toList();
   }
 
-  ActivityTrimRange? detectPhaseTrimRange({
-    required List<EditableLap> editableLaps,
-    required List<CleanedRecordData> fullCleaned,
-    TrimDetectorService trimDetector = const TrimDetectorService(),
+  /// Applies heuristic Warm-Up / Cool-Down detection (§10.2) by snapping within
+  /// 120.0 m to nearby interior boundaries when core-block rules hold,
+  /// consolidating leading Warm-Up / trailing Cool-Down into single laps, and
+  /// preserving all core interior boundaries & original phases (e.g. Unstructured).
+  List<EditableLap> applyHeuristicPhaseLaps({
+    required List<EditableLap> laps,
+    required HeuristicPhaseSuggestion suggestion,
+    required double rawTotalDistanceM,
+    required double rawTotalActiveSec,
+    List<CleanedRecordData>? fullCleaned,
   }) {
-    if (editableLaps.isEmpty || fullCleaned.isEmpty) return null;
-
-    final fullRange = trimDetector.fullRangeForCleaned(fullCleaned);
-    final rawTotalDist = fullRange.rawTotalDistanceM > 0.0
-        ? fullRange.rawTotalDistanceM
-        : editableLaps.last.endDistanceM;
-    if (rawTotalDist <= 0.0) return null;
-
-    final kCount = editableLaps.length;
-    int kWuCount = 0;
-    while (kWuCount < kCount &&
-        editableLaps[kWuCount].phase == LapPhase.warmup) {
-      kWuCount++;
+    if (laps.isEmpty || !suggestion.hasSuggestion || rawTotalDistanceM <= 0.0) {
+      return laps;
     }
 
-    int kCdStartIdx = kCount;
-    int idx = kCount - 1;
-    while (idx >= 0 && editableLaps[idx].phase == LapPhase.cooldown) {
-      kCdStartIdx = idx;
-      idx--;
+    final interior = <double>[
+      for (int i = 0; i < laps.length - 1; i++) laps[i].endDistanceM,
+    ];
+
+    final List<double>? dists = fullCleaned != null && fullCleaned.isNotEmpty
+        ? HeuristicWarmupDetector.computeMonotonicDistances(fullCleaned)
+        : null;
+    final List<double>? cumActive = fullCleaned != null && fullCleaned.isNotEmpty
+        ? HeuristicWarmupDetector.computeCumulativeActiveSec(fullCleaned)
+        : null;
+
+    bool satisfiesCore(double startM, double endM) {
+      final coreDist = endM - startM;
+      if (coreDist < math.max(2000.0, 0.50 * rawTotalDistanceM)) {
+        return false;
+      }
+      if (rawTotalActiveSec <= 0.0) return true;
+      final double coreActiveSec;
+      if (fullCleaned != null && dists != null && cumActive != null) {
+        final sAct = startM <= 1e-6
+            ? 0.0
+            : HeuristicWarmupDetector.lookupByDistance(
+                fullCleaned,
+                dists,
+                cumActive,
+                startM,
+              ).$2;
+        final eAct = endM >= rawTotalDistanceM - 1e-6
+            ? cumActive.last
+            : HeuristicWarmupDetector.lookupByDistance(
+                fullCleaned,
+                dists,
+                cumActive,
+                endM,
+              ).$2;
+        coreActiveSec = math.max(0.0, eAct - sAct);
+      } else {
+        coreActiveSec = rawTotalActiveSec * (coreDist / rawTotalDistanceM);
+      }
+      return coreActiveSec >= math.max(900.0, 0.50 * rawTotalActiveSec);
     }
 
-    final hasWu = kWuCount >= 1;
-    final hasCd = kCdStartIdx < kCount;
-    if (!hasWu && !hasCd) return null;
-    if (kWuCount >= kCdStartIdx) return null;
-
-    final dStart = hasWu ? editableLaps[kWuCount - 1].endDistanceM : 0.0;
-    final dEnd = hasCd ? editableLaps[kCdStartIdx].startDistanceM : rawTotalDist;
-    if (dEnd <= dStart) return null;
-
-    final dCore = dEnd - dStart;
-    if (dCore < math.max(400.0, 0.15 * rawTotalDist)) {
-      return null;
+    double? dStarWu;
+    if (suggestion.hasSuggestedWarmup &&
+        suggestion.suggestedWarmupEndDistanceM != null) {
+      final dWu = suggestion.suggestedWarmupEndDistanceM!;
+      final rawCdEnd = suggestion.hasSuggestedCooldown &&
+              suggestion.suggestedCooldownStartDistanceM != null
+          ? suggestion.suggestedCooldownStartDistanceM!
+          : rawTotalDistanceM;
+      double? nearest;
+      double bestDelta = double.infinity;
+      for (final b in interior) {
+        final delta = (dWu - b).abs();
+        if (delta < bestDelta) {
+          bestDelta = delta;
+          nearest = b;
+        }
+      }
+      if (nearest != null &&
+          bestDelta <= heuristicSnapToleranceM &&
+          nearest >= minHeuristicPhaseDistanceM &&
+          nearest < rawCdEnd - minLapDistanceM &&
+          satisfiesCore(nearest, rawCdEnd)) {
+        dStarWu = nearest;
+      } else {
+        dStarWu = dWu;
+      }
     }
 
-    final projected = trimDetector.projectRangeFromDistance(
-      fullCleaned: fullCleaned,
-      startDistanceM: dStart,
-      endDistanceM: dEnd,
-    );
-    if (projected.trimmedActiveSec < 120.0 || !projected.isTrimmed) {
-      return null;
+    final effectiveStart = dStarWu ?? 0.0;
+    double? dStarCd;
+    if (suggestion.hasSuggestedCooldown &&
+        suggestion.suggestedCooldownStartDistanceM != null) {
+      final dCd = suggestion.suggestedCooldownStartDistanceM!;
+      double? nearest;
+      double bestDelta = double.infinity;
+      for (final b in interior) {
+        final delta = (dCd - b).abs();
+        if (delta < bestDelta) {
+          bestDelta = delta;
+          nearest = b;
+        }
+      }
+      if (nearest != null &&
+          bestDelta <= heuristicSnapToleranceM &&
+          (rawTotalDistanceM - nearest) >= minHeuristicPhaseDistanceM &&
+          nearest > effectiveStart + minLapDistanceM &&
+          satisfiesCore(effectiveStart, nearest)) {
+        dStarCd = nearest;
+      } else {
+        dStarCd = dCd;
+      }
     }
-    return projected;
+
+    final effectiveEnd = dStarCd ?? rawTotalDistanceM;
+    if (effectiveEnd - effectiveStart < minLapDistanceM) {
+      return laps;
+    }
+
+    final updated = <EditableLap>[];
+    if (dStarWu != null && dStarWu > 1e-6) {
+      updated.add(EditableLap(
+        lapIndex: 1,
+        startDistanceM: 0.0,
+        endDistanceM: dStarWu,
+        phase: LapPhase.warmup,
+        isPhaseManuallyEdited: true,
+      ));
+    }
+
+    for (final lap in laps) {
+      final segStart = math.max(lap.startDistanceM, effectiveStart);
+      final segEnd = math.min(lap.endDistanceM, effectiveEnd);
+      if (segEnd - segStart > 1e-6) {
+        updated.add(EditableLap(
+          lapIndex: 0,
+          startDistanceM: segStart,
+          endDistanceM: segEnd,
+          phase: lap.phase,
+          isPhaseManuallyEdited: lap.isPhaseManuallyEdited,
+        ));
+      }
+    }
+
+    if (dStarCd != null && (rawTotalDistanceM - dStarCd) > 1e-6) {
+      updated.add(EditableLap(
+        lapIndex: 0,
+        startDistanceM: dStarCd,
+        endDistanceM: rawTotalDistanceM,
+        phase: LapPhase.cooldown,
+        isPhaseManuallyEdited: true,
+      ));
+    }
+
+    return _renumberSequentially(updated);
   }
 
   int? _findSplitTargetIndex(List<EditableLap> laps, double distanceM) {

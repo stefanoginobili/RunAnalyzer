@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:run_analyzer/domain/models/app_locale.dart';
 import 'package:run_analyzer/domain/models/editable_lap.dart';
+import 'package:run_analyzer/domain/models/lap_filter_state.dart';
 import 'package:run_analyzer/domain/models/raw_fit_activity.dart';
 import 'package:run_analyzer/platform/storage_adapter_stub.dart';
 import 'package:run_analyzer/state/app_controller.dart';
@@ -13,7 +14,7 @@ import 'package:run_analyzer/ui/dashboard_screen.dart';
 import 'package:run_analyzer/ui/theme/lab_theme.dart';
 
 void main() {
-  group('TASK-25: Sprint 5 Trim & Lap Editor & Unified Sync Widget Tests', () {
+  group('TASK-25 -> Sprint 7 Migrated: Lap & Phase Filter Editor Widget Tests', () {
     late Uint8List thresholdZipBytes;
     late Uint8List longRunZipBytes;
 
@@ -40,7 +41,7 @@ void main() {
       return Offset(dx, laneRect.center.dy);
     }
 
-    testWidgets('Dual-Lane editor, FIT Laps / Auto 1 km resets & Tier 4 sync pill replace duplicate toggle', (tester) async {
+    testWidgets('2-Lane editor (zero RangeSlider), FIT Laps / Auto 1 km resets & Tier 4 sync pill', (tester) async {
       tester.view.physicalSize = const Size(1600, 1200);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -60,41 +61,40 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Activity Trim & Lap Editor'), findsOneWidget);
+      expect(find.text('Lap & Phase Filter Editor'), findsOneWidget);
       expect(find.byKey(const ValueKey('lap_editor_top_lane')), findsOneWidget);
       expect(find.byKey(const ValueKey('lap_editor_middle_band')), findsOneWidget);
-      expect(find.byKey(const ValueKey('activity_trim_range_slider')), findsOneWidget);
+      expect(find.byType(RangeSlider), findsNothing);
       expect(find.text('GAP Speed'), findsOneWidget);
       expect(find.text('Heart Rate'), findsOneWidget);
       expect(find.byKey(const ValueKey('lap_editor_hint_bar')), findsOneWidget);
 
-      // Duplicate Tier 4 toggle is cleanly gone; read-only sync pill + hint appear
+      // Tier 4 read-only filtered sync pill + hint
       expect(find.text('Auto 1 km Splits'), findsNothing);
-      expect(find.text('Recorded FIT Laps (7)'), findsNothing);
-      expect(find.text('Synced with Trim & Lap Editor'), findsOneWidget);
-      expect(find.text('FIT Laps (7)'), findsOneWidget);
+      expect(find.text('Synced with Lap & Phase Filter Editor'), findsOneWidget);
+      expect(find.text('FIT Laps (4/10)'), findsAtLeastNWidgets(1));
 
-      // Reset to Auto 1 km -> neutral phases deactivate Work-Bout Pa:Hr
+      // Reset to Auto 1 km -> neutral Unstructured phases keep all 13/13 laps included & deactivate Work-Bout Pa:Hr
       await tester.tap(find.byKey(const ValueKey('lap_source_auto1km_btn')));
       await tester.pumpAndSettle();
 
       expect(controller.lapSource, equals(LapSource.auto1Km));
       expect(controller.analyzedActivity!.isWorkBoutDecoupling, isFalse);
-      expect(find.text('Auto 1 km (13)'), findsOneWidget);
+      expect(find.text('Auto 1 km (13)'), findsAtLeastNWidgets(1));
       expect(find.text('Work-Bout Pa:Hr'), findsNothing);
 
-      // Restore to FIT Laps -> Work-Bout Pa:Hr & FIT Laps (7) restored
+      // Restore to FIT Laps -> Work-Bout Pa:Hr & FIT Laps (4/10) restored
       await tester.tap(find.byKey(const ValueKey('lap_source_fit_btn')));
       await tester.pumpAndSettle();
 
       expect(controller.lapSource, equals(LapSource.fitOriginal));
       expect(controller.analyzedActivity!.isWorkBoutDecoupling, isTrue);
-      expect(find.text('FIT Laps (7)'), findsOneWidget);
+      expect(find.text('FIT Laps (4/10)'), findsAtLeastNWidgets(1));
       expect(find.text('Work-Bout Pa:Hr'), findsAtLeastNWidgets(1));
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Segment right-click splits Lap 2 at 2.71 km & disables < 50 m edge splits cleanly', (tester) async {
+    testWidgets('Segment right-click splits Lap 2 at 2.71 km, supports Exclude Lap 2 & disables < 50 m edge splits', (tester) async {
       tester.view.physicalSize = const Size(1600, 1200);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -115,27 +115,23 @@ void main() {
       await tester.pumpAndSettle();
 
       final topLaneRect = tester.getRect(find.byKey(const ValueKey('lap_editor_top_lane')));
-      final rawTotal = controller.activeTrimRange!.rawTotalDistanceM;
+      final rawTotal = controller.preparedActivity!.rawTotalDistanceM;
 
-      // 1. Right-click too close (< 50 m) to outer boundary b_0 -> Add disabled
-      final nearEdgePt = dxForDistance(
-        topLaneRect,
-        25.0,
-        rawTotal,
-      );
+      // 1. Right-click too close (< 50 m) to outer boundary -> Add disabled
+      final nearEdgePt = dxForDistance(topLaneRect, 25.0, rawTotal);
       await tester.tapAt(nearEdgePt, buttons: kSecondaryMouseButton);
       await tester.pumpAndSettle();
 
       expect(find.text('Too close to boundary (min 50 m lap)'), findsOneWidget);
-      // Dismiss popup menu by tapping outside
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
 
-      // 2. Right-click at 2.71 km inside Lap 2 -> Add Lap Marker Here + Set Phase for Lap 2
+      // 2. Right-click at 2.71 km inside Lap 2 -> Exclude Lap 2 option, Add Lap Marker, Set Phase
       final midLapPt = dxForDistance(topLaneRect, 2710.0, rawTotal);
       await tester.tapAt(midLapPt, buttons: kSecondaryMouseButton);
       await tester.pumpAndSettle();
 
+      expect(find.text('Exclude Lap 2 from Analysis'), findsOneWidget);
       expect(find.text('Add Lap Marker Here (2.71 km)'), findsOneWidget);
       expect(find.text('Set Phase for Lap 2'), findsOneWidget);
 
@@ -144,13 +140,13 @@ void main() {
 
       expect(controller.lapSource, equals(LapSource.custom));
       expect(controller.editableLaps.length, equals(11));
-      expect(controller.analyzedActivity!.trimmedLaps.length, equals(8));
-      expect(find.text('Custom Laps (8)'), findsOneWidget);
+      expect(controller.analyzedActivity!.includedLapSummaries.length, equals(5));
+      expect(find.text('Custom Laps (5/11)'), findsAtLeastNWidgets(1));
       expect(find.text('Lap 9'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Scenario B UI: Marker right-click merges Lap 1+2, phase change skips jump & Apply Phase Trim executes cleanly', (tester) async {
+    testWidgets('Scenario B UI: Marker right-click merges Lap 1+2 & tagging Warm-Up auto-excludes Warm-Up group cleanly', (tester) async {
       tester.view.physicalSize = const Size(1600, 1200);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -171,7 +167,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final topLaneRect = tester.getRect(find.byKey(const ValueKey('lap_editor_top_lane')));
-      final rawTotal = controller.activeTrimRange!.rawTotalDistanceM;
+      final rawTotal = controller.preparedActivity!.rawTotalDistanceM;
       final marker0Pt = dxForDistance(
         topLaneRect,
         controller.editableLaps[0].endDistanceM,
@@ -191,7 +187,7 @@ void main() {
 
       expect(controller.editableLaps.length, equals(28));
 
-      // Right-click inside merged Lap 1 -> assign Warm-Up
+      // Right-click inside merged Lap 1 -> assign Warm-Up -> §10.1.4 auto-excludes Warm-Up & zeroes G_eff
       final lap1MidPt = dxForDistance(topLaneRect, 950.0, rawTotal);
       await tester.tapAt(lap1MidPt, buttons: kSecondaryMouseButton);
       await tester.pumpAndSettle();
@@ -199,16 +195,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(controller.editableLaps.first.phase, equals(LapPhase.warmup));
-      expect(controller.analyzedActivity!.isTrimmed, isFalse); // Zero slider jump
-      expect(find.byKey(const ValueKey('apply_phase_trim_btn')), findsOneWidget);
-
-      // Click Apply Phase Trim -> trims 0..2.00 km and zeroes G_eff
-      await tester.tap(find.byKey(const ValueKey('apply_phase_trim_btn')));
-      await tester.pumpAndSettle();
-
-      expect(controller.analyzedActivity!.isTrimmed, isTrue);
+      expect(controller.analyzedActivity!.isFiltered, isTrue);
+      expect(controller.filterState.selectedPhases.contains(PhaseFilterGroup.warmup), isFalse);
       expect(controller.analyzedActivity!.effectiveWarmupGateSec, equals(0.0));
-      expect(find.text('Warm-Up Gate: 0 min (Already Trimmed)'), findsOneWidget);
+      expect(find.text('Warm-Up Gate: 0 min (Warm-Up Lap Excluded)'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -233,11 +223,10 @@ void main() {
       await tester.pumpAndSettle();
 
       final topLaneRect = tester.getRect(find.byKey(const ValueKey('lap_editor_top_lane')));
-      final rawTotal = controller.activeTrimRange!.rawTotalDistanceM;
+      final rawTotal = controller.preparedActivity!.rawTotalDistanceM;
       final beforeDist = controller.editableLaps[0].endDistanceM;
       final pinPt = dxForDistance(topLaneRect, beforeDist, rawTotal);
 
-      // Start horizontal drag on pin b_1 -> verify live drag tooltip + commit on end
       final dragGesture = await tester.startGesture(pinPt);
       await tester.pump();
       await dragGesture.moveBy(const Offset(22.0, 0.0));
@@ -251,7 +240,6 @@ void main() {
       expect(controller.lapSource, equals(LapSource.custom));
       expect(controller.editableLaps[0].endDistanceM, greaterThan(beforeDist + 50.0));
 
-      // Verify PointerScrollEvent over Top Lane passes straight through to Dashboard scroll (US-13)
       final scrollableState = tester.state<ScrollableState>(
         find.descendant(
           of: find.byType(SingleChildScrollView).first,
@@ -268,7 +256,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Full Italian (IT) localization renders all Sprint 5 Trim & Lap Editor + Tier 4 labels', (tester) async {
+    testWidgets('Full Italian (IT) localization renders all Sprint 7 Filter Editor & Tier 4 labels', (tester) async {
       tester.view.physicalSize = const Size(1600, 1200);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -289,22 +277,19 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Editor Taglio e Lap Attività'), findsOneWidget);
+      expect(find.text('Editor Lap e Filtro Fasi'), findsOneWidget);
       expect(find.text('Lap FIT'), findsOneWidget);
       expect(find.text('Auto 1 km'), findsOneWidget);
       expect(find.text('Passo GAP'), findsOneWidget);
       expect(find.text('Freq. Cardiaca'), findsOneWidget);
-      expect(find.text('Lap FIT (7)'), findsOneWidget);
-      expect(find.text('Sincronizzato con Editor Taglio e Lap'), findsOneWidget);
+      expect(find.text('Lap FIT (4/10)'), findsAtLeastNWidgets(1));
+      expect(find.text('Sincronizzato con Editor Lap e Filtro Fasi'), findsOneWidget);
       expect(
-        find.text('Trascina i pin in alto per spostare i lap • Clic destro per aggiungere, rimuovere o cambiare fase'),
+        find.text(
+          'Trascina i pin in alto per spostare i lap • Clic destro per dividere, unire, cambiare fase o escludere un lap',
+        ),
         findsOneWidget,
       );
-
-      // View full -> Italian Apply Phase Trim button appears
-      await tester.tap(find.byKey(const ValueKey('view_full_activity_btn')));
-      await tester.pumpAndSettle();
-      expect(find.text('Applica Taglio Fasi'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

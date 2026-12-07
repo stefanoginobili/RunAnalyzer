@@ -27,7 +27,7 @@ void paintAdaptiveLapLabels({
 
   String labelFor(SplitSummary s) {
     final lapNum = s.originalLapIndex ?? s.splitIndex;
-    return 'L$lapNum${s.isPartial ? '*' : ''}';
+    return 'L$lapNum';
   }
 
   TextPainter layoutLabel(String text) => TextPainter(

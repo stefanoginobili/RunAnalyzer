@@ -1,7 +1,10 @@
 class SamplePoint {
   final int index;
+  final int lapIndex;
+  final int segmentId;
   final DateTime timestamp;
   final double elapsedSec;
+  final double rawElapsedSec;
   final double distanceM;
   final double rawDistanceM;
   final double speedMs;
@@ -70,8 +73,11 @@ class SamplePoint {
 
   const SamplePoint({
     required this.index,
+    this.lapIndex = 1,
+    this.segmentId = 1,
     required this.timestamp,
     required this.elapsedSec,
+    double? rawElapsedSec,
     required this.distanceM,
     double? rawDistanceM,
     required this.speedMs,
@@ -133,8 +139,11 @@ class SamplePoint {
     this.smoothedEfGap,
     this.smoothedEfPower,
     this.smoothedOri,
-  }) : rawDistanceM = rawDistanceM ?? distanceM;
+  })  : rawDistanceM = rawDistanceM ?? distanceM,
+        rawElapsedSec = rawElapsedSec ?? elapsedSec;
 
+  double get filteredDistanceM => distanceM;
+  double get filteredElapsedSec => elapsedSec;
   double? get verticalOscillationCm => verticalOscillationMm != null ? verticalOscillationMm! / 10.0 : null;
   double? get stepLengthM => stepLengthMm != null ? stepLengthMm! / 1000.0 : null;
 }

@@ -9,6 +9,7 @@ import '../../domain/services/threshold_evaluator.dart';
 import '../../l10n/app_strings.dart';
 import '../common/adaptive_lap_labels.dart';
 import '../common/chart_layout.dart';
+import '../common/discontinuity_painter.dart';
 import '../common/responsive.dart';
 import '../common/section_card.dart';
 import '../common/status_badge.dart';
@@ -35,7 +36,9 @@ class GctAsymmetryChart extends StatelessWidget {
     final bR = 100.0 - bL;
     final deltaMs = activity.avgContactTimeAsymmetryMs ?? 0.0;
     final zone = evaluator.evaluateGctBalance(bL);
-    final splits = activity.trimmedLaps;
+    final splits = activity.includedLapSummaries;
+    final bool hasDiscontinuities = _hasDiscontinuities(splits);
+
     final guide = const ChartReadingGuideBuilder().buildGuide(
       chartId: 'chart4_asymmetry',
       profile: activity.profile,
@@ -144,13 +147,14 @@ class GctAsymmetryChart extends StatelessWidget {
                     children: [
                       Expanded(
                         flex: (bL * 10).round(),
-                        child: Container(height: 10, color: LabTheme.primaryCyan),
+                        child:
+                            Container(height: 10, color: LabTheme.primaryCyan),
                       ),
                       Container(width: 2, height: 10, color: Colors.white),
                       Expanded(
                         flex: (bR * 10).round(),
-                        child:
-                            Container(height: 10, color: LabTheme.accentIndigo),
+                        child: Container(
+                            height: 10, color: LabTheme.accentIndigo),
                       ),
                     ],
                   ),
@@ -160,7 +164,7 @@ class GctAsymmetryChart extends StatelessWidget {
           ),
           const SizedBox(height: 14),
 
-          // Bottom Bar Chart: Split-by-Split Diverging Asymmetry
+          // Bottom Bar Chart: Split-by-Split Diverging Asymmetry + ║ Dividers
           LayoutBuilder(
             builder: (context, constraints) {
               final layout = computeAdaptiveBarLayout(
@@ -168,6 +172,7 @@ class GctAsymmetryChart extends StatelessWidget {
                 viewportWidth: constraints.maxWidth,
                 isMobile: isMobile,
                 desktopSideMargin: 20.0,
+                hasDiscontinuities: hasDiscontinuities,
               );
 
               final chartCanvas = RepaintBoundary(
@@ -241,6 +246,19 @@ class GctAsymmetryChart extends StatelessWidget {
       ),
     );
   }
+
+  static bool _hasDiscontinuities(List<SplitSummary> splits) {
+    for (int i = 0; i < splits.length - 1; i++) {
+      final curIdx = splits[i].originalLapIndex ?? splits[i].splitIndex;
+      final nextIdx =
+          splits[i + 1].originalLapIndex ?? splits[i + 1].splitIndex;
+      if (nextIdx > curIdx + 1 ||
+          splits[i + 1].segmentId != splits[i].segmentId) {
+        return true;
+      }
+    }
+    return false;
+  }
 }
 
 class _SplitAsymmetryPainter extends CustomPainter {
@@ -272,7 +290,6 @@ class _SplitAsymmetryPainter extends CustomPainter {
         ..strokeWidth = 1.0,
     );
 
-    // Subtle L / R Polarity Cues at 50% line
     final tpL = TextPainter(
       text: const TextSpan(
         text: 'L',
@@ -310,7 +327,7 @@ class _SplitAsymmetryPainter extends CustomPainter {
       final dev = bal - 50.0;
 
       final x = layout.sideMargin + i * layout.pitch;
-      const maxDev = 2.5; // +- 2.5% scale
+      const maxDev = 2.5;
       final barH =
           ((dev.abs() / maxDev) * (centerY - 10)).clamp(0.0, centerY - 10);
 
@@ -331,9 +348,25 @@ class _SplitAsymmetryPainter extends CustomPainter {
           rightPaint,
         );
       }
+
+      if (i < n - 1) {
+        final curIdx = splits[i].originalLapIndex ?? splits[i].splitIndex;
+        final nextIdx =
+            splits[i + 1].originalLapIndex ?? splits[i + 1].splitIndex;
+        if (nextIdx > curIdx + 1 ||
+            splits[i + 1].segmentId != splits[i].segmentId) {
+          final xGap = x + layout.barWidth + (layout.gap / 2.0);
+          paintDiscontinuityDivider(
+            canvas,
+            x: xGap,
+            topY: 6.0,
+            bottomY: h - 18.0,
+          );
+        }
+      }
     }
 
-    // Decluttered Unified X-Axis Lap Labels preserving first & last anchors
+    // Decluttered Unified X-Axis Lap Labels (`L*`, zero `*` partial suffix)
     paintAdaptiveLapLabels(
       canvas: canvas,
       size: size,
@@ -348,5 +381,6 @@ class _SplitAsymmetryPainter extends CustomPainter {
       oldDelegate.splits != splits ||
       oldDelegate.layout.canvasWidth != layout.canvasWidth ||
       oldDelegate.layout.barWidth != layout.barWidth ||
+      oldDelegate.layout.gap != layout.gap ||
       oldDelegate.isMobile != isMobile;
 }

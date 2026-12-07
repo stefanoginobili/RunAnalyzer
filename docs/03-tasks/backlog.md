@@ -624,3 +624,135 @@ Allowed task statuses: `TODO` | `IN_PROGRESS` | `IN_REVIEW` | `CHANGES_REQUESTED
   - [ ] `./scripts/analyze.sh` passes inside Docker with `0` errors and `0` warnings.
   - [ ] `./scripts/test.sh` passes `100%` of existing `104` tests plus all new Sprint 6 unit, counter, and multi-viewport widget tests inside Docker.
   - [ ] `./scripts/generate-reports.sh` emits all `24/24` Golden PNGs (`01`–`24`) cleanly inside Docker with zero regressions to `01`–`18` or diagnostic reports.
+
+---
+
+## Sprint 7 (`RunAnalyzer v1.6 — Lap & Phase Filter Editor & Non-Contiguous Biomechanics`) Tasks
+
+| Task ID | Req. Ref. | Title | Status | Assigned To |
+| :--- | :--- | :--- | :---: | :--- |
+| `TASK-32` | `US-37`, `US-39`, `Domain §10.1–10.3`, `Tech-Spec §11.1–11.2` | **Pure-Dart Phase Filter Models, `HeuristicWarmupDetector`, `ActivityPhaseFilterService` & Heuristic Lap Creation (`120 m` Snap + Consolidation)** | `DONE` | `developer` |
+| `TASK-33` | `US-40`, `Domain §10.4–10.6`, `Tech-Spec §11.3` | **Discontinuity-Safe Non-Contiguous Analysis Engine (`ActivityAnalyzer`, `SplitCalculator`, `RunTypeDetector`, `DurabilityEngine`) & Reactive `AppController`** | `DONE` | `developer` |
+| `TASK-34` | `US-37`, `US-38`, `US-39`, `Tech-Spec §11.4` | **2-Lane `ActivityPhaseFilterPanel` (Trim Sliders Removed), Present-Only Phase Chips, Dimmed/Hatched `LapEditorTrack`, `EditLapsSheet` Include Switch & `ActivityBanner`** | `DONE` | `developer` |
+| `TASK-35` | `US-41`, `Domain §10.5.2, §10.7`, `Tech-Spec §11.5` | **Unified Non-Contiguous Discontinuity Rendering Across Charts 1–7A, Insufficient-Data Guardrails & Updated Bilingual Guides/Tooltips** | `DONE` | `developer` |
+| `TASK-36` | `US-41`, `Domain §10.7.2`, `Tech-Spec §11.6` | **Tier 4 (`Chart 7B`) Synchronized Frozen-Column Table with Raw Spans, Slim Skipped-Lap Separator Rows & `Partial` Removal** | `DONE` | `developer` |
+| `TASK-37` | `US-42`, `Domain §10.8`, `AGENTS.md §1.6`, `Tech-Spec §11.7` | **Sprint 7 Dual-Fixture Diagnostic Report, Full Docker Unit/Counter/Multi-Viewport Test Suite & Golden PNGs (`25`–`30`)** | `DONE` | `developer` |
+
+---
+
+### `TASK-32` — Pure-Dart Phase Filter Models, `HeuristicWarmupDetector`, `ActivityPhaseFilterService` & Heuristic Lap Creation (`120 m` Snap + Consolidation)
+- **Linked Requirements**: `US-37`, `US-39`, `Domain Guidelines §10.1–10.3, §10.8.1`, `Tech-Spec §11.1–11.2`
+- **Technical Goal**: Establish the pure-Dart Sprint 7 domain foundation by creating `lap_filter_state.dart`, `heuristic_phase_detection.dart`, `heuristic_warmup_detector.dart`, and `activity_phase_filter_service.dart`, extending `SamplePoint` and `SplitSummary` cleanly (removing `Partial` slicing fields), adding `applyHeuristicPhaseLaps` (`120.0 m` snap tolerance + single-block consolidation + `Unstructured` core preservation) to `LapEditorService`, and removing legacy `activity_trim.dart` & `trim_detector_service.dart`.
+- **Involved Files / Modules**:
+  - `lib/domain/models/lap_filter_state.dart` (new: `PhaseFilterGroup`, `LapFilterState`, `PhaseGroupSummary`, `ExclusionDiscontinuity`, `ContiguousBlock`, `SlicedRecordEntry`, `FilteredActivitySlice`, `FilterGuardrailReason`, `FilterMutationResult`)
+  - `lib/domain/models/heuristic_phase_detection.dart` (new: `HeuristicConfidence`, `HeuristicSignalReason`, `ResolvedRawLap`, `FullRunSparklinePoint`, `HeuristicPhaseSuggestion`, `PreparedRawActivity`)
+  - `lib/domain/services/heuristic_warmup_detector.dart` (new: migrated from `trim_detector_service.dart` retaining `resolveRawLapBoundaries`, `computeRawTotals`, and §7.2 dual-signal `GAP + HR` estimator + Anti-Fatigue Guard)
+  - `lib/domain/services/activity_phase_filter_service.dart` (new: `defaultSelectedPhases` `D1`/`D2`/`D3`, tri-state `togglePhaseGroup`, `toggleLapOverride`, `applyPhaseMutationCoupling`, `shiftOverridesAfterSplit`/`Merge`, `computePhaseSummaries`, $O(N + K)$ half-open `sliceActivity`, §10.8.1 guardrails)
+  - `lib/domain/services/lap_editor_service.dart` (remove `detectPhaseTrimRange`; add `applyHeuristicPhaseLaps`)
+  - `lib/domain/models/sample_point.dart` (add `lapIndex`, `segmentId`, `rawElapsedSec`, `filteredDistanceM`/`filteredElapsedSec` getters)
+  - `lib/domain/models/split_summary.dart` (remove `isPartialStart`/`isPartialEnd`/`isPartial`/`originalDistanceM`; add `filteredStartDistanceM`, `filteredEndDistanceM`, `segmentId`)
+  - Delete `lib/domain/models/activity_trim.dart` & `lib/domain/services/trim_detector_service.dart`
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Keep `LapFilterState` strictly in-memory with a single `isIncluded(EditableLap)` predicate and flat `Set` + `Map<int, bool>` storage.
+  - *Strategic Foresight*: Pre-computing `PhaseGroupSummary`, `ContiguousBlock`, and `ExclusionDiscontinuity` in a single $O(N + K)$ pass keeps both `ActivityAnalyzer` and every chart painter fast and allocation-light.
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] `defaultSelectedPhases` selects `{ active }` on `25271317917.zip` (`4/10` laps, `6.38 km`) and all 29 `unstructured` laps on `24915433799.zip` (`28.90 km`).
+  - [x] `applyHeuristicPhaseLaps` enforces `120.0 m` snap tolerance, consolidates leading Warm-Up / trailing Cool-Down into single laps, preserves core `Unstructured` phases, and yields `Lap 1 (Warm-Up 0.00–1.69 km)` + `Laps 2–29 (Unstructured)` on `24915433799.zip`.
+  - [x] Half-open ownership prevents boundary sample double-counting; §10.8.1 guardrails cleanly reject deselecting the last active lap or isolating a `0 active` phase.
+  - [x] Pure Dart only (zero Flutter imports in `lib/domain/`).
+
+---
+
+### `TASK-33` — Discontinuity-Safe Non-Contiguous Analysis Engine (`ActivityAnalyzer`, `SplitCalculator`, `RunTypeDetector`, `DurabilityEngine`) & Reactive `AppController`
+- **Linked Requirements**: `US-40`, `Domain Guidelines §10.4–10.6`, `Tech-Spec §11.3`
+- **Technical Goal**: Refactor `ActivityAnalyzer`, `BiomechanicsEngine`, `SplitCalculator`, `RunTypeDetector`, `DurabilityEngine`, `AnalyzedActivity`, and `AppController` to run 100% natively on `FilteredActivitySlice` and `LapFilterState` — eliminating phantom elevation climbs, cross-gap smoothing bleed, `Active`-only run-type misclassification, and legacy trim state while maintaining `< 15 ms` live recalculation.
+- **Involved Files / Modules**:
+  - `lib/domain/models/analyzed_activity.dart` (replace trim fields with `filterState`, `includedLaps`, `includedLapSummaries`, `contiguousBlocks`, `discontinuities`, `phaseSummaries`, raw totals, `preExcludedActiveSec`, `hasExcludedLeadingWarmup`, `heuristicSuggestion`, `workoutName`, `workoutTargetModality`, `decouplingSteadySamples`)
+  - `lib/domain/services/biomechanics_engine.dart` (pass `lapIndex`, `segmentId`, `rawDistanceM`, `rawElapsedSec`)
+  - `lib/domain/services/activity_analyzer.dart` (integrate `HeuristicWarmupDetector` & `ActivityPhaseFilterService`; `segmentId`-clamped elevation, allocation-free 15 s / 30 s rolling averages, and 30 s `NGP`; lap-filter-native $G_{\text{eff}}$ & `Work-Bout Pa:Hr`; concatenated `T1`/`T3` fractions)
+  - `lib/domain/services/split_calculator.dart` (replace `computeEditableLapsForTrim` with $O(N)$ `computeIncludedLapSummaries` preserving raw + concatenated spans and zero-active-sample standing lap safety)
+  - `lib/domain/services/run_type_detector.dart` (accept `fullEditableLaps`, `analyzedDistanceM`, `analyzedActiveSec`; `hasInterleavedRestInFullSession` + `isNonContiguousActiveBouts` for Rules `0A`/`0B`/`0C`; `segmentId`-clamped `NGP` & 30 s `CV_v`; Rule `1B` suprathreshold guard)
+  - `lib/domain/services/durability_engine.dart` (concatenated `filteredDistanceM` `BFDI` with `>= 90` active samples & `>= 300.0 m` guardrail)
+  - `lib/state/app_controller.dart` (remove legacy trim fields/mutators; implement `togglePhaseFilter`, `toggleLapInclusion`, `selectAllLaps`, `selectActiveOnly`, `applyHeuristicPhaseLaps`, `dismissHeuristicSuggestion`, `resetToFitLaps`, `resetToAuto1Km`, `splitLapAt`, `moveLapBoundary`, `removeLapBoundary`, `updateLapPhase`, `toggleFilterPanelExpanded`, `clearFilterFeedback`, `showHeuristicSuggestionBanner`)
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Keep `AnalyzedActivity.garminLaps` referencing `includedLapSummaries` so Sprint 1–3 domain assertions stay invariant without duplicate computation.
+  - *Strategic Foresight*: Storing `decouplingSteadySamples` on `AnalyzedActivity` guarantees Chart 5 and Tier 1 KPI 4.2 always evaluate the exact same filtered steady series with zero duplicated filtering in UI code.
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] `25271317917.zip` default load yields `Active`-only `4/10` (`6.38 km`), `3` discontinuities, `tempoThreshold`, $G_{\text{eff}} = 0\text{ min}$, and `Work-Bout Pa:Hr ≈ 0.80%` (matching `Active + Rest` `7/10` parity).
+  - [x] `24915433799.zip` default load preserves exact Sprint 1–6 baseline (`29/29`, `28.90 km`, `84/100`, `4.20%`, `BFDI 0.9`).
+  - [x] Synthetic elevation jump & rolling-window counter-tests confirm `0.0 m` phantom gain and `0.0` cross-gap bleed across skipped laps.
+
+---
+
+### `TASK-34` — 2-Lane `ActivityPhaseFilterPanel` (Trim Sliders Removed), Present-Only Phase Chips, Dimmed/Hatched `LapEditorTrack`, `EditLapsSheet` Include Switch & `ActivityBanner`
+- **Linked Requirements**: `US-37`, `US-38`, `US-39`, `PRD §11.1, §11.4`, `Domain Guidelines §10.7.2, §10.8.3`, `Tech-Spec §11.4`
+- **Technical Goal**: Add all 31 Sprint 7 bilingual (`en`/`it`) localization keys to `AppStrings`, extract `lib/ui/common/discontinuity_painter.dart`, replace `ActivityTrimPanel` with `ActivityPhaseFilterPanel` (Present-Only Phase Filter Chips, guardrail banner, repurposed Heuristic Suggestion Banner, 2-tile Analyzed/Excluded summary bar), upgrade `LapEditorTrack` to 2 lanes with dimmed/hatched excluded laps (zero bottom `RangeSlider`) + per-lap Exclude/Include in desktop right-click and mobile touch menus, add thumb-friendly Include/Exclude switches to `EditLapsSheet`, and update `ActivityBanner` & `DashboardScreen`.
+- **Involved Files / Modules**:
+  - `lib/l10n/app_strings.dart` (add all 25 §10.8.3 keys + 6 PRD §11.4 keys in `EN` and `IT`; prune dead trim-slider/partial keys)
+  - `lib/ui/common/discontinuity_painter.dart` (new: `paintDiscontinuityDivider` `║` + `paintDiagonalHatch`)
+  - `lib/ui/header/activity_phase_filter_panel.dart` (new: replaces `activity_trim_panel.dart`)
+  - Delete `lib/ui/header/activity_trim_panel.dart`
+  - `lib/ui/header/lap_editor_track.dart` (remove Bottom-Lane `RangeSlider`; dimmed + diagonally hatched excluded laps across Top & Middle lanes; add `Exclude/Include Lap {N}` to desktop `showMenu` & mobile touch sheet; updated hint bar)
+  - `lib/ui/header/edit_laps_sheet.dart` (add per-lap `Switch.adaptive` Include/Exclude `>= 44 px`, `Excluded`/`Escluso` badge, inline guardrail feedback, `Active Only`/`All Laps` toolbar)
+  - `lib/ui/header/activity_banner.dart` (replace trim pill with `activity_banner_filter_pill` showing `phaseFilterSummaryBadge`)
+  - `lib/ui/dashboard_screen.dart` (mount `ActivityPhaseFilterPanel`)
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Keep `LapEditorTrack` strictly 2-lane with zero slider gesture arbitration complexity.
+  - *Strategic Foresight*: Extracting `discontinuity_painter.dart` enforces a single crisp visual grammar (`║` + diagonal hatch) reused across `TASK-34` and `TASK-35`.
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] Zero `RangeSlider` widgets exist anywhere in the application.
+  - [x] Present-Only Phase Chips wrap cleanly (`minHeight >= 36 px`), reflect partial overrides (`Active (3/4 • 4.78 km)`), and surface bilingual guardrail hints cleanly on blocked mutations.
+  - [x] Excluded laps render dimmed + diagonally hatched in-place across both `LapEditorTrack` lanes on desktop and mobile (`375×812` through `1440×900`, zero overflow in `EN` & `IT`).
+
+---
+
+### `TASK-35` — Unified Non-Contiguous Discontinuity Rendering Across Charts 1–7A, Insufficient-Data Guardrails & Updated Bilingual Guides/Tooltips
+- **Linked Requirements**: `US-41`, `Domain Guidelines §10.5.2, §10.6, §10.7`, `Tech-Spec §11.5`
+- **Technical Goal**: Upgrade Chart 1 (`SynchronizedExplorerChart`) to Option A concatenated axis with hard `moveTo` breaks on traces and terrain polygons, `║` double-line discontinuity dividers, preserved `L*` tags, and Dual Analyzed+Raw crosshair readout; upgrade Charts 3 & 4 (`GaitDutyRibbonChart`, `GctAsymmetryChart`) with `║` dividers, dashed ORI discontinuity jumps, and `*` partial removal; upgrade Chart 5 (`AerobicDecouplingChart`) with broken `EF_GAP` strokes, `║` bout dividers, `Warm-Up Lap Excluded` gate badge, and `< 1 min` insufficient-data state; add `< 300 m / 90 s` guardrail badges on Charts 2/7A and KPI 4.2/4.3; and update all bilingual `ⓘ How to Read` guides and KPI tooltips.
+- **Involved Files / Modules**:
+  - `lib/ui/common/adaptive_lap_labels.dart` (remove `*` partial suffix)
+  - `lib/ui/common/chart_layout.dart` (add optional `hasDiscontinuities` minimum gap breathing room preserving zero-clipping invariant)
+  - `lib/ui/tier2_timeseries/synchronized_explorer_chart.dart` (hard `moveTo` breaks on elevation polygon, primary & secondary traces; `║` discontinuity dividers vs single contiguous dividers; Dual Analyzed+Raw crosshair readout with `Lap N (Phase)`)
+  - `lib/ui/tier3_correlations/gait_duty_ribbon_chart.dart` (bind `includedLapSummaries`, `║` gap dividers, dashed/broken red ORI jumps across discontinuities)
+  - `lib/ui/tier3_correlations/gct_asymmetry_chart.dart` (bind `includedLapSummaries`, `║` gap dividers between diverging bars)
+  - `lib/ui/tier3_correlations/aerobic_decoupling_chart.dart` (bind `decouplingSteadySamples`, `< 1 min` empty state, `gateWarmupExcludedBadge`, broken `EF_GAP` strokes & `║` bout dividers with `L*` tags)
+  - `lib/ui/tier3_correlations/stiffness_scatter_chart.dart` & `lib/ui/tier3_correlations/fatigue_drift_radar_chart.dart` (`< 300 m / 90 s` insufficient-distance badge when `BFDI == null`)
+  - `lib/ui/tier1_executive/kpi_cards_grid.dart` (update KPI 4.2/4.3 sub-values for `Warm-Up Lap Excluded`, `Insufficient Data`, `Insufficient Distance`)
+  - `lib/domain/services/chart_reading_guide_builder.dart` & `lib/domain/services/kpi_tooltip_builder.dart` (update Charts 1, 3, 4, 5, 7A, 7B guides & KPI 4.2/4.3 tooltips in `EN` & `IT`)
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] Chart 1 breaks all strokes & terrain polygons cleanly across `segmentId` jumps, draws `║` dividers vs single faint contiguous dividers, and displays `Raw X.XX km` in the crosshair readout when prior laps are excluded.
+  - [x] Chart 1 renders pixel-identically to Sprint 6 on 100%-included runs (`0` discontinuities).
+  - [x] Charts 3, 4, and 5 display `║` discontinuity markers cleanly with zero bar clipping across `375 px` mobile and `1440 px` desktop viewports; Chart 3 draws dashed red ORI jumps across skipped laps.
+
+---
+
+### `TASK-36` — Tier 4 (`Chart 7B`) Synchronized Frozen-Column Table with Raw Spans, Slim Skipped-Lap Separator Rows & `Partial` Removal
+- **Linked Requirements**: `US-41`, `Domain Guidelines §10.7.2`, `Tech-Spec §11.6`
+- **Technical Goal**: Refactor `SplitsHeatmapTable` to a fixed-column-width synchronized frozen-column layout supporting exact mixed row heights (`40 px` header, `52 px` data rows, `28 px` slim full-width skipped-lap separator rows) with raw activity distance spans (`1.91 – 3.51 km`), zero `Partial` badges or `(orig)` notation, and filtered sync pill (`FIT Laps (4/10)` + `Synced with Lap & Phase Filter Editor`).
+- **Involved Files / Modules**:
+  - `lib/ui/tier4_splits/splits_heatmap_table.dart` (interleaved `_LapRowEntry` / `_DiscontinuityRowEntry` model, locked `40/52/28 px` heights, explicit 17-column width vector, frozen `tier4_frozen_split_column` with raw spans & `tier4_discontinuity_stub_*`, scrollable `tier4_metrics_scroll_view` with all 17 `ScientificHeaderTooltip` headers, 15 heatmap columns, and full-width `tier4_discontinuity_row_*` separator rows, `lapSourceFilteredBadge` + `lapSyncedFromFilterEditorHint`)
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Explicit fixed-width `Container`/`Row` rows eliminate `DataTable`'s uniform-height limitation and intrinsic layout overhead in ~100 lines of crystal-clear Flutter layout code.
+  - *Strategic Foresight*: Row height synchronization is enforced structurally by shared constants (`_kHeadingRowHeight`, `_kDataRowHeight`, `_kSeparatorRowHeight`), making frozen-column drift impossible even with arbitrary discontinuity counts.
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] Frozen `SPLIT` column stays locked on horizontal scroll with pixel-exact vertical alignment across header, data rows, and slim `28 px` skipped-lap separator rows (`⋯ 1 excluded lap • 0.53 km skipped ⋯`).
+  - [x] Zero `Partial` badges or `(orig)` distance text remain; `SPLIT` cells display full-run `Lap N`, Phase pill, and raw span (`1.91 – 3.51 km`).
+  - [x] All 18 column headers retain hover popovers (`>= 1024 px`) and touch bottom sheets (`< 1024 px`).
+
+---
+
+### `TASK-37` — Sprint 7 Dual-Fixture Diagnostic Report, Full Docker Unit/Counter/Multi-Viewport Test Suite & Golden PNGs (`25`–`30`)
+- **Linked Requirements**: `US-42`, `Domain Guidelines §10.8`, `AGENTS.md §1.6`, `Tech-Spec §11.7`
+- **Technical Goal**: Upgrade `DiagnosticExporter` and `diagnostic_report_generator_test.dart` to validate all 6 Sprint 7 quantitative scenarios, create comprehensive Sprint 7 unit/counter (`phase_filter_test.dart`) and multi-viewport widget (`phase_filter_widget_test.dart`) test suites, cleanly migrate legacy Sprint 4/5/6 tests and Goldens (`10`–`18`, `20`, `22`, `23`) off removed trim APIs, and emit the 6 new Sprint 7 Golden PNG screenshots (`25`–`30`) strictly inside Docker.
+- **Involved Files / Modules**:
+  - `lib/domain/services/diagnostic_exporter.dart` (replace `trimming` JSON/Markdown blocks with `lapPhaseFiltering`, remove `Partial`/`(orig)` columns, emit raw spans & discontinuity metadata)
+  - `test/reports/diagnostic_report_generator_test.dart` (validate all 5 §10.8.2 fixture targets + `25271317917.zip` per-lap override excluding `Lap 2` $\rightarrow$ `3/10` `4.78 km`)
+  - `test/unit/phase_filter_test.dart` (new: full §10.1–10.8 unit & counter-test suite)
+  - `test/unit/lap_editor_test.dart` & `test/unit/activity_trimming_test.dart` (migrate off removed trim APIs; retain `HeuristicWarmupDetector` + `LapEditorService` regression coverage)
+  - `test/widget/phase_filter_widget_test.dart` (new: 4-viewport zero-overflow sweep `375×812`/`812×375`/`768×1024`/`1440×900` in `EN`/`IT`, phase chips, guardrails, heuristic lap creation + revert, per-lap overrides, Chart 1 Dual readout, Tier 4 separator rows)
+  - `test/widget/activity_trimming_widget_test.dart`, `test/widget/lap_editor_widget_test.dart`, `test/widget/mobile_responsive_widget_test.dart` (migrate assertions cleanly to Sprint 7 UI)
+  - `test/goldens/dashboard_screenshots_test.dart` (migrate `10`–`18`, `20`, `22`, `23` to Sprint 7 APIs + append Sprint 7 Golden PNGs `25`–`30`)
+- **Docker Verification Commands & DoD**:
+  - [x] `./scripts/analyze.sh` passes inside Docker with `0` errors and `0` warnings.
+  - [x] `./scripts/test.sh` passes `100%` of unit, counter, widget, and regression tests inside Docker.
+  - [x] `./scripts/generate-reports.sh` updates `diagnostic-report.json`, `diagnostic-report.md`, and emits all `30/30` Golden PNGs (`01`–`30`, including Sprint 7 `25`–`30`) cleanly inside Docker.

@@ -5,7 +5,7 @@ import '../state/app_controller.dart';
 import 'common/responsive.dart';
 import 'common/section_card.dart';
 import 'header/activity_banner.dart';
-import 'header/activity_trim_panel.dart';
+import 'header/activity_phase_filter_panel.dart';
 import 'header/top_control_bar.dart';
 import 'theme/lab_theme.dart';
 import 'tier1_executive/health_score_panel.dart';
@@ -79,8 +79,8 @@ class DashboardScreen extends StatelessWidget {
                                         if (controller.errorMessage != null)
                                           _buildErrorBanner(controller.errorMessage!),
 
-                                        // Sprint 4: Collapsible Activity Trimming Panel directly above TIER 1
-                                        ActivityTrimPanel(controller: controller),
+                                        // Sprint 7: Collapsible Lap & Phase Filter Editor directly above TIER 1
+                                        ActivityPhaseFilterPanel(controller: controller),
 
                                         // TIER 1: Executive & Virtual Coach
                                         TierSectionHeader(

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:run_analyzer/data/fit/activity_ingestor.dart';
 import 'package:run_analyzer/domain/models/editable_lap.dart';
+import 'package:run_analyzer/domain/models/lap_filter_state.dart';
 import 'package:run_analyzer/domain/models/raw_fit_activity.dart';
 import 'package:run_analyzer/domain/models/runner_profile.dart';
 import 'package:run_analyzer/domain/models/session_run_type.dart';
@@ -65,15 +66,15 @@ void main() {
             ingestor.ingestBytes(thresholdZipBytes, fileName: '25271317917.zip');
         final thresholdPrep = analyzer.prepare(thresholdRaw);
         final thresholdLaps = lapEditor.fromFitLaps(
-          resolvedRawLaps: thresholdPrep.trimDetection.resolvedRawLaps,
-          rawTotalDistanceM: thresholdPrep.fullRange.rawTotalDistanceM,
+          resolvedRawLaps: thresholdPrep.resolvedRawLaps,
+          rawTotalDistanceM: thresholdPrep.rawTotalDistanceM,
         );
 
         expect(thresholdLaps.length, equals(10));
         expect(thresholdLaps.first.startDistanceM, equals(0.0));
         expect(
           thresholdLaps.last.endDistanceM,
-          equals(thresholdPrep.fullRange.rawTotalDistanceM),
+          equals(thresholdPrep.rawTotalDistanceM),
         );
         for (int i = 0; i < thresholdLaps.length; i++) {
           expect(thresholdLaps[i].lapIndex, equals(i + 1));
@@ -234,11 +235,12 @@ void main() {
         expect(initialAnalyzed.autoDetectedRunType, equals(SessionRunType.longRun));
 
         // Assign manual Active/Rest phases on Laps 5..9
-        controller.setLapPhase(5, LapPhase.active);
-        controller.setLapPhase(6, LapPhase.rest);
-        controller.setLapPhase(7, LapPhase.active);
-        controller.setLapPhase(8, LapPhase.rest);
-        controller.setLapPhase(9, LapPhase.active);
+        // First keep Active phase visible when newly introduced; coupling auto-excludes Rest (§10.1.4)
+        controller.updateLapPhase(5, LapPhase.active);
+        controller.updateLapPhase(6, LapPhase.rest);
+        controller.updateLapPhase(7, LapPhase.active);
+        controller.updateLapPhase(8, LapPhase.rest);
+        controller.updateLapPhase(9, LapPhase.active);
 
         final withManualBouts = controller.analyzedActivity!;
         expect(controller.lapSource, equals(LapSource.custom));
@@ -249,7 +251,7 @@ void main() {
         );
 
         // Switching to Auto 1 km resets phases to unknown and cleanly deactivates Work-Bout Pa:Hr
-        controller.resetLapsToAuto1Km();
+        controller.resetToAuto1Km();
         expect(controller.lapSource, equals(LapSource.auto1Km));
         expect(controller.analyzedActivity!.isWorkBoutDecoupling, isFalse);
         expect(
@@ -258,7 +260,7 @@ void main() {
         );
       });
 
-      test('Counter-Test: Manual Warm-Up triggers zero slider jump, exposes Apply Phase Trim & sets G_eff = 0 s', () async {
+      test('Counter-Test: Merging Lap 1+2 and tagging Warm-Up auto-excludes newly created WU group & sets G_eff = 0 s', () async {
         final controller = AppController(storage: InMemoryStorageAdapter());
         await controller.profileRepo.initialize();
         controller.ingestAndAnalyzeBytes(
@@ -267,47 +269,33 @@ void main() {
           sampleFixture: SampleFixtureId.longRun24915433799,
         );
 
-        final trimBefore = controller.activeTrimRange!;
-        expect(trimBefore.isTrimmed, isFalse);
-        expect(controller.canApplyPhaseTrim, isFalse);
+        final initialAnalyzed = controller.analyzedActivity!;
+        expect(initialAnalyzed.isFiltered, isFalse);
+        expect(initialAnalyzed.effectiveWarmupGateSec, equals(600.0));
 
-        // Core-block safety guardrail: tagging ALL laps Warm-Up must NOT offer trim
-        final prep = controller.preparedActivity!;
-        final allWarmup = controller.editableLaps
-            .map((l) => l.copyWith(phase: LapPhase.warmup))
-            .toList();
+        // Guardrail counter-test: cannot unselect the only remaining active group (Unstructured)
+        final cannotClear = controller.togglePhaseFilter(PhaseFilterGroup.unstructured);
+        expect(cannotClear, isFalse);
         expect(
-          lapEditor.detectPhaseTrimRange(
-            editableLaps: allWarmup,
-            fullCleaned: prep.fullCleanedRecords,
-            trimDetector: analyzer.trimDetector,
-          ),
-          isNull,
+          controller.filterFeedbackReason,
+          equals(FilterGuardrailReason.minOneActiveLapRequired),
         );
 
-        // Scenario B: Merge Lap 1 + Lap 2 -> 28 laps, tag Lap 1 as Warm-Up (~2.00 km, >= 180s)
-        controller.removeLapMarker(0);
+        // Scenario B: Merge Lap 1 + Lap 2 -> 28 laps, tag Lap 1 as Warm-Up (~2.00 km)
+        // §10.1.4 interactive coupling automatically deselects newly formed Warm-Up group
+        controller.removeLapBoundary(0);
         expect(controller.editableLaps.length, equals(28));
-        controller.setLapPhase(1, LapPhase.warmup);
+        controller.updateLapPhase(1, LapPhase.warmup);
 
-        // Zero forced slider jump invariant!
-        expect(controller.activeTrimRange, equals(trimBefore));
-        expect(controller.activeTrimRange!.isTrimmed, isFalse);
-        expect(controller.canApplyPhaseTrim, isTrue);
-        expect(
-          controller.availablePhaseTrimRange!.startDistanceM,
-          closeTo(2004.0, 20.0),
-        );
-
-        // User-triggered Apply Phase Trim -> excludes 2.00 km leading WU and zeroes G_eff
-        controller.applyPhaseTrim();
-        expect(controller.activeTrimRange!.isTrimmed, isTrue);
-        expect(controller.activeTrimRange!.startDistanceM, closeTo(2004.0, 20.0));
-        expect(controller.analyzedActivity!.effectiveWarmupGateSec, equals(0.0));
-        expect(controller.analyzedActivity!.trimmedLaps.first.name, equals('Lap 2'));
-        expect(controller.analyzedActivity!.trimmedLaps.first.originalLapIndex, equals(2));
-        expect(controller.analyzedActivity!.trimmedLaps.first.startDistanceM, closeTo(0.0, 2.0));
-        expect(controller.canApplyPhaseTrim, isFalse);
+        final afterWu = controller.analyzedActivity!;
+        expect(afterWu.isFiltered, isTrue);
+        expect(afterWu.hasExcludedLeadingWarmup, isTrue);
+        expect(afterWu.effectiveWarmupGateSec, equals(0.0));
+        expect(afterWu.includedLapSummaries.first.name, equals('Lap 2'));
+        expect(afterWu.includedLapSummaries.first.originalLapIndex, equals(2));
+        // Sprint 7: Raw activity spans preserved (startDistanceM ~ 2004 m, filteredStartDistanceM == 0.0)
+        expect(afterWu.includedLapSummaries.first.startDistanceM, closeTo(2004.0, 20.0));
+        expect(afterWu.includedLapSummaries.first.filteredStartDistanceM, equals(0.0));
       });
 
       test('Scenario A (25271317917.zip): Mid-repeat split of Lap 2 -> Auto 1 km -> FIT Laps restore', () async {
@@ -319,11 +307,16 @@ void main() {
           sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
         );
 
-        // Initial auto-trimmed state: 10 raw FIT laps, 7 trimmed laps (Lap 2..8), Work-Bout Pa:Hr active
+        // Initial default Active-only state (§10.1.2 Rule D1): 10 raw FIT laps, 4 Active laps (2,4,6,8), 3 gaps
         final initAct = controller.analyzedActivity!;
         expect(controller.lapSource, equals(LapSource.fitOriginal));
         expect(controller.editableLaps.length, equals(10));
-        expect(initAct.trimmedLaps.length, equals(7));
+        expect(initAct.includedLapSummaries.length, equals(4));
+        expect(
+          initAct.includedLapSummaries.map((l) => l.originalLapIndex).toList(),
+          equals([2, 4, 6, 8]),
+        );
+        expect(initAct.discontinuities.length, equals(3));
         expect(initAct.isWorkBoutDecoupling, isTrue);
         final initPaHr = initAct.aerobicDecouplingPaHrPercent!;
         expect(initPaHr, closeTo(0.80, 0.25));
@@ -333,51 +326,49 @@ void main() {
         final lap2Orig = controller.editableLaps[1];
         const splitDistM = 2710.0;
         expect(splitDistM, inExclusiveRange(lap2Orig.startDistanceM, lap2Orig.endDistanceM));
-        controller.addLapMarker(splitDistM);
+        controller.splitLapAt(splitDistM);
 
         final splitAct = controller.analyzedActivity!;
         expect(controller.lapSource, equals(LapSource.custom));
         expect(controller.editableLaps.length, equals(11));
-        expect(splitAct.trimmedLaps.length, equals(8));
+        expect(splitAct.includedLapSummaries.length, equals(5));
         expect(
-          splitAct.trimmedLaps.map((l) => l.name).toList(),
-          equals(['Lap 2', 'Lap 3', 'Lap 4', 'Lap 5', 'Lap 6', 'Lap 7', 'Lap 8', 'Lap 9']),
+          splitAct.includedLapSummaries.map((l) => l.name).toList(),
+          equals(['Lap 2', 'Lap 3', 'Lap 5', 'Lap 7', 'Lap 9']),
         );
-        expect(splitAct.trimmedLaps[0].lapPhase, equals(LapPhase.active));
-        expect(splitAct.trimmedLaps[1].lapPhase, equals(LapPhase.active));
-        expect(splitAct.trimmedLaps[0].distanceM, closeTo(796.5, 20.0));
-        expect(splitAct.trimmedLaps[1].distanceM, closeTo(804.0, 20.0));
-        expect(splitAct.trimmedLaps[0].avgHeartRateBpm, isNotNull);
-        expect(splitAct.trimmedLaps[1].avgHeartRateBpm, isNotNull);
+        expect(splitAct.includedLapSummaries[0].lapPhase, equals(LapPhase.active));
+        expect(splitAct.includedLapSummaries[1].lapPhase, equals(LapPhase.active));
+        expect(splitAct.includedLapSummaries[0].distanceM, closeTo(796.5, 20.0));
+        expect(splitAct.includedLapSummaries[1].distanceM, closeTo(804.0, 20.0));
+        expect(splitAct.includedLapSummaries[0].avgHeartRateBpm, isNotNull);
+        expect(splitAct.includedLapSummaries[1].avgHeartRateBpm, isNotNull);
         expect(splitAct.isWorkBoutDecoupling, isTrue);
 
-        // Step 2: Switch to Auto 1 km across active trim [1.91, 9.82] km
-        // 25271317917.zip raw total distance is ~12.10 km (> 12,050 m) -> 13 uniform Auto 1 km laps
-        controller.resetLapsToAuto1Km();
+        // Step 2: Switch to Auto 1 km -> 13 neutral laps, all selected (Rule D3), zero Partial markers
+        controller.resetToAuto1Km();
         final autoAct = controller.analyzedActivity!;
         expect(controller.lapSource, equals(LapSource.auto1Km));
         expect(controller.editableLaps.length, equals(13));
+        expect(autoAct.includedLapSummaries.length, equals(13));
+        expect(autoAct.isFiltered, isFalse);
         expect(autoAct.isWorkBoutDecoupling, isFalse);
-        expect(autoAct.trimmedLaps.first.originalLapIndex, equals(2));
-        expect(autoAct.trimmedLaps.first.isPartialStart, isTrue);
-        expect(autoAct.trimmedLaps.first.startDistanceM, closeTo(0.0, 1.0));
-        expect(autoAct.trimmedLaps.last.originalLapIndex, equals(10));
-        expect(autoAct.trimmedLaps.last.isPartialEnd, isTrue);
+        expect(autoAct.includedLapSummaries.first.originalLapIndex, equals(1));
+        expect(autoAct.includedLapSummaries.last.originalLapIndex, equals(13));
 
-        // Also test live moveLapMarker on Lap 2/3 split boundary
-        controller.resetLapsToFit();
-        controller.addLapMarker(splitDistM);
-        controller.moveLapMarker(1, 2800.0);
+        // Step 3: Live moveLapBoundary on Lap 2/3 split boundary, then 1-click FIT Laps restore
+        controller.resetToFitLaps();
+        controller.splitLapAt(splitDistM);
+        controller.moveLapBoundary(1, 2800.0);
         expect(controller.editableLaps[1].endDistanceM, closeTo(2800.0, 0.1));
         expect(controller.editableLaps[2].startDistanceM, closeTo(2800.0, 0.1));
-        controller.resetLapsToFit();
+        controller.resetToFitLaps();
         final restoredAct = controller.analyzedActivity!;
         expect(controller.lapSource, equals(LapSource.fitOriginal));
         expect(controller.editableLaps.length, equals(10));
-        expect(restoredAct.trimmedLaps.length, equals(7));
+        expect(restoredAct.includedLapSummaries.length, equals(4));
         expect(
-          restoredAct.trimmedLaps.map((l) => l.name).toList(),
-          equals(['Lap 2', 'Lap 3', 'Lap 4', 'Lap 5', 'Lap 6', 'Lap 7', 'Lap 8']),
+          restoredAct.includedLapSummaries.map((l) => l.name).toList(),
+          equals(['Lap 2', 'Lap 4', 'Lap 6', 'Lap 8']),
         );
         expect(restoredAct.isWorkBoutDecoupling, isTrue);
         expect(restoredAct.aerobicDecouplingPaHrPercent!, closeTo(initPaHr, 0.01));

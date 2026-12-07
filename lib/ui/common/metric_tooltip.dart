@@ -551,13 +551,17 @@ class _ScientificHeaderTooltipState extends State<ScientificHeaderTooltip> {
     final headerLabel = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          spec.shortHeaderLabel,
-          style: const TextStyle(
-            color: LabTheme.textSecondary,
-            fontSize: 10,
-            fontWeight: FontWeight.bold,
-            letterSpacing: 0.5,
+        Flexible(
+          child: Text(
+            spec.shortHeaderLabel,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: LabTheme.textSecondary,
+              fontSize: 10,
+              fontWeight: FontWeight.bold,
+              letterSpacing: 0.5,
+            ),
           ),
         ),
         const SizedBox(width: 4),

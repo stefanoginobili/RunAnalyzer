@@ -666,3 +666,186 @@ Following public deployment (`v1.4.2`), client smartphone testing (`docs/01-prod
 | `mobileMergeNextBtn` | `Merge ↓` | `Unisci ↓` |
 | `mobileLapEditorHintBar` | `Drag pins to move laps • Tap/long-press track or use Edit Laps to split, merge & label phases` | `Trascina i pin per spostare i lap • Tocca/tieni premuto o usa Modifica Lap per dividere, unire e cambiare fase` |
 | `mobileSheetCloseBtn` | `Close` | `Chiudi` |
+
+
+---
+
+## 11. Sprint 7 (v1.6 Evolution) — Lap & Phase Filter Editor, Non-Contiguous Biomechanics & Heuristic Lap Tagging (`US-37` through `US-42`)
+
+Following real-world client training feedback (`docs/01-product/feedback-log.md`, 2026-12-07) and Domain Expert scientific formalization (§10 of [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md)), **Sprint 7 (v1.6 Evolution)** eliminates continuous start/end trim sliders and mid-lap `Partial` slicing completely, replacing them with **Lap-Phase-Based Activity Filtering** and **Hybrid Per-Lap Include/Exclude Overrides** directly coupled to the full-run `EditableLap` & Phase Editor. Athletes analyzing structured interval workouts (such as `4x1600m Threshold + 3 min Rest` in `25271317917.zip`) now isolate pure `Active` work bouts by default—eliminating interleaved recovery-jog contamination from every KPI, Health Pillar Score, Virtual Coach rule, and Chart 1–7B—while unstructured runs (`24915433799.zip`) load 100% unfiltered with a repurposed one-click heuristic action that creates editable, revertible `Warm-Up` / `Cool-Down` laps.
+
+### 11.1 Sprint 7 UX Architecture (Desktop `>= 1024 px` & Mobile/Tablet `< 1024 px`)
+
+1. **Upgraded Top Control Panel — `Lap & Phase Filter Editor` (`Editor Lap e Filtro Fasi`)**:
+   - **Legacy Controls Removed**: Removes Bottom-Lane continuous `RangeSlider`, 3-tile Start/End Trim readouts, `Apply Phase Trim`, `View Full Activity`, and `Partial` mid-lap cut indicators/tooltips across the entire dashboard.
+   - **Header Strip (Desktop single-row; Mobile `< 768 px` stacked with wrapped actions)**:
+     - Icon (`Icons.tune` / `Icons.filter_alt`) + Title (`Lap & Phase Filter Editor` / `Editor Lap e Filtro Fasi`).
+     - Live Source & Inclusion Badge (`FIT Laps (4/10)` when filtered; `FIT Laps (29)` when all included; `Auto 1 km (29)`; `Custom Laps (28/29)`).
+     - Workout metadata chips (`wkt_name`, `WorkoutTargetModality`) when present in `.fit`.
+     - Compact summary badge (`Analyzing 4/10 laps • 6.38 of 12.10 km` / `Analisi 4/10 lap • 6,38 su 12,10 km`).
+     - Action group: **`FIT Laps`**, **`Auto 1 km`**, **`Edit Laps` (`Modifica Lap`)**, conditional **`All Laps` (`Tutti i Lap`)** (shown whenever any lap is excluded), conditional **`Active Only` (`Solo Attivi`)** (shown whenever `Active` laps exist and current selection differs from `{active}`), and expand/collapse toggle.
+   - **Analyzed Phases Filter Bar (`Analyzed Phases:` / `Fasi Analizzate:`)**:
+     - Mounted directly above the 2-lane track (wrapping cleanly on mobile with `minHeight >= 36 px` touch targets).
+     - Renders **Present-Only Phase Filter Chips** in canonical order (`Warm-Up` → `Active` → `Rest` → `Cool-Down` → `Unstructured`), color-coded with semantic dots and live telemetry (`Active (4 • 6.38 km)`; or `Active (3/4 • 4.78 km)` when a per-lap override creates partial inclusion).
+     - Single-phase runs (e.g., `24915433799.zip` on load) show one locked-on chip (`Unstructured (29 • 28.90 km)`) with lock/check visual cue.
+     - Attempting to uncheck the last qualifying active phase (or isolating a zero-active-sample standing phase) is cleanly blocked with a non-intrusive inline/snackbar bilingual guard message (§10.8.1).
+   - **Repurposed Heuristic Warm-Up / Cool-Down Suggestion Banner**:
+     - Shown inline **only** when `editableLaps` has `0` `Warm-Up` AND `0` `Cool-Down` laps AND §7.2 detects a valid warm-up and/or cool-down.
+     - Displays confidence badge, physiological signal badge, detected span(s), Anti-Fatigue Guard note when active, **`Create & Exclude Phase Laps` (`Crea ed Escludi Lap di Fase`)** primary CTA, and **`Dismiss` (`Ignora`)**.
+   - **2-Lane Precision `LapEditorTrack` (Full Raw Activity `[0.0, D_raw_total]`)**:
+     - **Top Lane (`32 px` desktop / `44 px` mobile)**: Contiguous phase-colored lap ribbon + draggable interior boundary pins (`50.0 m` minimum guardrail, zero marker crossing). Every excluded lap (via phase chip or per-lap override) renders **dimmed (`~28%` opacity) with subtle diagonal hatch overlay** in-place.
+     - **Middle Lane (`72 px`)**: Normalized full-run `GAP + HR` sparkline with vertical dashed boundary drop-lines and matching **dimmed/hatched exclusion overlays** across excluded laps (visually illuminating skipped `Warm-Up`, interleaved `Rest` gaps, and `Cool-Down`).
+     - Localized micro-legend (`GAP Speed`, `Heart Rate`, active phases) + updated bilingual desktop/touch hint bar (zero references to trim sliders).
+   - **Compact Analyzed vs. Excluded Summary Bar**:
+     - Desktop: 2-tile horizontal strip (`Analyzed: 4/10 laps • 6.38 / 12.10 km (53%) • 28:25` | `Excluded: 6 laps • 5.72 km`).
+     - Mobile (`< 600 px`): Compact single-column or 2-line card with zero horizontal overflow.
+   - **Synchronized `ActivityBanner` Badge**: Displays active filter summary (`4/10 laps • 6.38 of 12.10 km`) whenever filtered (replacing legacy trim badge).
+
+2. **Hybrid Per-Lap Include/Exclude Overrides (Zero Clutter)**:
+   - **Desktop Right-Click Context Menu**: On lap segment or interior marker, adds **`Exclude Lap {N} from Analysis` / `Include Lap {N} in Analysis`** (and Left/Right lap options on markers) alongside Add/Remove Marker & Phase assignment.
+   - **Mobile Touch Action Sheet**: Tap/long-press on `LapEditorTrack` opens the dark-lab bottom action sheet exposing the exact same **`Exclude/Include Lap {N}`** toggle.
+   - **Mobile & Desktop `"Edit Laps"` (`Modifica Lap`) List Sheet**: Every lap card includes a thumb-friendly **Include/Exclude toggle switch** (`>= 44 px` touch target), replaces legacy `Outside trim` pill with **`Excluded` (`Escluso`)**, dims excluded cards cleanly, enforces the §10.8.1 non-empty active guardrail, and keeps phase chips, `Split`, and `Merge ↓` in live real-time sync.
+
+3. **Unified Non-Contiguous Discontinuity Visual Language Across Charts 1–7B**:
+   - **Chart 1 (`SynchronizedExplorerChart`)**: Concatenated Analyzed Axis (`0.00 -> D_filt` km or `00:00 -> T_filt` min) with hard `moveTo` line & terrain-polygon breaks, distinct **`║` double-line discontinuity dividers (`3–4 px`, `~45%` opacity)** at skipped gaps (vs. single faint `18–22%` lines at contiguous boundaries), preserved full-run `L*` tags (`L2`, `L4`, `L6`, `L8`), and **Dual Analyzed + Raw crosshair readout** (`Lap 4 (Active) • 2.10 km (Raw 4.55 km)`).
+   - **Charts 3 & 4 (`GaitDutyRibbonChart`, `GctAsymmetryChart`)**: Included laps only (`L2`, `L4`, `L6`, `L8`), `║` discontinuity dividers between non-contiguous bars, dashed/broken red ORI jump on Chart 3, legacy `*` partial marker removed, Sprint 6 mobile horizontal scroll & zero-clipping preserved.
+   - **Chart 5 (`AerobicDecouplingChart`)**: Concatenated post-$G_{\text{eff}}$ steady time with broken `EF_GAP`/`EF_Power` strokes and `║` bout dividers topped with `L*` tags, preserving `H1`/`H2` means, OLS trendline, and `Work-Bout Pa:Hr` badge.
+   - **Tier 4 — Chart 7B (`SplitsHeatmapTable`)**: Frozen `SPLIT` column (`US-36`) displaying full-run `Lap N`, Phase pill, and **Raw Activity Distance Span** (`1.91 – 3.51 km`); `Partial` badge & `(orig)` distance notation removed; slim muted **Discontinuity Separator Rows** (`⋯ 1 excluded lap • 0.53 km skipped ⋯`) with synchronized heights across frozen + scrolling columns; read-only sync pill showing `FIT Laps (4/10)` when filtered.
+
+---
+
+### 11.2 Sprint 7 Prioritized Backlog Summary (`US-37` – `US-42`)
+
+| ID | User Story / Functional Requirement | Priority | Status |
+| :--- | :--- | :---: | :---: |
+| `US-37` | **Canonical 5-Group Phase Filter Model, Present-Only Phase Chips, Smart Defaults & Guardrails** | `P0 - Critical` | `READY` |
+| `US-38` | **2-Lane `Lap & Phase Filter Editor` (Trim Sliders Removed), Dimmed/Hatched Track & Hybrid Per-Lap Overrides** | `P0 - Critical` | `READY` |
+| `US-39` | **Repurposed Heuristic Warm-Up / Cool-Down Auto-Detect → Editable Consolidated Phase Laps** | `P0 - Critical` | `READY` |
+| `US-40` | **Discontinuity-Safe Non-Contiguous Analysis Engine (`ActivityAnalyzer`, `RunTypeDetector`, `G_eff`, `Pa:Hr`, `BFDI`)** | `P0 - Critical` | `READY` |
+| `US-41` | **Unified Non-Contiguous Discontinuity Rendering Across Charts 1–7B (Desktop & Mobile) & Updated Guides** | `P0 - Critical` | `READY` |
+| `US-42` | **Sprint 7 Dual-Fixture Diagnostic Report, Automated Regression Suite & Visual Evidence (`25`–`30`)** | `P0 - Critical` | `READY` |
+
+---
+
+### 11.3 Detailed User Stories & Acceptance Criteria (`US-37` – `US-42`)
+
+#### `US-37` — Canonical 5-Group Phase Filter Model, Present-Only Phase Chips, Smart Defaults & Guardrails
+- **As a** runner analyzing structured interval sessions or unstructured endurance runs,
+- **I want** RunAnalyzer to filter my workout cleanly by lap phase (`Warm-Up`, `Active`, `Rest`, `Cool-Down`, `Unstructured`) with smart automatic defaults on file load and instant phase toggle chips,
+- **So that** interleaved recovery jogs, warm-ups, and cool-downs never contaminate my core biomechanics, scores, or coaching prescriptions.
+- **Acceptance Criteria**:
+  1. **Canonical 5-Group `PhaseFilterGroup` Mapping (§10.1.1)**: Maps `LapPhase` deterministically into `warmup` (`warmup`), `active` (`active`), `rest` (`rest`, `recovery`), `cooldown` (`cooldown`), and `unstructured` (`interval`, `unknown`, `other`).
+  2. **Present-Only Filter Chips with Live Telemetry (§10.1.2)**: Renders only `PhaseFilterGroup` chips present in `editableLaps` in canonical order (`Warm-Up` → `Active` → `Rest` → `Cool-Down` → `Unstructured`), displaying localized label, lap count, and summed distance (e.g., `Active (4 • 6.38 km)`, or `Active (3/4 • 4.78 km)` when partially overridden). Single-phase runs display the sole chip locked-on (`Unstructured (29 • 28.90 km)`).
+  3. **Deterministic Default Selection Rules (`D1`/`D2`/`D3`, §10.1.3)**:
+     - **Rule D1 (Structured `Active` Qualifying)**: Selects `{ active }` ONLY (`Laps 2, 4, 6, 8`, `6.38 km` on `25271317917.zip`).
+     - **Rule D2 (Semi-Structured `Unstructured` + WU/CD)**: Selects `{ unstructured }`.
+     - **Rule D3 (Pure Unstructured / Fallback)**: Selects all non-empty present groups (`100%` of laps on `24915433799.zip`, preserving exact Sprint 1–6 baseline `84/100`).
+     - **`FIT Laps` Reset**: Restores original FIT boundaries + phases, clears per-lap overrides, and re-evaluates `defaultSelectedPhases`.
+     - **`Auto 1 km` Reset**: Generates uniform `1.00 km` `LapPhase.unknown` laps, clears overrides, and selects `{ unstructured }`.
+     - **Quick-Filter Shortcuts**: Exposes one-click **`All Laps` (`Tutti i Lap`)** whenever partially filtered and **`Active Only` (`Solo Attivi`)** whenever `Active` laps exist and selection differs from `{ active }`.
+  4. **Interactive Phase-Mutation Coupling (§10.1.4)**: Re-tagging `Lap k` clears its per-lap override, prunes empty old phases, initializes newly introduced `warmup`/`cooldown`/`rest` as **excluded** (unless doing so leaves `0` active samples) and newly introduced `active`/`unstructured` as **included**, and preserves pre-existing phases' toggle state.
+  5. **Non-Empty Active & Zero-Active-Sample Guardrails (§10.8.1)**: Blocks deselecting the last qualifying active phase or excluding the last active lap with a clean bilingual hint (`At least 1 active lap must remain included` / `Selected phase contains no active running telemetry`). Zero-active-sample standing phases render normally (annotated `0 active`) and can be included alongside active phases, but cannot be isolated alone.
+
+#### `US-38` — 2-Lane `Lap & Phase Filter Editor` (Trim Sliders Removed), Dimmed/Hatched Track & Hybrid Per-Lap Overrides
+- **As a** runner customizing workout laps and filtering out anomalous splits on desktop or smartphone,
+- **I want** a clean 2-lane `Lap & Phase Filter Editor` without redundant start/end trim sliders, where excluded laps are visibly dimmed/hatched in-place and any individual lap can be included or excluded without mislabeling its phase,
+- **So that** I always see my full workout structure at a glance and can exclude a single GPS-glitched or traffic-light lap effortlessly on any screen size.
+- **Acceptance Criteria**:
+  1. **Complete Removal of Trim Sliders & Legacy Trim UI**: Removes Bottom-Lane `RangeSlider`, `ActivityTrimRange` slider interaction, 3-tile Start/End Trim readouts, `Apply Phase Trim`, and `View Full Activity` buttons. Upgrades panel title to **`Lap & Phase Filter Editor`** (`Editor Lap e Filtro Fasi`) and syncs `ActivityBanner` to display the active filter summary badge (`Analyzing {Included}/{Total} laps • {AnalyzedKm} of {RawKm} km`) when filtered.
+  2. **2-Lane Responsive `LapEditorTrack` with In-Place Exclusion Shading (§10.7.2)**:
+     - Always spans full raw activity `[0.0, D_raw_total]` with **Top Lane** (phase ribbon + draggable boundary pins respecting `50.0 m` min separation & zero crossing; `32 px` desktop / `44 px` mobile) + **Middle Lane** (`GAP + HR` sparkline with dashed boundary drop-lines).
+     - Visually renders every excluded lap (via phase filter or per-lap override) **dimmed (`~28%` opacity) with a subtle diagonal hatch overlay** across both lanes.
+     - Updates micro-legend and desktop/mobile hint bars in `EN` and `IT` with zero trim-slider references.
+  3. **Hybrid Two-Level Inclusion & Tri-State Chip Semantics (§10.3)**:
+     - Implements `selectedPhases` + `lapInclusionOverrides` (`Map<int, bool>`) evaluated by a single canonical `isIncluded(EditableLap)` predicate.
+     - Clicking a Phase Filter Chip clears per-lap overrides for that phase and toggles all laps of that phase ON (if none or partial were included) or OFF (if all were included, subject to §10.8.1).
+     - Split inherits effective inclusion state for both halves (shifting subsequent override keys `+1`); Merge inherits dominant segment's effective inclusion state (shifting subsequent override keys `-1`); Phase re-tag and resets (`FIT Laps`, `Auto 1 km`, `All Laps`) clear affected overrides.
+  4. **Zero-Clutter Per-Lap Override Entry Points (Desktop & Mobile)**:
+     - **Desktop Right-Click Context Menu**: Adds `Exclude Lap {N} from Analysis` / `Include Lap {N} in Analysis` on segments and Left/Right laps on markers.
+     - **Mobile Track Touch Action Sheet**: Exposes the identical `Exclude/Include Lap {N}` toggle on tap/long-press.
+     - **`"Edit Laps"` (`Modifica Lap`) Sheet**: Adds a thumb-friendly per-lap Include/Exclude toggle switch (`>= 44 px` hit target), displays `Excluded` (`Escluso`) badge and muted card styling for excluded laps (replacing `Outside trim`), and enforces §10.8.1 guardrails live.
+
+#### `US-39` — Repurposed Heuristic Warm-Up / Cool-Down Auto-Detect → Editable Consolidated Phase Laps
+- **As a** runner loading an unstructured long run or tempo run without Garmin workout steps,
+- **I want** the automatic Warm-Up / Cool-Down detector to create and exclude real editable `Warm-Up` and `Cool-Down` laps inside the Lap Editor instead of moving trim sliders,
+- **So that** I can fine-tune the detected boundary pin, re-include the warm-up in one click, or revert to original FIT laps at any time.
+- **Acceptance Criteria**:
+  1. **Validated Estimator & Non-Intrusive Banner Eligibility (§7.2 & §10.2.2)**: Retains §7.2's dual-signal `GAP + HR` estimator + Mandatory Anti-Fatigue Guard verbatim. Renders the dismissible inline banner **only** when `editableLaps` has `0` `Warm-Up` laps AND `0` `Cool-Down` laps AND §7.2 returns a valid suggestion (never auto-applied on load).
+  2. **$\epsilon_{\text{snap}} = 120.0\text{ m}$ Snap Tolerance & Single-Block Consolidation (§10.2.1–10.2.2)**:
+     - Clicking **`Create & Exclude Phase Laps` (`Crea ed Escludi Lap di Fase`)** snaps $d_{\text{wu}}$ (and/or $d_{\text{cd}}$) to the nearest existing interior boundary iff within $\le 120.0\text{ m}$, phase length $\ge 500.0\text{ m}$, and §7.2.2 Minimum Preserved Core Block holds; otherwise splits the enclosing lap at $d_{\text{wu}}$ / $d_{\text{cd}}$.
+     - Consolidates all leading segments inside $[0, d^*_{\text{wu}}]$ into a **single `Lap 1` (`Warm-Up`)** and trailing segments inside $[d^*_{\text{cd}}, D_{\text{raw,total}}]$ into a **single `Lap K'` (`Cool-Down`)**, leaving every core interior boundary untouched.
+     - **Core Phase Preservation**: Core laps inside $[d^*_{\text{wu}}, d^*_{\text{cd}}]$ retain their existing phase (`Unstructured` — never promoted to `Active`).
+  3. **Post-Apply Filter State & Reversibility**: Renumbers laps `1..K'`, sets `LapSource = LapSource.custom`, clears per-lap overrides, and sets `selectedPhases = P_nonEmpty \ { warmup, cooldown }` (auto-excluding newly created `Warm-Up`/`Cool-Down` laps). Clicking `FIT Laps` or `Auto 1 km` cleanly reverts the partition in 1 click.
+  4. **Fixture Verification (`24915433799.zip`)**: Creates `Lap 1 (Warm-Up: 0.00–1.69 km)`, preserves `Laps 2–29` (`Unstructured`), Anti-Fatigue Guard protects `Laps 28–29`, excludes `Lap 1` → `27.21 km` core Long Run with $G_{\text{eff}} = 0\text{ min}$.
+
+#### `US-40` — Discontinuity-Safe Non-Contiguous Analysis Engine (`ActivityAnalyzer`, `RunTypeDetector`, `G_eff`, `Pa:Hr`, `BFDI`)
+- **As a** runner inspecting non-contiguous work bouts (`Laps 2, 4, 6, 8`),
+- **I want** every average, elevation total, rolling curve, run-type classification, decoupling gate, and fatigue index to respect excluded-lap boundaries mathematically,
+- **So that** skipped recovery jogs never create phantom elevation climbs, cross-gap smoothing artifacts, or misclassified workout categories.
+- **Acceptance Criteria**:
+  1. **Contiguous Block Partitioning (`segmentId`) & Half-Open Ownership (§10.4.1)**: Partitions `includedLaps` into maximal contiguous blocks $\mathcal{B}_1 \dots \mathcal{B}_C$ and emits `ExclusionDiscontinuity` metadata ($\Delta d_{\text{gap},r}$, $n_{\text{gap},r}$) between non-adjacent laps; enforces half-open `[start, end)` ownership (closed on final lap $K$) preventing boundary double-counting; populates `lapIndex`, `segmentId`, raw `(d_raw, t_raw)`, and concatenated `(d_filt, tau_filt)` on every `SamplePoint`.
+  2. **Discontinuity-Safe Aggregates & Rolling Windows (§10.4.2)**:
+     - Sums total analyzed distance, elapsed time, and active seconds strictly across included laps/blocks (never `last - first`).
+     - Computes `elevationGainM` and `elevationLossM` strictly within each contiguous block $\mathcal{B}_c$ (resetting `prevAlt` on `segmentId` change).
+     - Strictly clamps 15 s / 30 s rolling averages, 30 s `NGP`, and 30 s `CV_v` windows to `[blockStartIdx(c), blockEndIdx(c)]` (zero cross-gap bleed).
+     - Computes all 16 KPIs, 4 Health Pillar Scores, Overall Score, and Virtual Coach Rules 1–5 strictly over included `isRunningActive` samples.
+  3. **Upgraded `RunTypeDetector` (§10.4.3)**: Evaluates both `fullEditableLaps` and `includedLaps`; triggers Structured Active-Bout Rules `0A`/`0B`/`0C` whenever $|\texttt{incActiveLaps}| \ge 2$ AND (`hasInterleavedRestInFullSession` $\lor$ `isNonContiguousActiveBouts`), classifying `25271317917.zip` `Active`-only (`L2, L4, L6, L8`) as **`Tempo / Lactate Threshold (CV)`**; adds Rule `1B` ($IF_{\text{GAP}} \ge 1.06 \land T_{\text{filt,min}} \le 25\text{ min} \Rightarrow$ `interval_speed`); classifies `Rest`-only or `Warm-Up`-only inspection cleanly via Rules 2–6.
+  4. **Lap-Filter-Native Adaptive Warm-Up Gate ($G_{\text{eff}}$) & `Work-Bout Pa:Hr` (§10.5)**:
+     - Implements §10.5.1 exact $G_{\text{eff}}$ piecewise formula ($0.0\text{ s}$ when excluded leading `Warm-Up` $\ge 180\text{ s}$, with badge `Warm-Up Gate: 0 min (Warm-Up Lap Excluded)` / `Soglia Riscaldamento: 0 min (Lap Riscaldamento Escluso)`).
+     - Activates `Work-Bout Pa:Hr` for both mixed `Active + Rest` and non-contiguous `Active`-only bouts (`~0.80%` parity on `25271317917.zip`).
+     - Enforces `< 60` steady samples (`Insufficient Data (< 1 min)`) and `< 600 s` (`Short Window (< 10 min)`) guardrails.
+  5. **Concatenated `T1`/`T3` Fatigue Drift (`BFDI`, §10.6)**: Computes `T1` (`[0%, 33%]` if $\tau_{\text{preExcluded}} \ge 180\text{ s}$, else `[10%, 35%]`) and `T3` (`[67%, 100%]` if $D_{\text{postExcluded}} \ge 300\text{ m}$, else `[70%, 95%]`) along concatenated $d_{\text{filt}}$; enforces `>= 90` active samples AND $D_{\text{filt}} \ge 300\text{ m}$ guardrail (`Insufficient Distance (< 300 m / 90 s)`).
+
+#### `US-41` — Unified Non-Contiguous Discontinuity Rendering Across Charts 1–7B (Desktop & Mobile) & Updated Guides
+- **As a** runner comparing interval repeats side-by-side across charts and the splits table on desktop or mobile,
+- **I want** Chart 1, Chart 3, Chart 4, Chart 5, and Tier 4 (`Chart 7B`) to display my filtered laps at full resolution with unmistakable visual discontinuity dividers wherever excluded laps were skipped,
+- **So that** I can compare Repeat 1 through Repeat 4 effortlessly without wasted empty gaps or deceptive line connections.
+- **Acceptance Criteria**:
+  1. **Chart 1 (`SynchronizedExplorerChart`, Option A — §10.7.1)**:
+     - Plots strictly on concatenated analyzed Distance (`0.00 -> D_filt` km) or Time (`00:00 -> T_filt` min).
+     - Applies **hard stroke breaks (`moveTo`)** on all Primary/Secondary traces AND the shaded elevation polygon at every `segmentId` discontinuity.
+     - Renders distinct **`║` double-line discontinuity dividers (`3–4 px`, `~45%` opacity)** at non-contiguous lap junctions vs. faint single dashed lines (`18–22%` opacity) at contiguous boundaries; preserves full-run `L*` top tags (`L2`, `L4`, `L6`, `L8`) respecting `>= 28 px` desktop / `>= 36 px` mobile clearance.
+     - Displays **Dual Analyzed + Raw Crosshair Readout** (`Lap 4 (Active) • 2.10 km (Raw 4.55 km)`) on desktop hover and mobile touch scrubbing whenever any prior lap is excluded.
+     - Preserves 100% pixel parity with Sprint 6 when all laps are included (`0` discontinuities).
+  2. **Charts 3, 4 & 5 Discontinuity Visuals (§10.7.2 & §10.5.2)**:
+     - **Chart 3 (`GaitDutyRibbonChart`)**: Included laps only (`L2`, `L4`, `L6`, `L8`), legacy `*` partial marker removed, `║` discontinuity dividers between non-adjacent bars, red **ORI curve rendered as a dashed/broken jump** across skipped gaps, §9.1.2 mobile horizontal scroll preserved.
+     - **Chart 4 (`GctAsymmetryChart`)**: Included laps only with `║` discontinuity dividers between non-adjacent diverging bars, §9.1.2 mobile horizontal scroll preserved.
+     - **Chart 5 (`AerobicDecouplingChart`)**: Breaks `EF_GAP` / `EF_Power` strokes at every `segmentId` change and renders `║` bout dividers with `L*` tags alongside `H1`/`H2` means and OLS trendline.
+     - **Charts 2, 6 & 7A**: Operate strictly on included active samples with graceful bilingual empty/insufficient-distance badges (`< 300 m / 90 s` on Chart 2/7A).
+  3. **Tier 4 — Chart 7B (`SplitsHeatmapTable`, §10.7.2)**:
+     - Included laps only with frozen `SPLIT` column (`US-36`), full-run `Lap N`, Phase pill, and **Raw Activity Distance Span** (`1.91 – 3.51 km`).
+     - Completely removes `Partial` badge and `(orig)` distance column notation.
+     - Inserts slim, muted **Discontinuity Separator Rows** (`{SkippedCount} excluded lap(s) • {SkippedKm} km skipped`) between non-adjacent rows ($k_{r+1} > k_r + 1$) with strictly synchronized row heights across frozen Column 1 and scrolling Columns 2–18.
+     - Trailing sync pill displays `{SourceLabel} ({Included}/{Total})` when filtered (`FIT Laps (4/10)`) + localized `Synced with Lap & Phase Filter Editor` hint.
+  4. **Updated Bilingual Tooltips & `ⓘ How to Read` Guides**: Updates Chart 1, 3, 4, 5, 7A, 7B reading guides and KPI 4.2/4.3 tooltips in `EN` and `IT` to explain lap-phase filtering and `║` discontinuity indicators cleanly (zero leftover trim-slider copy).
+
+#### `US-42` — Sprint 7 Dual-Fixture Diagnostic Report, Automated Regression Suite & Visual Evidence (`25`–`30`)
+- **As a** sports scientist (`domain-expert`) and runner (`user`) validating Sprint 7,
+- **I want** complete quantitative fixture reports, automated multi-viewport regression tests inside Docker, and 6 high-resolution desktop & mobile Golden PNG screenshots proving every phase-filtering and non-contiguous scenario,
+- **So that** mathematical accuracy, zero-overflow mobile ergonomics, and Italian/English localization are verified before release.
+- **Acceptance Criteria**:
+  1. **Automated Docker Test Suite (`0` `dart analyze` warnings, 100% passing)**:
+     - Unit tests covering `PhaseFilterGroup` defaults (`D1`/`D2`/`D3`), interactive phase-mutation coupling, tri-state chip clicks, `120 m` heuristic snap + single-block consolidation (`24915433799.zip`), per-lap override + split/merge key shifting, discontinuity-safe elevation/rolling/NGP/CV, `Active`-only `RunTypeDetector`, lap-filter $G_{\text{eff}}$, `Work-Bout Pa:Hr`, concatenated `BFDI`, non-empty active & zero-active-sample guardrails, single-lap & `Rest`-only inspection.
+     - Widget tests verifying zero RenderFlex overflows across `375×812`, `812×375`, `768×1024`, and `1440×900` (`EN` & `IT`), phase chip toggling, heuristic lap creation + `FIT Laps` revert, per-lap switch in `Edit Laps`, Chart 1/3/4/5 discontinuity painters, and Tier 4 synchronized skipped-lap separator rows.
+  2. **Updated Dual-Fixture Diagnostic Report (`diagnostic-report.md` & `diagnostic-report.json`)**:
+     - Verifies all 5 quantitative targets from §10.8.2 (`25271317917.zip`: `Active`-only `4/10` `6.38 km`, `Active + Rest` `7/10` `7.91 km`, All Phases `10/10` `12.10 km`; `24915433799.zip`: Default `29/29` `28.90 km` `84/100` invariance, Heuristic Warm-Up Applied & Excluded `28/29` `27.21 km`) plus a Per-Lap Override scenario (`25271317917.zip` excluding `Lap 2` → `3/10` `4.78 km`).
+  3. **Sprint 7 Golden Visual Evidence Suite (`docs/04-reviews/screenshots/25`–`30`)**:
+     - `25-sprint7-active-only-filter-editor-and-tier1.png` (`1440 px` — `25271317917.zip` default `Active`-only load: 2-lane `Lap & Phase Filter Editor`, Present-Only Phase Chips, dimmed/hatched excluded WU/Rest/CD laps on track, and pure-threshold Tier 1 scores/KPIs).
+     - `26-sprint7-noncontiguous-charts-discontinuities.png` (`1440 px` — `25271317917.zip` `Active`-only Charts 1, 3, 4, 5 showing Option A concatenated axis, hard stroke breaks, `║` discontinuity dividers, `L2/L4/L6/L8` tags, Dual Analyzed+Raw crosshair readout, dashed ORI jumps, and `Work-Bout Pa:Hr` with `║` bout dividers).
+     - `27-sprint7-tier4-table-and-perlap-override.png` (`1440 px` — `25271317917.zip` Tier 4 `Chart 7B` showing `FIT Laps (4/10)`, raw spans `1.91 – 3.51 km`, zero `Partial` badges, slim skipped-lap separator rows, and per-lap override state `Active (3/4)`).
+     - `28-sprint7-heuristic-lap-creation-longrun.png` (`1440 px` — `24915433799.zip` showing Heuristic Suggestion Banner `Create & Exclude Phase Laps` and post-apply consolidated `Lap 1 (Warm-Up 0.00–1.69 km)` excluded while `Laps 2–29` remain `Unstructured` with Anti-Fatigue Guard active).
+     - `29-sprint7-italian-phase-filter-ui.png` (`1440 px` — Full Italian `IT` localization of `Editor Lap e Filtro Fasi`, `Fasi Analizzate`, `Solo Attivi`, `Tutti i Lap`, `Crea ed Escludi Lap di Fase`, `Soglia Riscaldamento: 0 min (Lap Riscaldamento Escluso)`, and Chart 7B skipped-lap dividers).
+     - `30-sprint7-mobile-phase-filter-and-edit-laps.png` (`390×844` — Mobile Portrait responsive `Lap & Phase Filter Editor` with wrapped Phase Chips, 2-lane dimmed track, frozen `SPLIT` column with skipped-lap divider, and `"Edit Laps"` (`Modifica Lap`) sheet showing thumb-friendly per-lap Include/Exclude switches).
+
+### 11.4 Sprint 7 Bilingual Copy Keys (`en` / `it`)
+
+Implements 100% of the canonical localization keys defined in [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md) §10.8.3 (`lap_filter_editor_title` through `decoupling_insufficient_data_badge`), plus the following updated UX navigation/hint strings (replacing legacy Sprint 4–6 trim wording):
+
+| Key | English (`en`) | Italian (`it`) |
+| :--- | :--- | :--- |
+| `lapFilterEditorHintBar` | `Drag top pins to adjust laps • Right-click track to split, merge, label phase, or exclude lap` | `Trascina i pin in alto per spostare i lap • Clic destro per dividere, unire, cambiare fase o escludere un lap` |
+| `mobileLapFilterEditorHintBar` | `Drag pins to move laps • Tap/long-press track or use Edit Laps to edit phases & exclusions` | `Trascina i pin per spostare i lap • Tocca/tieni premuto o usa Modifica Lap per gestire fasi ed esclusioni` |
+| `lapSyncedFromFilterEditorHint` | `Synced with Lap & Phase Filter Editor` | `Sincronizzato con Editor Lap e Filtro Fasi` |
+| `phaseChipZeroActiveSuffix` | `0 active` | `0 attivi` |
+| `filterAnalyzedTileLabel` | `Analyzed Selection` | `Selezione Analizzata` |
+| `filterExcludedTileLabel` | `Excluded Laps` | `Lap Esclusi` |

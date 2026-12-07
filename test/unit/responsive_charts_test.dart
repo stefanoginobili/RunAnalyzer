@@ -142,6 +142,15 @@ void main() {
         single.sideMargin + single.barWidth + single.sideMargin,
         lessThanOrEqualTo(single.canvasWidth + 0.01),
       );
+
+      // Sprint 7: Discontinuous laps enforce >= 6.0 px gap for double-line ║ dividers
+      final discontinuous4 = computeAdaptiveBarLayout(
+        count: 4,
+        viewportWidth: 260.0,
+        isMobile: true,
+        hasDiscontinuities: true,
+      );
+      expect(discontinuous4.gap, greaterThanOrEqualTo(6.0));
     });
   });
 }

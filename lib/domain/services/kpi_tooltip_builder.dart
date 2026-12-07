@@ -599,8 +599,8 @@ class KpiTooltipBuilder {
       monitorRange: '${optMax.toStringAsFixed(1)}% – ${warnMax.toStringAsFixed(1)}%',
       actionNeededRange: '> ${warnMax.toStringAsFixed(1)}%',
       calibrationDrivers: isIt
-          ? 'Tipo Corsa (${runType.label(locale)}), SAN FC (${profile.lthr} bpm), Finestra Riscaldamento (t >= 10 min), Dislivello (${isHillyCourse ? 'Collinare' : 'Regolare'})'
-          : 'Run Type (${runType.label(locale)}), Threshold HR (${profile.lthr} bpm), Warm-up Gate (t >= 10 min), Course (${isHillyCourse ? 'Hilly' : 'Flat/Rolling'})',
+          ? 'Tipo Corsa (${runType.label(locale)}), SAN FC (${profile.lthr} bpm), Soglia Adattiva G_eff (0 min se Warm-Up >=3 min escluso; Work-Bout Pa:Hr su ripetute attive), Dislivello (${isHillyCourse ? 'Collinare' : 'Regolare'})'
+          : 'Run Type (${runType.label(locale)}), Threshold HR (${profile.lthr} bpm), Adaptive Gate G_eff (0 min when Warm-Up >=3 min excluded; Work-Bout Pa:Hr on active intervals), Course (${isHillyCourse ? 'Hilly' : 'Flat/Rolling'})',
     );
   }
 
@@ -625,8 +625,8 @@ class KpiTooltipBuilder {
       monitorRange: '${optMax.toStringAsFixed(0)} – ${warnMax.toStringAsFixed(0)} / 100',
       actionNeededRange: '> ${warnMax.toStringAsFixed(0)} / 100',
       calibrationDrivers: isIt
-          ? 'Tipo Corsa (${runType.label(locale)}), Confronto Iso-Passo Inizio (T1: 10–35%) vs Fine (T3: 70–95%)'
-          : 'Run Type (${runType.label(locale)}), Iso-Pace Early (T1: 10–35%) vs Late (T3: 70–95%) Drift Comparison',
+          ? 'Tipo Corsa (${runType.label(locale)}), Confronto Iso-Passo su Distanza Concatenata Analizzata (T1 vs T3 riancorati su lap filtrati, min 300 m / 90 s)'
+          : 'Run Type (${runType.label(locale)}), Iso-Pace Comparison along Concatenated Analyzed Distance (T1 vs T3 re-anchored on filtered laps, min 300 m / 90 s)',
     );
   }
 

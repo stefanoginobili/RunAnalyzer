@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../domain/models/analyzed_activity.dart';
 import '../../domain/models/coaching_insight.dart';
 import '../../domain/models/editable_lap.dart';
+import '../../domain/models/lap_filter_state.dart';
 import '../../domain/models/raw_fit_activity.dart';
 import '../../domain/models/runner_profile.dart';
 import '../../domain/models/split_summary.dart';
@@ -15,6 +16,20 @@ import '../common/metric_tooltip.dart';
 import '../common/responsive.dart';
 import '../common/section_card.dart';
 import '../theme/lab_theme.dart';
+
+sealed class _SplitTableEntry {
+  const _SplitTableEntry();
+}
+
+class _LapRowEntry extends _SplitTableEntry {
+  final SplitSummary split;
+  const _LapRowEntry(this.split);
+}
+
+class _DiscontinuityRowEntry extends _SplitTableEntry {
+  final ExclusionDiscontinuity discontinuity;
+  const _DiscontinuityRowEntry(this.discontinuity);
+}
 
 class SplitsHeatmapTable extends StatefulWidget {
   final AnalyzedActivity activity;
@@ -37,7 +52,30 @@ class SplitsHeatmapTable extends StatefulWidget {
 class _SplitsHeatmapTableState extends State<SplitsHeatmapTable> {
   static const double _kHeadingRowHeight = 40.0;
   static const double _kDataRowHeight = 52.0;
-  static const double _kFrozenColWidth = 128.0;
+  static const double _kSeparatorRowHeight = 28.0;
+  static const double _kFrozenColWidth = 132.0;
+
+  static const List<double> _kMetricColWidths = [
+    64.0, // 2. DIST
+    70.0, // 3. PACE
+    68.0, // 4. GAP
+    76.0, // 5. GRADE
+    66.0, // 6. HR
+    76.0, // 7. POWER
+    82.0, // 8. RE_GAP
+    88.0, // 9. CADENCE
+    78.0, // 10. STEP L
+    66.0, // 11. GCT
+    78.0, // 12. FLIGHT
+    78.0, // 13. DUTY F
+    74.0, // 14. V.OSC
+    84.0, // 15. V.RATIO
+    92.0, // 16. L / R BAL
+    74.0, // 17. k_leg
+    64.0, // 18. ORI
+  ];
+
+  static const double _kTotalMetricsWidth = 1278.0;
 
   late final ScrollController _horizontalScrollController;
 
@@ -53,12 +91,49 @@ class _SplitsHeatmapTableState extends State<SplitsHeatmapTable> {
     super.dispose();
   }
 
+  List<_SplitTableEntry> _buildEntries(AnalyzedActivity activity) {
+    final splits = activity.includedLapSummaries;
+    final entries = <_SplitTableEntry>[];
+    for (int i = 0; i < splits.length; i++) {
+      if (i > 0) {
+        final prev = splits[i - 1];
+        final cur = splits[i];
+        final prevIdx = prev.originalLapIndex ?? prev.splitIndex;
+        final curIdx = cur.originalLapIndex ?? cur.splitIndex;
+        if (curIdx > prevIdx + 1) {
+          ExclusionDiscontinuity? match;
+          for (final d in activity.discontinuities) {
+            if (d.afterLapIndex == prevIdx && d.beforeLapIndex == curIdx) {
+              match = d;
+              break;
+            }
+          }
+          match ??= ExclusionDiscontinuity(
+            afterLapIndex: prevIdx,
+            beforeLapIndex: curIdx,
+            skippedLapCount: curIdx - prevIdx - 1,
+            skippedDistanceM:
+                (cur.startDistanceM - prev.endDistanceM).clamp(0.0, 1e9),
+            filteredDistanceM: cur.filteredStartDistanceM,
+            filteredElapsedSec: 0.0,
+            precedingSegmentId: prev.segmentId,
+            followingSegmentId: cur.segmentId,
+          );
+          entries.add(_DiscontinuityRowEntry(match));
+        }
+      }
+      entries.add(_LapRowEntry(splits[i]));
+    }
+    return entries;
+  }
+
   @override
   Widget build(BuildContext context) {
     final activity = widget.activity;
     final controller = widget.controller;
     final s = AppStrings.of(controller.locale);
-    final splits = activity.trimmedLaps;
+    final splits = activity.includedLapSummaries;
+    final entries = _buildEntries(activity);
     final profile = controller.activeProfile;
     final runType = controller.activeRunType;
     final isStryd = profile.sensorTier == SensorPlacementTier.tier3Footpod;
@@ -114,19 +189,29 @@ class _SplitsHeatmapTableState extends State<SplitsHeatmapTable> {
               children: [
                 Icon(Icons.sync_alt, size: 12, color: sourceColor),
                 const SizedBox(width: 5),
-                Text(
-                  s.lapSourceBadge(activity.lapSource, splits.length),
-                  style: TextStyle(
-                    color: sourceColor,
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
+                Flexible(
+                  child: Text(
+                    activity.isFiltered
+                        ? s.lapSourceFilteredBadge(
+                            activity.lapSource,
+                            activity.includedLaps.length,
+                            activity.editableLaps.length,
+                          )
+                        : s.lapSourceBadge(activity.lapSource, splits.length),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: sourceColor,
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
               ],
             ),
           ),
           Text(
-            s.lapSyncedFromEditorHint,
+            s.lapSyncedFromFilterEditorHint,
             key: const ValueKey('tier4_synced_hint'),
             style: const TextStyle(
               color: LabTheme.textMuted,
@@ -188,26 +273,96 @@ class _SplitsHeatmapTableState extends State<SplitsHeatmapTable> {
                     ),
                   ],
                 ),
-                child: DataTable(
-                  headingRowHeight: _kHeadingRowHeight,
-                  dataRowMinHeight: _kDataRowHeight,
-                  dataRowMaxHeight: _kDataRowHeight,
-                  columnSpacing: 0,
-                  horizontalMargin: 6,
-                  headingRowColor:
-                      MaterialStateProperty.all(LabTheme.cardSurfaceLight),
-                  columns: [
-                    DataColumn(
-                      label: ScientificHeaderTooltip(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Header (40 px)
+                    Container(
+                      height: _kHeadingRowHeight,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      alignment: Alignment.centerLeft,
+                      decoration: const BoxDecoration(
+                        color: LabTheme.cardSurfaceLight,
+                        border: Border(
+                          bottom: BorderSide(color: LabTheme.border, width: 1),
+                        ),
+                      ),
+                      child: ScientificHeaderTooltip(
                         spec: splitTooltip,
                         locale: controller.locale,
                         isRightmost: false,
                       ),
                     ),
+                    for (final entry in entries)
+                      switch (entry) {
+                        _LapRowEntry(:final split) => Container(
+                            height: _kDataRowHeight,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            alignment: Alignment.centerLeft,
+                            decoration: const BoxDecoration(
+                              border: Border(
+                                bottom: BorderSide(
+                                  color: LabTheme.border,
+                                  width: 1,
+                                ),
+                              ),
+                            ),
+                            child: _buildSplitCell(split, s),
+                          ),
+                        _DiscontinuityRowEntry(:final discontinuity) =>
+                          Container(
+                            key: ValueKey(
+                              'tier4_discontinuity_stub_${discontinuity.afterLapIndex}_${discontinuity.beforeLapIndex}',
+                            ),
+                            height: _kSeparatorRowHeight,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            alignment: Alignment.centerLeft,
+                            decoration: BoxDecoration(
+                              color: LabTheme.background.withOpacity(0.75),
+                              border: const Border(
+                                bottom: BorderSide(
+                                  color: LabTheme.border,
+                                  width: 1,
+                                ),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 3,
+                                  height: 14,
+                                  decoration: BoxDecoration(
+                                    border: Border(
+                                      left: BorderSide(
+                                        color: LabTheme.textMuted
+                                            .withOpacity(0.65),
+                                        width: 1,
+                                      ),
+                                      right: BorderSide(
+                                        color: LabTheme.textMuted
+                                            .withOpacity(0.65),
+                                        width: 1,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    '– ${discontinuity.skippedLapCount} lap',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: LabTheme.textMuted,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      },
                   ],
-                  rows: splits
-                      .map((sp) => DataRow(cells: [DataCell(_buildSplitCell(sp, s))]))
-                      .toList(),
                 ),
               ),
 
@@ -220,27 +375,58 @@ class _SplitsHeatmapTableState extends State<SplitsHeatmapTable> {
                     key: const ValueKey('tier4_metrics_scroll_view'),
                     controller: _horizontalScrollController,
                     scrollDirection: Axis.horizontal,
-                    child: DataTable(
-                      headingRowHeight: _kHeadingRowHeight,
-                      dataRowMinHeight: _kDataRowHeight,
-                      dataRowMaxHeight: _kDataRowHeight,
-                      columnSpacing: 14,
-                      horizontalMargin: 10,
-                      headingRowColor:
-                          MaterialStateProperty.all(LabTheme.cardSurfaceLight),
-                      columns: metricTooltips.map((spec) {
-                        final isRightmost = spec.columnIndex >= 15;
-                        return DataColumn(
-                          label: ScientificHeaderTooltip(
-                            spec: spec,
-                            locale: controller.locale,
-                            isRightmost: isRightmost,
+                    child: SizedBox(
+                      width: _kTotalMetricsWidth,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // Header Row (40 px)
+                          Container(
+                            height: _kHeadingRowHeight,
+                            decoration: const BoxDecoration(
+                              color: LabTheme.cardSurfaceLight,
+                              border: Border(
+                                bottom: BorderSide(
+                                  color: LabTheme.border,
+                                  width: 1,
+                                ),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                for (int c = 0;
+                                    c < metricTooltips.length;
+                                    c++)
+                                  SizedBox(
+                                    width: _kMetricColWidths[c],
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 4,
+                                      ),
+                                      child: Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: ScientificHeaderTooltip(
+                                          spec: metricTooltips[c],
+                                          locale: controller.locale,
+                                          isRightmost:
+                                              metricTooltips[c].columnIndex >=
+                                                  15,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
-                        );
-                      }).toList(),
-                      rows: splits
-                          .map((sp) => _buildMetricsRow(sp, profile, isStryd))
-                          .toList(),
+                          for (final entry in entries)
+                            switch (entry) {
+                              _LapRowEntry(:final split) =>
+                                _buildMetricsRow(split, profile, isStryd),
+                              _DiscontinuityRowEntry(:final discontinuity) =>
+                                _buildDiscontinuityRow(discontinuity, s),
+                            },
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -252,7 +438,38 @@ class _SplitsHeatmapTableState extends State<SplitsHeatmapTable> {
     );
   }
 
-  DataRow _buildMetricsRow(
+  Widget _buildDiscontinuityRow(
+    ExclusionDiscontinuity d,
+    AppStrings s,
+  ) {
+    final skippedKm = (d.skippedDistanceM / 1000.0).toStringAsFixed(2);
+    return Container(
+      key: ValueKey(
+        'tier4_discontinuity_row_${d.afterLapIndex}_${d.beforeLapIndex}',
+      ),
+      width: _kTotalMetricsWidth,
+      height: _kSeparatorRowHeight,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      alignment: Alignment.centerLeft,
+      decoration: BoxDecoration(
+        color: LabTheme.background.withOpacity(0.75),
+        border: const Border(
+          bottom: BorderSide(color: LabTheme.border, width: 1),
+        ),
+      ),
+      child: Text(
+        '— ${s.tableSkippedLapsDivider(d.skippedLapCount, skippedKm)} —',
+        style: const TextStyle(
+          color: LabTheme.textMuted,
+          fontSize: 10.5,
+          fontStyle: FontStyle.italic,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMetricsRow(
     SplitSummary sp,
     RunnerProfile profile,
     bool isStryd,
@@ -261,7 +478,6 @@ class _SplitsHeatmapTableState extends State<SplitsHeatmapTable> {
     final v = sp.avgSpeedMs;
     final runType = widget.controller.activeRunType;
 
-    // Evaluate each evaluatable metric dynamically against active (profile, runType)
     final paceZone = sp.avgPaceSecPerKm > 0
         ? evaluator.evaluatePace(sp.avgPaceSecPerKm, profile, runType)
         : MetricStatusZone.optimal;
@@ -326,136 +542,112 @@ class _SplitsHeatmapTableState extends State<SplitsHeatmapTable> {
         ? evaluator.evaluateOri(sp.avgOverstridingRiskIndex!)
         : MetricStatusZone.optimal;
 
-    return DataRow(
-      cells: [
-        // 2. DIST
-        DataCell(
-          Text('${(sp.distanceM / 1000.0).toStringAsFixed(2)}k', style: _cellStyle),
-        ),
-        // 3. PACE
-        DataCell(_tintedCell(_formatPace(sp.avgPaceSecPerKm), paceZone)),
-        // 4. GAP
-        DataCell(_tintedCell(_formatPace(sp.avgGapPaceSecPerKm), gapZone)),
-        // 5. GRADE
-        DataCell(
-          Text(
-            '${sp.avgGradePercent >= 0 ? '+' : ''}${sp.avgGradePercent.toStringAsFixed(1)}%',
-            style: _cellStyle,
-          ),
-        ),
-        // 6. HR
-        DataCell(
-          _tintedCell(
-            sp.avgHeartRateBpm != null
-                ? '${sp.avgHeartRateBpm!.toStringAsFixed(0)} bpm'
-                : '-',
-            hrZone,
-          ),
-        ),
-        // 7. POWER
-        DataCell(
-          _tintedCell(
-            sp.avgPowerWatts != null
-                ? '${sp.avgPowerWatts!.toStringAsFixed(0)} W'
-                : '-',
-            pwrZone,
-          ),
-        ),
-        // 8. RE_GAP
-        DataCell(
-          _tintedCell(
-            sp.avgRunningEffectiveness != null
-                ? sp.avgRunningEffectiveness!.toStringAsFixed(2)
-                : '-',
-            reZone,
-          ),
-        ),
-        // 9. CADENCE
-        DataCell(
-          _tintedCell('${sp.avgCadenceSpm?.toStringAsFixed(0) ?? '-'} spm', cadZone),
-        ),
-        // 10. STEP L
-        DataCell(
-          _tintedCell(
-            sp.avgStepLengthM != null
-                ? '${sp.avgStepLengthM!.toStringAsFixed(2)} m'
-                : '-',
-            stepZone,
-          ),
-        ),
-        // 11. GCT
-        DataCell(
-          _tintedCell('${sp.avgStanceTimeMs?.toStringAsFixed(0) ?? '-'} ms', gctZone),
-        ),
-        // 12. FLIGHT
-        DataCell(
-          _tintedCell('${sp.avgFlightTimeMs?.toStringAsFixed(0) ?? '-'} ms', flightZone),
-        ),
-        // 13. DUTY F
-        DataCell(
-          _tintedCell(
-            '${sp.avgStepDutyFactorPercent?.toStringAsFixed(1) ?? '-'}%',
-            dfZone,
-          ),
-        ),
-        // 14. V.OSC
-        DataCell(
-          _tintedCell(
-            sp.avgVerticalOscillationCm != null
-                ? '${sp.avgVerticalOscillationCm!.toStringAsFixed(1)} cm'
-                : '-',
-            voZone,
-          ),
-        ),
-        // 15. V.RATIO
-        DataCell(
-          _tintedCell(
-            '${sp.avgVerticalRatioPercent?.toStringAsFixed(1) ?? '-'}%',
-            vrZone,
-          ),
-        ),
-        // 16. L / R BAL
-        DataCell(
-          _tintedCell(
-            '${sp.avgStanceTimeBalancePercent?.toStringAsFixed(1) ?? '-'}% L',
-            balZone,
-          ),
-        ),
-        // 17. k_leg
-        DataCell(
-          _tintedCell(
-            sp.avgLegStiffnessKNm != null
-                ? sp.avgLegStiffnessKNm!.toStringAsFixed(2)
-                : '-',
-            klegZone,
-          ),
-        ),
-        // 18. ORI
-        DataCell(
-          _tintedCell(
-            sp.avgOverstridingRiskIndex != null
-                ? sp.avgOverstridingRiskIndex!.toStringAsFixed(0)
-                : '-',
-            oriZone,
-          ),
-        ),
-      ],
+    final cells = <Widget>[
+      Text('${(sp.distanceM / 1000.0).toStringAsFixed(2)}k', style: _cellStyle),
+      _tintedCell(_formatPace(sp.avgPaceSecPerKm), paceZone),
+      _tintedCell(_formatPace(sp.avgGapPaceSecPerKm), gapZone),
+      Text(
+        '${sp.avgGradePercent >= 0 ? '+' : ''}${sp.avgGradePercent.toStringAsFixed(1)}%',
+        style: _cellStyle,
+      ),
+      _tintedCell(
+        sp.avgHeartRateBpm != null
+            ? '${sp.avgHeartRateBpm!.toStringAsFixed(0)} bpm'
+            : '-',
+        hrZone,
+      ),
+      _tintedCell(
+        sp.avgPowerWatts != null
+            ? '${sp.avgPowerWatts!.toStringAsFixed(0)} W'
+            : '-',
+        pwrZone,
+      ),
+      _tintedCell(
+        sp.avgRunningEffectiveness != null
+            ? sp.avgRunningEffectiveness!.toStringAsFixed(2)
+            : '-',
+        reZone,
+      ),
+      _tintedCell('${sp.avgCadenceSpm?.toStringAsFixed(0) ?? '-'} spm', cadZone),
+      _tintedCell(
+        sp.avgStepLengthM != null
+            ? '${sp.avgStepLengthM!.toStringAsFixed(2)} m'
+            : '-',
+        stepZone,
+      ),
+      _tintedCell(
+        '${sp.avgStanceTimeMs?.toStringAsFixed(0) ?? '-'} ms',
+        gctZone,
+      ),
+      _tintedCell(
+        '${sp.avgFlightTimeMs?.toStringAsFixed(0) ?? '-'} ms',
+        flightZone,
+      ),
+      _tintedCell(
+        '${sp.avgStepDutyFactorPercent?.toStringAsFixed(1) ?? '-'}%',
+        dfZone,
+      ),
+      _tintedCell(
+        sp.avgVerticalOscillationCm != null
+            ? '${sp.avgVerticalOscillationCm!.toStringAsFixed(1)} cm'
+            : '-',
+        voZone,
+      ),
+      _tintedCell(
+        '${sp.avgVerticalRatioPercent?.toStringAsFixed(1) ?? '-'}%',
+        vrZone,
+      ),
+      _tintedCell(
+        '${sp.avgStanceTimeBalancePercent?.toStringAsFixed(1) ?? '-'}% L',
+        balZone,
+      ),
+      _tintedCell(
+        sp.avgLegStiffnessKNm != null
+            ? sp.avgLegStiffnessKNm!.toStringAsFixed(2)
+            : '-',
+        klegZone,
+      ),
+      _tintedCell(
+        sp.avgOverstridingRiskIndex != null
+            ? sp.avgOverstridingRiskIndex!.toStringAsFixed(0)
+            : '-',
+        oriZone,
+      ),
+    ];
+
+    return Container(
+      height: _kDataRowHeight,
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: LabTheme.border, width: 1)),
+      ),
+      child: Row(
+        children: [
+          for (int c = 0; c < cells.length; c++)
+            SizedBox(
+              width: _kMetricColWidths[c],
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: cells[c],
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
   Widget _buildSplitCell(SplitSummary sp, AppStrings s) {
     if (!sp.isGarminLap) {
-      return SizedBox(
-        width: _kFrozenColWidth - 14,
-        child: Text(
-          sp.name,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            fontWeight: FontWeight.bold,
-            color: LabTheme.primaryCyan,
-            fontSize: 11.5,
-            height: 1.1,
-          ),
+      return Text(
+        sp.name,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(
+          fontWeight: FontWeight.bold,
+          color: LabTheme.primaryCyan,
+          fontSize: 11.5,
+          height: 1.1,
         ),
       );
     }
@@ -464,109 +656,64 @@ class _SplitsHeatmapTableState extends State<SplitsHeatmapTable> {
     final phaseColor = _phaseColor(sp.lapPhase);
     final startKm = (sp.startDistanceM / 1000.0).toStringAsFixed(2);
     final endKm = (sp.endDistanceM / 1000.0).toStringAsFixed(2);
-    final trimmedKm = (sp.distanceM / 1000.0).toStringAsFixed(2);
-    final origKm = (sp.originalDistanceM / 1000.0).toStringAsFixed(2);
 
-    String partialTooltipText = '';
-    if (sp.isPartialStart && sp.isPartialEnd) {
-      partialTooltipText = s.trimLapPartialBothTooltip(trimmedKm, origKm);
-    } else if (sp.isPartialStart) {
-      partialTooltipText = s.trimLapPartialStartTooltip(trimmedKm, origKm);
-    } else if (sp.isPartialEnd) {
-      partialTooltipText = s.trimLapPartialEndTooltip(trimmedKm, origKm);
-    }
-
-    return SizedBox(
-      width: _kFrozenColWidth - 14,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Wrap(
-            spacing: 4,
-            runSpacing: 1,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                sp.name,
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: LabTheme.primaryCyan,
-                  fontSize: 10.5,
-                  height: 1.05,
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Wrap(
+          spacing: 4,
+          runSpacing: 1,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              sp.name,
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                color: LabTheme.primaryCyan,
+                fontSize: 10.5,
+                height: 1.05,
+              ),
+            ),
+            if (phaseLabel != null)
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 4, vertical: 0.5),
+                decoration: BoxDecoration(
+                  color: phaseColor.withOpacity(0.16),
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(
+                    color: phaseColor.withOpacity(0.5),
+                    width: 0.7,
+                  ),
+                ),
+                child: Text(
+                  phaseLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: phaseColor,
+                    fontSize: 8.0,
+                    fontWeight: FontWeight.w700,
+                    height: 1.05,
+                  ),
                 ),
               ),
-              if (phaseLabel != null)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0.5),
-                  decoration: BoxDecoration(
-                    color: phaseColor.withOpacity(0.16),
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(
-                      color: phaseColor.withOpacity(0.5),
-                      width: 0.7,
-                    ),
-                  ),
-                  child: Text(
-                    phaseLabel,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: phaseColor,
-                      fontSize: 8.0,
-                      fontWeight: FontWeight.w700,
-                      height: 1.05,
-                    ),
-                  ),
-                ),
-              if (sp.isPartial)
-                MetricTooltip(
-                  title: '${sp.name} — ${s.trimLapPartialBadge}',
-                  formula: '$trimmedKm km / $origKm km',
-                  explanation: partialTooltipText,
-                  locale: widget.controller.locale,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 4,
-                      vertical: 0.5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: LabTheme.monitorAmberBg.withOpacity(0.32),
-                      borderRadius: BorderRadius.circular(4),
-                      border: Border.all(
-                        color: LabTheme.monitorAmber.withOpacity(0.75),
-                        width: 0.8,
-                      ),
-                    ),
-                    child: Text(
-                      s.trimLapPartialBadge,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: LabTheme.monitorAmber,
-                        fontSize: 8.0,
-                        fontWeight: FontWeight.bold,
-                        height: 1.05,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
+          ],
+        ),
+        const SizedBox(height: 2),
+        Text(
+          '$startKm – $endKm km',
+          overflow: TextOverflow.ellipsis,
+          maxLines: 1,
+          style: const TextStyle(
+            color: LabTheme.textMuted,
+            fontSize: 8.5,
+            height: 1.05,
           ),
-          const SizedBox(height: 1),
-          Text(
-            '$startKm – $endKm km',
-            overflow: TextOverflow.ellipsis,
-            maxLines: 1,
-            style: const TextStyle(
-              color: LabTheme.textMuted,
-              fontSize: 8.5,
-              height: 1.05,
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -607,21 +754,23 @@ class _SplitsHeatmapTableState extends State<SplitsHeatmapTable> {
     }
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(4),
       ),
       child: Text(
         text,
-        style: TextStyle(color: fg, fontSize: 11, fontWeight: FontWeight.w600),
+        overflow: TextOverflow.ellipsis,
+        maxLines: 1,
+        style: TextStyle(color: fg, fontSize: 10.5, fontWeight: FontWeight.w600),
       ),
     );
   }
 
   static const TextStyle _cellStyle = TextStyle(
     color: LabTheme.textPrimary,
-    fontSize: 11,
+    fontSize: 10.5,
   );
 
   static String _formatPace(double secPerKm) {

@@ -5,12 +5,12 @@ class SplitSummary {
   final String name;
   final bool isGarminLap;
   final int? originalLapIndex;
+  final int segmentId;
   final double startDistanceM;
   final double endDistanceM;
+  final double filteredStartDistanceM;
+  final double filteredEndDistanceM;
   final double distanceM;
-  final double originalDistanceM;
-  final bool isPartialStart;
-  final bool isPartialEnd;
   final LapPhase lapPhase;
   final double durationSec;
   final double avgSpeedMs;
@@ -39,12 +39,12 @@ class SplitSummary {
     required this.name,
     this.isGarminLap = false,
     this.originalLapIndex,
+    this.segmentId = 1,
     required this.startDistanceM,
     required this.endDistanceM,
+    double? filteredStartDistanceM,
+    double? filteredEndDistanceM,
     required this.distanceM,
-    double? originalDistanceM,
-    this.isPartialStart = false,
-    this.isPartialEnd = false,
     this.lapPhase = LapPhase.unknown,
     required this.durationSec,
     required this.avgSpeedMs,
@@ -67,10 +67,11 @@ class SplitSummary {
     this.avgOverstridingRiskIndex,
     this.elevationGainM = 0.0,
     this.elevationLossM = 0.0,
-  }) : originalDistanceM = originalDistanceM ?? distanceM;
-
-  bool get isPartial => isPartialStart || isPartialEnd;
+  })  : filteredStartDistanceM = filteredStartDistanceM ?? startDistanceM,
+        filteredEndDistanceM = filteredEndDistanceM ?? endDistanceM;
 
   double? get avgRightStanceTimeBalancePercent =>
-      avgStanceTimeBalancePercent != null ? 100.0 - avgStanceTimeBalancePercent! : null;
+      avgStanceTimeBalancePercent != null
+          ? 100.0 - avgStanceTimeBalancePercent!
+          : null;
 }

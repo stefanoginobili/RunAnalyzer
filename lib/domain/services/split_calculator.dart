@@ -1,10 +1,12 @@
 import 'dart:math' as math;
 
-import '../models/activity_trim.dart';
 import '../models/editable_lap.dart';
+import '../models/lap_filter_state.dart';
 import '../models/raw_fit_activity.dart';
 import '../models/sample_point.dart';
 import '../models/split_summary.dart';
+import 'activity_phase_filter_service.dart';
+import 'signal_cleaner.dart';
 
 class SplitCalculator {
   const SplitCalculator();
@@ -25,7 +27,8 @@ class SplitCalculator {
       if (crossedKm || isFinalSample) {
         final chunk = active.sublist(startIndex, i + 1);
         if (chunk.isNotEmpty) {
-          final chunkDistM = math.max(0.0, chunk.last.distanceM - chunk.first.distanceM);
+          final chunkDistM =
+              math.max(0.0, chunk.last.distanceM - chunk.first.distanceM);
           final isTrailingSliver = !crossedKm &&
               isFinalSample &&
               splits.isNotEmpty &&
@@ -50,93 +53,188 @@ class SplitCalculator {
     return splits;
   }
 
-  List<SplitSummary> computeEditableLapsForTrim(
-    List<SamplePoint> trimmedSamples,
-    List<EditableLap> editableLaps,
-    ActivityTrimRange trimRange,
-  ) {
-    if (editableLaps.isEmpty) {
-      return computeAutoKmSplits(trimmedSamples);
+  /// Computes per-lap summaries strictly over [includedLaps] in O(N),
+  /// preserving Raw Activity spans (startDistanceM/endDistanceM) for Tier 4
+  /// and concatenated filtered spans (filteredStartDistanceM/filteredEndDistanceM)
+  /// for Chart 1, while gracefully handling 0-active-sample standing laps.
+  List<SplitSummary> computeIncludedLapSummaries({
+    required List<SamplePoint> samples,
+    required List<EditableLap> includedLaps,
+    List<CleanedRecordData> fullCleaned = const [],
+    List<ContiguousBlock> contiguousBlocks = const [],
+  }) {
+    if (includedLaps.isEmpty) {
+      return computeAutoKmSplits(samples);
+    }
+
+    final samplesByLap = <int, List<SamplePoint>>{};
+    for (final s in samples) {
+      samplesByLap.putIfAbsent(s.lapIndex, () => []).add(s);
+    }
+
+    final segIdByLap = <int, int>{};
+    for (final block in contiguousBlocks) {
+      for (final lap in block.laps) {
+        segIdByLap[lap.lapIndex] = block.segmentId;
+      }
     }
 
     final result = <SplitSummary>[];
-    for (final lap in editableLaps) {
-      final dIntStart = math.max(lap.startDistanceM, trimRange.startDistanceM);
-      final dIntEnd = math.min(lap.endDistanceM, trimRange.endDistanceM);
-      if (dIntEnd - dIntStart <= 1.0) {
-        continue;
+    double filtCursor = 0.0;
+    int computedSegId = 0;
+    int? prevLapIndex;
+
+    for (final lap in includedLaps) {
+      final lapDistM = lap.distanceM;
+      final filtStart = filtCursor;
+      final filtEnd = filtCursor + lapDistM;
+      filtCursor = filtEnd;
+
+      if (prevLapIndex == null || lap.lapIndex != prevLapIndex + 1) {
+        computedSegId++;
       }
+      prevLapIndex = lap.lapIndex;
+      final segId = segIdByLap[lap.lapIndex] ?? computedSegId;
 
-      final lapSamples = trimmedSamples
-          .where((s) =>
-              s.isRunningActive &&
-              s.rawDistanceM >= dIntStart - 1e-6 &&
-              s.rawDistanceM <= dIntEnd + 1e-6)
-          .toList();
-      if (lapSamples.isEmpty) {
-        continue;
+      final allLapSamples = samplesByLap[lap.lapIndex] ?? const [];
+      final activeLapSamples =
+          allLapSamples.where((s) => s.isRunningActive).toList();
+
+      if (activeLapSamples.isNotEmpty) {
+        result.add(_aggregateChunk(
+          chunk: activeLapSamples,
+          splitIndex: lap.lapIndex,
+          name: 'Lap ${lap.lapIndex}',
+          isGarminLap: true,
+          originalLapIndex: lap.lapIndex,
+          segmentId: segId,
+          overrideStartDistanceM: lap.startDistanceM,
+          overrideEndDistanceM: lap.endDistanceM,
+          overrideFilteredStartDistanceM: filtStart,
+          overrideFilteredEndDistanceM: filtEnd,
+          overrideDistanceM: lapDistM,
+          lapPhase: lap.phase,
+        ));
+      } else {
+        // Standing or zero-active-sample lap: emit non-NaN summary without throwing
+        final standingSummary = _buildNonActiveLapSummary(
+          lap: lap,
+          segmentId: segId,
+          filteredStartDistanceM: filtStart,
+          filteredEndDistanceM: filtEnd,
+          lapSamples: allLapSamples,
+          fullCleaned: fullCleaned,
+        );
+        result.add(standingSummary);
       }
-
-      final shiftedStartM = math.max(0.0, dIntStart - trimRange.startDistanceM);
-      final shiftedEndM = math.max(shiftedStartM, dIntEnd - trimRange.startDistanceM);
-      final lapDistM = math.max(0.0, shiftedEndM - shiftedStartM);
-      final isPartialStart = trimRange.startDistanceM > lap.startDistanceM + 5.0;
-      final isPartialEnd = trimRange.endDistanceM < lap.endDistanceM - 5.0;
-
-      result.add(_aggregateChunk(
-        chunk: lapSamples,
-        splitIndex: lap.lapIndex,
-        name: 'Lap ${lap.lapIndex}',
-        isGarminLap: true,
-        originalLapIndex: lap.lapIndex,
-        originalDistanceM: lap.distanceM,
-        overrideStartDistanceM: shiftedStartM,
-        overrideEndDistanceM: shiftedEndM,
-        overrideDistanceM: lapDistM,
-        isPartialStart: isPartialStart,
-        isPartialEnd: isPartialEnd,
-        lapPhase: lap.phase,
-      ));
     }
 
     return result;
   }
 
-  List<SplitSummary> computeGarminLapsForTrim(
-    List<SamplePoint> trimmedSamples,
-    List<ResolvedRawLap> resolvedLaps,
-    ActivityTrimRange trimRange,
-  ) {
-    if (resolvedLaps.isEmpty) {
-      return computeAutoKmSplits(trimmedSamples);
+  SplitSummary _buildNonActiveLapSummary({
+    required EditableLap lap,
+    required int segmentId,
+    required double filteredStartDistanceM,
+    required double filteredEndDistanceM,
+    required List<SamplePoint> lapSamples,
+    required List<CleanedRecordData> fullCleaned,
+  }) {
+    double durationSec = 0.0;
+    double? avgHr;
+    double? avgPwr;
+    double? avgCad;
+    double avgGrade = 0.0;
+    double gain = 0.0;
+    double loss = 0.0;
+
+    if (lapSamples.isNotEmpty) {
+      durationSec = lapSamples.length >= 2
+          ? math.max(
+              1.0,
+              lapSamples.last.rawElapsedSec - lapSamples.first.rawElapsedSec,
+            )
+          : 1.0;
+      avgHr = _mean(lapSamples.map((s) => s.heartRateBpm));
+      avgPwr = _mean(lapSamples.map((s) => s.powerWatts));
+      avgCad = _mean(lapSamples.map((s) => s.cadenceSpm));
+      avgGrade = _mean(lapSamples.map((s) => s.gradePercent)) ?? 0.0;
+      for (int i = 1; i < lapSamples.length; i++) {
+        final dz = lapSamples[i].altitudeM - lapSamples[i - 1].altitudeM;
+        if (dz > 0) gain += dz;
+        if (dz < 0) loss += dz.abs();
+      }
+    } else if (fullCleaned.isNotEmpty) {
+      final owners = const ActivityPhaseFilterService()
+          .assignRecordsToLaps([lap], fullCleaned);
+      final owned = <CleanedRecordData>[
+        for (int i = 0; i < fullCleaned.length; i++)
+          if (owners[i] == lap.lapIndex) fullCleaned[i],
+      ];
+      if (owned.isNotEmpty) {
+        durationSec = owned.length >= 2
+            ? math.max(1.0, owned.last.elapsedSec - owned.first.elapsedSec)
+            : 1.0;
+        avgHr = _mean(owned.map((r) => r.heartRateBpm));
+        avgPwr = _mean(owned.map((r) => r.powerWatts));
+        avgCad = _mean(owned.map((r) => r.cadenceSpm));
+        avgGrade = _mean(owned.map((r) => r.gradePercent)) ?? 0.0;
+      }
     }
-    final editable = [
-      for (final resolved in resolvedLaps)
-        EditableLap(
-          lapIndex: resolved.originalLapIndex,
-          startDistanceM: resolved.rawStartDistanceM,
-          endDistanceM: resolved.rawEndDistanceM,
-          phase: resolved.resolvedPhase,
-        ),
-    ];
-    return computeEditableLapsForTrim(trimmedSamples, editable, trimRange);
+
+    final avgSpeed = durationSec > 0.0 && lap.distanceM > 0.0
+        ? lap.distanceM / durationSec
+        : 0.0;
+    final avgPace = avgSpeed > 0.1 ? 1000.0 / avgSpeed : 0.0;
+
+    return SplitSummary(
+      splitIndex: lap.lapIndex,
+      name: 'Lap ${lap.lapIndex}',
+      isGarminLap: true,
+      originalLapIndex: lap.lapIndex,
+      segmentId: segmentId,
+      startDistanceM: lap.startDistanceM,
+      endDistanceM: lap.endDistanceM,
+      filteredStartDistanceM: filteredStartDistanceM,
+      filteredEndDistanceM: filteredEndDistanceM,
+      distanceM: lap.distanceM,
+      lapPhase: lap.phase,
+      durationSec: durationSec,
+      avgSpeedMs: avgSpeed,
+      avgPaceSecPerKm: avgPace,
+      avgGapSpeedMs: avgSpeed,
+      avgGapPaceSecPerKm: avgPace,
+      avgGradePercent: avgGrade,
+      avgHeartRateBpm: avgHr,
+      avgPowerWatts: avgPwr,
+      avgCadenceSpm: avgCad,
+      elevationGainM: gain,
+      elevationLossM: loss,
+    );
   }
 
-  List<SplitSummary> computeGarminLaps(List<SamplePoint> samples, List<RawLap> rawLaps) {
+  List<SplitSummary> computeGarminLaps(
+    List<SamplePoint> samples,
+    List<RawLap> rawLaps,
+  ) {
     if (rawLaps.isEmpty) {
       return computeAutoKmSplits(samples);
     }
 
     final result = <SplitSummary>[];
+    double cumDist = 0.0;
     for (int i = 0; i < rawLaps.length; i++) {
       final rawLap = rawLaps[i];
       final lapIdx = rawLap.lapIndex > 0 ? rawLap.lapIndex : (i + 1);
 
-      // Find samples matching this lap's time window
       List<SamplePoint> lapSamples = [];
       if (rawLap.startTime != null) {
         final lapEnd = rawLap.endTime ??
-            rawLap.startTime!.add(Duration(milliseconds: (rawLap.totalElapsedTimeSec * 1000.0).round()));
+            rawLap.startTime!.add(
+              Duration(
+                milliseconds: (rawLap.totalElapsedTimeSec * 1000.0).round(),
+              ),
+            );
         lapSamples = samples
             .where((s) =>
                 !s.timestamp.isBefore(rawLap.startTime!) &&
@@ -146,20 +244,23 @@ class SplitCalculator {
       }
 
       if (lapSamples.isEmpty) {
-        // Fallback to rawLap values
         final speed = rawLap.avgSpeedMs ?? 0.0;
         final paceSec = speed > 0.1 ? 1000.0 / speed : 0.0;
+        final startD = cumDist;
+        final endD = cumDist + rawLap.totalDistanceM;
+        cumDist = endD;
         result.add(SplitSummary(
           splitIndex: lapIdx,
           name: 'Lap $lapIdx',
           isGarminLap: true,
           originalLapIndex: lapIdx,
-          startDistanceM: 0.0,
-          endDistanceM: rawLap.totalDistanceM,
+          startDistanceM: startD,
+          endDistanceM: endD,
           distanceM: rawLap.totalDistanceM,
-          originalDistanceM: rawLap.totalDistanceM,
           lapPhase: rawLap.phase,
-          durationSec: rawLap.totalTimerTimeSec > 0 ? rawLap.totalTimerTimeSec : rawLap.totalElapsedTimeSec,
+          durationSec: rawLap.totalTimerTimeSec > 0
+              ? rawLap.totalTimerTimeSec
+              : rawLap.totalElapsedTimeSec,
           avgSpeedMs: speed,
           avgPaceSecPerKm: paceSec,
           avgGapSpeedMs: speed,
@@ -168,15 +269,20 @@ class SplitCalculator {
           avgHeartRateBpm: rawLap.avgHeartRateBpm,
           avgPowerWatts: rawLap.avgPowerWatts,
           avgCadenceSpm: rawLap.avgCadenceSpm,
-          avgStepLengthM: rawLap.avgStepLengthMm != null ? rawLap.avgStepLengthMm! / 1000.0 : null,
+          avgStepLengthM: rawLap.avgStepLengthMm != null
+              ? rawLap.avgStepLengthMm! / 1000.0
+              : null,
           avgStanceTimeMs: rawLap.avgStanceTimeMs,
-          avgVerticalOscillationCm: rawLap.avgVerticalOscillationMm != null ? rawLap.avgVerticalOscillationMm! / 10.0 : null,
+          avgVerticalOscillationCm: rawLap.avgVerticalOscillationMm != null
+              ? rawLap.avgVerticalOscillationMm! / 10.0
+              : null,
           avgVerticalRatioPercent: rawLap.avgVerticalRatioPercent,
           avgStanceTimeBalancePercent: rawLap.avgStanceTimeBalancePercent,
           elevationGainM: rawLap.totalAscentM ?? 0.0,
           elevationLossM: rawLap.totalDescentM ?? 0.0,
         ));
       } else {
+        cumDist = lapSamples.last.rawDistanceM;
         result.add(_aggregateChunk(
           chunk: lapSamples,
           splitIndex: lapIdx,
@@ -197,28 +303,32 @@ class SplitCalculator {
     required String name,
     required bool isGarminLap,
     int? originalLapIndex,
-    double? originalDistanceM,
+    int segmentId = 1,
     double? overrideStartDistanceM,
     double? overrideEndDistanceM,
+    double? overrideFilteredStartDistanceM,
+    double? overrideFilteredEndDistanceM,
     double? overrideDistanceM,
-    bool isPartialStart = false,
-    bool isPartialEnd = false,
     LapPhase lapPhase = LapPhase.unknown,
   }) {
-    final startDist = overrideStartDistanceM ?? chunk.first.distanceM;
-    final endDist = overrideEndDistanceM ?? chunk.last.distanceM;
+    final startDist = overrideStartDistanceM ?? chunk.first.rawDistanceM;
+    final endDist = overrideEndDistanceM ?? chunk.last.rawDistanceM;
+    final filtStartDist =
+        overrideFilteredStartDistanceM ?? chunk.first.distanceM;
+    final filtEndDist = overrideFilteredEndDistanceM ?? chunk.last.distanceM;
     final distM = overrideDistanceM ?? math.max(0.0, endDist - startDist);
-    final rawElapsedSec = math.max(1.0, chunk.last.elapsedSec - chunk.first.elapsedSec);
+    final rawElapsedSec = math.max(
+      1.0,
+      chunk.last.rawElapsedSec - chunk.first.rawElapsedSec,
+    );
 
-    // Compute active running speed from continuous moving distance / active moving time
-    // (excluding timer pauses dt > 3s) so split pace matches true GPS distance progression
-    // while remaining 100% immune to stop/pause inflation.
     double movingDistM = 0.0;
     double movingSec = 0.0;
     for (int i = 1; i < chunk.length; i++) {
-      final dt = chunk[i].elapsedSec - chunk[i - 1].elapsedSec;
+      if (chunk[i].segmentId != chunk[i - 1].segmentId) continue;
+      final dt = chunk[i].rawElapsedSec - chunk[i - 1].rawElapsedSec;
       if (dt > 0.0 && dt <= 3.0) {
-        final dd = chunk[i].distanceM - chunk[i - 1].distanceM;
+        final dd = chunk[i].rawDistanceM - chunk[i - 1].rawDistanceM;
         if (dd >= 0.0) {
           movingDistM += dd;
           movingSec += dt;
@@ -226,7 +336,8 @@ class SplitCalculator {
       }
     }
 
-    final speedSamples = chunk.map((s) => s.speedMs).where((v) => v > 0.1).toList();
+    final speedSamples =
+        chunk.map((s) => s.speedMs).where((v) => v > 0.1).toList();
     final double avgSpeed;
     if (movingSec >= 5.0 && movingDistM > 5.0) {
       avgSpeed = movingDistM / movingSec;
@@ -235,7 +346,9 @@ class SplitCalculator {
     } else {
       avgSpeed = distM > 0 ? distM / rawElapsedSec : 0.0;
     }
-    final durationSec = avgSpeed > 0.1 ? (distM > 0 ? distM / avgSpeed : rawElapsedSec) : rawElapsedSec;
+    final durationSec = avgSpeed > 0.1
+        ? (distM > 0 ? distM / avgSpeed : rawElapsedSec)
+        : rawElapsedSec;
     final avgPaceSec = avgSpeed > 0.1 ? 1000.0 / avgSpeed : 0.0;
 
     final gcfValues = <double>[];
@@ -260,7 +373,8 @@ class SplitCalculator {
     final avgGct = _mean(chunk.map((s) => s.stanceTimeMs));
     final avgTf = _mean(chunk.map((s) => s.flightTimeMs));
     final avgDf = _mean(chunk.map((s) => s.stepDutyFactorPercent));
-    final avgVoCm = (_mean(chunk.map((s) => s.verticalOscillationMm)) ?? 0.0) / 10.0;
+    final avgVoCm =
+        (_mean(chunk.map((s) => s.verticalOscillationMm)) ?? 0.0) / 10.0;
     final avgVr = _mean(chunk.map((s) => s.verticalRatioPercent));
     final avgBal = _mean(chunk.map((s) => s.stanceTimeBalancePercent));
     final avgKLeg = _mean(chunk.map((s) => s.legStiffnessKNm));
@@ -269,6 +383,7 @@ class SplitCalculator {
     double gain = 0.0;
     double loss = 0.0;
     for (int i = 1; i < chunk.length; i++) {
+      if (chunk[i].segmentId != chunk[i - 1].segmentId) continue;
       final dz = chunk[i].altitudeM - chunk[i - 1].altitudeM;
       if (dz > 0) gain += dz;
       if (dz < 0) loss += dz.abs();
@@ -279,12 +394,12 @@ class SplitCalculator {
       name: name,
       isGarminLap: isGarminLap,
       originalLapIndex: originalLapIndex,
+      segmentId: segmentId,
       startDistanceM: startDist,
       endDistanceM: endDist,
+      filteredStartDistanceM: filtStartDist,
+      filteredEndDistanceM: filtEndDist,
       distanceM: distM,
-      originalDistanceM: originalDistanceM ?? distM,
-      isPartialStart: isPartialStart,
-      isPartialEnd: isPartialEnd,
       lapPhase: lapPhase,
       durationSec: durationSec,
       avgSpeedMs: avgSpeed,

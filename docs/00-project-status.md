@@ -1,9 +1,9 @@
 # Project Status — RunAnalyzer
 
-- **Current Phase**: `COMPLETED — Sprint 6 (RunAnalyzer v1.5 Full Mobile & Responsive Web UI)`
-- **Iteration / Sprint**: `Sprint 6 (RunAnalyzer v1.5 — Full Mobile & Responsive Web UI)`
+- **Current Phase**: `COMPLETED — Sprint 7 (RunAnalyzer v1.6 — Lap & Phase Filter Editor & Non-Contiguous Biomechanics)`
+- **Iteration / Sprint**: `Sprint 7 (RunAnalyzer v1.6 — Lap & Phase Filter Editor & Non-Contiguous Biomechanics)`
 - **Active Agent**: `None (Milestone Complete & Validated)`
-- **Last Updated**: 2026-12-07
+- **Last Updated**: 2026-12-08
 
 ---
 
@@ -12,29 +12,32 @@
 | Phase | Status | Reference Document | Owner |
 | :--- | :--- | :--- | :--- |
 | 1. Agent Profiles & Skills Definition | `COMPLETED` | [`.agents/agents/`](../.agents/agents/) | Initial Setup |
-| 2. Discovery, Mobile UX Audit, Domain Consulting & PRD (Sprint 6) | `COMPLETED` | [`docs/01-product/feedback-log.md`](./01-product/feedback-log.md), [`docs/01-product/domain-guidelines.md`](./01-product/domain-guidelines.md) (§9), [`docs/01-product/prd.md`](./01-product/prd.md) (§10) | `user` ↔ `analyst` ↔ `domain-expert` |
-| 3. Architecture & Technical Specs (Sprint 6) | `COMPLETED` | [`docs/02-architecture/tech-spec.md`](./02-architecture/tech-spec.md) (§10), [`docs/03-tasks/backlog.md`](./03-tasks/backlog.md) (`TASK-26`–`TASK-31`) | `tech-lead` |
-| 4. Development & Technical Code Review (Sprint 6) | `COMPLETED` | [`docs/03-tasks/backlog.md`](./03-tasks/backlog.md) (`TASK-26`–`TASK-31`: `DONE`), [`docs/04-reviews/code-reviews.md`](./04-reviews/code-reviews.md) (`CREV-06`: `APPROVED`) | `tech-lead` ↔ `developer` |
-| 5. Pre-Demo Domain Review (Sprint 6) | `COMPLETED` | [`docs/04-reviews/domain-reviews.md`](./04-reviews/domain-reviews.md) (`DREV-06`: `APPROVED_FOR_DEMO`) | `analyst` ↔ `domain-expert` |
-| 6. User Validation & Feedback (Sprint 6) | `COMPLETED` | [`docs/01-product/feedback-log.md`](./01-product/feedback-log.md) (`SPRINT_6_VALIDATED`) | `analyst` ↔ `user` |
+| 2. Discovery, Domain Consulting & PRD (Sprint 7) | `COMPLETED` | [`docs/01-product/feedback-log.md`](./01-product/feedback-log.md), [`docs/01-product/domain-guidelines.md`](./01-product/domain-guidelines.md) (§10), [`docs/01-product/prd.md`](./01-product/prd.md) (§11) | `user` ↔ `analyst` ↔ `domain-expert` |
+| 3. Architecture & Technical Specs (Sprint 7) | `COMPLETED` | [`docs/02-architecture/tech-spec.md`](./02-architecture/tech-spec.md) (§11), [`docs/03-tasks/backlog.md`](./03-tasks/backlog.md) (`TASK-32`–`TASK-37`) | `tech-lead` |
+| 4. Development & Technical Code Review (Sprint 7) | `COMPLETED` | [`docs/03-tasks/backlog.md`](./03-tasks/backlog.md) (`TASK-32`–`TASK-37`: `DONE`), [`docs/04-reviews/code-reviews.md`](./04-reviews/code-reviews.md) (`CREV-07`: `APPROVED`) | `tech-lead` ↔ `developer` |
+| 5. Pre-Demo Domain Review (Sprint 7) | `COMPLETED` | [`docs/04-reviews/domain-reviews.md`](./04-reviews/domain-reviews.md) (`DREV-07`: `APPROVED_FOR_DEMO`) | `analyst` ↔ `domain-expert` |
+| 6. User Validation & Feedback (Sprint 7) | `COMPLETED` | [`docs/01-product/feedback-log.md`](./01-product/feedback-log.md) (`SPRINT_7_VALIDATED`) | `analyst` ↔ `user` |
 
 ---
 
-## Checkpoint 5 Summary (Sprint 6 / RunAnalyzer v1.5 — Full Mobile & Responsive Web UI Completed)
+## Checkpoint 5 Summary (Sprint 7 / RunAnalyzer v1.6 — Lap & Phase Filter Editor & Non-Contiguous Biomechanics Completed)
 
-1. **Discovery, Audit & Scientific Specifications (`US-31`–`US-36`)**:
-   - Completed a full Mobile & Responsive UX Audit (`analyst`), confirmed client mobile preferences (`user` — dual portrait/landscape support, scrolling `ActivityBanner`, Option A `"Edit Laps"` sheet + touch menu, tap-to-open scientific bottom sheets, frozen Tier 4 `SPLIT` column), and authored §9 of [`docs/01-product/domain-guidelines.md`](./01-product/domain-guidelines.md) (`domain-expert`) + §10 of [`docs/01-product/prd.md`](./01-product/prd.md) (`analyst`).
-2. **Responsive Architecture & 100% Dockerized Implementation (`TASK-26`–`TASK-31`)**:
-   - Authored §10 of [`docs/02-architecture/tech-spec.md`](./02-architecture/tech-spec.md) (`tech-lead`) and implemented centralized [`lib/ui/common/responsive.dart`](../lib/ui/common/responsive.dart), [`web/index.html`](../web/index.html) viewport/safe-area hygiene, 2-row adaptive [`TopControlBar`](../lib/ui/header/top_control_bar.dart), scrolling mobile [`ActivityBanner`](../lib/ui/header/activity_banner.dart), keyboard-safe responsive [`ProfileManagerModal`](../lib/ui/header/profile_manager_modal.dart), unified zero-truncation [`showScientificBottomSheet`](../lib/ui/common/metric_tooltip.dart) touch tooltips, responsive [`ActivityTrimPanel`](../lib/ui/header/activity_trim_panel.dart) + touch-ergonomic [`LapEditorTrack`](../lib/ui/header/lap_editor_track.dart) + dedicated [`EditLapsSheet`](../lib/ui/header/edit_laps_sheet.dart), responsive Tiers 1–3 (`SectionCard`, 2×2 Health Pillars, 2-col KPI grid, wrapping Virtual Coach badges), Chart 1 §9.2 primary Y-axis inversion & `gctBalance` `50.0%` shared-scale fix + external legend + touch crosshair scrubbing, Charts 3 & 4 [`chart_layout.dart`](../lib/ui/common/chart_layout.dart) adaptive horizontal scroll (zero 29-lap $T_3$ clipping), Chart 6 rotated pace labels + swipe cue, Chart 7A quadrant-anchored radar, and Tier 4 frozen `SPLIT` column (`128 px`, locked `40/52 px` row heights).
-   - Passed Tech Lead Code Review (`CREV-06: APPROVED` across 2 rounds in [`docs/04-reviews/code-reviews.md`](./04-reviews/code-reviews.md)) with `0` `dart analyze` warnings, `121 / 121` passing automated tests inside Docker (including 4-viewport zero-overflow & interaction tests across `375×812`, `812×375`, `768×1024`, `1440×900` in `EN` & `IT`), and `24 / 24` regenerated Golden PNGs (`01`–`24`).
-3. **Pre-Demo Domain Validation (`DREV-06`)**:
-   - Audited and signed off as `APPROVED_FOR_DEMO` by `domain-expert` in [`docs/04-reviews/domain-reviews.md`](./04-reviews/domain-reviews.md) across `diagnostic-report.md`, Chart 1 §9.2 Y-axis unit tests, desktop parity (`01`), and all 6 Sprint 6 screenshots (`19`–`24`).
-4. **Client Demo & User Sign-Off (`VALIDATED`)**:
-   - Reviewed and officially validated (`SPRINT_6_VALIDATED`) by `user` in [`docs/01-product/feedback-log.md`](./01-product/feedback-log.md).
+1. **Discovery, Sports-Science Consulting & PRD (`US-37`–`US-42`)**:
+   - Eliminated continuous start/end trim sliders and `Partial` mid-lap slicing completely, replacing them with **Lap-Phase-Based Activity Filtering** + **Hybrid Per-Lap Include/Exclude Overrides** + **Repurposed Heuristic Warm-Up/Cool-Down Lap Creation** (`120.0 m` snap tolerance + single-block consolidation + `Unstructured` core preservation), formalized in [`docs/01-product/domain-guidelines.md`](./01-product/domain-guidelines.md) §10 (`domain-expert`) and [`docs/01-product/prd.md`](./01-product/prd.md) §11 (`analyst`).
+2. **Architecture, 100% Dockerized Implementation & Code Review (`TASK-32`–`TASK-37`, `CREV-07: APPROVED`)**:
+   - Authored §11 of [`docs/02-architecture/tech-spec.md`](./02-architecture/tech-spec.md) (`tech-lead`) and implemented pure-Dart [`lap_filter_state.dart`](../lib/domain/models/lap_filter_state.dart), [`heuristic_phase_detection.dart`](../lib/domain/models/heuristic_phase_detection.dart), [`heuristic_warmup_detector.dart`](../lib/domain/services/heuristic_warmup_detector.dart), [`activity_phase_filter_service.dart`](../lib/domain/services/activity_phase_filter_service.dart), `LapEditorService.applyHeuristicPhaseLaps`, discontinuity-safe [`activity_analyzer.dart`](../lib/domain/services/activity_analyzer.dart) (including Track-Mode discontinuity-safe `movingDistM / movingSec` kinematic pace unification), full-session-aware [`run_type_detector.dart`](../lib/domain/services/run_type_detector.dart), lap-filter-native [`durability_engine.dart`](../lib/domain/services/durability_engine.dart), reactive [`app_controller.dart`](../lib/state/app_controller.dart), 2-lane [`activity_phase_filter_panel.dart`](../lib/ui/header/activity_phase_filter_panel.dart) + dimmed/hatched [`lap_editor_track.dart`](../lib/ui/header/lap_editor_track.dart) + [`edit_laps_sheet.dart`](../lib/ui/header/edit_laps_sheet.dart) per-lap switches, shared [`discontinuity_painter.dart`](../lib/ui/common/discontinuity_painter.dart) (`║` dividers & diagonal hatch), Option A concatenated Chart 1 with hard `moveTo` breaks & Dual Analyzed+Raw crosshair readout, discontinuity-aware Charts 3–5, and synchronized fixed-width Tier 4 (`Chart 7B`) frozen `SPLIT` column with raw spans & slim skipped-lap separator rows (deleting legacy `activity_trim.dart`, `trim_detector_service.dart`, and `activity_trim_panel.dart`).
+   - Passed Tech Lead Code Review (`CREV-07: APPROVED` across 2 rounds + `DREV-07-F1` addendum) with `0` `dart analyze` warnings, `139 / 139` passing automated tests inside Docker (including Mean Value Theorem pace counter-tests and 4-viewport zero-overflow `EN`/`IT` tests across `375×812`, `812×375`, `768×1024`, `1440×900`), and `30 / 30` regenerated Golden PNGs (`01`–`30`).
+3. **Pre-Demo Domain Validation (`DREV-07: APPROVED_FOR_DEMO`)**:
+   - Audited by `domain-expert` across 2 rounds (`DREV-07-F1` Track-Mode kinematic speed unification fixed `25271317917.zip` `Active`-Only `Avg Pace / GAP` from `4:19 /km` → exact `4:26 /km`, Scenario 6 `4:25 /km`, and preserved exact `84 / 100` Long Run baseline invariance) and signed off as `APPROVED_FOR_DEMO` in [`docs/04-reviews/domain-reviews.md`](./04-reviews/domain-reviews.md).
+4. **Client Demo & User Sign-Off (`SPRINT_7_VALIDATED`)**:
+   - Reviewed and officially validated (`VALIDATED`) by `user` in [`docs/01-product/feedback-log.md`](./01-product/feedback-log.md).
 
 ---
 
 ## Previous Milestone Checkpoints
+
+### Sprint 6 / RunAnalyzer v1.5 — Full Mobile & Responsive Web UI (`US-31`–`US-36`, `TASK-26`–`TASK-31`)
+- **Status**: `COMPLETED & VALIDATED` (`121 / 121` passing tests across `375×812`, `812×375`, `768×1024`, `1440×900` in `EN` & `IT`, `0` `dart analyze` warnings, `CREV-06: APPROVED`, `DREV-06: APPROVED_FOR_DEMO`, Client `SPRINT_6_VALIDATED`, `24 / 24` Golden PNGs `01`–`24`).
 
 ### v1.4.2 Multi-Arch Docker Hub Release Automation (2026-12-07)
 - **Status**: `COMPLETED` (4-stage multi-arch `Dockerfile`, manual GitHub Actions workflow `.github/workflows/docker-publish.yml`, `104 / 104` passing tests, `0` warnings).

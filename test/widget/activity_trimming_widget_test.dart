@@ -4,8 +4,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:run_analyzer/domain/models/activity_trim.dart';
 import 'package:run_analyzer/domain/models/app_locale.dart';
+import 'package:run_analyzer/domain/models/lap_filter_state.dart';
 import 'package:run_analyzer/domain/models/session_run_type.dart';
 import 'package:run_analyzer/platform/storage_adapter_stub.dart';
 import 'package:run_analyzer/state/app_controller.dart';
@@ -13,7 +13,7 @@ import 'package:run_analyzer/ui/dashboard_screen.dart';
 import 'package:run_analyzer/ui/theme/lab_theme.dart';
 
 void main() {
-  group('TASK-20: Sprint 4 Activity Trimming Widget & UX Tests', () {
+  group('TASK-20 -> Sprint 7 Migrated: Activity Phase Filtering Widget & UX Tests', () {
     late Uint8List thresholdZipBytes;
     late Uint8List longRunZipBytes;
 
@@ -37,7 +37,7 @@ void main() {
       return controller;
     }
 
-    testWidgets('Auto-trimmed 25271317917.zip UX: FIT auto-trim pills, View Full <-> Re-Apply, Laps 2..8 & Chart 5 badges', (tester) async {
+    testWidgets('Auto-filtered 25271317917.zip UX: Active-only chips, All Laps <-> Active Only, L2/L4/L6/L8 & Chart 5 badges', (tester) async {
       tester.view.physicalSize = const Size(1600, 1200);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -57,46 +57,51 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      // Zero legacy trim controls or Partial badges
+      expect(find.byType(RangeSlider), findsNothing);
+      expect(find.text('Partial'), findsNothing);
+      expect(find.text('Parziale'), findsNothing);
+
       // Panel & Banner checks
-      expect(find.byKey(const ValueKey('activity_trim_panel')), findsOneWidget);
-      expect(find.text('FIT Workout Auto-Trim'), findsOneWidget);
+      expect(find.byKey(const ValueKey('activity_phase_filter_panel')), findsOneWidget);
+      expect(find.text('Lap & Phase Filter Editor'), findsOneWidget);
       expect(find.text('4x1600m Threshold'), findsAtLeastNWidgets(1));
       expect(find.text('Pace Target'), findsOneWidget);
-      expect(find.byKey(const ValueKey('activity_banner_trim_pill')), findsOneWidget);
-      expect(find.textContaining('7.91 / 12.10 km (65%)'), findsAtLeastNWidgets(1));
+      expect(find.byKey(const ValueKey('activity_banner_filter_pill')), findsOneWidget);
+      expect(find.textContaining('Analyzing 4/10 laps'), findsAtLeastNWidgets(1));
       expect(controller.activeRunType, equals(SessionRunType.tempoThreshold));
 
       // Chart 5 Adaptive Gate & Work-Bout Pa:Hr badges
-      expect(find.text('Warm-Up Gate: 0 min (Already Trimmed)'), findsOneWidget);
+      expect(find.text('Warm-Up Gate: 0 min (Warm-Up Lap Excluded)'), findsOneWidget);
       expect(find.text('Work-Bout Pa:Hr'), findsAtLeastNWidgets(1));
 
-      // View Full Activity -> Apply Phase Trim roundtrip
-      await tester.tap(find.byKey(const ValueKey('view_full_activity_btn')));
+      // All Laps -> Active Only roundtrip
+      await tester.tap(find.byKey(const ValueKey('phase_filter_all_laps_btn')));
       await tester.pumpAndSettle();
 
-      expect(controller.trimMode, equals(TrimMode.untrimmed));
-      expect(controller.analyzedActivity!.isTrimmed, isFalse);
-      expect(find.text('Untrimmed (Full Run)'), findsOneWidget);
-      expect(find.byKey(const ValueKey('apply_phase_trim_btn')), findsOneWidget);
+      expect(controller.analyzedActivity!.isFiltered, isFalse);
+      expect(controller.analyzedActivity!.includedLapSummaries.length, equals(10));
+      expect(find.text('FIT Laps (10)'), findsAtLeastNWidgets(1));
 
-      await tester.tap(find.byKey(const ValueKey('apply_phase_trim_btn')));
+      await tester.tap(find.byKey(const ValueKey('phase_filter_active_only_btn')));
       await tester.pumpAndSettle();
 
-      expect(controller.trimMode, equals(TrimMode.autoExplicitFit));
-      expect(controller.analyzedActivity!.isTrimmed, isTrue);
+      expect(controller.filterState.selectedPhases, equals({PhaseFilterGroup.active}));
+      expect(controller.analyzedActivity!.isFiltered, isTrue);
 
-      // Tier 4 unified table shows FIT Laps (7) & Laps 2..8 directly
+      // Tier 4 unified table shows FIT Laps (4/10), Active bouts, raw spans & skipped separator rows
       expect(find.byKey(const ValueKey('tier4_lap_source_pill')), findsOneWidget);
-      expect(find.text('FIT Laps (7)'), findsOneWidget);
+      expect(find.text('FIT Laps (4/10)'), findsAtLeastNWidgets(1));
       expect(find.text('Lap 2'), findsOneWidget);
       expect(find.text('Lap 8'), findsOneWidget);
       expect(find.text('Lap 1'), findsNothing);
       expect(find.text('Lap 9'), findsNothing);
-      expect(find.text('0.00 – 1.60 km'), findsOneWidget);
+      expect(find.text('1.91 – 3.51 km'), findsOneWidget);
+      expect(find.byKey(const ValueKey('tier4_discontinuity_row_2_4')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('24915433799.zip Heuristic Suggestion Banner: Apply Suggested Trim & Dismiss flows', (tester) async {
+    testWidgets('24915433799.zip Heuristic Suggestion Banner: Create & Exclude Phase Laps & Dismiss flows', (tester) async {
       tester.view.physicalSize = const Size(1600, 1200);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -116,35 +121,33 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Initially untrimmed with visible Heuristic Suggestion Banner
-      expect(controller.trimMode, equals(TrimMode.suggestedHeuristic));
-      expect(controller.analyzedActivity!.isTrimmed, isFalse);
+      // Initially unfiltered with visible Heuristic Suggestion Banner
+      expect(controller.analyzedActivity!.isFiltered, isFalse);
       expect(find.byKey(const ValueKey('heuristic_suggestion_banner')), findsOneWidget);
       expect(find.text('Estimated Warm-Up / Cool-Down Detected'), findsOneWidget);
+      expect(find.text('Create & Exclude Phase Laps'), findsOneWidget);
 
-      // Tap Apply Suggested Trim
-      await tester.tap(find.byKey(const ValueKey('apply_suggested_trim_btn')));
+      // Tap Create & Exclude Phase Laps
+      await tester.tap(find.byKey(const ValueKey('apply_heuristic_phase_laps_btn')));
       await tester.pumpAndSettle();
 
-      expect(controller.trimMode, equals(TrimMode.appliedHeuristic));
-      expect(controller.analyzedActivity!.isTrimmed, isTrue);
-      expect(find.text('Suggested Trim Applied'), findsOneWidget);
+      expect(controller.analyzedActivity!.isFiltered, isTrue);
+      expect(controller.analyzedActivity!.effectiveWarmupGateSec, equals(0.0));
       expect(find.byKey(const ValueKey('heuristic_suggestion_banner')), findsNothing);
 
-      // Reset to full -> suggestion returns, then Dismiss hides it
-      await tester.tap(find.byKey(const ValueKey('view_full_activity_btn')));
+      // Reset to FIT Laps -> suggestion returns, then Dismiss hides it
+      await tester.tap(find.byKey(const ValueKey('lap_source_fit_btn')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('heuristic_suggestion_banner')), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('dismiss_suggested_trim_btn')));
+      await tester.tap(find.byKey(const ValueKey('dismiss_heuristic_suggestion_btn')));
       await tester.pumpAndSettle();
-      expect(controller.trimMode, equals(TrimMode.untrimmed));
+      expect(controller.analyzedActivity!.isFiltered, isFalse);
       expect(find.byKey(const ValueKey('heuristic_suggestion_banner')), findsNothing);
-      expect(find.text('Untrimmed (Full Run)'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('US-30: Samples dropdown is removed from TopControlBar while empty state loads 25271317917.zip with auto-trim', (tester) async {
+    testWidgets('US-30: Samples dropdown is removed from TopControlBar while empty state loads 25271317917.zip with Active filter', (tester) async {
       tester.view.physicalSize = const Size(1600, 1200);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -161,42 +164,34 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Samples dropdown is no longer shown in the TopControlBar
       expect(find.byKey(const ValueKey('samples_menu_button')), findsNothing);
 
-      // Both full untruncated sample labels are rendered cleanly on the empty startup card
       final longRunItem = find.text('Long Run — 28.9 km (24915433799.zip)');
       final thresholdItem = find.text('4x1600m Threshold — 12.1 km (25271317917.zip)');
       expect(longRunItem, findsOneWidget);
       expect(thresholdItem, findsOneWidget);
 
-      // Tap 4x1600m Threshold fixture -> loads & auto-trims
       await tester.tap(thresholdItem);
       await tester.pumpAndSettle();
 
       expect(controller.rawActivity!.fileName, contains('25271317917'));
-      expect(find.textContaining('25271317917'), findsAtLeastNWidgets(1));
-      expect(controller.trimMode, equals(TrimMode.autoExplicitFit));
-      expect(find.text('FIT Workout Auto-Trim'), findsOneWidget);
+      expect(controller.filterState.selectedPhases, equals({PhaseFilterGroup.active}));
+      expect(find.text('Lap & Phase Filter Editor'), findsOneWidget);
       expect(find.byKey(const ValueKey('samples_menu_button')), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Tier 4 Partial lap badge + pointer-transparent MetricTooltip does not block PointerScrollEvent (US-13)', (tester) async {
+    testWidgets('Tier 4 MetricTooltip stays pointer-transparent & does not block PointerScrollEvent (US-13)', (tester) async {
       tester.view.physicalSize = const Size(1600, 1200);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
       final controller = await createInitializedController(
-        bytes: longRunZipBytes,
-        fileName: '24915433799.zip',
-        fixture: SampleFixtureId.longRun24915433799,
+        bytes: thresholdZipBytes,
+        fileName: '25271317917.zip',
+        fixture: SampleFixtureId.threshold4x1600m25271317917,
       );
-
-      // Manual mid-lap trim: 3.40 km to 10.50 km -> Lap 4 & Lap 11 are Partial!
-      controller.setManualTrimRange(3400.0, 10500.0);
-      controller.toggleLapTable(true);
 
       await tester.pumpWidget(
         MaterialApp(
@@ -206,27 +201,20 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Manual Trim'), findsOneWidget);
-      expect(find.text('Lap 4'), findsOneWidget);
-      expect(find.text('Partial'), findsAtLeastNWidgets(1));
-
-      // Scroll down until Lap 4 & Partial badge are well inside viewport
-      final partialBadgeFinder = find.text('Partial').first;
-      await tester.ensureVisible(partialBadgeFinder);
+      // Scroll down until Tier 4 SPLIT header & discontinuity separator row are in view
+      final splitHeaderFinder = find.text('SPLIT');
+      await tester.ensureVisible(splitHeaderFinder);
       await tester.pumpAndSettle();
 
-      // Hover mouse over Partial badge to open MetricTooltip overlay
+      // Hover over SPLIT header to trigger pointer-transparent tooltip
       final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await gesture.addPointer(location: Offset.zero);
       addTearDown(gesture.removePointer);
 
-      final badgeCenter = tester.getCenter(partialBadgeFinder);
-      await gesture.moveTo(badgeCenter);
+      final headerCenter = tester.getCenter(splitHeaderFinder);
+      await gesture.moveTo(headerCenter);
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Partial lap (trimmed at start):'), findsOneWidget);
-
-      // Send PointerScrollEvent directly over the tooltip/badge -> Dashboard SingleChildScrollView must scroll!
       final scrollableState = tester.state<ScrollableState>(
         find.descendant(
           of: find.byType(SingleChildScrollView).first,
@@ -236,7 +224,7 @@ void main() {
       final beforeScroll = scrollableState.position.pixels;
 
       final scrollPointer = TestPointer(2, PointerDeviceKind.mouse);
-      scrollPointer.hover(badgeCenter);
+      scrollPointer.hover(headerCenter);
       await tester.sendEventToBinding(scrollPointer.scroll(const Offset(0, -250)));
       await tester.pumpAndSettle();
 
@@ -244,7 +232,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Italian (IT) translation renders all Sprint 4 ActivityTrimPanel, Chart 5 & Partial-Lap labels', (tester) async {
+    testWidgets('Italian (IT) translation renders all Sprint 7 ActivityPhaseFilterPanel & Chart 5 labels', (tester) async {
       tester.view.physicalSize = const Size(1600, 1200);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -256,7 +244,6 @@ void main() {
         fixture: SampleFixtureId.threshold4x1600m25271317917,
       );
       await controller.setLocale(AppLocale.it);
-      controller.toggleLapTable(true);
 
       await tester.pumpWidget(
         MaterialApp(
@@ -266,19 +253,25 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Editor Taglio e Lap Attività'), findsOneWidget);
-      expect(find.text('Taglio Auto Allenamento FIT'), findsOneWidget);
+      expect(find.text('Editor Lap e Filtro Fasi'), findsOneWidget);
+      expect(find.text('Fasi Analizzate:'), findsOneWidget);
       expect(find.text('Target Passo'), findsOneWidget);
-      expect(find.text('Mostra Intera Attività'), findsOneWidget);
-      expect(find.text('Soglia Riscaldamento: 0 min (Già Escluso)'), findsOneWidget);
+      expect(find.text('Tutti i Lap'), findsOneWidget);
+      expect(find.text('Soglia Riscaldamento: 0 min (Lap Riscaldamento Escluso)'), findsOneWidget);
       expect(find.text('Pa:Hr Frazioni Attive'), findsAtLeastNWidgets(1));
       expect(find.text('Attivo'), findsAtLeastNWidgets(1));
       expect(find.text('Recupero'), findsAtLeastNWidgets(1));
+      expect(find.text('Parziale'), findsNothing);
+      // Verify Italian summary tiles use "lap" (no hardcoded English "laps") and Tier 4 divider uses Roboto dash without tofu
+      expect(find.textContaining('4/10 lap • '), findsAtLeastNWidgets(1));
+      expect(find.textContaining('laps'), findsNothing);
+      expect(find.textContaining('1 lap escluso • '), findsAtLeastNWidgets(1));
+      expect(find.textContaining('⋯'), findsNothing);
 
-      // Also verify Partial translates to 'Parziale'
-      controller.setManualTrimRange(2500.0, 9000.0);
+      // Switching to All Laps reveals 'Solo Attivi' quick preset button cleanly
+      await tester.tap(find.text('Tutti i Lap'));
       await tester.pumpAndSettle();
-      expect(find.text('Parziale'), findsAtLeastNWidgets(1));
+      expect(find.text('Solo Attivi'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });
