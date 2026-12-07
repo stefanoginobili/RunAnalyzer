@@ -738,7 +738,7 @@ All lap editing and partition invariants live strictly in `lib/domain/` (100% Pu
 
 To publish a single unified multi-architecture OCI/Docker image supporting both 64-bit x86 (`linux/amd64`) and 64-bit ARM (`linux/arm64`) without incurring slow or unstable QEMU emulation during Dart/Flutter compilation, `Dockerfile` is structured into 4 stages:
 
-1. **`flutter-base` (`FROM --platform=$BUILDPLATFORM ghcr.io/cirruslabs/flutter:stable`)**: Executes natively on the builder host (`linux/amd64` on GitHub Actions `ubuntu-latest`, `linux/arm64` on Apple Silicon local machines). Copies `pubspec.yaml` and `pubspec.lock` and pre-caches dependencies via `flutter pub get`.
+1. **`flutter-base` (`FROM --platform=$BUILDPLATFORM ghcr.io/cirruslabs/flutter:stable`)**: Executes natively on the builder host (`linux/amd64` on GitHub Actions `ubuntu-latest`, `linux/arm64` on Apple Silicon local machines). Copies `pubspec.yaml` and pre-caches dependencies via `flutter pub get`.
 2. **`dev-test` (`FROM flutter-base`)**: Installs golden screenshot rendering fonts (`fonts-roboto`, `fonts-dejavu-core`, `fontconfig`, `unzip`) and copies the repository for 100% Dockerized static analysis, unit/widget tests, and golden generation (`docker-compose.yml` and `scripts/*.sh`).
 3. **`web-builder` (`FROM flutter-base`)**: Compiles the architecture-independent Flutter Web release bundle (`flutter build web --release`) once natively on `$BUILDPLATFORM` without installing test-only font packages.
 4. **`prod-web` (`FROM nginx:alpine`)**: Built without `--platform=$BUILDPLATFORM`, so Docker Buildx targets every requested architecture (`linux/amd64` and `linux/arm64`), copies `nginx.conf` and `/app/build/web`, and publishes a unified multi-arch manifest list.

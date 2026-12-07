@@ -23,7 +23,7 @@
 
 ## v1.4.2 Multi-Arch Docker Hub Release Automation
 
-- **Dockerfile Multi-Arch Optimization**: Refactored [`Dockerfile`](../Dockerfile) into 4 stages (`flutter-base` on `--platform=$BUILDPLATFORM`, `dev-test`, `web-builder`, and multi-arch `prod-web` on `nginx:alpine`) with `pubspec.lock` caching so Flutter Web compiles once natively while producing unified `linux/amd64` and `linux/arm64` images.
+- **Dockerfile Multi-Arch Optimization**: Refactored [`Dockerfile`](../Dockerfile) into 4 stages (`flutter-base` on `--platform=$BUILDPLATFORM`, `dev-test`, `web-builder`, and multi-arch `prod-web` on `nginx:alpine`) so Flutter Web compiles once natively while producing unified `linux/amd64` and `linux/arm64` images.
 - **Manual GitHub Actions Pipeline**: Added [`.github/workflows/docker-publish.yml`](../.github/workflows/docker-publish.yml) (`workflow_dispatch` with `push_latest` and `run_checks` boolean inputs), atomic UTC tag generation (`yyyyMMdd.sssss`, 5-digit zero-padded seconds since midnight UTC), 2-job credential isolation (`quality-gate` → `build-and-push`), and dedicated GitHub Environment `release` requiring explicit `DOCKERHUB_USERNAME`, `DOCKERHUB_REPOSITORY` (no default), and `DOCKERHUB_TOKEN` (PAT with `Read & Write`).
 - **Verification**: Verified UTC tag edge cases inside Linux Docker, `0` `dart analyze` warnings, `104 / 104` passing tests in `dev-test` and via `./scripts/analyze.sh` + `./scripts/test.sh`, YAML validity, and local Docker Buildx multi-arch (`linux/amd64` + `linux/arm64`) OCI manifest generation.
 

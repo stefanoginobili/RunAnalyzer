@@ -6,8 +6,8 @@ USER root
 
 WORKDIR /app
 
-# Pre-cache Flutter dependencies with lockfile determinism
-COPY pubspec.yaml pubspec.lock ./
+# Pre-cache Flutter dependencies
+COPY pubspec.yaml ./
 RUN flutter pub get
 
 # Stage 2: Development & Test Environment (includes fonts for crisp golden PNG rendering)
