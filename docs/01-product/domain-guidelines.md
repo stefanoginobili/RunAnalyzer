@@ -1660,3 +1660,49 @@ Every element $S_j \in \mathcal{L}'$ preserves:
 | `lap_synced_from_editor_hint` | `Synced with Trim & Lap Editor` | `Sincronizzato con Editor Taglio e Lap` |
 | `trim_legend_gap_speed` | `GAP Speed` | `Passo GAP` |
 | `trim_legend_heart_rate` | `Heart Rate` | `Freq. Cardiaca` |
+
+
+---
+
+## 9. Sprint 6 (v1.5) — Mobile Visualization, Chart Readability & Scientific Fidelity Guidelines
+
+Deploying RunAnalyzer publicly on smartphones introduces narrow portrait viewports (`375–390 px`, yielding `~300–350 px` inner chart canvas widths), landscape smartphones (`~812 px`), and touch-first interaction without mouse hover. Section 9 establishes the mandatory biomechanical visualization standards, mathematical axis bug fixes, scientific tooltip retention contracts, and responsive table/editor invariants so that mobile analysis delivers **100% laboratory fidelity** with zero clipped late-run fatigue data, zero label collisions, and zero desktop regressions (`>= 1024 px`).
+
+### 9.1 Mobile Chart Readability & Axis Density Standards (`~300–350 px` Plot Width)
+
+#### 9.1.1 Chart 1 — `Multi-Stream Synchronized Time-Series Explorer` (`SynchronizedExplorerChart`)
+1. **Externalized Series Legend (Zero Y-Axis Collision)**: Move the primary/secondary series legend (`— Primary  --- Secondary`) out of the canvas top band (`y = 6 px`) into a dedicated compact `Wrap` row directly above the canvas, reserving canvas top corners exclusively for Y-axis upper bounds.
+2. **Vertical Plot Envelope & Terrain Separation**: Minimum canvas height `>= 220 px` on mobile portrait (`240–280 px` on tablet/desktop); shaded elevation backdrop capped to bottom `<= 28%` of canvas height.
+3. **`L*` Lap Divider & Tag Decluttering Guard**: Render all faint vertical dashed interior lap dividers (`~18–22%` opacity); apply responsive horizontal tag clearance guard `>= 36.0 px` on narrow viewports (`< 600 px`; `>= 28.0 px` on desktop), positioned strictly below `y >= 22.0 px` with safe left/right margins (`>= 44 px`).
+4. **Touch Crosshair Scrubbing & Compact Readout**: Support tap-down and horizontal drag scrubbing (without hijacking vertical page scroll) paired with a compact, non-overflowing live readout strip above the chart.
+
+#### 9.1.2 Charts 3 & 4 — `GaitDutyRibbonChart` & `GctAsymmetryChart` (Zero Late-Run Clipping Invariant)
+- **Clinical Invariant — Never Clip Trailing Fatigued Splits ($T_3$)**: Rightmost bar must ALWAYS satisfy `M_left + N * w_bar + (N - 1) * g_bar + M_right <= W_canvas`.
+- **Two-Tier Adaptive Geometry & Horizontal Scroll Threshold**: Compact side margins on mobile (`12–16 px` on `< 600 px`); `w_min = 7.0 px`, `g_min = 2.0 px` (`p_min = 9.0 px/split`, scroll pitch `p_scroll >= 12.0–14.0 px/split`). Fit-to-width when `2*M_side + N*p_min <= W_viewport`; otherwise wrap in `SingleChildScrollView(scrollDirection: Axis.horizontal)` with `W_canvas = max(W_viewport, 2*M_side + N*p_scroll)` and swipe affordance cue (`"Swipe to inspect all {Count} laps →"` / `"Scorri per vedere tutti i {Count} lap →"`).
+- **Chart 3**: Exact `t_c`/`t_f` proportions, continuous red ORI line across all `N` laps with scaled mobile dot radius (`2.5–3.0 px`), `Wrap` legend.
+- **Chart 4**: Full-width `50.0%` reference line with clear `L`/`R` polarity cues, stacked top Bilateral Balance summary header on `< 600 px`, `Wrap` legend.
+- **Unified X-Axis `L*` Label Guard**: `>= 4–6 px` spacing preserving first and last lap anchors.
+
+#### 9.1.3 Chart 6 — `Speed-Stratified Biomechanical Profile` (`PaceBucketProfileChart`)
+- On `< 480 px`, render X-axis pace bucket labels rotated `-35°` to `-45°` (bottom margin `42–48 px`) OR compact 2-line stacked (`"4:45\n-5:00"`), with `>= 4 px` collision fallback (thinning to every 2nd bucket preserving first/last, or horizontal scroll at `>= 48 px/bucket`). Preserve monotonic speed ordering and leg-length-calibrated `SPM_ref(v)` overlay.
+
+#### 9.1.4 Chart 7A — `Biomechanical Fatigue Drift Radar` (`FatigueDriftRadarChart`)
+- **Quadrant-Aware Vertex Label Anchoring**: Top centered above, Bottom centered below, Right vertices left-aligned outside (`pt.dx + 8`, bounded `maxWidth`), Left vertices right-aligned outside (`pt.dx - 8`, bounded `maxWidth` with 2-line soft wrap). Side-label budget `>= 72–82 px`/side, canvas height `>= 230–250 px`, hexagon radius `>= 56–65 px`. Preserve all 6 bilingual axis names (`EN` & `IT`) verbatim; `Wrap` legend for `T1`/`T3`.
+
+### 9.2 Chart 1 Primary Y-Axis Min/Max Label Inversion Fix & `gctBalance` Reference Line
+1. Fix `synchronized_explorer_chart.dart:436-441`: keep `_formatPace(minPrimary)` at top and `_formatPace(maxPrimary)` at bottom for `paceGap`; for all 6 non-`paceGap` tracks (`heartRate`, `powerRe`, `cadenceStep`, `gctFlight`, `stiffnessVo`, `gctBalance`), swap to **`maxPrimary` at TOP** and **`minPrimary` at BOTTOM**.
+2. For `gctBalance`, expand primary Y-axis bounds to include `50.0%` (`minY = min(minVal, 49.5)`, `maxY = max(maxVal, 50.5)`) and plot the dashed `50% Symmetric` reference line on that shared primary scale instead of pinning it to the bottom (`y = 0.84h`).
+
+### 9.3 Scientific Tooltip & 3-Zone Fidelity in Mobile Bottom Sheets
+- Zero-truncation contract on touch/narrow viewports (`< 1024 px`): tap-triggered scrollable modal bottom sheets (`showModalBottomSheet`) retaining 100% of Title + Formula, Section 1 (What It Is), Section 2 (Running Impact), all 3 dynamic zones (`Optimal`, `Monitor`, `Action Needed`), and `Calibration Drivers` (plus full 3-section `ⓘ How to Read` guides and `Partial` badge details). Desktop hover (`>= 1024 px`) unchanged.
+
+### 9.4 Tier 4 Splits Table Mobile Hierarchy, Frozen `SPLIT` Column & Mobile Lap Editor Invariants
+- Freeze Column 1 (`SPLIT`, `~112–132 px`, subtle right shadow divider) displaying all 4 clinical identifiers (Lap/Km #, Phase pill, tappable `Partial` badge, shifted `start–end km` span) with strictly synchronized `headingRowHeight` and `dataRowHeight` across frozen and scrolling columns (2–18). Retain all 15 color-coded heatmap cells untruncated + touch bottom sheet on all 18 column headers.
+- Mobile `"Edit Laps"` list sheet and touch bottom menu enforce 100% of §8.1–8.3 biomechanical invariants (`50.0 m` min lap length, zero-gap partition, dominant-segment phase inheritance, zero forced trim-slider jumps, unified real-time dashboard sync).
+
+### 9.5 Bilingual (`en` / `it`) Sprint 6 Mobile UI & Chart Cue Glossary
+- `mobile_chart_swipe_laps_hint`: `Swipe to inspect all {Count} laps →` / `Scorri per vedere tutti i {Count} lap →`
+- `mobile_table_scroll_metrics_hint`: `Scroll metrics →` / `Scorri metriche →`
+- `mobile_explorer_touch_hint`: `Tap or drag chart to inspect` / `Tocca o trascina sul grafico per ispezionare`
+- `mobile_edit_laps_btn`: `Edit Laps` / `Modifica Lap`
+- `mobile_sheet_close_btn`: `Close` / `Chiudi`

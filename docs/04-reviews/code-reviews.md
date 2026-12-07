@@ -160,3 +160,43 @@
 - **Automated Test Suite (`./scripts/test.sh` in Docker)**: `100/100 tests passing` (`100%` pass rate across all Sprint 1–5 unit, counter-test, widget interaction, drag/context-menu, scroll-propagation, Italian localization, and regression suites).
 - **Diagnostic & Visual Evidence (`./scripts/generate-reports.sh` in Docker)**: Dual-fixture `diagnostic-report.json`, `diagnostic-report.md` (including Sprint 5 Scenarios A1, A2, and B), and all `18/18` Golden PNG screenshots (`01` through `18`) in `docs/04-reviews/screenshots/` are regenerated and verified.
 - **Backlog Status**: `TASK-21`, `TASK-22`, `TASK-23`, `TASK-24`, and `TASK-25` are `DONE`.
+
+
+---
+
+## `CREV-06` — Sprint 6 (`RunAnalyzer v1.5` Full Mobile & Responsive Web UI — Round 1)
+- **Date**: 2026-12-07
+- **Reviewer**: `tech-lead`
+- **Scope**: `TASK-26` through `TASK-31` (`US-31`–`US-36`)
+- **Verdict**: `CHANGES_REQUESTED`
+
+### Findings
+- **Architecture, Clean Code & Tests (`121/121` passing, `0` analyzer warnings)**: **PASS**. Centralized `Responsive` (`MediaQuery.sizeOf`), pure Chart 1 §9.2 axis/scale helpers, shared `AdaptiveBarLayout` + `paintAdaptiveLapLabels`, `EditLapsSheet` delegating 100% to `AppController`, dual-`DataTable` frozen `SPLIT` column with proper `ScrollController` disposal, and zero desktop regressions (`01-full-dashboard-overview.png`).
+- **Visual QA Findings Requiring Quick Polish Before Domain Review**:
+  1. Replace unsupported Unicode `→`, `↓`, and `⚙️` glyphs (rendering as `☒` tofu boxes in PNGs `21`, `22`, `23`) with crisp Material vector `Icon`s (`Icons.arrow_forward`, `Icons.arrow_downward`, `Icons.tune`).
+  2. Reorder PNG `20` (`test/goldens/dashboard_screenshots_test.dart`) so `KpiCardsGrid` appears between `HealthScorePanel` and `VirtualCoachPanel` and is visibly rendered in frame alongside the 2×2 Pillars and Virtual Coach (`US-36` AC #3).
+  3. Fix duplicate `+ + Nuovo Profilo` label in `ProfileManagerModal`, bound profile chip width with ellipsis, and add a horizontal scroll cue on `PaceBucketProfileChart` when `needsScroll == true`.
+
+
+---
+
+## `CREV-06` — Sprint 6 (`RunAnalyzer v1.5` Full Mobile & Responsive Web UI)
+- **Date**: 2026-12-07
+- **Reviewer**: `tech-lead`
+- **Scope**: `TASK-26` through `TASK-31` (`US-31`–`US-36`)
+- **Verdict**: `APPROVED` *(Round 1: `CHANGES_REQUESTED` → Round 2: `APPROVED`)*
+
+### 1. Architectural, Clean Code & Visual Review Summary
+- **Centralized Responsive System & App Shell (`TASK-26` / `US-31`)**: **PASS**. `web/index.html` adds `viewport-fit=cover`, `theme-color: #0b0f19`, and `height: 100dvh` with `100vh` fallback. `lib/ui/common/responsive.dart` centralizes all breakpoints (`Mobile < 600`, `Compact < 768`, `ProfileModalDesktop >= 900`, `Desktop >= 1024`, `useTouchSheets < 1024`) via `MediaQuery.sizeOf(context)` without soft-keyboard rebuild churn. `DashboardScreen` wraps in `SafeArea`, scrolls `ActivityBanner` inside `SingleChildScrollView` on `< 1024 px` while preserving pinned desktop placement (`>= 1024 px`), and sizes Empty State touch targets to `>= 44 px`. `TopControlBar` adapts cleanly into 2 rows on `< 1024 px` with a dedicated wrapping status strip so long Italian badges (`"Rilevato Automaticamente"`, `"Selezionato Manualmente"`) never overflow at `375 px`.
+- **Responsive `ProfileManagerModal` (`TASK-27` / `US-32`)**: **PASS**. Preserves exact `860×620` desktop Master-Detail `Dialog` on `>= 900 px` (`07-profile-manager-modal.png`) and adapts below `900 px` into a `SafeArea` + keyboard-safe (`AnimatedPadding` + `MediaQuery.removeViewInsets`) sheet with horizontal profile chips (`maxWidth: 210` + ellipsis), single `+ New Profile` / `+ Nuovo Profilo` CTA, responsive 2-col/1-col form grid, and wrapped live-apply action bar (`23-sprint6-mobile-edit-laps-and-profile-sheets.png`).
+- **Unified Touch-First Scientific Bottom Sheets (`TASK-28` / `US-33`, Domain §9.3)**: **PASS**. `lib/ui/common/metric_tooltip.dart` unifies `MetricTooltip`, `ScientificHeaderTooltip`, and `ChartInfoTooltip` via `showScientificBottomSheet` (`<= 85%` height, `Close`/`Chiudi` button, swipe-down & scrim dismiss) reusing all 4 tooltip cards with `isBottomSheet: true` for 100% zero-truncation 3-zone + Calibration Drivers retention (`22-sprint6-mobile-portrait-tier4-frozen-and-sheet.png`). Registers only `onTap` on `< 1024 px` (zero scroll interception) while keeping desktop `OverlayPortal` + `IgnorePointer` (`US-13`) hover popovers clamped inside viewport width.
+- **Responsive Trim & Lap Editor + `EditLapsSheet` (`TASK-29` / `US-34`)**: **PASS**. `ActivityTrimPanel` stacks headers (`< 768 px`), heuristic suggestion banners (`< 600 px`), and readout bars (`Core Block` over `50%/50%` Start/End on `< 600 px`). `LapEditorTrack` expands mobile touch lanes (`44 px` / `40 px`), `22 px` pin drag hit radius, tap/long-press bottom action sheets (preserving desktop right-click `showMenu`), and dynamic touch hint copy. `lib/ui/header/edit_laps_sheet.dart` provides full-run `Lap 1..K` phase chips, midpoint `Split` obeying the `50.0 m` (`>= 100.0 m`) guardrail, and `Merge ↓`, delegating 100% of mutations to `AppController` so all §8.1–8.3 invariants remain intact.
+- **Responsive Tiers 1–3, Charts 1–7A & Chart 1 Y-Axis Fix (`TASK-30` / `US-35`, Domain §9.1–9.2)**: **PASS**. `SectionCard` wraps `trailing` into a clean sub-row on `< 768 px`; `HealthScorePanel` renders a 2×2 pillar grid on `< 520 px`; `KpiCardsGrid` renders a crisp 2-column mobile grid (`>= 340 px`) with subtle `ⓘ` cues (`20-sprint6-mobile-portrait-tier1-trim-coach.png`); `VirtualCoachPanel` wraps strength badges in `Flexible`. Chart 1 fixes §9.2 primary Y-axis label ordering across all 6 non-pace tracks, plots `gctBalance`'s dashed `50.0%` reference line on the shared expanded `[49.5, 50.5]` scale, externalizes the series legend above the canvas, adds non-hijacking `onTapDown`/`onHorizontalDrag*` scrubbing, and enforces `>= 36 px` mobile `L*` clearance. Shared `lib/ui/common/chart_layout.dart` + `adaptive_lap_labels.dart` drive Charts 3 & 4 two-tier adaptive horizontal scroll with zero right-edge $T_3$ bar clipping on 29-lap runs; Chart 6 rotates narrow pace labels `-40°` with swipe cue; Chart 7A renders §9.1.4 quadrant-aware outer vertex labels with zero overlap (`21-sprint6-mobile-portrait-charts-tier2-tier3.png`).
+- **Tier 4 Frozen `SPLIT` Column & Verification Suite (`TASK-31` / `US-36`, Domain §9.4)**: **PASS**. `SplitsHeatmapTable` locks `headingRowHeight: 40.0` and `dataRowMin/MaxHeight: 52.0` across a frozen `128 px` `SPLIT` column (`tier4_frozen_split_column`) and horizontally scrollable Columns 2–18 (`tier4_metrics_scroll_view`) with properly disposed `ScrollController` and visible `Scrollbar`. Pure domain/data layers (`lib/domain/`, `lib/data/`) remain 100% Flutter-free.
+- **Round 1 → Round 2 Visual Polish Verified**: All unsupported Unicode `→`, `↓`, and `⚙️` glyphs replaced with crisp Material vector icons (`Icons.arrow_forward`, `Icons.arrow_downward`, `Icons.tune` — zero tofu boxes across all 24 PNGs); PNG `20` reordered to showcase `2×2 Pillars`, `2-col KPI Grid`, and `Virtual Coach` together; duplicate `+ + Nuovo Profilo` fixed; Chart 6 horizontal swipe cue added.
+
+### 2. Quality Gate Summary (`TASK-26`–`TASK-31`)
+- **Static Analysis (`./scripts/analyze.sh` in Docker)**: `0 errors, 0 warnings`.
+- **Automated Test Suite (`./scripts/test.sh` in Docker)**: `121 / 121` tests passing (`100%` pass rate — all `104` Sprint 1–5 tests preserved + `17` new Sprint 6 unit, counter, and 4-viewport zero-overflow/interaction tests across `375×812`, `812×375`, `768×1024`, `1440×900` in `EN` & `IT`).
+- **Diagnostic & Visual Evidence (`./scripts/generate-reports.sh` in Docker)**: `diagnostic-report.json`, `diagnostic-report.md`, and all `24 / 24` Golden PNG screenshots (`01` through `24`) regenerated and visually verified (`01` & `07` desktop parity intact; `19`–`24` mobile/tablet/landscape crisp and overflow-free).
+- **Backlog Status**: `TASK-26`, `TASK-27`, `TASK-28`, `TASK-29`, `TASK-30`, and `TASK-31` are `DONE`.

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_strings.dart';
 import '../state/app_controller.dart';
+import 'common/responsive.dart';
 import 'common/section_card.dart';
 import 'header/activity_banner.dart';
 import 'header/activity_trim_panel.dart';
@@ -32,131 +33,150 @@ class DashboardScreen extends StatelessWidget {
         final act = controller.analyzedActivity;
         final locale = controller.locale;
         final s = AppStrings.of(locale);
+        final isDesktop = Responsive.isDesktop(context);
 
         return Scaffold(
           key: ValueKey('dashboard-rev-${controller.analysisRevision}-${locale.name}'),
-          body: Column(
-            children: [
-              // Persistent Top Control Bar
-              TopControlBar(controller: controller),
+          body: SafeArea(
+            child: Column(
+              children: [
+                // Persistent Top Control Bar
+                TopControlBar(controller: controller),
 
-              // Activity Banner
-              if (act != null) ActivityBanner(activity: act, locale: locale),
+                // Pinned Activity Banner on Desktop (>= 1024 px)
+                if (act != null && isDesktop)
+                  ActivityBanner(activity: act, locale: locale),
 
-              // Main Dashboard Scrollable Area
-              Expanded(
-                child: controller.isLoading
-                    ? Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const CircularProgressIndicator(color: LabTheme.primaryCyan),
-                            const SizedBox(height: 16),
-                            Text(
-                              s.loadingTitle,
-                              style: const TextStyle(color: LabTheme.primaryCyan, fontSize: 13),
-                            ),
-                          ],
-                        ),
-                      )
-                    : (act == null
-                        ? _buildEmptyState(s)
-                        : SingleChildScrollView(
-                            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                if (controller.errorMessage != null)
-                                  _buildErrorBanner(controller.errorMessage!),
+                // Main Dashboard Scrollable Area
+                Expanded(
+                  child: controller.isLoading
+                      ? Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const CircularProgressIndicator(color: LabTheme.primaryCyan),
+                              const SizedBox(height: 16),
+                              Text(
+                                s.loadingTitle,
+                                style: const TextStyle(color: LabTheme.primaryCyan, fontSize: 13),
+                              ),
+                            ],
+                          ),
+                        )
+                      : (act == null
+                          ? _buildEmptyState(context, s)
+                          : SingleChildScrollView(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (!isDesktop)
+                                    ActivityBanner(activity: act, locale: locale),
+                                  Padding(
+                                    padding: Responsive.pagePadding(context),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                                      children: [
+                                        if (controller.errorMessage != null)
+                                          _buildErrorBanner(controller.errorMessage!),
 
-                                // Sprint 4: Collapsible Activity Trimming Panel directly above TIER 1
-                                ActivityTrimPanel(controller: controller),
+                                        // Sprint 4: Collapsible Activity Trimming Panel directly above TIER 1
+                                        ActivityTrimPanel(controller: controller),
 
-                                // TIER 1: Executive & Virtual Coach
-                                TierSectionHeader(
-                                  tierNumber: 'TIER 1',
-                                  title: s.tier1HeaderTitle,
-                                  subtitle: s.tier1HeaderSubtitle,
-                                ),
-                                const SizedBox(height: 12),
-                                HealthScorePanel(
-                                  scores: act.healthScores,
-                                  locale: locale,
-                                  profile: act.profile,
-                                  runType: act.sessionRunType,
-                                  isHillyCourse: act.isHillyCourse,
-                                ),
-                                const SizedBox(height: 16),
-                                KpiCardsGrid(activity: act, locale: locale),
-                                const SizedBox(height: 16),
-                                VirtualCoachPanel(
-                                  strengths: act.coachingStrengths,
-                                  prescriptions: act.coachingPrescriptions,
-                                  locale: locale,
-                                  profile: act.profile,
-                                  runType: act.sessionRunType,
-                                  isHillyCourse: act.isHillyCourse,
-                                ),
-                                const SizedBox(height: 24),
+                                        // TIER 1: Executive & Virtual Coach
+                                        TierSectionHeader(
+                                          tierNumber: 'TIER 1',
+                                          title: s.tier1HeaderTitle,
+                                          subtitle: s.tier1HeaderSubtitle,
+                                        ),
+                                        const SizedBox(height: 12),
+                                        HealthScorePanel(
+                                          scores: act.healthScores,
+                                          locale: locale,
+                                          profile: act.profile,
+                                          runType: act.sessionRunType,
+                                          isHillyCourse: act.isHillyCourse,
+                                        ),
+                                        const SizedBox(height: 16),
+                                        KpiCardsGrid(activity: act, locale: locale),
+                                        const SizedBox(height: 16),
+                                        VirtualCoachPanel(
+                                          strengths: act.coachingStrengths,
+                                          prescriptions: act.coachingPrescriptions,
+                                          locale: locale,
+                                          profile: act.profile,
+                                          runType: act.sessionRunType,
+                                          isHillyCourse: act.isHillyCourse,
+                                        ),
+                                        const SizedBox(height: 24),
 
-                                // TIER 2: Time-Series Explorer (Chart 1)
-                                TierSectionHeader(
-                                  tierNumber: 'TIER 2',
-                                  title: s.tier2HeaderTitle,
-                                  subtitle: s.tier2HeaderSubtitle,
-                                ),
-                                const SizedBox(height: 12),
-                                SynchronizedExplorerChart(activity: act, controller: controller),
-                                const SizedBox(height: 24),
+                                        // TIER 2: Time-Series Explorer (Chart 1)
+                                        TierSectionHeader(
+                                          tierNumber: 'TIER 2',
+                                          title: s.tier2HeaderTitle,
+                                          subtitle: s.tier2HeaderSubtitle,
+                                        ),
+                                        const SizedBox(height: 12),
+                                        SynchronizedExplorerChart(activity: act, controller: controller),
+                                        const SizedBox(height: 24),
 
-                                // TIER 3: Biomechanical Correlations & Durability Suite
-                                TierSectionHeader(
-                                  tierNumber: 'TIER 3',
-                                  title: s.tier3HeaderTitle,
-                                  subtitle: s.tier3HeaderSubtitle,
-                                ),
-                                const SizedBox(height: 12),
-                                StiffnessScatterChart(activity: act, locale: locale),
-                                const SizedBox(height: 16),
-                                GaitDutyRibbonChart(activity: act, locale: locale),
-                                const SizedBox(height: 16),
-                                GctAsymmetryChart(activity: act, locale: locale),
-                                const SizedBox(height: 16),
-                                AerobicDecouplingChart(activity: act, locale: locale),
-                                const SizedBox(height: 16),
-                                PaceBucketProfileChart(activity: act, locale: locale),
-                                const SizedBox(height: 16),
-                                FatigueDriftRadarChart(activity: act, locale: locale),
-                                const SizedBox(height: 24),
+                                        // TIER 3: Biomechanical Correlations & Durability Suite
+                                        TierSectionHeader(
+                                          tierNumber: 'TIER 3',
+                                          title: s.tier3HeaderTitle,
+                                          subtitle: s.tier3HeaderSubtitle,
+                                        ),
+                                        const SizedBox(height: 12),
+                                        StiffnessScatterChart(activity: act, locale: locale),
+                                        const SizedBox(height: 16),
+                                        GaitDutyRibbonChart(activity: act, locale: locale),
+                                        const SizedBox(height: 16),
+                                        GctAsymmetryChart(activity: act, locale: locale),
+                                        const SizedBox(height: 16),
+                                        AerobicDecouplingChart(activity: act, locale: locale),
+                                        const SizedBox(height: 16),
+                                        PaceBucketProfileChart(activity: act, locale: locale),
+                                        const SizedBox(height: 16),
+                                        FatigueDriftRadarChart(activity: act, locale: locale),
+                                        const SizedBox(height: 24),
 
-                                // TIER 4: Splits & Lap Heatmap Table (Chart 7b)
-                                TierSectionHeader(
-                                  tierNumber: 'TIER 4',
-                                  title: s.tier4HeaderTitle,
-                                  subtitle: s.tier4HeaderSubtitle,
-                                ),
-                                const SizedBox(height: 12),
-                                SplitsHeatmapTable(activity: act, controller: controller),
-                                const SizedBox(height: 32),
-                              ],
-                            ),
-                          )),
-              ),
-            ],
+                                        // TIER 4: Splits & Lap Heatmap Table (Chart 7b)
+                                        TierSectionHeader(
+                                          tierNumber: 'TIER 4',
+                                          title: s.tier4HeaderTitle,
+                                          subtitle: s.tier4HeaderSubtitle,
+                                        ),
+                                        const SizedBox(height: 12),
+                                        SplitsHeatmapTable(activity: act, controller: controller),
+                                        const SizedBox(height: 32),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )),
+                ),
+              ],
+            ),
           ),
         );
       },
     );
   }
 
-  Widget _buildEmptyState(AppStrings s) {
+  Widget _buildEmptyState(BuildContext context, AppStrings s) {
+    final isMobile = Responsive.isMobile(context);
+
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+        padding: isMobile
+            ? const EdgeInsets.symmetric(horizontal: 12, vertical: 16)
+            : const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 640),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 36),
+            padding: isMobile
+                ? const EdgeInsets.symmetric(horizontal: 16, vertical: 24)
+                : const EdgeInsets.symmetric(horizontal: 32, vertical: 36),
             decoration: BoxDecoration(
               color: LabTheme.cardSurface,
               borderRadius: BorderRadius.circular(16),
@@ -168,7 +188,7 @@ class DashboardScreen extends StatelessWidget {
                 if (controller.errorMessage != null)
                   _buildErrorBanner(controller.errorMessage!),
                 Container(
-                  padding: const EdgeInsets.all(16),
+                  padding: EdgeInsets.all(isMobile ? 12 : 16),
                   decoration: BoxDecoration(
                     color: LabTheme.primaryCyan.withOpacity(0.12),
                     shape: BoxShape.circle,
@@ -177,19 +197,19 @@ class DashboardScreen extends StatelessWidget {
                       width: 1.2,
                     ),
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.directions_run,
-                    size: 40,
+                    size: isMobile ? 34 : 40,
                     color: LabTheme.primaryCyan,
                   ),
                 ),
-                const SizedBox(height: 20),
+                SizedBox(height: isMobile ? 16 : 20),
                 Text(
                   s.noActivityTitle,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: LabTheme.textPrimary,
-                    fontSize: 20,
+                    fontSize: isMobile ? 18 : 20,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0.8,
                   ),
@@ -198,13 +218,13 @@ class DashboardScreen extends StatelessWidget {
                 Text(
                   s.noActivitySubtitle,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: LabTheme.textSecondary,
-                    fontSize: 13.5,
+                    fontSize: isMobile ? 13 : 13.5,
                     height: 1.45,
                   ),
                 ),
-                const SizedBox(height: 28),
+                SizedBox(height: isMobile ? 22 : 28),
                 ElevatedButton.icon(
                   key: const ValueKey('empty_state_upload_button'),
                   icon: const Icon(Icons.upload_file, size: 20),
@@ -219,33 +239,42 @@ class DashboardScreen extends StatelessWidget {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: LabTheme.primaryCyan,
                     foregroundColor: Colors.black,
-                    padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
+                    minimumSize: const Size(0, 44),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: isMobile ? 20 : 28,
+                      vertical: 14,
+                    ),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
                     ),
                   ),
                   onPressed: () => controller.pickAndLoadFile(),
                 ),
-                const SizedBox(height: 28),
+                SizedBox(height: isMobile ? 22 : 28),
                 Row(
                   children: [
-                    const Expanded(child: Divider(color: LabTheme.border, thickness: 1)),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Text(
-                        s.emptyStateSamplesDivider,
-                        style: const TextStyle(
-                          color: LabTheme.textMuted,
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.9,
+                    const Expanded(flex: 1, child: Divider(color: LabTheme.border, thickness: 1)),
+                    Flexible(
+                      flex: 5,
+                      fit: FlexFit.loose,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: Text(
+                          s.emptyStateSamplesDivider,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: LabTheme.textMuted,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.9,
+                          ),
                         ),
                       ),
                     ),
-                    const Expanded(child: Divider(color: LabTheme.border, thickness: 1)),
+                    const Expanded(flex: 1, child: Divider(color: LabTheme.border, thickness: 1)),
                   ],
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 16),
                 Wrap(
                   alignment: WrapAlignment.center,
                   spacing: 12,
@@ -256,12 +285,19 @@ class DashboardScreen extends StatelessWidget {
                       icon: const Icon(Icons.flash_on, size: 17, color: LabTheme.primaryCyan),
                       label: Text(
                         s.sampleLongRunTitle,
-                        style: const TextStyle(color: LabTheme.textPrimary, fontSize: 12.5),
+                        style: TextStyle(
+                          color: LabTheme.textPrimary,
+                          fontSize: isMobile ? 12 : 12.5,
+                        ),
                       ),
                       style: OutlinedButton.styleFrom(
                         backgroundColor: LabTheme.cardSurfaceLight.withOpacity(0.5),
                         side: const BorderSide(color: LabTheme.borderLight),
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                        minimumSize: const Size(0, 44),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: isMobile ? 12 : 16,
+                          vertical: 12,
+                        ),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(8),
                         ),
@@ -275,12 +311,19 @@ class DashboardScreen extends StatelessWidget {
                       icon: const Icon(Icons.timer, size: 17, color: LabTheme.primaryCyan),
                       label: Text(
                         s.sampleThresholdTitle,
-                        style: const TextStyle(color: LabTheme.textPrimary, fontSize: 12.5),
+                        style: TextStyle(
+                          color: LabTheme.textPrimary,
+                          fontSize: isMobile ? 12 : 12.5,
+                        ),
                       ),
                       style: OutlinedButton.styleFrom(
                         backgroundColor: LabTheme.cardSurfaceLight.withOpacity(0.5),
                         side: const BorderSide(color: LabTheme.borderLight),
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                        minimumSize: const Size(0, 44),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: isMobile ? 12 : 16,
+                          vertical: 12,
+                        ),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(8),
                         ),
@@ -291,7 +334,7 @@ class DashboardScreen extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 28),
+                SizedBox(height: isMobile ? 20 : 28),
                 Container(
                   key: const ValueKey('empty_state_privacy_notice'),
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),

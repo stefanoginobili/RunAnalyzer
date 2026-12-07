@@ -50,8 +50,10 @@ class AerobicDecouplingChart extends StatelessWidget {
       tierBadge: 'TIER 3 • CHART 5',
       readingGuide: guide,
       locale: locale,
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
+      trailing: Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           Text(
             'Pa:Hr ${isIt ? 'Disaccoppiamento' : 'Decoupling'}: ${paHr.toStringAsFixed(1)}%',
@@ -61,7 +63,6 @@ class AerobicDecouplingChart extends StatelessWidget {
               fontSize: 12,
             ),
           ),
-          const SizedBox(width: 8),
           Text(
             '(${ef1.toStringAsFixed(2)} -> ${ef2.toStringAsFixed(2)} m/beat)',
             style: const TextStyle(color: LabTheme.textMuted, fontSize: 11),
@@ -120,13 +121,13 @@ class AerobicDecouplingChart extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 16,
+            runSpacing: 6,
             children: [
               _legendDot(LabTheme.optimalGreen, isIt ? 'Media Prima Meta (H1)' : 'Half 1 Mean (H1)'),
-              const SizedBox(width: 16),
               _legendDot(LabTheme.actionRed, isIt ? 'Media Seconda Meta (H2)' : 'Half 2 Mean (H2)'),
-              const SizedBox(width: 16),
               _legendDot(LabTheme.primaryCyan, isIt ? 'Traccia Rolling EF_GAP' : 'Rolling EF_GAP Trace'),
             ],
           ),
@@ -152,12 +153,14 @@ class AerobicDecouplingChart extends StatelessWidget {
         children: [
           Icon(icon, size: 11, color: color),
           const SizedBox(width: 4),
-          Text(
-            label,
-            style: TextStyle(
-              color: color,
-              fontSize: 10.5,
-              fontWeight: FontWeight.w700,
+          Flexible(
+            child: Text(
+              label,
+              style: TextStyle(
+                color: color,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         ],
@@ -175,7 +178,12 @@ class AerobicDecouplingChart extends StatelessWidget {
           decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
         const SizedBox(width: 5),
-        Text(text, style: const TextStyle(color: LabTheme.textSecondary, fontSize: 11)),
+        Flexible(
+          child: Text(
+            text,
+            style: const TextStyle(color: LabTheme.textSecondary, fontSize: 11),
+          ),
+        ),
       ],
     );
   }

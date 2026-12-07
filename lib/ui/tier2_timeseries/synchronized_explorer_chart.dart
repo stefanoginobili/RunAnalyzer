@@ -7,6 +7,7 @@ import '../../domain/models/split_summary.dart';
 import '../../domain/services/chart_reading_guide_builder.dart';
 import '../../l10n/app_strings.dart';
 import '../../state/app_controller.dart';
+import '../common/responsive.dart';
 import '../common/section_card.dart';
 import '../theme/lab_theme.dart';
 
@@ -43,6 +44,66 @@ extension ExplorerTrackTypeExtension on ExplorerTrackType {
   String get label => localizedLabel(false);
 }
 
+/// Primary Y-axis bounds computed for Chart 1 (`SynchronizedExplorerChart`).
+class ExplorerAxisBounds {
+  final double min;
+  final double max;
+  final double range;
+
+  const ExplorerAxisBounds({
+    required this.min,
+    required this.max,
+    required this.range,
+  });
+}
+
+/// Computes primary Y-axis bounds for [trackType]. For [ExplorerTrackType.gctBalance],
+/// expands bounds to at least `[49.5, 50.5]` so the `50.0%` symmetry reference line
+/// always plots cleanly on the shared primary scale (Domain §9.2).
+ExplorerAxisBounds computeExplorerPrimaryAxisBounds(
+  ExplorerTrackType trackType,
+  List<double> validValues,
+) {
+  if (validValues.isEmpty) {
+    return trackType == ExplorerTrackType.gctBalance
+        ? const ExplorerAxisBounds(min: 49.5, max: 50.5, range: 1.0)
+        : const ExplorerAxisBounds(min: 0.0, max: 1.0, range: 1.0);
+  }
+  double minVal = validValues.reduce(math.min);
+  double maxVal = validValues.reduce(math.max);
+  if (trackType == ExplorerTrackType.gctBalance) {
+    minVal = math.min(minVal, 49.5);
+    maxVal = math.max(maxVal, 50.5);
+  }
+  final range = math.max(0.001, maxVal - minVal);
+  return ExplorerAxisBounds(min: minVal, max: maxVal, range: range);
+}
+
+/// Formats top and bottom primary Y-axis labels for Chart 1 (Domain §9.2).
+/// - `paceGap`: faster (lower sec/km) at TOP, slower (higher sec/km) at BOTTOM.
+/// - All 6 non-pace tracks: `maxPrimary` at TOP, `minPrimary` at BOTTOM.
+(String topLabel, String bottomLabel) formatExplorerPrimaryAxisLabels(
+  ExplorerTrackType trackType,
+  double minPrimary,
+  double maxPrimary,
+) {
+  if (trackType == ExplorerTrackType.paceGap) {
+    return (
+      _formatExplorerPace(minPrimary),
+      _formatExplorerPace(maxPrimary),
+    );
+  }
+  return (maxPrimary.toStringAsFixed(1), minPrimary.toStringAsFixed(1));
+}
+
+String _formatExplorerPace(double secPerKm) {
+  if (secPerKm <= 0.0 || secPerKm.isNaN || secPerKm.isInfinite) return '-';
+  final totalSec = secPerKm.round();
+  final m = totalSec ~/ 60;
+  final s = totalSec % 60;
+  return '$m:${s.toString().padLeft(2, '0')}';
+}
+
 class SynchronizedExplorerChart extends StatefulWidget {
   final AnalyzedActivity activity;
   final AppController controller;
@@ -54,11 +115,19 @@ class SynchronizedExplorerChart extends StatefulWidget {
   });
 
   @override
-  State<SynchronizedExplorerChart> createState() => _SynchronizedExplorerChartState();
+  State<SynchronizedExplorerChart> createState() =>
+      _SynchronizedExplorerChartState();
 }
 
 class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
   ExplorerTrackType _selectedTrack = ExplorerTrackType.paceGap;
+
+  void _updateScrubFromLocalDx(double dx, double width, int sampleCount) {
+    if (sampleCount <= 1 || width <= 0.0) return;
+    final fraction = (dx / width).clamp(0.0, 1.0);
+    final sampleIdx = (fraction * (sampleCount - 1)).round();
+    widget.controller.setHoveredIndex(sampleIdx);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -70,10 +139,15 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
 
     final s = AppStrings.of(widget.controller.locale);
     final isIt = s.isIt;
+    final isMobile = Responsive.isMobile(context);
+    final useTouch = Responsive.useTouchSheets(context);
+    final chartHeight = isMobile ? 230.0 : 280.0;
+
     final hoveredIdx = widget.controller.hoveredSampleIndex;
-    final hoveredSample = (hoveredIdx != null && hoveredIdx >= 0 && hoveredIdx < active.length)
-        ? active[hoveredIdx]
-        : active.last;
+    final hoveredSample =
+        (hoveredIdx != null && hoveredIdx >= 0 && hoveredIdx < active.length)
+            ? active[hoveredIdx]
+            : active.last;
 
     const guideBuilder = ChartReadingGuideBuilder();
     final guide = guideBuilder.buildGuide(
@@ -84,6 +158,10 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
       isHillyCourse: act.isHillyCourse,
     );
 
+    final (primName, secName) = _trackNames(_selectedTrack);
+    final primColor = _colorForTrack(_selectedTrack);
+    final secColor = _colorForSecondary(_selectedTrack);
+
     return SectionCard(
       title: s.chart1Title,
       subtitle: s.chart1Subtitle,
@@ -92,6 +170,7 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
       locale: widget.controller.locale,
       trailing: Wrap(
         spacing: 8,
+        runSpacing: 6,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           // Track selector dropdown
@@ -105,9 +184,16 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
             child: DropdownButtonHideUnderline(
               child: DropdownButton<ExplorerTrackType>(
                 value: _selectedTrack,
+                isDense: true,
                 dropdownColor: LabTheme.cardSurfaceLight,
                 items: ExplorerTrackType.values.map((t) {
-                  return DropdownMenuItem(value: t, child: Text(t.localizedLabel(isIt), style: const TextStyle(fontSize: 11.5)));
+                  return DropdownMenuItem(
+                    value: t,
+                    child: Text(
+                      t.localizedLabel(isIt),
+                      style: const TextStyle(fontSize: 11.5),
+                    ),
+                  );
                 }).toList(),
                 onChanged: (val) {
                   if (val != null) setState(() => _selectedTrack = val);
@@ -117,29 +203,50 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
           ),
           // X-Axis Toggle
           OutlinedButton(
-            onPressed: () => widget.controller.toggleXAxis(!widget.controller.useDistanceXAxis),
+            onPressed: () => widget.controller
+                .toggleXAxis(!widget.controller.useDistanceXAxis),
             style: OutlinedButton.styleFrom(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              minimumSize: const Size(0, 32),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               side: const BorderSide(color: LabTheme.border),
             ),
             child: Text(
-              widget.controller.useDistanceXAxis ? 'X: ${s.distanceAxis}' : 'X: ${s.timeAxis}',
-              style: const TextStyle(fontSize: 11, color: LabTheme.textSecondary),
+              widget.controller.useDistanceXAxis
+                  ? 'X: ${s.distanceAxis}'
+                  : 'X: ${s.timeAxis}',
+              style: const TextStyle(
+                fontSize: 11,
+                color: LabTheme.textSecondary,
+              ),
             ),
           ),
           // Smoothing Toggle
           OutlinedButton(
-            onPressed: () => widget.controller.toggleSmoothing(!widget.controller.useSmoothedStream),
+            onPressed: () => widget.controller
+                .toggleSmoothing(!widget.controller.useSmoothedStream),
             style: OutlinedButton.styleFrom(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              side: BorderSide(color: widget.controller.useSmoothedStream ? LabTheme.primaryCyan : LabTheme.border),
+              minimumSize: const Size(0, 32),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              side: BorderSide(
+                color: widget.controller.useSmoothedStream
+                    ? LabTheme.primaryCyan
+                    : LabTheme.border,
+              ),
             ),
             child: Text(
-              widget.controller.useSmoothedStream ? '${s.smoothedStream} (15s)' : s.rawStream,
+              widget.controller.useSmoothedStream
+                  ? '${s.smoothedStream} (15s)'
+                  : s.rawStream,
               style: TextStyle(
                 fontSize: 11,
-                color: widget.controller.useSmoothedStream ? LabTheme.primaryCyan : LabTheme.textSecondary,
-                fontWeight: widget.controller.useSmoothedStream ? FontWeight.bold : FontWeight.normal,
+                color: widget.controller.useSmoothedStream
+                    ? LabTheme.primaryCyan
+                    : LabTheme.textSecondary,
+                fontWeight: widget.controller.useSmoothedStream
+                    ? FontWeight.bold
+                    : FontWeight.normal,
               ),
             ),
           ),
@@ -150,53 +257,162 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
         children: [
           // Synchronized Live Crosshair Readout Header
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            padding: EdgeInsets.symmetric(
+              horizontal: isMobile ? 10 : 14,
+              vertical: 8,
+            ),
             decoration: BoxDecoration(
               color: LabTheme.cardSurfaceLight,
               borderRadius: BorderRadius.circular(8),
               border: Border.all(color: LabTheme.border),
             ),
             child: Wrap(
-              spacing: 16,
+              spacing: isMobile ? 12 : 16,
               runSpacing: 4,
               children: [
-                _readoutItem('X Cursor', widget.controller.useDistanceXAxis ? '${(hoveredSample.distanceM / 1000.0).toStringAsFixed(2)} km' : '${(hoveredSample.elapsedSec / 60.0).toStringAsFixed(1)} min'),
-                _readoutItem('Pace', _formatPace(widget.controller.useSmoothedStream ? (hoveredSample.smoothedPaceSecPerKm ?? hoveredSample.paceSecPerKm) : hoveredSample.paceSecPerKm)),
-                _readoutItem('GAP', _formatPace(hoveredSample.gapPaceSecPerKm ?? 0.0)),
-                _readoutItem('HR', hoveredSample.heartRateBpm != null ? '${hoveredSample.heartRateBpm!.toStringAsFixed(0)} bpm' : '-'),
-                _readoutItem('Power', hoveredSample.powerWatts != null ? '${hoveredSample.powerWatts!.toStringAsFixed(0)} W' : '-'),
-                _readoutItem('Cadence', hoveredSample.cadenceSpm != null ? '${hoveredSample.cadenceSpm!.toStringAsFixed(0)} spm' : '-'),
-                _readoutItem('GCT', hoveredSample.stanceTimeMs != null ? '${hoveredSample.stanceTimeMs!.toStringAsFixed(0)} ms' : '-'),
-                _readoutItem('k_leg', hoveredSample.legStiffnessKNm != null ? '${hoveredSample.legStiffnessKNm!.toStringAsFixed(2)} kN/m' : '-'),
-                _readoutItem('L/R Bal', hoveredSample.stanceTimeBalancePercent != null ? '${hoveredSample.stanceTimeBalancePercent!.toStringAsFixed(1)}% L' : '-'),
-                _readoutItem('Elev', '${hoveredSample.altitudeM.toStringAsFixed(1)} m (${hoveredSample.gradePercent.toStringAsFixed(1)}%)'),
+                _readoutItem(
+                  'X Cursor',
+                  widget.controller.useDistanceXAxis
+                      ? '${(hoveredSample.distanceM / 1000.0).toStringAsFixed(2)} km'
+                      : '${(hoveredSample.elapsedSec / 60.0).toStringAsFixed(1)} min',
+                ),
+                _readoutItem(
+                  'Pace',
+                  _formatPace(widget.controller.useSmoothedStream
+                      ? (hoveredSample.smoothedPaceSecPerKm ??
+                          hoveredSample.paceSecPerKm)
+                      : hoveredSample.paceSecPerKm),
+                ),
+                _readoutItem(
+                  'GAP',
+                  _formatPace(hoveredSample.gapPaceSecPerKm ?? 0.0),
+                ),
+                _readoutItem(
+                  'HR',
+                  hoveredSample.heartRateBpm != null
+                      ? '${hoveredSample.heartRateBpm!.toStringAsFixed(0)} bpm'
+                      : '-',
+                ),
+                _readoutItem(
+                  'Power',
+                  hoveredSample.powerWatts != null
+                      ? '${hoveredSample.powerWatts!.toStringAsFixed(0)} W'
+                      : '-',
+                ),
+                _readoutItem(
+                  'Cadence',
+                  hoveredSample.cadenceSpm != null
+                      ? '${hoveredSample.cadenceSpm!.toStringAsFixed(0)} spm'
+                      : '-',
+                ),
+                _readoutItem(
+                  'GCT',
+                  hoveredSample.stanceTimeMs != null
+                      ? '${hoveredSample.stanceTimeMs!.toStringAsFixed(0)} ms'
+                      : '-',
+                ),
+                _readoutItem(
+                  'k_leg',
+                  hoveredSample.legStiffnessKNm != null
+                      ? '${hoveredSample.legStiffnessKNm!.toStringAsFixed(2)} kN/m'
+                      : '-',
+                ),
+                _readoutItem(
+                  'L/R Bal',
+                  hoveredSample.stanceTimeBalancePercent != null
+                      ? '${hoveredSample.stanceTimeBalancePercent!.toStringAsFixed(1)}% L'
+                      : '-',
+                ),
+                _readoutItem(
+                  'Elev',
+                  '${hoveredSample.altitudeM.toStringAsFixed(1)} m (${hoveredSample.gradePercent.toStringAsFixed(1)}%)',
+                ),
               ],
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
 
-          // Chart Canvas
+          // Externalized Series Legend (§9.1.1 — zero Y-axis top-band collision)
+          Wrap(
+            key: const ValueKey('chart1_external_legend'),
+            spacing: 14,
+            runSpacing: 4,
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _legendSwatch(
+                color: primColor,
+                label: primName,
+                dashed: false,
+              ),
+              if (secName.isNotEmpty)
+                _legendSwatch(
+                  color: secColor,
+                  label: secName,
+                  dashed: true,
+                ),
+              if (useTouch)
+                Text(
+                  s.mobileExplorerTouchHint,
+                  key: const ValueKey('chart1_touch_hint'),
+                  style: const TextStyle(
+                    color: LabTheme.textMuted,
+                    fontSize: 10,
+                    fontStyle: FontStyle.italic,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+
+          // Chart Canvas (Desktop Hover + Touch Tap/Horizontal Drag Scrubbing)
           SizedBox(
-            height: 280,
+            height: chartHeight,
             child: LayoutBuilder(
               builder: (context, constraints) {
+                final isCompactWidth = constraints.maxWidth < 600.0;
+
                 return MouseRegion(
-                  onHover: (e) {
-                    final fraction = (e.localPosition.dx / constraints.maxWidth).clamp(0.0, 1.0);
-                    final sampleIdx = (fraction * (active.length - 1)).round();
-                    widget.controller.setHoveredIndex(sampleIdx);
+                  onHover: (e) => _updateScrubFromLocalDx(
+                    e.localPosition.dx,
+                    constraints.maxWidth,
+                    active.length,
+                  ),
+                  onExit: (_) {
+                    if (!useTouch) {
+                      widget.controller.setHoveredIndex(null);
+                    }
                   },
-                  onExit: (_) => widget.controller.setHoveredIndex(null),
-                  child: RepaintBoundary(
-                    child: CustomPaint(
-                      size: Size(constraints.maxWidth, 280),
-                      painter: _ExplorerChartPainter(
-                        activeSamples: active,
-                        trimmedLaps: widget.activity.trimmedLaps,
-                        useDistance: widget.controller.useDistanceXAxis,
-                        useSmoothed: widget.controller.useSmoothedStream,
-                        trackType: _selectedTrack,
-                        hoveredIdx: hoveredIdx,
+                  child: GestureDetector(
+                    key: const ValueKey('chart1_touch_scrub_area'),
+                    behavior: HitTestBehavior.opaque,
+                    onTapDown: (d) => _updateScrubFromLocalDx(
+                      d.localPosition.dx,
+                      constraints.maxWidth,
+                      active.length,
+                    ),
+                    onHorizontalDragStart: (d) => _updateScrubFromLocalDx(
+                      d.localPosition.dx,
+                      constraints.maxWidth,
+                      active.length,
+                    ),
+                    onHorizontalDragUpdate: (d) => _updateScrubFromLocalDx(
+                      d.localPosition.dx,
+                      constraints.maxWidth,
+                      active.length,
+                    ),
+                    child: RepaintBoundary(
+                      child: CustomPaint(
+                        size: Size(constraints.maxWidth, chartHeight),
+                        painter: _ExplorerChartPainter(
+                          activeSamples: active,
+                          trimmedLaps: widget.activity.trimmedLaps,
+                          useDistance: widget.controller.useDistanceXAxis,
+                          useSmoothed: widget.controller.useSmoothedStream,
+                          trackType: _selectedTrack,
+                          hoveredIdx: hoveredIdx,
+                          isCompactWidth: isCompactWidth,
+                        ),
                       ),
                     ),
                   ),
@@ -209,22 +425,120 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
     );
   }
 
+  Widget _legendSwatch({
+    required Color color,
+    required String label,
+    required bool dashed,
+  }) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (!dashed)
+          Container(width: 16, height: 2.5, color: color)
+        else
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(width: 5, height: 2, color: color),
+              const SizedBox(width: 2),
+              Container(width: 5, height: 2, color: color),
+              const SizedBox(width: 2),
+              Container(width: 4, height: 2, color: color),
+            ],
+          ),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: TextStyle(
+            color: color,
+            fontSize: 10.5,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _readoutItem(String label, String value) {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text('$label: ', style: const TextStyle(color: LabTheme.textMuted, fontSize: 11)),
-        Text(value, style: const TextStyle(color: LabTheme.primaryCyan, fontSize: 11.5, fontWeight: FontWeight.bold)),
+        Text(
+          '$label: ',
+          style: const TextStyle(color: LabTheme.textMuted, fontSize: 11),
+        ),
+        Text(
+          value,
+          style: const TextStyle(
+            color: LabTheme.primaryCyan,
+            fontSize: 11.5,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
       ],
     );
   }
 
   static String _formatPace(double secPerKm) {
     if (secPerKm <= 0.0 || secPerKm.isNaN || secPerKm.isInfinite) return '-';
-    final totalSec = secPerKm.round();
-    final m = totalSec ~/ 60;
-    final s = totalSec % 60;
-    return '$m:${s.toString().padLeft(2, '0')}/km';
+    return '${_formatExplorerPace(secPerKm)}/km';
+  }
+
+  static (String, String) _trackNames(ExplorerTrackType t) {
+    switch (t) {
+      case ExplorerTrackType.paceGap:
+        return ('Pace', 'GAP');
+      case ExplorerTrackType.heartRate:
+        return ('Heart Rate', 'Power');
+      case ExplorerTrackType.powerRe:
+        return ('Power', 'RE_GAP');
+      case ExplorerTrackType.cadenceStep:
+        return ('Cadence', 'Step Length');
+      case ExplorerTrackType.gctFlight:
+        return ('GCT', 'Flight Time');
+      case ExplorerTrackType.stiffnessVo:
+        return ('k_leg', 'Vert Oscillation');
+      case ExplorerTrackType.gctBalance:
+        return ('GCT Balance % Left', '50% Symmetric');
+    }
+  }
+
+  static Color _colorForTrack(ExplorerTrackType t) {
+    switch (t) {
+      case ExplorerTrackType.paceGap:
+        return LabTheme.primaryCyan;
+      case ExplorerTrackType.heartRate:
+        return LabTheme.actionRed;
+      case ExplorerTrackType.powerRe:
+        return LabTheme.monitorAmber;
+      case ExplorerTrackType.cadenceStep:
+        return LabTheme.accentIndigo;
+      case ExplorerTrackType.gctFlight:
+        return LabTheme.accentPurple;
+      case ExplorerTrackType.stiffnessVo:
+        return LabTheme.optimalGreen;
+      case ExplorerTrackType.gctBalance:
+        return Colors.tealAccent;
+    }
+  }
+
+  static Color _colorForSecondary(ExplorerTrackType t) {
+    switch (t) {
+      case ExplorerTrackType.paceGap:
+        return LabTheme.monitorAmber;
+      case ExplorerTrackType.heartRate:
+        return LabTheme.primaryCyan.withOpacity(0.7);
+      case ExplorerTrackType.powerRe:
+        return LabTheme.primaryCyan;
+      case ExplorerTrackType.cadenceStep:
+        return LabTheme.primaryCyan;
+      case ExplorerTrackType.gctFlight:
+        return LabTheme.primaryCyan;
+      case ExplorerTrackType.stiffnessVo:
+        return LabTheme.accentIndigo;
+      case ExplorerTrackType.gctBalance:
+        return LabTheme.textMuted;
+    }
   }
 }
 
@@ -235,6 +549,7 @@ class _ExplorerChartPainter extends CustomPainter {
   final bool useSmoothed;
   final ExplorerTrackType trackType;
   final int? hoveredIdx;
+  final bool isCompactWidth;
 
   _ExplorerChartPainter({
     required this.activeSamples,
@@ -243,6 +558,7 @@ class _ExplorerChartPainter extends CustomPainter {
     required this.useSmoothed,
     required this.trackType,
     this.hoveredIdx,
+    required this.isCompactWidth,
   });
 
   @override
@@ -266,7 +582,7 @@ class _ExplorerChartPainter extends CustomPainter {
       canvas.drawLine(Offset(x, 0), Offset(x, h), gridPaint);
     }
 
-    // 1. Shaded Elevation Backdrop
+    // 1. Shaded Elevation Backdrop (capped to bottom 28%)
     final minAlt = activeSamples.map((s) => s.altitudeM).reduce(math.min);
     final maxAlt = activeSamples.map((s) => s.altitudeM).reduce(math.max);
     final altRange = math.max(10.0, maxAlt - minAlt);
@@ -274,25 +590,27 @@ class _ExplorerChartPainter extends CustomPainter {
     final elevPath = Path();
     elevPath.moveTo(0, h);
     for (int i = 0; i < n; i++) {
-      final x = (i / (n - 1)) * w;
+      final x = n > 1 ? (i / (n - 1)) * w : 0.0;
       final normAlt = (activeSamples[i].altitudeM - minAlt) / altRange;
-      // Occupy bottom 28% of canvas
       final y = h - (normAlt * (h * 0.28));
       elevPath.lineTo(x, y);
     }
     elevPath.lineTo(w, h);
     elevPath.close();
 
-    final elevPaint = Paint()
-      ..color = LabTheme.primaryCyan.withOpacity(0.08)
-      ..style = PaintingStyle.fill;
-    canvas.drawPath(elevPath, elevPaint);
-
-    final elevStroke = Paint()
-      ..color = LabTheme.primaryCyan.withOpacity(0.25)
-      ..strokeWidth = 1.0
-      ..style = PaintingStyle.stroke;
-    canvas.drawPath(elevPath, elevStroke);
+    canvas.drawPath(
+      elevPath,
+      Paint()
+        ..color = LabTheme.primaryCyan.withOpacity(0.08)
+        ..style = PaintingStyle.fill,
+    );
+    canvas.drawPath(
+      elevPath,
+      Paint()
+        ..color = LabTheme.primaryCyan.withOpacity(0.25)
+        ..strokeWidth = 1.0
+        ..style = PaintingStyle.stroke,
+    );
 
     // 1b. Unified Editable Lap Vertical Dashed Dividers
     _drawLapBoundaryDividers(canvas, size);
@@ -302,46 +620,82 @@ class _ExplorerChartPainter extends CustomPainter {
     final validVals = values.whereType<double>().toList();
     if (validVals.isEmpty) return;
 
-    final minVal = validVals.reduce(math.min);
-    final maxVal = validVals.reduce(math.max);
-    final range = math.max(0.001, maxVal - minVal);
+    final bounds = computeExplorerPrimaryAxisBounds(trackType, validVals);
+    final minVal = bounds.min;
+    final maxVal = bounds.max;
+    final range = bounds.range;
 
-    // 2b. Secondary Metric Stream (Dual-stream overlay)
-    final secValues = _extractSecondaryValues(trackType, useSmoothed);
-    final validSecVals = secValues.whereType<double>().toList();
-    double minSecVal = 0.0;
-    double maxSecVal = 1.0;
-    double secRange = 1.0;
-    if (validSecVals.isNotEmpty) {
-      minSecVal = validSecVals.reduce(math.min);
-      maxSecVal = validSecVals.reduce(math.max);
-      secRange = math.max(0.001, maxSecVal - minSecVal);
-
-      final secPath = Path();
-      bool secStarted = false;
-      for (int i = 0; i < n; i++) {
-        final val = secValues[i];
-        if (val == null) continue;
-        final x = (i / (n - 1)) * w;
-        double normY;
-        if (trackType == ExplorerTrackType.paceGap) {
-          normY = 1.0 - ((val - minSecVal) / secRange);
-        } else {
-          normY = (val - minSecVal) / secRange;
-        }
-        final y = h * 0.12 + (1.0 - normY) * (h * 0.72);
-        if (!secStarted) {
-          secPath.moveTo(x, y);
-          secStarted = true;
-        } else {
-          secPath.lineTo(x, y);
-        }
+    // 2b. Secondary Metric Stream (or shared-scale 50.0% reference for gctBalance)
+    double? minSecVal;
+    double? maxSecVal;
+    if (trackType == ExplorerTrackType.gctBalance) {
+      final y50 = h * 0.12 + (1.0 - ((50.0 - minVal) / range)) * (h * 0.72);
+      final refPaint = Paint()
+        ..color = LabTheme.textMuted.withOpacity(0.75)
+        ..strokeWidth = 1.2;
+      const double dash = 5.0;
+      const double gap = 4.0;
+      double dx = 0.0;
+      while (dx < w) {
+        canvas.drawLine(
+          Offset(dx, y50),
+          Offset(math.min(w, dx + dash), y50),
+          refPaint,
+        );
+        dx += dash + gap;
       }
-      final secPaint = Paint()
-        ..color = _colorForSecondary(trackType)
-        ..strokeWidth = 1.5
-        ..style = PaintingStyle.stroke;
-      canvas.drawPath(secPath, secPaint);
+
+      final tp50 = TextPainter(
+        text: const TextSpan(
+          text: '50.0%',
+          style: TextStyle(
+            color: LabTheme.textSecondary,
+            fontSize: 9.0,
+            fontWeight: FontWeight.bold,
+            fontFamily: 'Roboto',
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final labelY = (y50 - tp50.height - 2.0 >= 4.0)
+          ? y50 - tp50.height - 2.0
+          : y50 + 3.0;
+      tp50.paint(canvas, Offset(w - tp50.width - 8.0, labelY));
+    } else {
+      final secValues = _extractSecondaryValues(trackType, useSmoothed);
+      final validSecVals = secValues.whereType<double>().toList();
+      if (validSecVals.isNotEmpty) {
+        final sMin = validSecVals.reduce(math.min);
+        final sMax = validSecVals.reduce(math.max);
+        final secRange = math.max(0.001, sMax - sMin);
+        minSecVal = sMin;
+        maxSecVal = sMax;
+
+        final secPath = Path();
+        bool secStarted = false;
+        for (int i = 0; i < n; i++) {
+          final val = secValues[i];
+          if (val == null) continue;
+          final x = n > 1 ? (i / (n - 1)) * w : 0.0;
+          final double normY = (trackType == ExplorerTrackType.paceGap)
+              ? 1.0 - ((val - sMin) / secRange)
+              : (val - sMin) / secRange;
+          final y = h * 0.12 + (1.0 - normY) * (h * 0.72);
+          if (!secStarted) {
+            secPath.moveTo(x, y);
+            secStarted = true;
+          } else {
+            secPath.lineTo(x, y);
+          }
+        }
+        canvas.drawPath(
+          secPath,
+          Paint()
+            ..color = _SynchronizedExplorerChartState._colorForSecondary(trackType)
+            ..strokeWidth = 1.5
+            ..style = PaintingStyle.stroke,
+        );
+      }
     }
 
     // Primary trace
@@ -351,13 +705,10 @@ class _ExplorerChartPainter extends CustomPainter {
       final val = values[i];
       if (val == null) continue;
 
-      final x = (i / (n - 1)) * w;
-      double normY;
-      if (trackType == ExplorerTrackType.paceGap) {
-        normY = 1.0 - ((val - minVal) / range);
-      } else {
-        normY = (val - minVal) / range;
-      }
+      final x = n > 1 ? (i / (n - 1)) * w : 0.0;
+      final double normY = (trackType == ExplorerTrackType.paceGap)
+          ? 1.0 - ((val - minVal) / range)
+          : (val - minVal) / range;
       final y = h * 0.12 + (1.0 - normY) * (h * 0.72);
 
       if (!started) {
@@ -368,32 +719,37 @@ class _ExplorerChartPainter extends CustomPainter {
       }
     }
 
-    final tracePaint = Paint()
-      ..color = _colorForTrack(trackType)
-      ..strokeWidth = 2.0
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-    canvas.drawPath(tracePath, tracePaint);
+    canvas.drawPath(
+      tracePath,
+      Paint()
+        ..color = _SynchronizedExplorerChartState._colorForTrack(trackType)
+        ..strokeWidth = 2.0
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round,
+    );
 
-    // 3. Y-Axis Min/Max Labels & In-Canvas Legend
-    _drawLabelsAndLegend(
+    // 3. Y-Axis Min/Max Labels (with §9.2 inversion fix, no top-center legend collision)
+    _drawAxisLabels(
       canvas: canvas,
       size: size,
       trackType: trackType,
       minPrimary: minVal,
       maxPrimary: maxVal,
-      minSec: validSecVals.isNotEmpty ? minSecVal : null,
-      maxSec: validSecVals.isNotEmpty ? maxSecVal : null,
+      minSec: minSecVal,
+      maxSec: maxSecVal,
     );
 
     // 4. Crosshair Line & Point Marker
     if (hoveredIdx != null && hoveredIdx! >= 0 && hoveredIdx! < n) {
-      final hx = (hoveredIdx! / (n - 1)) * w;
-      final crossPaint = Paint()
-        ..color = LabTheme.textPrimary.withOpacity(0.8)
-        ..strokeWidth = 1.2
-        ..style = PaintingStyle.stroke;
-      canvas.drawLine(Offset(hx, 0), Offset(hx, h), crossPaint);
+      final hx = n > 1 ? (hoveredIdx! / (n - 1)) * w : 0.0;
+      canvas.drawLine(
+        Offset(hx, 0),
+        Offset(hx, h),
+        Paint()
+          ..color = LabTheme.textPrimary.withOpacity(0.8)
+          ..strokeWidth = 1.2
+          ..style = PaintingStyle.stroke,
+      );
 
       final val = values[hoveredIdx!];
       if (val != null) {
@@ -401,18 +757,25 @@ class _ExplorerChartPainter extends CustomPainter {
             ? 1.0 - ((val - minVal) / range)
             : (val - minVal) / range;
         final hy = h * 0.12 + (1.0 - normY) * (h * 0.72);
-        final dotPaint = Paint()..color = _colorForTrack(trackType);
-        canvas.drawCircle(Offset(hx, hy), 4.5, dotPaint);
-        final ringPaint = Paint()
-          ..color = Colors.white
-          ..strokeWidth = 1.5
-          ..style = PaintingStyle.stroke;
-        canvas.drawCircle(Offset(hx, hy), 4.5, ringPaint);
+        canvas.drawCircle(
+          Offset(hx, hy),
+          4.5,
+          Paint()
+            ..color = _SynchronizedExplorerChartState._colorForTrack(trackType),
+        );
+        canvas.drawCircle(
+          Offset(hx, hy),
+          4.5,
+          Paint()
+            ..color = Colors.white
+            ..strokeWidth = 1.5
+            ..style = PaintingStyle.stroke,
+        );
       }
     }
   }
 
-  void _drawLabelsAndLegend({
+  void _drawAxisLabels({
     required Canvas canvas,
     required Size size,
     required ExplorerTrackType trackType,
@@ -428,52 +791,57 @@ class _ExplorerChartPainter extends CustomPainter {
       fontFamily: 'Roboto',
     );
 
-    final primColor = _colorForTrack(trackType);
-    final secColor = _colorForSecondary(trackType);
-    final (primName, secName) = _trackNames(trackType);
+    final primColor = _SynchronizedExplorerChartState._colorForTrack(trackType);
+    final secColor =
+        _SynchronizedExplorerChartState._colorForSecondary(trackType);
 
-    // Primary Y-Axis Max (top left) & Min (bottom left)
-    final topPrimStr = (trackType == ExplorerTrackType.paceGap)
-        ? _formatPace(minPrimary)
-        : minPrimary.toStringAsFixed(1);
-    final botPrimStr = (trackType == ExplorerTrackType.paceGap)
-        ? _formatPace(maxPrimary)
-        : maxPrimary.toStringAsFixed(1);
+    final (topPrimStr, botPrimStr) = formatExplorerPrimaryAxisLabels(
+      trackType,
+      minPrimary,
+      maxPrimary,
+    );
 
-    final tpTop = TextPainter(text: TextSpan(text: topPrimStr, style: labelStyle.copyWith(color: primColor)), textDirection: TextDirection.ltr)..layout();
-    tpTop.paint(canvas, const Offset(8, 6));
-
-    final tpBot = TextPainter(text: TextSpan(text: botPrimStr, style: labelStyle.copyWith(color: primColor)), textDirection: TextDirection.ltr)..layout();
-    tpBot.paint(canvas, Offset(8, size.height - 18));
-
-    // Secondary Y-Axis Max & Min (right side)
-    if (minSec != null && maxSec != null) {
-      final topSecStr = (trackType == ExplorerTrackType.paceGap)
-          ? _formatPace(minSec)
-          : maxSec.toStringAsFixed(1);
-      final botSecStr = (trackType == ExplorerTrackType.paceGap)
-          ? _formatPace(maxSec)
-          : minSec.toStringAsFixed(1);
-
-      final tpSecTop = TextPainter(text: TextSpan(text: topSecStr, style: labelStyle.copyWith(color: secColor)), textDirection: TextDirection.ltr)..layout();
-      tpSecTop.paint(canvas, Offset(size.width - tpSecTop.width - 8, 6));
-
-      final tpSecBot = TextPainter(text: TextSpan(text: botSecStr, style: labelStyle.copyWith(color: secColor)), textDirection: TextDirection.ltr)..layout();
-      tpSecBot.paint(canvas, Offset(size.width - tpSecBot.width - 8, size.height - 18));
-    }
-
-    // Legend at Top Center
-    final tpLegend = TextPainter(
-      text: TextSpan(
-        children: [
-          TextSpan(text: '- $primName  ', style: labelStyle.copyWith(color: primColor, fontWeight: FontWeight.bold)),
-          if (secName.isNotEmpty)
-            TextSpan(text: '--- $secName', style: labelStyle.copyWith(color: secColor, fontWeight: FontWeight.bold)),
-        ],
-      ),
+    final tpTop = TextPainter(
+      text: TextSpan(text: topPrimStr, style: labelStyle.copyWith(color: primColor)),
       textDirection: TextDirection.ltr,
     )..layout();
-    tpLegend.paint(canvas, Offset((size.width / 2) - (tpLegend.width / 2), 6));
+    tpTop.paint(canvas, const Offset(8, 6));
+
+    final tpBot = TextPainter(
+      text: TextSpan(text: botPrimStr, style: labelStyle.copyWith(color: primColor)),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tpBot.paint(canvas, Offset(8, size.height - 18));
+
+    if (minSec != null && maxSec != null) {
+      final topSecStr = (trackType == ExplorerTrackType.paceGap)
+          ? _formatExplorerPace(minSec)
+          : maxSec.toStringAsFixed(1);
+      final botSecStr = (trackType == ExplorerTrackType.paceGap)
+          ? _formatExplorerPace(maxSec)
+          : minSec.toStringAsFixed(1);
+
+      final tpSecTop = TextPainter(
+        text: TextSpan(
+          text: topSecStr,
+          style: labelStyle.copyWith(color: secColor),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tpSecTop.paint(canvas, Offset(size.width - tpSecTop.width - 8, 6));
+
+      final tpSecBot = TextPainter(
+        text: TextSpan(
+          text: botSecStr,
+          style: labelStyle.copyWith(color: secColor),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tpSecBot.paint(
+        canvas,
+        Offset(size.width - tpSecBot.width - 8, size.height - 18),
+      );
+    }
   }
 
   void _drawLapBoundaryDividers(Canvas canvas, Size size) {
@@ -483,7 +851,7 @@ class _ExplorerChartPainter extends CustomPainter {
     final w = size.width;
     final h = size.height;
     final dashPaint = Paint()
-      ..color = LabTheme.textSecondary.withOpacity(0.22)
+      ..color = LabTheme.textSecondary.withOpacity(0.20)
       ..strokeWidth = 1.0;
 
     const tagStyle = TextStyle(
@@ -513,23 +881,26 @@ class _ExplorerChartPainter extends CustomPainter {
       }
     }
 
-    // Top tags (`L2`, `L3`, ...) with >= 28.0 px horizontal decluttering guard
+    // Top tags (`L2`, `L3`, ...) positioned strictly at y >= 22.0 with safe margins
+    final double minTagClearance = isCompactWidth ? 36.0 : 28.0;
+    const double tagY = 22.0;
     double lastTagX = -100.0;
     final firstLapNum =
         trimmedLaps.first.originalLapIndex ?? trimmedLaps.first.splitIndex;
-    final firstLabelX = math.max(52.0, dividerXs.first * 0.5 - 8.0);
-    if (firstLabelX + 20.0 < dividerXs.first - 6.0) {
+    final firstLabelX = math.max(44.0, dividerXs.first * 0.5 - 8.0);
+    if (firstLabelX + 20.0 < dividerXs.first - 6.0 &&
+        firstLabelX + 24.0 <= w - 44.0) {
       final tp0 = TextPainter(
         text: TextSpan(text: 'L$firstLapNum', style: tagStyle),
         textDirection: TextDirection.ltr,
       )..layout();
-      tp0.paint(canvas, Offset(firstLabelX, 20.0));
+      tp0.paint(canvas, Offset(firstLabelX, tagY));
       lastTagX = firstLabelX;
     }
 
     for (int j = 0; j < dividerXs.length; j++) {
       final x = dividerXs[j];
-      if ((x - lastTagX) < 28.0) continue;
+      if ((x - lastTagX) < minTagClearance) continue;
       final nextLap = trimmedLaps[j + 1];
       final lapNum = nextLap.originalLapIndex ?? nextLap.splitIndex;
       final tp = TextPainter(
@@ -537,8 +908,8 @@ class _ExplorerChartPainter extends CustomPainter {
         textDirection: TextDirection.ltr,
       )..layout();
       final drawX = x + 3.0;
-      if (drawX + tp.width <= w - 48.0) {
-        tp.paint(canvas, Offset(drawX, 20.0));
+      if (drawX >= 44.0 && drawX + tp.width <= w - 44.0) {
+        tp.paint(canvas, Offset(drawX, tagY));
         lastTagX = x;
       }
     }
@@ -556,25 +927,6 @@ class _ExplorerChartPainter extends CustomPainter {
       }
     }
     return lo;
-  }
-
-  (String, String) _trackNames(ExplorerTrackType t) {
-    switch (t) {
-      case ExplorerTrackType.paceGap:
-        return ('Pace', 'GAP');
-      case ExplorerTrackType.heartRate:
-        return ('Heart Rate', 'Power');
-      case ExplorerTrackType.powerRe:
-        return ('Power', 'RE_GAP');
-      case ExplorerTrackType.cadenceStep:
-        return ('Cadence', 'Step Length');
-      case ExplorerTrackType.gctFlight:
-        return ('GCT', 'Flight Time');
-      case ExplorerTrackType.stiffnessVo:
-        return ('k_leg', 'Vert Oscillation');
-      case ExplorerTrackType.gctBalance:
-        return ('GCT Balance % Left', '50% Symmetric');
-    }
   }
 
   List<double?> _extractValues(ExplorerTrackType t, bool smooth) {
@@ -598,14 +950,6 @@ class _ExplorerChartPainter extends CustomPainter {
     }).toList();
   }
 
-  static String _formatPace(double secPerKm) {
-    if (secPerKm <= 0.0 || secPerKm.isNaN || secPerKm.isInfinite) return '-';
-    final totalSec = secPerKm.round();
-    final m = totalSec ~/ 60;
-    final s = totalSec % 60;
-    return '$m:${s.toString().padLeft(2, '0')}';
-  }
-
   List<double?> _extractSecondaryValues(ExplorerTrackType t, bool smooth) {
     return activeSamples.map((s) {
       switch (t) {
@@ -620,49 +964,13 @@ class _ExplorerChartPainter extends CustomPainter {
         case ExplorerTrackType.gctFlight:
           return s.flightTimeMs;
         case ExplorerTrackType.stiffnessVo:
-          return (s.verticalOscillationMm != null) ? s.verticalOscillationMm! / 10.0 : null;
+          return (s.verticalOscillationMm != null)
+              ? s.verticalOscillationMm! / 10.0
+              : null;
         case ExplorerTrackType.gctBalance:
           return 50.0;
       }
     }).toList();
-  }
-
-  Color _colorForTrack(ExplorerTrackType t) {
-    switch (t) {
-      case ExplorerTrackType.paceGap:
-        return LabTheme.primaryCyan;
-      case ExplorerTrackType.heartRate:
-        return LabTheme.actionRed;
-      case ExplorerTrackType.powerRe:
-        return LabTheme.monitorAmber;
-      case ExplorerTrackType.cadenceStep:
-        return LabTheme.accentIndigo;
-      case ExplorerTrackType.gctFlight:
-        return LabTheme.accentPurple;
-      case ExplorerTrackType.stiffnessVo:
-        return LabTheme.optimalGreen;
-      case ExplorerTrackType.gctBalance:
-        return Colors.tealAccent;
-    }
-  }
-
-  Color _colorForSecondary(ExplorerTrackType t) {
-    switch (t) {
-      case ExplorerTrackType.paceGap:
-        return LabTheme.monitorAmber;
-      case ExplorerTrackType.heartRate:
-        return LabTheme.primaryCyan.withOpacity(0.7);
-      case ExplorerTrackType.powerRe:
-        return LabTheme.primaryCyan;
-      case ExplorerTrackType.cadenceStep:
-        return LabTheme.primaryCyan;
-      case ExplorerTrackType.gctFlight:
-        return LabTheme.primaryCyan;
-      case ExplorerTrackType.stiffnessVo:
-        return LabTheme.accentIndigo;
-      case ExplorerTrackType.gctBalance:
-        return LabTheme.textMuted;
-    }
   }
 
   @override
@@ -672,6 +980,7 @@ class _ExplorerChartPainter extends CustomPainter {
         oldDelegate.useSmoothed != useSmoothed ||
         oldDelegate.useDistance != useDistance ||
         oldDelegate.activeSamples != activeSamples ||
-        oldDelegate.trimmedLaps != trimmedLaps;
+        oldDelegate.trimmedLaps != trimmedLaps ||
+        oldDelegate.isCompactWidth != isCompactWidth;
   }
 }

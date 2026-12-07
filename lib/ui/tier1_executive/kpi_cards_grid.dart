@@ -8,6 +8,7 @@ import '../../domain/services/kpi_tooltip_builder.dart';
 import '../../domain/services/threshold_evaluator.dart';
 import '../../l10n/app_strings.dart';
 import '../common/metric_tooltip.dart';
+import '../common/responsive.dart';
 import '../common/status_badge.dart';
 import '../theme/lab_theme.dart';
 
@@ -44,9 +45,10 @@ class KpiCardsGrid extends StatelessWidget {
       children: [
         _categoryHeader(s.kpiCat1),
         const SizedBox(height: 8),
-        _buildGrid([
+        _buildGrid(context, [
           // 1.1 Leg Stiffness
           _kpiCard(
+            context: context,
             spec: kpi.buildLegStiffness(profile: profile, runType: runType, locale: locale),
             value: activity.legStiffnessKNm != null ? '${activity.legStiffnessKNm!.toStringAsFixed(2)} kN/m' : '-',
             subValue: activity.massNormalizedLegStiffness != null ? '${activity.massNormalizedLegStiffness!.toStringAsFixed(3)} kN/m/kg' : '',
@@ -54,6 +56,7 @@ class KpiCardsGrid extends StatelessWidget {
           ),
           // 1.2 Vertical Stiffness
           _kpiCard(
+            context: context,
             spec: kpi.buildVerticalStiffness(profile: profile, runType: runType, locale: locale),
             value: activity.verticalStiffnessKNm != null ? '${activity.verticalStiffnessKNm!.toStringAsFixed(1)} kN/m' : '-',
             subValue: activity.massNormalizedVerticalStiffness != null ? '${activity.massNormalizedVerticalStiffness!.toStringAsFixed(3)} kN/m/kg' : '',
@@ -61,6 +64,7 @@ class KpiCardsGrid extends StatelessWidget {
           ),
           // 1.3 Peak vGRF
           _kpiCard(
+            context: context,
             spec: kpi.buildPeakForce(profile: profile, runType: runType, locale: locale),
             value: activity.peakForceN != null ? '${activity.peakForceN!.toStringAsFixed(0)} N' : '-',
             subValue: activity.peakForceBw != null ? '${activity.peakForceBw!.toStringAsFixed(2)} BW' : '',
@@ -68,6 +72,7 @@ class KpiCardsGrid extends StatelessWidget {
           ),
           // 1.4 Stance Elastic Fraction (SEF)
           _kpiCard(
+            context: context,
             spec: kpi.buildSef(profile: profile, runType: runType, locale: locale),
             value: activity.stanceElasticFractionPercent != null ? '${activity.stanceElasticFractionPercent!.toStringAsFixed(1)}%' : '-',
             subValue: s.isIt ? 'Ritorno Passivo' : 'Passive Recoil',
@@ -78,9 +83,10 @@ class KpiCardsGrid extends StatelessWidget {
 
         _categoryHeader(s.kpiCat2),
         const SizedBox(height: 8),
-        _buildGrid([
+        _buildGrid(context, [
           // 2.1 Cadence
           _kpiCard(
+            context: context,
             spec: kpi.buildCadence(profile: profile, runType: runType, speedMs: v, locale: locale),
             value: activity.avgCadenceSpm != null ? '${activity.avgCadenceSpm!.toStringAsFixed(0)} spm' : '-',
             subValue: 'Ref: $cadRef spm',
@@ -88,6 +94,7 @@ class KpiCardsGrid extends StatelessWidget {
           ),
           // 2.2 Ground Contact Time (GCT)
           _kpiCard(
+            context: context,
             spec: kpi.buildGct(profile: profile, runType: runType, speedMs: v, locale: locale),
             value: activity.avgStanceTimeMs != null ? '${activity.avgStanceTimeMs!.toStringAsFixed(0)} ms' : '-',
             subValue: 'Ref: $gctRef ms',
@@ -95,6 +102,7 @@ class KpiCardsGrid extends StatelessWidget {
           ),
           // 2.3 Flight Time
           _kpiCard(
+            context: context,
             spec: kpi.buildFlightTime(runType: runType, locale: locale),
             value: activity.avgFlightTimeMs != null ? '${activity.avgFlightTimeMs!.toStringAsFixed(0)} ms' : '-',
             subValue: activity.avgStrideDutyFactor != null ? 'Stride DF: ${activity.avgStrideDutyFactor!.toStringAsFixed(2)}' : '',
@@ -102,6 +110,7 @@ class KpiCardsGrid extends StatelessWidget {
           ),
           // 2.4 Step Duty Factor
           _kpiCard(
+            context: context,
             spec: kpi.buildDutyFactor(runType: runType, locale: locale),
             value: activity.avgStepDutyFactorPercent != null ? '${activity.avgStepDutyFactorPercent!.toStringAsFixed(1)}%' : '-',
             subValue: s.isIt ? 'Appoggio Singolo' : 'Single-Limb Stance',
@@ -112,9 +121,10 @@ class KpiCardsGrid extends StatelessWidget {
 
         _categoryHeader(s.kpiCat3),
         const SizedBox(height: 8),
-        _buildGrid([
+        _buildGrid(context, [
           // 3.1 Step Length
           _kpiCard(
+            context: context,
             spec: kpi.buildStepLength(profile: profile, runType: runType, speedMs: v, locale: locale),
             value: activity.avgStepLengthM != null ? '${activity.avgStepLengthM!.toStringAsFixed(2)} m' : '-',
             subValue: 'L / L0: ${(activity.avgStepLengthM != null && profile.effectiveLegLengthM > 0 ? (activity.avgStepLengthM! / profile.effectiveLegLengthM).toStringAsFixed(2) : '-')}',
@@ -122,6 +132,7 @@ class KpiCardsGrid extends StatelessWidget {
           ),
           // 3.2 Vertical Ratio
           _kpiCard(
+            context: context,
             spec: kpi.buildVerticalRatio(profile: profile, runType: runType, locale: locale),
             value: activity.avgVerticalRatioPercent != null ? '${activity.avgVerticalRatioPercent!.toStringAsFixed(1)}%' : '-',
             subValue: activity.avgVerticalOscillationCm != null ? '${activity.avgVerticalOscillationCm!.toStringAsFixed(1)} cm bounce' : '',
@@ -129,6 +140,7 @@ class KpiCardsGrid extends StatelessWidget {
           ),
           // 3.3 ORI
           _kpiCard(
+            context: context,
             spec: kpi.buildOri(profile: profile, runType: runType, speedMs: v, locale: locale),
             value: activity.overstridingRiskIndex != null ? '${activity.overstridingRiskIndex!.toStringAsFixed(0)} / 100' : '-',
             subValue: activity.overstridingRiskIndex != null && activity.overstridingRiskIndex! < 25 ? (s.isIt ? 'Basso Rischio Frenata' : 'Low Braking Risk') : (s.isIt ? 'Frenata Elevata' : 'Elevated Braking'),
@@ -136,6 +148,7 @@ class KpiCardsGrid extends StatelessWidget {
           ),
           // 3.4 Running Effectiveness
           _kpiCard(
+            context: context,
             spec: kpi.buildRunningEffectiveness(profile: profile, runType: runType, locale: locale),
             value: activity.runningEffectivenessGap != null ? '${activity.runningEffectivenessGap!.toStringAsFixed(2)} kg/N' : '-',
             subValue: activity.specificMechanicalCostJPerKgPerM != null ? '${activity.specificMechanicalCostJPerKgPerM!.toStringAsFixed(2)} J/kg/m' : '',
@@ -146,9 +159,10 @@ class KpiCardsGrid extends StatelessWidget {
 
         _categoryHeader(s.kpiCat4),
         const SizedBox(height: 8),
-        _buildGrid([
+        _buildGrid(context, [
           // 4.1 GCT Balance
           _kpiCard(
+            context: context,
             spec: kpi.buildGctBalance(profile: profile, locale: locale),
             value: activity.avgStanceTimeBalancePercent != null ? '${activity.avgStanceTimeBalancePercent!.toStringAsFixed(1)}% L / ${(100.0 - activity.avgStanceTimeBalancePercent!).toStringAsFixed(1)}% R' : '-',
             subValue: activity.avgContactTimeAsymmetryMs != null ? 'Δtc: ${activity.avgContactTimeAsymmetryMs!.toStringAsFixed(1)} ms' : '',
@@ -156,6 +170,7 @@ class KpiCardsGrid extends StatelessWidget {
           ),
           // 4.2 Aerobic Decoupling
           _kpiCard(
+            context: context,
             spec: kpi.buildAerobicDecoupling(profile: profile, runType: runType, locale: locale, isHillyCourse: activity.isHillyCourse),
             value: activity.aerobicDecouplingPaHrPercent != null ? '${activity.aerobicDecouplingPaHrPercent!.toStringAsFixed(1)}%' : '-',
             subValue: _decouplingSubValue(s),
@@ -163,6 +178,7 @@ class KpiCardsGrid extends StatelessWidget {
           ),
           // 4.3 BFDI
           _kpiCard(
+            context: context,
             spec: kpi.buildBfdi(runType: runType, locale: locale),
             value: activity.biomechanicalFatigueDriftIndex != null ? '${activity.biomechanicalFatigueDriftIndex!.toStringAsFixed(0)} / 100' : '-',
             subValue: activity.fatigueDriftLegStiffnessPercent != null ? 'Δk_leg: ${activity.fatigueDriftLegStiffnessPercent!.toStringAsFixed(1)}%' : '',
@@ -170,6 +186,7 @@ class KpiCardsGrid extends StatelessWidget {
           ),
           // 4.4 Fatigue Asymmetry Shift
           _kpiCard(
+            context: context,
             spec: kpi.buildAsymmetryShift(locale: locale),
             value: activity.fatigueDriftAsymmetryShiftPercent != null ? '${activity.fatigueDriftAsymmetryShiftPercent!.toStringAsFixed(2)}%' : '0.00%',
             subValue: s.isIt ? 'Deriva T1 vs T3' : 'T1 vs T3 Shift',
@@ -207,82 +224,160 @@ class KpiCardsGrid extends StatelessWidget {
     );
   }
 
-  Widget _buildGrid(List<Widget> cards) {
+  Widget _buildGrid(BuildContext context, List<Widget> cards) {
+    final isMobile = Responsive.isMobile(context);
+    final spacing = isMobile ? 8.0 : 12.0;
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final crossAxisCount = constraints.maxWidth > 950
             ? 4
-            : (constraints.maxWidth > 650 ? 2 : 1);
-        final itemWidth = (constraints.maxWidth - ((crossAxisCount - 1) * 12)) / crossAxisCount;
+            : (constraints.maxWidth >= 340 ? 2 : 1);
+        final itemWidth =
+            (constraints.maxWidth - ((crossAxisCount - 1) * spacing)) /
+                crossAxisCount;
 
         return Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          children: cards.map((c) => SizedBox(width: itemWidth, child: c)).toList(),
+          spacing: spacing,
+          runSpacing: spacing,
+          children: cards
+              .map((c) => SizedBox(width: itemWidth, child: c))
+              .toList(),
         );
       },
     );
   }
 
   Widget _kpiCard({
+    required BuildContext context,
     required MetricTooltipSpec spec,
     required String value,
     required String subValue,
     required MetricStatusZone zone,
   }) {
+    final isMobile = Responsive.isMobile(context);
+    final useTouch = Responsive.useTouchSheets(context);
+
     return MetricTooltip(
       spec: spec,
       locale: locale,
       child: Container(
-        padding: const EdgeInsets.all(12),
+        padding: EdgeInsets.all(isMobile ? 10 : 12),
         decoration: BoxDecoration(
           color: LabTheme.cardSurface,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: LabTheme.border, width: 1),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    spec.title,
+        child: isMobile
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          spec.title,
+                          style: const TextStyle(
+                            color: LabTheme.textSecondary,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                            height: 1.2,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (useTouch) ...[
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.info_outline,
+                          size: 11,
+                          color: LabTheme.primaryCyan.withOpacity(0.75),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      color: LabTheme.textSecondary,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
+                      color: LabTheme.textPrimary,
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.4,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  StatusBadge(zone: zone, locale: locale),
+                  if (subValue.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      subValue,
+                      style: const TextStyle(
+                        color: LabTheme.textMuted,
+                        fontSize: 9.5,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          spec.title,
+                          style: const TextStyle(
+                            color: LabTheme.textSecondary,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (useTouch) ...[
+                        Icon(
+                          Icons.info_outline,
+                          size: 11,
+                          color: LabTheme.primaryCyan.withOpacity(0.75),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      StatusBadge(zone: zone, locale: locale),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    value,
+                    style: const TextStyle(
+                      color: LabTheme.textPrimary,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.5,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subValue,
+                    style: const TextStyle(
+                      color: LabTheme.textMuted,
+                      fontSize: 10,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                ),
-                StatusBadge(zone: zone, locale: locale),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              value,
-              style: const TextStyle(
-                color: LabTheme.textPrimary,
-                fontSize: 18,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.5,
+                ],
               ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              subValue,
-              style: const TextStyle(
-                color: LabTheme.textMuted,
-                fontSize: 10,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
-        ),
       ),
     );
   }

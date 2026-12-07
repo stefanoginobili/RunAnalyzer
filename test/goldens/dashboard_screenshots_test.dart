@@ -9,11 +9,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:run_analyzer/domain/models/app_locale.dart';
 import 'package:run_analyzer/domain/models/raw_fit_activity.dart';
 import 'package:run_analyzer/domain/services/split_tooltip_builder.dart';
+import 'package:run_analyzer/platform/storage_adapter_stub.dart';
 import 'package:run_analyzer/state/app_controller.dart';
 import 'package:run_analyzer/ui/common/metric_tooltip.dart';
 import 'package:run_analyzer/ui/dashboard_screen.dart';
 import 'package:run_analyzer/ui/header/activity_banner.dart';
 import 'package:run_analyzer/ui/header/activity_trim_panel.dart';
+import 'package:run_analyzer/ui/header/edit_laps_sheet.dart';
 import 'package:run_analyzer/ui/header/profile_manager_modal.dart';
 import 'package:run_analyzer/ui/header/top_control_bar.dart';
 import 'package:run_analyzer/ui/theme/lab_theme.dart';
@@ -530,6 +532,254 @@ void main() {
         size: const Size(1540, 1200),
       );
       await controller.setLocale(AppLocale.en);
+    });
+
+    testWidgets('19: Sprint 6 Mobile Portrait Empty State & Adaptive Header', (tester) async {
+      final emptyController = AppController(storage: InMemoryStorageAdapter());
+      await emptyController.initialize(systemLanguageCode: 'en');
+
+      await captureWidget(
+        tester: tester,
+        widget: DashboardScreen(controller: emptyController),
+        outputPath:
+            'docs/04-reviews/screenshots/19-sprint6-mobile-portrait-empty-and-header.png',
+        size: const Size(390, 844),
+      );
+    });
+
+    testWidgets('20: Sprint 6 Mobile Portrait Tier 1, Trim & Virtual Coach', (tester) async {
+      final bytes = File('test/fixtures/25271317917.zip').readAsBytesSync();
+      controller.ingestAndAnalyzeBytes(
+        bytes,
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+      final act = controller.analyzedActivity!;
+
+      await captureWidget(
+        tester: tester,
+        widget: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ActivityBanner(activity: act, locale: AppLocale.en),
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ActivityTrimPanel(controller: controller),
+                    HealthScorePanel(
+                      scores: act.healthScores,
+                      locale: AppLocale.en,
+                      profile: act.profile,
+                      runType: act.sessionRunType,
+                      isHillyCourse: act.isHillyCourse,
+                    ),
+                    const SizedBox(height: 12),
+                    KpiCardsGrid(activity: act, locale: AppLocale.en),
+                    const SizedBox(height: 12),
+                    VirtualCoachPanel(
+                      strengths: act.coachingStrengths,
+                      prescriptions: act.coachingPrescriptions,
+                      locale: AppLocale.en,
+                      profile: act.profile,
+                      runType: act.sessionRunType,
+                      isHillyCourse: act.isHillyCourse,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/20-sprint6-mobile-portrait-tier1-trim-coach.png',
+        size: const Size(390, 3550),
+      );
+    });
+
+    testWidgets('21: Sprint 6 Mobile Portrait Charts Tier 2 & Tier 3', (tester) async {
+      final act = controller.analyzedActivity!;
+
+      await captureWidget(
+        tester: tester,
+        widget: SingleChildScrollView(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SynchronizedExplorerChart(activity: act, controller: controller),
+              const SizedBox(height: 12),
+              GaitDutyRibbonChart(activity: act, locale: AppLocale.en),
+              const SizedBox(height: 12),
+              GctAsymmetryChart(activity: act, locale: AppLocale.en),
+              const SizedBox(height: 12),
+              PaceBucketProfileChart(activity: act, locale: AppLocale.en),
+              const SizedBox(height: 12),
+              FatigueDriftRadarChart(activity: act, locale: AppLocale.en),
+            ],
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/21-sprint6-mobile-portrait-charts-tier2-tier3.png',
+        size: const Size(390, 2560),
+      );
+    });
+
+    testWidgets('22: Sprint 6 Mobile Portrait Tier 4 Frozen SPLIT & Scientific Sheet', (tester) async {
+      controller.setManualTrimRange(1400.0, 27500.0);
+      final act = controller.analyzedActivity!;
+
+      await captureWidget(
+        tester: tester,
+        widget: SingleChildScrollView(
+          padding: const EdgeInsets.all(12),
+          child: SplitsHeatmapTable(activity: act, controller: controller),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/22-sprint6-mobile-portrait-tier4-frozen-and-sheet.png',
+        size: const Size(390, 844),
+        beforeCapture: () async {
+          final metricsScrollFinder =
+              find.byKey(const ValueKey('tier4_metrics_scroll_view'));
+          final topLeft = tester.getTopLeft(metricsScrollFinder);
+          await tester.dragFrom(
+            topLeft + const Offset(100, 20),
+            const Offset(-280, 0),
+          );
+          await tester.pumpAndSettle();
+
+          await tester.tap(find.text('RE_GAP'));
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('23: Sprint 6 Mobile Edit Laps & Profile Manager Sheets (IT)', (tester) async {
+      final bytes = File('test/fixtures/25271317917.zip').readAsBytesSync();
+      controller.ingestAndAnalyzeBytes(
+        bytes,
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+      await controller.setLocale(AppLocale.it);
+
+      await captureWidget(
+        tester: tester,
+        widget: Container(
+          color: LabTheme.background,
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Left 390x844 frame: Edit Laps Sheet in Italian
+              SizedBox(
+                width: 390,
+                height: 844,
+                child: MediaQuery(
+                  data: const MediaQueryData(size: Size(390, 844)),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: Colors.black.withOpacity(0.55),
+                      border: Border.all(color: LabTheme.border),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    alignment: Alignment.bottomCenter,
+                    child: Material(
+                      color: const Color(0xFF141923),
+                      shape: RoundedRectangleBorder(
+                        borderRadius:
+                            const BorderRadius.vertical(top: Radius.circular(16)),
+                        side: BorderSide(
+                          color: LabTheme.primaryCyan.withOpacity(0.45),
+                          width: 1.2,
+                        ),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: EditLapsSheet(controller: controller),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              // Right 390x844 frame: Responsive Profile Manager Sheet in Italian
+              SizedBox(
+                width: 390,
+                height: 844,
+                child: MediaQuery(
+                  data: const MediaQueryData(size: Size(390, 844)),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: Colors.black.withOpacity(0.55),
+                      border: Border.all(color: LabTheme.border),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: ProfileManagerModal(controller: controller),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/23-sprint6-mobile-edit-laps-and-profile-sheets.png',
+        size: const Size(816, 868),
+      );
+      await controller.setLocale(AppLocale.en);
+    });
+
+    testWidgets('24: Sprint 6 Mobile Landscape (812x375) & Tablet (768x1024)', (tester) async {
+      final bytes = File('test/fixtures/25271317917.zip').readAsBytesSync();
+      controller.ingestAndAnalyzeBytes(
+        bytes,
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+
+      await captureWidget(
+        tester: tester,
+        widget: Container(
+          color: LabTheme.background,
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            children: [
+              // Top: Mobile Landscape 812x375
+              Container(
+                width: 812,
+                height: 375,
+                decoration: BoxDecoration(
+                  border: Border.all(color: LabTheme.primaryCyan.withOpacity(0.5)),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: MediaQuery(
+                  data: const MediaQueryData(size: Size(812, 375)),
+                  child: DashboardScreen(controller: controller),
+                ),
+              ),
+              const SizedBox(height: 16),
+              // Bottom: Tablet 768x1024
+              Container(
+                width: 768,
+                height: 1024,
+                decoration: BoxDecoration(
+                  border: Border.all(color: LabTheme.primaryCyan.withOpacity(0.5)),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: MediaQuery(
+                  data: const MediaQueryData(size: Size(768, 1024)),
+                  child: DashboardScreen(controller: controller),
+                ),
+              ),
+            ],
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/24-sprint6-mobile-landscape-and-tablet.png',
+        size: const Size(844, 1448),
+      );
     });
   });
 }

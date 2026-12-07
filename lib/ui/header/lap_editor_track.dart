@@ -9,6 +9,7 @@ import '../../domain/models/raw_fit_activity.dart';
 import '../../domain/services/lap_editor_service.dart';
 import '../../l10n/app_strings.dart';
 import '../../state/app_controller.dart';
+import '../common/responsive.dart';
 import '../theme/lab_theme.dart';
 
 class LapEditorTrack extends StatefulWidget {
@@ -71,6 +72,12 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
   Widget build(BuildContext context) {
     final controller = widget.controller;
     final s = AppStrings.of(controller.locale);
+    final isMobile = Responsive.isMobile(context);
+    final useTouch = Responsive.useTouchSheets(context);
+    final double topLaneHeight = isMobile ? 44.0 : 32.0;
+    final double bottomLaneHeight = isMobile ? 40.0 : 32.0;
+    final double thumbRadius = isMobile ? 9.5 : 7.5;
+    final double pinHitRadius = useTouch ? 22.0 : _kPinHitRadiusPx;
     final baseLaps = controller.editableLaps;
     final previewLaps = (_draggingMarkerIndex != null &&
             _draggingMarkerDistanceM != null)
@@ -112,9 +119,9 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // 1. Top Lane (32 px): Lap Phase Ribbon + Draggable Boundary Pins
+                    // 1. Top Lane (44 px mobile / 32 px desktop): Lap Phase Ribbon + Draggable Boundary Pins
                     SizedBox(
-                      height: 32,
+                      height: topLaneHeight,
                       child: Stack(
                         clipBehavior: Clip.none,
                         children: [
@@ -131,6 +138,7 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                                   baseLaps,
                                   innerWidth,
                                   widget.rawTotalDist,
+                                  hitRadius: pinHitRadius,
                                 );
                                 if (hit != _hoveredMarkerIndex) {
                                   setState(() => _hoveredMarkerIndex = hit);
@@ -150,6 +158,7 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                                     baseLaps,
                                     innerWidth,
                                     widget.rawTotalDist,
+                                    hitRadius: pinHitRadius,
                                   );
                                 },
                                 onHorizontalDragStart: (d) {
@@ -159,6 +168,7 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                                         baseLaps,
                                         innerWidth,
                                         widget.rawTotalDist,
+                                        hitRadius: pinHitRadius,
                                       );
                                   _pendingDragMarkerIndex = null;
                                   if (hit != null &&
@@ -221,7 +231,30 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                                   details: d,
                                   laps: baseLaps,
                                   innerWidth: innerWidth,
+                                  hitRadius: pinHitRadius,
                                 ),
+                                onTapUp: useTouch
+                                    ? (d) {
+                                        if (_draggingMarkerIndex == null) {
+                                          _openTouchActionSheet(
+                                            context: context,
+                                            localDx: d.localPosition.dx,
+                                            laps: baseLaps,
+                                            innerWidth: innerWidth,
+                                            hitRadius: 12.0,
+                                          );
+                                        }
+                                      }
+                                    : null,
+                                onLongPressStart: useTouch
+                                    ? (d) => _openTouchActionSheet(
+                                          context: context,
+                                          localDx: d.localPosition.dx,
+                                          laps: baseLaps,
+                                          innerWidth: innerWidth,
+                                          hitRadius: 12.0,
+                                        )
+                                    : null,
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: _kTrackHorizontalInset,
@@ -276,7 +309,26 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                           details: d,
                           laps: baseLaps,
                           innerWidth: innerWidth,
+                          hitRadius: pinHitRadius,
                         ),
+                        onTapUp: useTouch
+                            ? (d) => _openTouchActionSheet(
+                                  context: context,
+                                  localDx: d.localPosition.dx,
+                                  laps: baseLaps,
+                                  innerWidth: innerWidth,
+                                  hitRadius: 8.0,
+                                )
+                            : null,
+                        onLongPressStart: useTouch
+                            ? (d) => _openTouchActionSheet(
+                                  context: context,
+                                  localDx: d.localPosition.dx,
+                                  laps: baseLaps,
+                                  innerWidth: innerWidth,
+                                  hitRadius: 8.0,
+                                )
+                            : null,
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
                             horizontal: _kTrackHorizontalInset,
@@ -302,9 +354,9 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
 
                     const Divider(height: 1, color: LabTheme.border),
 
-                    // 3. Bottom Lane (32 px): Isolated Continuous Free-Range Trim Slider
+                    // 3. Bottom Lane (40 px mobile / 32 px desktop): Isolated Continuous Free-Range Trim Slider
                     SizedBox(
-                      height: 32,
+                      height: bottomLaneHeight,
                       child: SliderTheme(
                         data: SliderTheme.of(context).copyWith(
                           trackHeight: 2.5,
@@ -316,8 +368,8 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                           overlayShape: const RoundSliderOverlayShape(
                             overlayRadius: _kTrackHorizontalInset,
                           ),
-                          rangeThumbShape: const RoundRangeSliderThumbShape(
-                            enabledThumbRadius: 7.5,
+                          rangeThumbShape: RoundRangeSliderThumbShape(
+                            enabledThumbRadius: thumbRadius,
                             elevation: 2,
                           ),
                           rangeTrackShape:
@@ -369,7 +421,7 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
               const SizedBox(width: 5),
               Expanded(
                 child: Text(
-                  s.lapEditorHintBar,
+                  useTouch ? s.mobileLapEditorHintBar : s.lapEditorHintBar,
                   key: const ValueKey('lap_editor_hint_bar'),
                   style: const TextStyle(
                     color: LabTheme.textMuted,
@@ -424,11 +476,312 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
     );
   }
 
+  Future<void> _openTouchActionSheet({
+    required BuildContext context,
+    required double localDx,
+    required List<EditableLap> laps,
+    required double innerWidth,
+    required double hitRadius,
+  }) async {
+    if (laps.isEmpty || widget.rawTotalDist <= 0.0) return;
+
+    final s = AppStrings.of(widget.controller.locale);
+    final distanceM =
+        _dxToDistance(localDx, innerWidth, widget.rawTotalDist);
+    final hitMarkerIdx = _findHitMarkerIndex(
+      localDx,
+      laps,
+      innerWidth,
+      widget.rawTotalDist,
+      hitRadius: hitRadius,
+    );
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: const Color(0xFF141923),
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+        side: BorderSide(
+          color: LabTheme.primaryCyan.withOpacity(0.45),
+          width: 1.2,
+        ),
+      ),
+      builder: (ctx) {
+        final maxHeight = MediaQuery.sizeOf(ctx).height * 0.80;
+        return ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(child: SizedBox.shrink()),
+                      Container(
+                        width: 36,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: LabTheme.borderLight,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                            key: const ValueKey('touch_lap_sheet_close_btn'),
+                            onPressed: () => Navigator.of(ctx).pop(),
+                            icon: const Icon(
+                              Icons.close,
+                              size: 16,
+                              color: LabTheme.primaryCyan,
+                            ),
+                            label: Text(
+                              s.mobileSheetCloseBtn,
+                              style: const TextStyle(
+                                color: LabTheme.primaryCyan,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              minimumSize: const Size(0, 32),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (hitMarkerIdx != null) ...[
+                    OutlinedButton.icon(
+                      key: const ValueKey('touch_sheet_remove_marker_btn'),
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        widget.controller.removeLapMarker(hitMarkerIdx);
+                      },
+                      icon: const Icon(
+                        Icons.delete_sweep,
+                        size: 17,
+                        color: LabTheme.actionRed,
+                      ),
+                      label: Text(
+                        s.lapCtxRemoveMarker(
+                          laps[hitMarkerIdx].lapIndex,
+                          laps[hitMarkerIdx + 1].lapIndex,
+                        ),
+                        style: const TextStyle(
+                          color: LabTheme.textPrimary,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        alignment: Alignment.centerLeft,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 12,
+                        ),
+                        side: BorderSide(
+                          color: LabTheme.actionRed.withOpacity(0.55),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    _buildTouchPhaseSection(
+                      ctx: ctx,
+                      s: s,
+                      header:
+                          s.lapCtxChangePhaseLeft(laps[hitMarkerIdx].lapIndex),
+                      lap: laps[hitMarkerIdx],
+                    ),
+                    const SizedBox(height: 14),
+                    _buildTouchPhaseSection(
+                      ctx: ctx,
+                      s: s,
+                      header: s.lapCtxChangePhaseRight(
+                        laps[hitMarkerIdx + 1].lapIndex,
+                      ),
+                      lap: laps[hitMarkerIdx + 1],
+                    ),
+                  ] else ...[
+                    Builder(
+                      builder: (_) {
+                        final canAdd = const LapEditorService()
+                            .canAddMarkerAt(laps, distanceM);
+                        return OutlinedButton.icon(
+                          key: const ValueKey('touch_sheet_add_marker_btn'),
+                          onPressed: canAdd
+                              ? () {
+                                  Navigator.of(ctx).pop();
+                                  widget.controller.addLapMarker(distanceM);
+                                }
+                              : null,
+                          icon: Icon(
+                            canAdd
+                                ? Icons.add_location_alt_outlined
+                                : Icons.block,
+                            size: 17,
+                            color: canAdd
+                                ? LabTheme.primaryCyan
+                                : LabTheme.textMuted,
+                          ),
+                          label: Text(
+                            canAdd
+                                ? s.lapCtxAddMarker(_fmtKm(distanceM))
+                                : s.lapCtxAddMarkerDisabled,
+                            style: TextStyle(
+                              color: canAdd
+                                  ? LabTheme.textPrimary
+                                  : LabTheme.textMuted,
+                              fontSize: 12.5,
+                              fontWeight: canAdd
+                                  ? FontWeight.w600
+                                  : FontWeight.normal,
+                            ),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            alignment: Alignment.centerLeft,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 12,
+                            ),
+                            side: BorderSide(
+                              color: canAdd
+                                  ? LabTheme.primaryCyan.withOpacity(0.55)
+                                  : LabTheme.border,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    if (_findContainingLap(laps, distanceM) != null) ...[
+                      const SizedBox(height: 14),
+                      _buildTouchPhaseSection(
+                        ctx: ctx,
+                        s: s,
+                        header: s.lapCtxChangePhaseHeader(
+                          _findContainingLap(laps, distanceM)!.lapIndex,
+                        ),
+                        lap: _findContainingLap(laps, distanceM)!,
+                      ),
+                    ],
+                  ],
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildTouchPhaseSection({
+    required BuildContext ctx,
+    required AppStrings s,
+    required String header,
+    required EditableLap lap,
+  }) {
+    final options = <(LapPhase, String, Color)>[
+      (LapPhase.warmup, s.lapPhaseWarmup, LabTheme.monitorAmber),
+      (LapPhase.active, s.lapPhaseActive, LabTheme.optimalGreen),
+      (LapPhase.rest, s.lapPhaseRest, LabTheme.accentIndigo),
+      (LapPhase.cooldown, s.lapPhaseCooldown, LabTheme.accentPurple),
+      (LapPhase.unknown, s.lapPhaseNeutral, LabTheme.textSecondary),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          header,
+          style: const TextStyle(
+            color: LabTheme.textMuted,
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final (phase, label, color) in options)
+              InkWell(
+                key: ValueKey('touch_sheet_phase_${lap.lapIndex}_${phase.name}'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  widget.controller.setLapPhase(lap.lapIndex, phase);
+                },
+                borderRadius: BorderRadius.circular(16),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _isSamePhaseGroup(lap.phase, phase)
+                        ? color.withOpacity(0.22)
+                        : LabTheme.cardSurfaceLight,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: _isSamePhaseGroup(lap.phase, phase)
+                          ? color
+                          : LabTheme.border,
+                      width: _isSamePhaseGroup(lap.phase, phase) ? 1.2 : 0.8,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: color,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        label,
+                        style: const TextStyle(
+                          color: LabTheme.textPrimary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (_isSamePhaseGroup(lap.phase, phase)) ...[
+                        const SizedBox(width: 5),
+                        Icon(Icons.check, size: 13, color: color),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
   Future<void> _openContextMenu({
     required BuildContext context,
     required TapDownDetails details,
     required List<EditableLap> laps,
     required double innerWidth,
+    double hitRadius = _kPinHitRadiusPx,
   }) async {
     if (laps.isEmpty || widget.rawTotalDist <= 0.0) return;
 
@@ -445,6 +798,7 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
       laps,
       innerWidth,
       widget.rawTotalDist,
+      hitRadius: hitRadius,
     );
 
     final items = <PopupMenuEntry<VoidCallback>>[];
@@ -666,11 +1020,12 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
     double localDx,
     List<EditableLap> laps,
     double innerWidth,
-    double rawTotalDist,
-  ) {
+    double rawTotalDist, {
+    double hitRadius = _kPinHitRadiusPx,
+  }) {
     if (laps.length < 2 || rawTotalDist <= 0.0) return null;
     int? bestIdx;
-    double bestDistPx = _kPinHitRadiusPx + 0.01;
+    double bestDistPx = hitRadius + 0.01;
     for (int i = 0; i < laps.length - 1; i++) {
       final pinDx =
           _distanceToDx(laps[i].endDistanceM, innerWidth, rawTotalDist);

@@ -1,7 +1,7 @@
 # User Demo & Feedback Log — RunAnalyzer
 
 > **Managed by**: `analyst` and `user`  
-> **Status**: `SPRINT_5_VALIDATED`
+> **Status**: `SPRINT_6_VALIDATED`
 
 This document tracks all alignment, discovery, and milestone validation sessions where the **Analyst** presents software progress to the **User** and collects their feedback.
 
@@ -234,3 +234,50 @@ This document tracks all alignment, discovery, and milestone validation sessions
 
 - **Validation Outcome**: **`VALIDATED`**
 - **Next Actions**: Sprint 5 (`RunAnalyzer v1.4 Evolution`) is 100% complete and approved by Tech Lead (`CREV-05`), Domain Expert (`DREV-05`), and Client (`VALIDATED`). Ready to launch live via `./scripts/build-and-serve.sh` or sync via `git-sync` upon human request.
+
+
+---
+
+### 2026-12-07 — Sprint 6 (v1.5 Evolution) Discovery — Full Mobile & Responsive Web UI
+
+- **Initiated By**: `user` → `analyst` (following public deployment of `v1.4.2`)
+- **Problem Statement**:
+  - The client opened their live published RunAnalyzer instance on a smartphone and reported that the UI/graphics were severely broken on mobile viewports (overflowing top bar, unusable fixed-width profile modal, overlapping chart headers/legends, clipped bars on long runs, and inaccessible hover/right-click interactions).
+  - The client requested a full responsive overhaul across smartphones (portrait & landscape) and tablets with **zero regressions to the validated desktop experience (`>= 1024 px`)**.
+- **Confirmed Client Preferences (`user`)**:
+  1. **Dual Orientation Support & Non-Pinned Activity Summary**:
+     - Primary mobile workflows include **portrait mode** immediately post-run (overall score, Virtual Coach, key KPIs) AND **landscape mode** for deeper curve, pacing, and split inspection. Both orientations must render cleanly without cramped headers.
+     - Confirmed that `ActivityBanner` should **scroll normally with the page** on mobile/tablet (`< 1024 px`) rather than remaining pinned at the top, maximizing vertical viewport space for analytics.
+  2. **Touch-First Activity Trim & Lap Editor (Option A Selected)**:
+     - Tap / long-press on the interactive Trim & Lap Editor track opens a clean dark-laboratory **bottom sheet menu** to add/remove markers or assign phases.
+     - **Plus** a dedicated **`"Edit Laps"` (`"Modifica Lap"`)** button that opens a thumb-friendly full-lap list sheet allowing users to inspect every lap, change phases (`Warm-Up`, `Active`, `Rest`, `Cool-Down`, `Unstructured`), split a lap, or merge adjacent laps effortlessly—especially critical for 15–29+ lap sessions.
+  3. **Tap-to-Open Scientific Bottom Sheets & Frozen `SPLIT` Column**:
+     - Tapping any KPI card, Health Pillar, `ⓘ How to read` guide, `Partial` badge, or Tier 4 column header slides up a **scrollable dark-lab bottom sheet** (swipe down, tap outside, or tap `Close` / `Chiudi` to dismiss).
+     - Tier 4 (`Chart 7B`) Splits Heatmap Table must **freeze Column 1 (`SPLIT` / Lap & Km)** on the left while swiping horizontally across Columns 2–18 so the runner never loses row context.
+- **Status**: `CONFIRMED_FOR_SPRINT_6` (Formalized in [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md) §9 and [`docs/01-product/prd.md`](./prd.md) §10; ready for `tech-lead` Phase 2).
+
+
+---
+
+### 2026-12-07 — Sprint 6 (v1.5 Evolution) Client Demo & Validation (`US-31` through `US-36`)
+
+- **Artifacts & Visual Screenshots Demonstrated by `analyst`**:
+  - [`docs/04-reviews/screenshots/diagnostic-report.md`](../04-reviews/screenshots/diagnostic-report.md) & [`docs/04-reviews/screenshots/diagnostic-report.json`](../04-reviews/screenshots/diagnostic-report.json) (Verified zero numerical regressions across `24915433799.zip` and `25271317917.zip`).
+  - [`19-sprint6-mobile-portrait-empty-and-header.png`](../04-reviews/screenshots/19-sprint6-mobile-portrait-empty-and-header.png) — Smartphone portrait (`390×844`) clean startup Empty State + adaptive 2-row `TopControlBar` with `>= 44 px` touch targets.
+  - [`20-sprint6-mobile-portrait-tier1-trim-coach.png`](../04-reviews/screenshots/20-sprint6-mobile-portrait-tier1-trim-coach.png) — Loaded `4x1600m Threshold` run on smartphone portrait: scrolling `ActivityBanner`, responsive `ActivityTrimPanel` (`Edit Laps` button), `70 / 100` Health Score + 2×2 Pillars, crisp 2-column grid across all 16 KPI cards (`ⓘ` touch cues), and full-width Virtual Running Coach prescriptions.
+  - [`21-sprint6-mobile-portrait-charts-tier2-tier3.png`](../04-reviews/screenshots/21-sprint6-mobile-portrait-charts-tier2-tier3.png) — `28.90 km` (29-lap) Long Run mobile charts: Chart 1 externalized legend + fixed Y-axis & touch scrubbing, Charts 3 & 4 horizontally scrollable (`Swipe to inspect all 29 laps →`) with zero $T_3$ clipping & stacked bilateral header, Chart 6 rotated pace buckets (`Swipe pace buckets →`), and Chart 7A quadrant-anchored radar with zero overlapping labels.
+  - [`22-sprint6-mobile-portrait-tier4-frozen-and-sheet.png`](../04-reviews/screenshots/22-sprint6-mobile-portrait-tier4-frozen-and-sheet.png) — Tier 4 18-column Splits Heatmap Table with frozen `SPLIT` column locked on the left during horizontal metric scroll (`Scroll metrics →`) + zero-truncation tap-triggered `RE_GAP` Scientific Bottom Sheet (formula, impact, all 3 dynamic zones, and calibration drivers).
+  - [`23-sprint6-mobile-edit-laps-and-profile-sheets.png`](../04-reviews/screenshots/23-sprint6-mobile-edit-laps-and-profile-sheets.png) — Italian (`IT`) thumb-friendly **`Modifica Lap e Fasi`** (`Edit Laps`) list sheet (`Riscaldamento`/`Attivo`/`Recupero`/`Defaticamento`, `Dividi`, `Unisci ↓`) + keyboard-safe responsive **`Gestione Profili Atleta & Hardware`** mobile modal.
+  - [`24-sprint6-mobile-landscape-and-tablet.png`](../04-reviews/screenshots/24-sprint6-mobile-landscape-and-tablet.png) & [`01-full-dashboard-overview.png`](../04-reviews/screenshots/01-full-dashboard-overview.png) — Smartphone landscape (`812×375`), tablet (`768×1024`), and regression-free desktop (`1440 px`) parity verification.
+
+- **User Feedback (`user`)**:
+  > *"I just went through all 7 screenshots and honestly, I am blown away! You nailed every single thing I asked for — this actually feels like a real mobile sports-science lab now instead of a shrunken desktop page."*
+  - **1. Smartphone Portrait Startup & Adaptive Header (`19`)**: Praised the clean 2-row top bar (`EN | IT`, `Upload`, profile icon + full profile selector underneath) and thumb-friendly CTAs.
+  - **2. Scrolling Banner, 2×2 Pillars, 2-Column KPIs & Full-Width Coach (`20`)**: Validated letting `ActivityBanner` scroll on mobile, praised the scannable 2-column grid for all 16 KPI cards with clear `ⓘ` cues, and approved full-width Virtual Coach readability.
+  - **3. 29-Lap Mobile Charts (`21`)**: Praised Chart 1's live readout & clean axes, horizontal swipe on Charts 3, 4, and 6 preserving late-run fatigued splits and pace buckets, and zero label overlap on Chart 7A's radar.
+  - **4. Frozen `SPLIT` Column & Scientific Bottom Sheets (`22`)**: Highlighted the locked `SPLIT` column while swiping across all 18 columns and the readable slide-up `RE_GAP` bottom panel with all 3 dynamic target zones and calibration drivers.
+  - **5. Italian `Modifica Lap e Fasi` & Mobile Profile Manager (`23`)**: Enthusiastically validated Option A (`Dividi`, `Unisci ↓`, big phase chips) and the spacious mobile Runner Profile form in Italian.
+  - **6. Landscape, Tablet & Desktop Parity (`24` & `01`)**: Confirmed smooth portrait/landscape/tablet adaptation and 100% preserved desktop layout.
+
+- **Validation Outcome**: **`VALIDATED`**
+- **Next Actions**: Sprint 6 (`RunAnalyzer v1.5 — Full Mobile & Responsive Web UI`) is 100% complete and approved by Tech Lead (`CREV-06`), Domain Expert (`DREV-06`), and Client (`VALIDATED`). Ready to test locally via `./scripts/build-and-serve.sh` or sync & release via `git-sync` + GitHub Actions Docker publish upon human request.

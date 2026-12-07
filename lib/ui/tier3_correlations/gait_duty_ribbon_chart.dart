@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../domain/models/analyzed_activity.dart';
@@ -6,6 +5,9 @@ import '../../domain/models/app_locale.dart';
 import '../../domain/models/split_summary.dart';
 import '../../domain/services/chart_reading_guide_builder.dart';
 import '../../l10n/app_strings.dart';
+import '../common/adaptive_lap_labels.dart';
+import '../common/chart_layout.dart';
+import '../common/responsive.dart';
 import '../common/section_card.dart';
 import '../theme/lab_theme.dart';
 
@@ -26,6 +28,7 @@ class GaitDutyRibbonChart extends StatelessWidget {
 
     final s = AppStrings.of(locale);
     final isIt = s.isIt;
+    final isMobile = Responsive.isMobile(context);
     final guide = const ChartReadingGuideBuilder().buildGuide(
       chartId: 'chart3_gait_duty',
       profile: activity.profile,
@@ -43,28 +46,90 @@ class GaitDutyRibbonChart extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(
-            height: 240,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                return RepaintBoundary(
-                  child: CustomPaint(
-                    size: Size(constraints.maxWidth, 240),
-                    painter: _GaitDutyPainter(splits: splits),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final layout = computeAdaptiveBarLayout(
+                count: splits.length,
+                viewportWidth: constraints.maxWidth,
+                isMobile: isMobile,
+                desktopSideMargin: 30.0,
+              );
+
+              final chartCanvas = RepaintBoundary(
+                child: CustomPaint(
+                  size: Size(layout.canvasWidth, 240),
+                  painter: _GaitDutyPainter(
+                    splits: splits,
+                    layout: layout,
+                    isMobile: isMobile,
                   ),
-                );
-              },
-            ),
+                ),
+              );
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (layout.needsScroll)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: Row(
+                          key: const ValueKey('chart3_swipe_hint'),
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                s.mobileChartSwipeLapsHint(splits.length),
+                                style: const TextStyle(
+                                  color: LabTheme.primaryCyan,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            const Icon(
+                              Icons.arrow_forward,
+                              size: 12,
+                              color: LabTheme.primaryCyan,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  SizedBox(
+                    height: 240,
+                    child: layout.needsScroll
+                        ? SingleChildScrollView(
+                            key: const ValueKey('chart3_horizontal_scroll'),
+                            scrollDirection: Axis.horizontal,
+                            child: chartCanvas,
+                          )
+                        : chartCanvas,
+                  ),
+                ],
+              );
+            },
           ),
           const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 14,
+            runSpacing: 6,
             children: [
-              _legendBox(LabTheme.accentIndigo.withOpacity(0.8), isIt ? 'Fase di Contatto (t_c ms)' : 'Stance Phase (t_c ms)'),
-              const SizedBox(width: 16),
-              _legendBox(LabTheme.primaryCyan.withOpacity(0.7), isIt ? 'Fase di Volo (t_f ms)' : 'Flight Phase (t_f ms)'),
-              const SizedBox(width: 16),
-              _legendLine(LabTheme.actionRed, isIt ? 'Rischio Overstriding (ORI)' : 'Overstriding Risk (ORI)'),
+              _legendBox(
+                LabTheme.accentIndigo.withOpacity(0.8),
+                isIt ? 'Fase di Contatto (t_c ms)' : 'Stance Phase (t_c ms)',
+              ),
+              _legendBox(
+                LabTheme.primaryCyan.withOpacity(0.7),
+                isIt ? 'Fase di Volo (t_f ms)' : 'Flight Phase (t_f ms)',
+              ),
+              _legendLine(
+                LabTheme.actionRed,
+                isIt ? 'Rischio Overstriding (ORI)' : 'Overstriding Risk (ORI)',
+              ),
             ],
           ),
         ],
@@ -76,9 +141,21 @@ class GaitDutyRibbonChart extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(width: 12, height: 10, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2))),
+        Container(
+          width: 12,
+          height: 10,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
         const SizedBox(width: 5),
-        Text(text, style: const TextStyle(color: LabTheme.textSecondary, fontSize: 11)),
+        Flexible(
+          child: Text(
+            text,
+            style: const TextStyle(color: LabTheme.textSecondary, fontSize: 11),
+          ),
+        ),
       ],
     );
   }
@@ -89,7 +166,12 @@ class GaitDutyRibbonChart extends StatelessWidget {
       children: [
         Container(width: 16, height: 2.5, color: color),
         const SizedBox(width: 5),
-        Text(text, style: const TextStyle(color: LabTheme.textSecondary, fontSize: 11)),
+        Flexible(
+          child: Text(
+            text,
+            style: const TextStyle(color: LabTheme.textSecondary, fontSize: 11),
+          ),
+        ),
       ],
     );
   }
@@ -97,8 +179,14 @@ class GaitDutyRibbonChart extends StatelessWidget {
 
 class _GaitDutyPainter extends CustomPainter {
   final List<SplitSummary> splits;
+  final AdaptiveBarLayout layout;
+  final bool isMobile;
 
-  _GaitDutyPainter({required this.splits});
+  _GaitDutyPainter({
+    required this.splits,
+    required this.layout,
+    required this.isMobile,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -116,9 +204,6 @@ class _GaitDutyPainter extends CustomPainter {
       canvas.drawLine(Offset(0, y), Offset(w, y), gridPaint);
     }
 
-    final barWidth = math.max(6.0, (w - 60) / n - 4.0);
-    const spacing = 4.0;
-
     final stancePaint = Paint()..color = LabTheme.accentIndigo.withOpacity(0.85);
     final flightPaint = Paint()..color = LabTheme.primaryCyan.withOpacity(0.75);
 
@@ -133,23 +218,21 @@ class _GaitDutyPainter extends CustomPainter {
       final normTf = (tf / totalStep).clamp(0.0, 1.0);
 
       final barH = h - 40;
-      final x = 30 + i * (barWidth + spacing);
+      final x = layout.sideMargin + i * layout.pitch;
 
-      // Stance bar (bottom)
       final tcH = barH * normTc;
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-          Rect.fromLTWH(x, (h - 20) - tcH, barWidth, tcH),
+          Rect.fromLTWH(x, (h - 20) - tcH, layout.barWidth, tcH),
           const Radius.circular(2),
         ),
         stancePaint,
       );
 
-      // Flight bar (top)
       final tfH = barH * normTf;
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-          Rect.fromLTWH(x, (h - 20) - tcH - tfH, barWidth, tfH),
+          Rect.fromLTWH(x, (h - 20) - tcH - tfH, layout.barWidth, tfH),
           const Radius.circular(2),
         ),
         flightPaint,
@@ -161,7 +244,7 @@ class _GaitDutyPainter extends CustomPainter {
     bool started = false;
     for (int i = 0; i < n; i++) {
       final ori = splits[i].avgOverstridingRiskIndex ?? 20.0;
-      final x = 30 + i * (barWidth + spacing) + (barWidth / 2);
+      final x = layout.sideMargin + i * layout.pitch + (layout.barWidth / 2.0);
       final normY = (ori / 100.0).clamp(0.0, 1.0);
       final y = (h - 40) * (1.0 - normY) + 10;
 
@@ -173,47 +256,42 @@ class _GaitDutyPainter extends CustomPainter {
       }
     }
 
-    final oriPaint = Paint()
-      ..color = LabTheme.actionRed
-      ..strokeWidth = 2.0
-      ..style = PaintingStyle.stroke;
-    canvas.drawPath(oriPath, oriPaint);
+    canvas.drawPath(
+      oriPath,
+      Paint()
+        ..color = LabTheme.actionRed
+        ..strokeWidth = 2.0
+        ..style = PaintingStyle.stroke,
+    );
 
+    final double dotRadius = isMobile ? 2.5 : 3.5;
     for (int i = 0; i < n; i++) {
       final ori = splits[i].avgOverstridingRiskIndex ?? 20.0;
-      final x = 30 + i * (barWidth + spacing) + (barWidth / 2);
+      final x = layout.sideMargin + i * layout.pitch + (layout.barWidth / 2.0);
       final normY = (ori / 100.0).clamp(0.0, 1.0);
       final y = (h - 40) * (1.0 - normY) + 10;
 
-      canvas.drawCircle(Offset(x, y), 3.5, Paint()..color = LabTheme.actionRed);
+      canvas.drawCircle(
+        Offset(x, y),
+        dotRadius,
+        Paint()..color = LabTheme.actionRed,
+      );
     }
 
-    // 3. Decluttered Unified X-Axis Lap Labels (L2, L3* ...)
-    const labelStyle = TextStyle(
-      color: LabTheme.textMuted,
-      fontSize: 9.0,
-      fontWeight: FontWeight.w600,
-      fontFamily: 'Roboto',
+    // 3. Decluttered Unified X-Axis Lap Labels preserving first & last anchors
+    paintAdaptiveLapLabels(
+      canvas: canvas,
+      size: size,
+      splits: splits,
+      layout: layout,
+      yOffset: h - 15,
     );
-    double lastRightX = -100.0;
-    for (int i = 0; i < n; i++) {
-      final s = splits[i];
-      final lapNum = s.originalLapIndex ?? s.splitIndex;
-      final text = 'L$lapNum${s.isPartial ? '*' : ''}';
-      final tp = TextPainter(
-        text: TextSpan(text: text, style: labelStyle),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      final centerX = 30 + i * (barWidth + spacing) + (barWidth / 2);
-      final drawX = centerX - (tp.width / 2);
-      if (drawX >= lastRightX + 4.0) {
-        tp.paint(canvas, Offset(drawX, h - 15));
-        lastRightX = drawX + tp.width;
-      }
-    }
   }
 
   @override
   bool shouldRepaint(covariant _GaitDutyPainter oldDelegate) =>
-      oldDelegate.splits != splits;
+      oldDelegate.splits != splits ||
+      oldDelegate.layout.canvasWidth != layout.canvasWidth ||
+      oldDelegate.layout.barWidth != layout.barWidth ||
+      oldDelegate.isMobile != isMobile;
 }

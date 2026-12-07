@@ -4,6 +4,7 @@ import '../../domain/models/app_locale.dart';
 import '../../domain/services/chart_reading_guide_builder.dart';
 import '../theme/lab_theme.dart';
 import 'metric_tooltip.dart';
+import 'responsive.dart';
 
 class SectionCard extends StatelessWidget {
   final String title;
@@ -13,7 +14,7 @@ class SectionCard extends StatelessWidget {
   final AppLocale locale;
   final Widget? trailing;
   final Widget child;
-  final EdgeInsetsGeometry padding;
+  final EdgeInsetsGeometry? padding;
 
   const SectionCard({
     super.key,
@@ -24,11 +25,15 @@ class SectionCard extends StatelessWidget {
     this.locale = AppLocale.en,
     this.trailing,
     required this.child,
-    this.padding = const EdgeInsets.all(16.0),
+    this.padding,
   });
 
   @override
   Widget build(BuildContext context) {
+    final isMobile = Responsive.isMobile(context);
+    final useStackedHeader = !Responsive.isDesktop(context);
+    final bodyPadding = padding ?? Responsive.cardBodyPadding(context);
+
     return Container(
       decoration: BoxDecoration(
         color: LabTheme.cardSurface,
@@ -42,85 +47,158 @@ class SectionCard extends StatelessWidget {
           ),
         ],
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          if (tierBadge != null) ...[
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              margin: const EdgeInsets.only(right: 8),
-                              decoration: BoxDecoration(
-                                color: LabTheme.primaryCyan.withOpacity(0.18),
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: Text(
-                                tierBadge!,
-                                style: const TextStyle(
-                                  color: LabTheme.primaryCyan,
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 0.5,
-                                ),
-                              ),
-                            ),
-                          ],
-                          Flexible(
-                            child: Text(
-                              title.toUpperCase(),
-                              style: const TextStyle(
-                                color: LabTheme.textPrimary,
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.8,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isCompactHeader =
+              useStackedHeader || constraints.maxWidth < 880.0;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: isMobile
+                    ? const EdgeInsets.fromLTRB(12, 12, 12, 10)
+                    : const EdgeInsets.fromLTRB(16, 14, 16, 10),
+                child: isCompactHeader
+                    ? _buildCompactHeader()
+                    : _buildDesktopHeader(),
+              ),
+              const Divider(height: 1, color: LabTheme.border),
+              Padding(
+                padding: bodyPadding,
+                child: child,
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildDesktopHeader() {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  if (tierBadge != null) ...[
+                    _buildTierBadge(),
+                    const SizedBox(width: 8),
+                  ],
+                  Flexible(
+                    child: Text(
+                      title.toUpperCase(),
+                      style: const TextStyle(
+                        color: LabTheme.textPrimary,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.8,
                       ),
-                      if (subtitle != null) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          subtitle!,
-                          style: const TextStyle(
-                            color: LabTheme.textMuted,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
-                    ],
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+              if (subtitle != null) ...[
+                const SizedBox(height: 2),
+                Text(
+                  subtitle!,
+                  style: const TextStyle(
+                    color: LabTheme.textMuted,
+                    fontSize: 11,
                   ),
                 ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (readingGuide != null) ...[
-                      ChartInfoTooltip(spec: readingGuide!, locale: locale),
-                      const SizedBox(width: 8),
-                    ],
-                    if (trailing != null) trailing!,
-                  ],
-                ),
               ],
+            ],
+          ),
+        ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (readingGuide != null) ...[
+              ChartInfoTooltip(spec: readingGuide!, locale: locale),
+              const SizedBox(width: 8),
+            ],
+            if (trailing != null) trailing!,
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCompactHeader() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (tierBadge != null) ...[
+                    _buildTierBadge(),
+                    const SizedBox(height: 4),
+                  ],
+                  Text(
+                    title.toUpperCase(),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: LabTheme.textPrimary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.6,
+                      height: 1.25,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (readingGuide != null) ...[
+              const SizedBox(width: 8),
+              ChartInfoTooltip(spec: readingGuide!, locale: locale),
+            ],
+          ],
+        ),
+        if (subtitle != null) ...[
+          const SizedBox(height: 3),
+          Text(
+            subtitle!,
+            style: const TextStyle(
+              color: LabTheme.textMuted,
+              fontSize: 10.5,
+              height: 1.3,
             ),
           ),
-          const Divider(height: 1, color: LabTheme.border),
-          Padding(
-            padding: padding,
-            child: child,
-          ),
         ],
+        if (trailing != null) ...[
+          const SizedBox(height: 8),
+          trailing!,
+        ],
+      ],
+    );
+  }
+
+  Widget _buildTierBadge() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: LabTheme.primaryCyan.withOpacity(0.18),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Text(
+        tierBadge!,
+        style: const TextStyle(
+          color: LabTheme.primaryCyan,
+          fontSize: 9.5,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 0.5,
+        ),
       ),
     );
   }
@@ -141,13 +219,21 @@ class TierSectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isMobile = Responsive.isMobile(context);
+
     return Container(
-      margin: const EdgeInsets.only(top: 24, bottom: 12),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+      margin: EdgeInsets.only(top: isMobile ? 16 : 24, bottom: 12),
+      padding: EdgeInsets.symmetric(
+        horizontal: isMobile ? 12 : 14,
+        vertical: 9,
+      ),
       decoration: BoxDecoration(
         color: LabTheme.cardSurface,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: LabTheme.primaryCyan.withOpacity(0.35), width: 1),
+        border: Border.all(
+          color: LabTheme.primaryCyan.withOpacity(0.35),
+          width: 1,
+        ),
       ),
       child: Row(
         children: [
@@ -175,10 +261,10 @@ class TierSectionHeader extends StatelessWidget {
               children: [
                 Text(
                   title.toUpperCase(),
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: Colors.white,
                     fontWeight: FontWeight.w800,
-                    fontSize: 12.5,
+                    fontSize: isMobile ? 11.5 : 12.5,
                     letterSpacing: 0.6,
                   ),
                 ),

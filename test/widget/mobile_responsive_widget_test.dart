@@ -1,0 +1,526 @@
+import 'dart:io';
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:run_analyzer/domain/models/app_locale.dart';
+import 'package:run_analyzer/domain/models/raw_fit_activity.dart';
+import 'package:run_analyzer/l10n/app_strings.dart';
+import 'package:run_analyzer/platform/storage_adapter_stub.dart';
+import 'package:run_analyzer/state/app_controller.dart';
+import 'package:run_analyzer/ui/dashboard_screen.dart';
+import 'package:run_analyzer/ui/header/activity_banner.dart';
+import 'package:run_analyzer/ui/header/profile_manager_modal.dart';
+import 'package:run_analyzer/ui/theme/lab_theme.dart';
+
+void main() {
+  group('TASK-31: Sprint 6 Multi-Viewport Zero-Overflow & Mobile Interaction Tests', () {
+    late Uint8List longRunZipBytes;
+    late Uint8List thresholdZipBytes;
+
+    setUpAll(() {
+      longRunZipBytes = File('test/fixtures/24915433799.zip').readAsBytesSync();
+      thresholdZipBytes =
+          File('test/fixtures/25271317917.zip').readAsBytesSync();
+    });
+
+    Future<AppController> createController({
+      Uint8List? zipBytes,
+      String? fileName,
+      SampleFixtureId? fixture,
+      AppLocale locale = AppLocale.en,
+    }) async {
+      final controller = AppController(storage: InMemoryStorageAdapter());
+      await controller.initialize(systemLanguageCode: locale.code);
+      if (zipBytes != null && fileName != null) {
+        controller.ingestAndAnalyzeBytes(
+          zipBytes,
+          fileName,
+          sampleFixture: fixture,
+        );
+      }
+      if (locale != controller.locale) {
+        await controller.setLocale(locale);
+      }
+      return controller;
+    }
+
+    Future<List<FlutterErrorDetails>> pumpWithCapturedErrors(
+      WidgetTester tester, {
+      required Size viewport,
+      required Widget child,
+    }) async {
+      final errors = <FlutterErrorDetails>[];
+      final oldOnError = FlutterError.onError;
+      FlutterError.onError = (details) {
+        errors.add(details);
+      };
+
+      tester.view.physicalSize = viewport;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      try {
+        await tester.pumpWidget(
+          MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: LabTheme.darkTheme,
+            home: child,
+          ),
+        );
+        await tester.pumpAndSettle();
+      } finally {
+        FlutterError.onError = oldOnError;
+      }
+      return errors;
+    }
+
+    const viewports = <(String, Size)>[
+      ('Mobile Portrait 375x812', Size(375, 812)),
+      ('Mobile Landscape 812x375', Size(812, 375)),
+      ('Tablet 768x1024', Size(768, 1024)),
+      ('Desktop 1440x900', Size(1440, 900)),
+    ];
+
+    testWidgets(
+      'Zero-overflow sweep across 4 viewports (EN & IT) for Empty State + 44px touch targets',
+      (tester) async {
+        for (final locale in [AppLocale.en, AppLocale.it]) {
+          for (final (label, size) in viewports) {
+            final controller = await createController(locale: locale);
+            final errors = await pumpWithCapturedErrors(
+              tester,
+              viewport: size,
+              child: DashboardScreen(controller: controller),
+            );
+            expect(
+              errors,
+              isEmpty,
+              reason: 'Empty State overflow at $label (${locale.code}): $errors',
+            );
+            expect(tester.takeException(), isNull);
+
+            if (size.width < 600) {
+              for (final keyStr in [
+                'empty_state_upload_button',
+                'empty_state_sample_long_run',
+                'empty_state_sample_threshold',
+              ]) {
+                final rect = tester.getRect(find.byKey(ValueKey(keyStr)));
+                expect(
+                  rect.height,
+                  greaterThanOrEqualTo(44.0),
+                  reason: '$keyStr must meet >=44px mobile touch height',
+                );
+              }
+            }
+          }
+        }
+      },
+    );
+
+    testWidgets(
+      'Zero-overflow sweep across 4 viewports (EN & IT) for 24915433799.zip (29 laps)',
+      (tester) async {
+        for (final locale in [AppLocale.en, AppLocale.it]) {
+          for (final (label, size) in viewports) {
+            final controller = await createController(
+              zipBytes: longRunZipBytes,
+              fileName: '24915433799.zip',
+              fixture: SampleFixtureId.longRun24915433799,
+              locale: locale,
+            );
+            // Apply partial manual trim to exercise Partial badges too
+            controller.setManualTrimRange(1400.0, 27500.0);
+
+            final errors = await pumpWithCapturedErrors(
+              tester,
+              viewport: size,
+              child: DashboardScreen(controller: controller),
+            );
+            expect(
+              errors,
+              isEmpty,
+              reason:
+                  '24915433799.zip overflow at $label (${locale.code}): $errors',
+            );
+            expect(tester.takeException(), isNull);
+          }
+        }
+      },
+    );
+
+    testWidgets(
+      'Zero-overflow sweep across 4 viewports (EN & IT) for 25271317917.zip (4x1600m)',
+      (tester) async {
+        for (final locale in [AppLocale.en, AppLocale.it]) {
+          for (final (label, size) in viewports) {
+            final controller = await createController(
+              zipBytes: thresholdZipBytes,
+              fileName: '25271317917.zip',
+              fixture: SampleFixtureId.threshold4x1600m25271317917,
+              locale: locale,
+            );
+            // Trigger manual RunType override so Italian "Selezionato Manualmente" + "Ripristina Auto" are tested too
+            controller.setManualRunType(controller.activeRunType);
+
+            final errors = await pumpWithCapturedErrors(
+              tester,
+              viewport: size,
+              child: DashboardScreen(controller: controller),
+            );
+            expect(
+              errors,
+              isEmpty,
+              reason:
+                  '25271317917.zip overflow at $label (${locale.code}): $errors',
+            );
+            expect(tester.takeException(), isNull);
+          }
+        }
+      },
+    );
+
+    testWidgets(
+      'ActivityBanner scrolls inside SingleChildScrollView on <1024px and stays pinned on >=1024px',
+      (tester) async {
+        final controller = await createController(
+          zipBytes: thresholdZipBytes,
+          fileName: '25271317917.zip',
+          fixture: SampleFixtureId.threshold4x1600m25271317917,
+        );
+
+        // Mobile (<1024px): ActivityBanner is inside SingleChildScrollView
+        await pumpWithCapturedErrors(
+          tester,
+          viewport: const Size(375, 812),
+          child: DashboardScreen(controller: controller),
+        );
+        expect(
+          find.descendant(
+            of: find.byType(SingleChildScrollView).first,
+            matching: find.byType(ActivityBanner),
+          ),
+          findsOneWidget,
+        );
+
+        // Desktop (>=1024px): ActivityBanner is pinned outside SingleChildScrollView
+        await pumpWithCapturedErrors(
+          tester,
+          viewport: const Size(1440, 900),
+          child: DashboardScreen(controller: controller),
+        );
+        expect(find.byType(ActivityBanner), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(SingleChildScrollView).first,
+            matching: find.byType(ActivityBanner),
+          ),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets(
+      'Touch Bottom Sheets open on tap at 375x812 for KPI cards, How-to-read guides, Tier 4 headers & Partial badges with zero truncation',
+      (tester) async {
+        final controller = await createController(
+          zipBytes: longRunZipBytes,
+          fileName: '24915433799.zip',
+          fixture: SampleFixtureId.longRun24915433799,
+        );
+        controller.setManualTrimRange(1400.0, 27500.0);
+
+        final errors = await pumpWithCapturedErrors(
+          tester,
+          viewport: const Size(375, 812),
+          child: DashboardScreen(controller: controller),
+        );
+        expect(errors, isEmpty);
+
+        // 1. Tap a KPI card ("Leg Stiffness (k_leg)") -> 3-zone scientific sheet
+        final kpiFinder = find.text('Leg Stiffness (k_leg)');
+        await tester.ensureVisible(kpiFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(kpiFinder);
+        await tester.pumpAndSettle();
+
+        expect(find.text('1. WHAT IT IS'), findsOneWidget);
+        expect(find.text('2. RUNNING IMPACT'), findsOneWidget);
+        expect(find.text('3. 3-ZONE TARGETS & DRIVERS'), findsOneWidget);
+        expect(find.byKey(const ValueKey('scientific_sheet_close_btn')),
+            findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('scientific_sheet_close_btn')));
+        await tester.pumpAndSettle();
+
+        // 2. Tap a "How to read" guide badge -> ChartReadingGuideCard bottom sheet
+        final guideFinder = find.text('How to read').first;
+        await tester.ensureVisible(guideFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(guideFinder);
+        await tester.pumpAndSettle();
+
+        expect(find.text('1. WHAT IT SHOWS'), findsOneWidget);
+        expect(find.text('2. HOW TO READ IT'), findsOneWidget);
+        expect(find.text('3. TARGET & INTERPRETATION'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('scientific_sheet_close_btn')));
+        await tester.pumpAndSettle();
+
+        // 3. Tap a Tier 4 column header ("SPLIT") -> ScientificTooltipCard bottom sheet
+        final splitHeader = find.text('SPLIT');
+        await tester.ensureVisible(splitHeader);
+        await tester.pumpAndSettle();
+        await tester.tap(splitHeader);
+        await tester.pumpAndSettle();
+
+        expect(find.text('1. WHAT IT IS'), findsOneWidget);
+        expect(find.text('3. YOUR DYNAMIC TARGET'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('scientific_sheet_close_btn')));
+        await tester.pumpAndSettle();
+
+        // 4. Tap Partial badge -> Partial lap details bottom sheet
+        final partialFinder = find.text('Partial').first;
+        await tester.ensureVisible(partialFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(partialFinder);
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('Partial lap'), findsAtLeastNWidgets(1));
+        await tester.tap(find.byKey(const ValueKey('scientific_sheet_close_btn')));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Mobile ProfileManagerModal renders overflow-free under 300px keyboard viewInsets & triggers live weight reanalysis',
+      (tester) async {
+        final controller = await createController(
+          zipBytes: thresholdZipBytes,
+          fileName: '25271317917.zip',
+          fixture: SampleFixtureId.threshold4x1600m25271317917,
+        );
+        final initialRevision = controller.analysisRevision;
+
+        final errors = await pumpWithCapturedErrors(
+          tester,
+          viewport: const Size(375, 812),
+          child: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(375, 812),
+              viewInsets: EdgeInsets.only(bottom: 300),
+            ),
+            child: ProfileManagerModal(controller: controller),
+          ),
+        );
+        expect(errors, isEmpty);
+        expect(tester.takeException(), isNull);
+
+        // Edit body mass and Save & Apply Live
+        final weightField = find.widgetWithText(TextFormField, '91.0');
+        expect(weightField, findsOneWidget);
+        await tester.enterText(weightField, '74.5');
+        await tester.pumpAndSettle();
+
+        final saveBtn = find.text('Save & Apply Live');
+        await tester.ensureVisible(saveBtn);
+        await tester.tap(saveBtn);
+        await tester.pumpAndSettle();
+
+        expect(controller.activeProfile.weightKg, closeTo(74.5, 0.01));
+        expect(controller.analysisRevision, greaterThan(initialRevision));
+      },
+    );
+
+    testWidgets(
+      'EditLapsSheet splits, enforces <100m midpoint split guardrail, merges, labels phases (zero slider jump) & track long-press opens touch sheet',
+      (tester) async {
+        final controller = await createController(
+          zipBytes: thresholdZipBytes,
+          fileName: '25271317917.zip',
+          fixture: SampleFixtureId.threshold4x1600m25271317917,
+        );
+        final en = AppStrings.of(AppLocale.en);
+
+        final errors = await pumpWithCapturedErrors(
+          tester,
+          viewport: const Size(375, 812),
+          child: DashboardScreen(controller: controller),
+        );
+        expect(errors, isEmpty);
+
+        // Dynamic touch hint bar is shown on <1024px
+        expect(find.text(en.mobileLapEditorHintBar), findsOneWidget);
+
+        // Record trim window before lap edits (must remain invariant — zero forced slider jump)
+        final trimBeforeStart = controller.activeTrimRange!.startDistanceM;
+        final trimBeforeEnd = controller.activeTrimRange!.endDistanceM;
+
+        // Open Edit Laps sheet
+        await tester.tap(find.byKey(const ValueKey('edit_laps_btn')));
+        await tester.pumpAndSettle();
+        expect(find.text(en.mobileEditLapsTitle), findsOneWidget);
+
+        final initialLapCount = controller.editableLaps.length;
+
+        // 1. Split Lap 1 repeatedly until < 100.0 m -> counter-test verifies split button disables cleanly!
+        for (int k = 0; k < 5; k++) {
+          final splitLap1 = find.byKey(const ValueKey('edit_laps_split_1'));
+          await tester.ensureVisible(splitLap1);
+          await tester.pumpAndSettle();
+          await tester.tap(splitLap1);
+          await tester.pumpAndSettle();
+        }
+        expect(controller.editableLaps.length, equals(initialLapCount + 5));
+        expect(controller.editableLaps.first.distanceM, lessThan(100.0));
+
+        // Counter-test: Split button for Lap 1 (< 100 m) is disabled & tapping does nothing
+        final disabledSplitFinder =
+            find.byKey(const ValueKey('edit_laps_split_1'));
+        final OutlinedButton disabledBtn =
+            tester.widget<OutlinedButton>(disabledSplitFinder);
+        expect(disabledBtn.onPressed, isNull);
+        await tester.tap(disabledSplitFinder);
+        await tester.pumpAndSettle();
+        expect(controller.editableLaps.length, equals(initialLapCount + 5));
+
+        // 2. Merge Lap 1 with Next -> count decreases by 1
+        final mergeLap1 = find.byKey(const ValueKey('edit_laps_merge_1'));
+        await tester.ensureVisible(mergeLap1);
+        await tester.pumpAndSettle();
+        await tester.tap(mergeLap1);
+        await tester.pumpAndSettle();
+        expect(controller.editableLaps.length, equals(initialLapCount + 4));
+
+        // 3. Assign Rest phase to Lap 1 -> updates phase & trim window does NOT jump
+        final listFinder = find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byType(Scrollable),
+        );
+        if (listFinder.evaluate().isNotEmpty) {
+          final scrollableState = tester.state<ScrollableState>(listFinder.first);
+          scrollableState.position.jumpTo(0.0);
+          await tester.pumpAndSettle();
+        }
+        final phaseBtn =
+            find.byKey(const ValueKey('edit_laps_phase_1_rest'));
+        await tester.ensureVisible(phaseBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(phaseBtn);
+        await tester.pumpAndSettle();
+        expect(controller.editableLaps.first.phase, equals(LapPhase.rest));
+        expect(
+          controller.activeTrimRange!.startDistanceM,
+          closeTo(trimBeforeStart, 0.01),
+        );
+        expect(
+          controller.activeTrimRange!.endDistanceM,
+          closeTo(trimBeforeEnd, 0.01),
+        );
+
+        // Close Edit Laps sheet
+        await tester.tap(find.byKey(const ValueKey('edit_laps_close_btn')));
+        await tester.pumpAndSettle();
+
+        // 4. Long-press on LapEditorTrack inside Lap 2 midpoint opens touch bottom action sheet & splits lap
+        final countBeforeLongPress = controller.editableLaps.length;
+        final middleBandFinder =
+            find.byKey(const ValueKey('lap_editor_middle_band'));
+        await tester.ensureVisible(middleBandFinder);
+        await tester.pumpAndSettle();
+        final middleRect = tester.getRect(middleBandFinder);
+        final longestLap = controller.editableLaps.reduce(
+          (a, b) => a.distanceM >= b.distanceM ? a : b,
+        );
+        final lapMidM =
+            (longestLap.startDistanceM + longestLap.endDistanceM) / 2.0;
+        final totalM = controller.activeTrimRange!.rawTotalDistanceM;
+        final tapX = middleRect.left +
+            14.0 +
+            ((lapMidM / totalM) * (middleRect.width - 28.0));
+        await tester.longPressAt(Offset(tapX, middleRect.center.dy));
+        await tester.pumpAndSettle();
+
+        final addMarkerBtn =
+            find.byKey(const ValueKey('touch_sheet_add_marker_btn'));
+        expect(addMarkerBtn, findsOneWidget);
+        await tester.tap(addMarkerBtn);
+        await tester.pumpAndSettle();
+        expect(controller.editableLaps.length, equals(countBeforeLongPress + 1));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Chart 1 touch scrub updates crosshair, Charts 3/4 scroll for 29 laps & Tier 4 frozen SPLIT column stays fixed during horizontal scroll',
+      (tester) async {
+        final controller = await createController(
+          zipBytes: longRunZipBytes,
+          fileName: '24915433799.zip',
+          fixture: SampleFixtureId.longRun24915433799,
+        );
+
+        final errors = await pumpWithCapturedErrors(
+          tester,
+          viewport: const Size(375, 812),
+          child: DashboardScreen(controller: controller),
+        );
+        expect(errors, isEmpty);
+
+        // 1. Chart 1 external legend, touch hint & horizontal scrub
+        final chart1Area =
+            find.byKey(const ValueKey('chart1_touch_scrub_area'));
+        await tester.ensureVisible(chart1Area);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('chart1_external_legend')),
+            findsOneWidget);
+        expect(find.byKey(const ValueKey('chart1_touch_hint')), findsOneWidget);
+
+        await tester.drag(chart1Area, const Offset(120, 0));
+        await tester.pumpAndSettle();
+        expect(controller.hoveredSampleIndex, isNotNull);
+
+        // 2. Charts 3 & 4 show swipe hints & horizontal scroll views for 29 laps
+        final chart3Scroll =
+            find.byKey(const ValueKey('chart3_horizontal_scroll'));
+        await tester.ensureVisible(chart3Scroll);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('chart3_swipe_hint')), findsOneWidget);
+
+        final chart4Scroll =
+            find.byKey(const ValueKey('chart4_horizontal_scroll'));
+        await tester.ensureVisible(chart4Scroll);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('chart4_swipe_hint')), findsOneWidget);
+
+        // 3. Tier 4 Frozen SPLIT column stays stationary during horizontal scroll of metrics
+        final frozenFinder =
+            find.byKey(const ValueKey('tier4_frozen_split_column'));
+        final metricsScrollFinder =
+            find.byKey(const ValueKey('tier4_metrics_scroll_view'));
+        await tester.ensureVisible(find.text('SPLIT'));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('tier4_scroll_metrics_hint')),
+            findsOneWidget);
+        final frozenDxBefore = tester.getTopLeft(frozenFinder).dx;
+        final oriHeaderDxBefore = tester.getTopLeft(find.text('ORI')).dx;
+
+        final metricsTopLeft = tester.getTopLeft(metricsScrollFinder);
+        await tester.dragFrom(
+          metricsTopLeft + const Offset(120, 20),
+          const Offset(-320, 0),
+        );
+        await tester.pumpAndSettle();
+
+        final frozenDxAfter = tester.getTopLeft(frozenFinder).dx;
+        final oriHeaderDxAfter = tester.getTopLeft(find.text('ORI')).dx;
+
+        expect(frozenDxAfter, closeTo(frozenDxBefore, 0.01));
+        expect(oriHeaderDxAfter, lessThan(oriHeaderDxBefore - 150.0));
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+}

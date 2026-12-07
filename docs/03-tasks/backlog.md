@@ -501,3 +501,126 @@ Allowed task statuses: `TODO` | `IN_PROGRESS` | `IN_REVIEW` | `CHANGES_REQUESTED
   - [x] `./scripts/analyze.sh` passes inside Docker with `0` errors and `0` warnings.
   - [x] `./scripts/test.sh` passes `100%` of unit, counter, widget, and regression tests inside Docker.
   - [x] `./scripts/generate-reports.sh` updates `diagnostic-report.json`, `diagnostic-report.md`, and all `18/18` Golden PNG screenshots (`01`–`18`) inside Docker cleanly.
+
+
+---
+
+## Sprint 6 (`RunAnalyzer v1.5 — Full Mobile & Responsive Web UI`) Tasks
+
+| Task ID | Req. Ref. | Title | Status | Assigned To |
+| :--- | :--- | :--- | :---: | :--- |
+| `TASK-26` | `US-31`, `Tech-Spec §10.1–10.2` | **Viewport Hygiene, `Responsive` Helper, Adaptive `TopControlBar`, Scrolling `ActivityBanner` & Sprint 6 `AppStrings`** | `DONE` | `developer` |
+| `TASK-27` | `US-32`, `Tech-Spec §10.3` | **Responsive `ProfileManagerModal` (Keyboard-Safe Mobile Sheet & `>= 900 px` Desktop Parity)** | `DONE` | `developer` |
+| `TASK-28` | `US-33`, `Domain §9.3`, `Tech-Spec §10.4` | **Unified Touch-First Scientific Bottom Sheets (`MetricTooltip`, `ScientificHeaderTooltip`, `ChartInfoTooltip`)** | `DONE` | `developer` |
+| `TASK-29` | `US-34`, `Domain §9.4`, `Tech-Spec §10.5` | **Responsive `ActivityTrimPanel`, Touch-Ergonomic `LapEditorTrack` & Dedicated `EditLapsSheet`** | `DONE` | `developer` |
+| `TASK-30` | `US-35`, `Domain §9.1–9.2`, `Tech-Spec §10.6` | **Responsive Tiers 1–3, Mobile Chart Readability (Charts 1–7A) & Chart 1 Y-Axis Inversion Fix** | `DONE` | `developer` |
+| `TASK-31` | `US-36`, `Domain §9.4`, `Tech-Spec §10.7` | **Tier 4 Frozen `SPLIT` Column, Multi-Viewport Zero-Overflow Test Suite & Sprint 6 Golden PNGs (`19`–`24`)** | `DONE` | `developer` |
+
+---
+
+### `TASK-26` — Viewport Hygiene, `Responsive` Helper, Adaptive `TopControlBar`, Scrolling `ActivityBanner` & Sprint 6 `AppStrings`
+- **Linked Requirements**: `US-31`, `PRD §10.1, §10.4`, `Domain Guidelines §9.5`, `Tech-Spec §10.1–10.2`
+- **Technical Goal**: Establish the centralized `Responsive` breakpoint helper, upgrade `web/index.html` viewport hygiene, wrap `DashboardScreen` in `SafeArea`, move `ActivityBanner` into the main scroll container on `< 1024 px` while keeping desktop pinned, make `TopControlBar` cleanly 2-row adaptive on `< 1024 px` with zero overflow in `EN` and `IT`, fix `ActivityBanner` narrow-screen badge wrapping, tighten mobile Empty State ergonomics, and add all 9 Sprint 6 `AppStrings` keys.
+- **Involved Files / Modules**:
+  - `web/index.html` (`viewport-fit=cover`, `theme-color`, `100dvh` with `100vh` fallback)
+  - `lib/ui/common/responsive.dart` (new: `Responsive` breakpoints, `useTouchSheets`, `pagePadding`, `cardBodyPadding`)
+  - `lib/l10n/app_strings.dart` (add all 9 Sprint 6 bilingual `en`/`it` keys from PRD §10.4)
+  - `lib/ui/dashboard_screen.dart` (`SafeArea`, scrolling `ActivityBanner` on `< 1024 px`, pinned on `>= 1024 px`, responsive `pagePadding` and Empty State padding/44 px touch targets)
+  - `lib/ui/header/top_control_bar.dart` (exact single-row on `>= 1024 px`; compact 2-row layout on `< 1024 px` with wrapping Auto/Manual badge + Reset sub-strip so Italian `"Rilevato Automaticamente"` never overflows `375 px`)
+  - `lib/ui/header/activity_banner.dart` (responsive padding, remove stray `SizedBox` in `Wrap`, `Flexible` + ellipsis inside `_sensorBadge`, workout pill, and trim pill)
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Keep `Responsive` as a single ~45-line static helper backed by `MediaQuery.sizeOf(context)` — zero external packages or `InheritedWidget` boilerplate.
+  - *Strategic Foresight*: Centralizing `isMobile`/`isCompact`/`isDesktop`/`useTouchSheets` guarantees every Sprint 6 and future widget shares identical breakpoint transitions.
+- **Technical Acceptance & Clean Code Criteria**:
+  - [ ] Zero `RenderFlex` overflow at `375×812`, `812×375`, `768×1024`, and `1440×900` in both `EN` and `IT` (Empty State & loaded activities).
+  - [ ] Desktop (`>= 1024 px`) `TopControlBar` and pinned `ActivityBanner` remain 100% visually unchanged.
+  - [ ] All 9 Sprint 6 `AppStrings` keys match PRD §10.4 verbatim in `EN` and `IT`.
+
+---
+
+### `TASK-27` — Responsive `ProfileManagerModal` (Keyboard-Safe Mobile Sheet & `>= 900 px` Desktop Parity)
+- **Linked Requirements**: `US-32`, `Tech-Spec §10.3`
+- **Technical Goal**: Make `ProfileManagerModal` adapt seamlessly below `900 px` into a viewport-bounded, keyboard-safe sheet with a compact horizontal profile picker strip, responsive 2-column/1-column form rows, and a wrapped action bar while preserving the exact `860×620` Master-Detail `Dialog` at `>= 900 px`.
+- **Involved Files / Modules**:
+  - `lib/ui/header/profile_manager_modal.dart` (dual layout switch at `Responsive.profileModalDesktopMinWidth = 900.0`, `SafeArea` + `MediaQuery.viewInsetsOf(context).bottom` padding, horizontal profile chips + `+ New` strip, `_buildResponsiveFieldGrid`, wrapped header & action buttons)
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Keep the existing `ProfileManagerModal(controller: controller)` constructor and `showDialog` call pattern intact so zero callers or tests need rewiring.
+  - *Strategic Foresight*: Extracting `_buildResponsiveFieldGrid` keeps future profile fields automatically responsive across 1/2/3/4-column widths.
+- **Technical Acceptance & Clean Code Criteria**:
+  - [ ] At `>= 900 px` (including Golden `07` at `1000×800`), renders exact `860×620` Master-Detail layout.
+  - [ ] At `375×812` and `768×1024` (with and without a loaded activity / `Import FIT`), renders with zero overflow and full `US-14` live-reanalysis reactivity on save, create, duplicate, and delete.
+
+---
+
+### `TASK-28` — Unified Touch-First Scientific Bottom Sheets (`MetricTooltip`, `ScientificHeaderTooltip`, `ChartInfoTooltip`)
+- **Linked Requirements**: `US-33`, `Domain Guidelines §9.3`, `Tech-Spec §10.4`
+- **Technical Goal**: Implement a single shared `showScientificBottomSheet` dark-lab modal bottom sheet helper used by all three scientific tooltip widgets on `< 1024 px` (retaining 100% of formulas, 3-zone thresholds, calibration drivers, and reading guides with zero truncation), clamp desktop hover popovers safely inside viewport width while preserving `US-13` `IgnorePointer` scroll safety, and add subtle mobile `ⓘ` tap cues to KPI cards and Health Score gauges.
+- **Involved Files / Modules**:
+  - `lib/ui/common/metric_tooltip.dart` (add `showScientificBottomSheet`, `isBottomSheet` mode on all 4 tooltip card widgets, `onTap` trigger on `< 1024 px` hiding any active hover portal, clamped desktop hover popover width)
+  - `lib/ui/tier1_executive/kpi_cards_grid.dart` (subtle mobile `ⓘ` affordance on `< 1024 px`)
+  - `lib/ui/tier1_executive/health_score_panel.dart` (subtle mobile `ⓘ` affordance on `< 1024 px`)
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Reuse the exact 4 existing tooltip card widgets via an `isBottomSheet` flag rather than duplicating scientific content templates.
+  - *Strategic Foresight*: Register only `onTap` (never drag recognizers) so vertical/horizontal touch scrolling stays 100% fluid across every card and table header.
+- **Technical Acceptance & Clean Code Criteria**:
+  - [ ] Tapping any KPI card, Health Score/Pillar gauge, `ⓘ How to read` guide, Tier 4 column header, or `Partial` badge on `< 1024 px` opens a scrollable bottom sheet (`<= 85%` viewport height) displaying 100% of Section 1, Section 2, and Section 3 (3 zones + Calibration Drivers) with `Close`/`Chiudi`, swipe-down, and tap-outside dismissal.
+  - [ ] Desktop (`>= 1024 px`) hover popovers (`OverlayPortal` + `IgnorePointer`, `US-13`) and Golden `09` remain 100% unchanged.
+
+---
+
+### `TASK-29` — Responsive `ActivityTrimPanel`, Touch-Ergonomic `LapEditorTrack` & Dedicated `EditLapsSheet`
+- **Linked Requirements**: `US-34`, `Domain Guidelines §9.4`, `Tech-Spec §10.5`
+- **Technical Goal**: Make `ActivityTrimPanel` stack cleanly on mobile/compact viewports, upgrade `LapEditorTrack` with touch-ergonomic lane heights/pin hit targets, tap/long-press bottom action sheet, and localized touch hint bar, and create the new `EditLapsSheet` (`"Edit Laps"` / `"Modifica Lap"`) thumb-friendly list sheet delegating 100% of mutations to `AppController`.
+- **Involved Files / Modules**:
+  - `lib/ui/header/edit_laps_sheet.dart` (new: `showEditLapsSheet` & `EditLapsSheet` with `ListenableBuilder`, quick `FIT Laps`/`Auto 1 km`/`Apply Phase Trim` toolbar, scrollable `Lap 1..K` cards, 5-phase color chips, midpoint `Split` respecting `100 m` / `50 m` guardrail, `Merge ↓` with next)
+  - `lib/ui/header/activity_trim_panel.dart` (stacked compact header `< 768 px`, new `Edit Laps` button `ValueKey('edit_laps_btn')`, stacked heuristic suggestion banner `< 600 px`, full-width `Analyzed Core Block` over `50%/50%` Start/End readout bar `< 600 px`)
+  - `lib/ui/header/lap_editor_track.dart` (mobile lane heights `44 px`/`40 px`, `22 px` touch pin hit radius, `onLongPressStart` & `onTapUp` opening `_openTouchActionSheet` on `< 1024 px`, preserving desktop `onSecondaryTapDown` `showMenu`, dynamic `mobileLapEditorHintBar` vs `lapEditorHintBar`)
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: `EditLapsSheet` performs zero domain math — every action invokes `AppController` directly (`addLapMarker`, `removeLapMarker`, `setLapPhase`, `resetLapsToFit`, `resetLapsToAuto1Km`, `applyPhaseTrim`).
+  - *Strategic Foresight*: Keeping `EditLapsSheet` in its own dedicated file preserves Single Responsibility and clean maintainability.
+- **Technical Acceptance & Clean Code Criteria**:
+  - [ ] Zero overflow in `ActivityTrimPanel` across `375×812`, `812×375`, `768×1024`, and `1440×900` (`EN` & `IT`).
+  - [ ] `EditLapsSheet` midpoint Split disables cleanly when `lap.distanceM < 100.0 m`; Merge and Phase mutations enforce all §8.1–8.3 invariants (zero forced trim-slider jumps, real-time sync across Tiers 1–4).
+  - [ ] Desktop right-click context menu (`TASK-23`) and Sprint 5 desktop widget tests remain 100% green.
+
+---
+
+### `TASK-30` — Responsive Tiers 1–3, Mobile Chart Readability (Charts 1–7A) & Chart 1 Y-Axis Inversion Fix
+- **Linked Requirements**: `US-35`, `Domain Guidelines §9.1–9.2`, `Tech-Spec §10.6`
+- **Technical Goal**: Make `SectionCard` headers wrap wide trailing controls on `< 768 px`, upgrade Tier 1 ergonomics (2×2 Pillars, 2-col mobile KPI grid `>= 340 px`, wrapping Coach strength badges), fix Chart 1's §9.2 primary Y-axis min/max inversion and `gctBalance` `50%` shared-scale reference line, add Chart 1 external legend + non-hijacking touch crosshair scrubbing, implement §9.1.2 shared adaptive bar layout + horizontal scroll for Charts 3 & 4 (zero 29-lap clipping), rotate Chart 6 narrow pace labels, and upgrade Chart 7A to §9.1.4 quadrant-aware outer vertex anchoring.
+- **Involved Files / Modules**:
+  - `lib/ui/common/chart_layout.dart` (new: pure, unit-testable `AdaptiveBarLayout` & `computeAdaptiveBarLayout`)
+  - `lib/ui/common/section_card.dart` (sub-row wrapping for `trailing` on `< 768 px`, 2-line wrapping title, `cardBodyPadding`)
+  - `lib/ui/tier1_executive/health_score_panel.dart` (2×2 pillar grid on `< 520 px`)
+  - `lib/ui/tier1_executive/kpi_cards_grid.dart` (2 cols `340–950 px`, 1 col `< 340 px`, 4 cols `> 950 px`; compact overflow-proof mobile card layout)
+  - `lib/ui/tier1_executive/virtual_coach_panel.dart` (`Flexible` inside `_strengthBadge`)
+  - `lib/ui/tier2_timeseries/synchronized_explorer_chart.dart` (pure `computeExplorerPrimaryAxisBounds` & `formatExplorerPrimaryAxisLabels`, §9.2 Y-axis fix + `gctBalance` `50%` shared-scale dashed line, externalized `Wrap` legend, `onTapDown` + `onHorizontalDrag*` touch scrubbing, `>= 36 px` mobile `L*` clearance)
+  - `lib/ui/tier3_correlations/stiffness_scatter_chart.dart` (`runSpacing: 6` on `trailing` `Wrap`)
+  - `lib/ui/tier3_correlations/gait_duty_ribbon_chart.dart` (adaptive bar layout + horizontal scroll + swipe cue, `Wrap` legend, mobile ORI dot `2.5 px`, first/last `L*` anchor guard)
+  - `lib/ui/tier3_correlations/gct_asymmetry_chart.dart` (adaptive bar layout + horizontal scroll + swipe cue, stacked mobile summary header, full-width `50%` line + `L`/`R` cues, first/last `L*` anchor guard)
+  - `lib/ui/tier3_correlations/aerobic_decoupling_chart.dart` (`Wrap` for `trailing` and bottom legend)
+  - `lib/ui/tier3_correlations/pace_bucket_profile_chart.dart` (`-40°` rotated labels on `< 480 px` + collision thinning / horizontal scroll fallback, proper `shouldRepaint`)
+  - `lib/ui/tier3_correlations/fatigue_drift_radar_chart.dart` (`Wrap` legend, §9.1.4 quadrant-aware outer vertex anchoring with 2-line soft wrap & `>= 76 px` side budget, proper `shouldRepaint`)
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Keep all chart rendering on Flutter's native `CustomPaint` + `RepaintBoundary` with zero third-party charting dependencies.
+  - *Strategic Foresight*: Extracting pure helpers (`computeExplorerPrimaryAxisBounds`, `formatExplorerPrimaryAxisLabels`, `computeAdaptiveBarLayout`) makes mathematical chart correctness directly unit-testable without brittle pixel assertions.
+- **Technical Acceptance & Clean Code Criteria**:
+  - [ ] Chart 1 displays `max` at top / `min` at bottom for all 6 non-pace tracks, faster pace at top for `paceGap`, and `50%` dashed line accurately positioned on the shared `gctBalance` scale.
+  - [ ] Charts 3 & 4 render all 29 laps of `24915433799.zip` on `375 px` with zero right-edge clipping and localized swipe cue.
+  - [ ] Charts 6 & 7A display zero overlapping or clipped labels in both `EN` and `IT` at `375 px`.
+  - [ ] Chart 1 horizontal drag scrubs crosshair without blocking vertical page scroll.
+
+---
+
+### `TASK-31` — Tier 4 Frozen `SPLIT` Column, Multi-Viewport Zero-Overflow Test Suite & Sprint 6 Golden PNGs (`19`–`24`)
+- **Linked Requirements**: `US-36`, `Domain Guidelines §9.4`, `AGENTS.md §1.6`, `Tech-Spec §10.7`
+- **Technical Goal**: Upgrade `SplitsHeatmapTable` with a frozen left `SPLIT` column (`128 px`, right divider/shadow, strictly locked `40 px` heading & `52 px` data row heights) paired with horizontally scrollable Columns 2–18 (`Scrollbar` + swipe hint), and deliver the complete Sprint 6 unit, counter-test, multi-viewport zero-overflow widget test suite (`375×812`, `812×375`, `768×1024`, `1440×900`, `EN` & `IT`) plus 6 new Golden PNG screenshots (`19`–`24`) inside Docker.
+- **Involved Files / Modules**:
+  - `lib/ui/tier4_splits/splits_heatmap_table.dart` (`StatefulWidget` with horizontal `ScrollController` + `Scrollbar`, `Wrap` trailing, frozen `tier4_frozen_split_column` + scrollable `tier4_metrics_scroll_view`, locked `40/52 px` heights, wrapping `_buildSplitCell` badges, localized `tier4_scroll_metrics_hint`)
+  - `test/unit/responsive_charts_test.dart` (new: Chart 1 Y-axis ordering & `gctBalance` `50%` scale counter-tests, Charts 3 & 4 `computeAdaptiveBarLayout` zero-clipping & scroll-threshold tests)
+  - `test/widget/mobile_responsive_widget_test.dart` (new: 4-viewport zero-overflow sweep across Empty State + both real fixtures in `EN` & `IT`, scrolling vs pinned `ActivityBanner`, touch bottom sheets, mobile `ProfileManagerModal`, `EditLapsSheet` split/guardrail/merge/phase + track long-press sheet, Chart 1 touch scrub, frozen `SPLIT` column scroll invariance)
+  - `test/goldens/dashboard_screenshots_test.dart` (append Sprint 6 Golden PNGs `19`–`24` while keeping `01`–`18` regression-free)
+- **Technical Acceptance & Clean Code Criteria**:
+  - [ ] `./scripts/analyze.sh` passes inside Docker with `0` errors and `0` warnings.
+  - [ ] `./scripts/test.sh` passes `100%` of existing `104` tests plus all new Sprint 6 unit, counter, and multi-viewport widget tests inside Docker.
+  - [ ] `./scripts/generate-reports.sh` emits all `24/24` Golden PNGs (`01`–`24`) cleanly inside Docker with zero regressions to `01`–`18` or diagnostic reports.

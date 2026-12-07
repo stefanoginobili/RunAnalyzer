@@ -129,12 +129,15 @@ class VirtualCoachPanel extends StatelessWidget {
         children: [
           const Icon(Icons.verified, size: 14, color: LabTheme.optimalGreen),
           const SizedBox(width: 6),
-          Text(
-            '${st.title} (${st.metricHighlight})',
-            style: const TextStyle(
-              color: LabTheme.textPrimary,
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
+          Flexible(
+            child: Text(
+              '${st.title} (${st.metricHighlight})',
+              softWrap: true,
+              style: const TextStyle(
+                color: LabTheme.textPrimary,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],

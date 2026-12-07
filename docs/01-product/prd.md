@@ -519,3 +519,150 @@ In preparation for publishing RunAnalyzer on a client-managed host, the applicat
      - Displays a clear bilingual privacy note confirming 100% client-side browser processing (`100% local browser processing — your activity files never leave your device.` / `Elaborazione 100% locale nel browser — i tuoi file di attività non lasciano mai il tuo dispositivo.`).
   3. **No Close/Reset-to-Empty Action Required**: Once an activity is loaded, users can upload another file directly via `TopControlBar`; no explicit "close activity" button is required.
   4. **Default Runner Profile Preserved**: Existing default runner profile parameters remain unchanged.
+
+
+---
+
+## 10. Sprint 6 (v1.5 Evolution) — Full Mobile & Responsive Web UI (`US-31` through `US-36`)
+
+Following public deployment (`v1.4.2`), client smartphone testing (`docs/01-product/feedback-log.md`, 2026-12-07), a complete line-by-line UI audit, and Domain Expert scientific visualization guidelines (§9 of [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md)), **Sprint 6 (v1.5 Evolution)** transforms RunAnalyzer into a seamless responsive web application across **smartphones (portrait & landscape), tablets, and desktops** with **zero desktop regressions (`>= 1024 px`)**.
+
+### 10.1 Canonical Responsive Breakpoints & Interaction Model
+
+| Layout Class | Viewport Width | Target Devices | Navigation & Density | Tooltip / Context Input |
+| :--- | :---: | :--- | :--- | :--- |
+| **`Mobile`** | `< 600 px` | Smartphones portrait (`375×812`, `390×844`) | Compact 2-row `TopControlBar`, scrolling `ActivityBanner`, `12 px` page gutters, 2×2 Pillars, 2-col KPI grid (`>= 340 px`), full-screen modal sheets, frozen `SPLIT` table col | Tap → scrollable dark-lab Bottom Sheet (`showModalBottomSheet`); track tap/long-press + `"Edit Laps"` sheet |
+| **`Tablet / Landscape Phone`** | `600 px – 1023 px` | Smartphones landscape (`812×375`), tablets (`768×1024`) | Wrapped compact `TopControlBar`, scrolling `ActivityBanner`, `16 px` gutters, 2-col KPIs, stacked `SectionCard` controls when needed, responsive Profile modal | Tap → Bottom Sheet (and mouse hover if mouse pointer present) |
+| **`Desktop`** | `>= 1024 px` | Laptops & monitors (`1280+`, `1440×900`) | **100% preserved existing v1.4.2 desktop laboratory layout** (single-row `TopControlBar`, pinned `ActivityBanner`, `860×620` Master-Detail Profile dialog, 4-col KPI grid) | Non-blocking hover popovers (`OverlayPortal` + `IgnorePointer`, `US-13`) + right-click `showMenu` on Lap Editor (plus `"Edit Laps"` convenience access) |
+
+### 10.2 Sprint 6 Prioritized Backlog Summary (`US-31` – `US-36`)
+
+| ID | User Story / Functional Requirement | Priority | Status |
+| :--- | :--- | :---: | :---: |
+| `US-31` | **Responsive App Shell, Adaptive Top Navigation, Scrolling Mobile Activity Banner & Viewport Hygiene** | `P0 - Critical` | `READY` |
+| `US-32` | **Responsive Profile Manager Modal (Full-Screen Keyboard-Safe Sheet on Mobile, Master-Detail on Desktop)** | `P0 - Critical` | `READY` |
+| `US-33` | **Touch-First Scientific Bottom Sheets for All Tooltips, Pillars, Chart Guides & Table Headers** | `P0 - Critical` | `READY` |
+| `US-34` | **Responsive Activity Trim & Lap Editor, Touch Action Sheet & Dedicated `"Edit Laps"` List Sheet** | `P0 - Critical` | `READY` |
+| `US-35` | **Responsive Tiers 1–3 Layout, Mobile Chart Readability (Charts 1–7A) & Chart 1 Y-Axis Inversion Fix** | `P0 - Critical` | `READY` |
+| `US-36` | **Tier 4 Splits Heatmap Table Frozen `SPLIT` Column & Sprint 6 Responsive Verification Suite (`19`–`24`)** | `P0 - Critical` | `READY` |
+
+---
+
+### 10.3 Detailed User Stories & Acceptance Criteria (`US-31` – `US-36`)
+
+#### `US-31` — Responsive App Shell, Adaptive Top Navigation, Scrolling Mobile Activity Banner & Viewport Hygiene
+- **As a** runner opening RunAnalyzer on a smartphone (portrait or landscape) or tablet,
+- **I want** the top navigation bar, empty state landing screen, and activity summary banner to fit cleanly with zero horizontal overflow while keeping maximum screen space for my scores and charts,
+- **So that** the app looks native and polished from the first frame on any screen size without changing the desktop experience.
+- **Acceptance Criteria**:
+  1. **Mobile Web Viewport & Safe Areas (`web/index.html`, `DashboardScreen`)**:
+     - `web/index.html` adds `viewport-fit=cover`, `<meta name="theme-color" content="#0b0f19">`, and updates `#loading-indicator` to `height: 100dvh` (with `100vh` fallback).
+     - `DashboardScreen` wraps its root layout in `SafeArea` so iOS notches, Dynamic Islands, and bottom home indicators never obscure controls.
+  2. **Adaptive `TopControlBar` (`Zero Overflow` at `375 px`, `768 px`, `812 px`, `1440 px`)**:
+     - On `Desktop (>= 1024 px)`: preserves the exact single-row layout.
+     - On `Mobile / Tablet (< 1024 px)`: adapts into a clean compact 2-row (or wrapped) header:
+       - **Row 1**: Compact Brand Logo (`RUNANALYZER`), `EN | IT` pill, compact `Upload` button, and Profile Manager icon button.
+       - **Row 2** (compact context bar): Active `RunnerProfile` selector and (when an activity is loaded) `SessionRunType` selector + Auto/Manual badge + `Reset` link, using `Expanded`/`Flexible` constraints so no dropdown or badge ever overflows horizontally.
+  3. **Scrolling `ActivityBanner` on Mobile & Tablet (`< 1024 px`)**:
+     - On `< 1024 px` (both portrait and landscape phones), `ActivityBanner` renders inside the main `SingleChildScrollView` immediately above `ActivityTrimPanel` so the user gets full vertical reading space for Tiers 1–4. On Desktop (`>= 1024 px`), retains existing pinned placement.
+     - `_sensorBadge` wraps text in `Flexible` to prevent narrow-screen badge overflow; removes stray fixed `SizedBox` inside `Wrap`.
+  4. **Responsive Empty State (`US-30` Enhancement)**:
+     - Reduces outer and inner card padding on `< 600 px` (`12–16 px` instead of `24 + 32 px`) and gives the primary Upload CTA and dual Sample buttons generous touch-friendly sizing (`minHeight >= 44 px`).
+
+#### `US-32` — Responsive Profile Manager Modal (Full-Screen Keyboard-Safe Sheet on Mobile, Master-Detail on Desktop)
+- **As a** runner editing my weight, leg length, LTHR, or threshold pace on a smartphone,
+- **I want** the Profile Manager to adapt into a clean full-screen mobile sheet with stacked inputs and keyboard-safe scrolling,
+- **So that** I can switch, create, edit, duplicate, or delete runner profiles smoothly on a phone without horizontal overflow or cramped inputs.
+- **Acceptance Criteria**:
+  1. **Desktop Parity (`>= 900 px`)**: Retains the existing `860 × 620` side-by-side Master-Detail `Dialog`.
+  2. **Mobile / Tablet Adaptive Layout (`< 900 px`)**:
+     - Adapts cleanly to viewport bounds (`insetPadding: EdgeInsets.all(8)` or full-screen dark-lab sheet with `SafeArea`) and respects `MediaQuery.viewInsetsOf(context).bottom` when the soft keyboard opens.
+     - **Responsive Header**: Title (`Flexible`) + compact `Import FIT` action (when activity loaded) + `Close` icon with zero horizontal overflow.
+     - **Profile Picker Strip**: Replaces the `250 px` left sidebar with a compact top profile selector (dropdown or horizontal scrollable chips showing active badge) + `+ New` button.
+     - **Responsive Form Grid**: Stacks Anthropometrics (`Weight`, `Height`, `Leg Length`) and Physiological Anchors (`Rest HR`, `Max HR`, `LTHR`, `Threshold Pace`) into comfortable **2-column** (on `>= 360 px`) or **1-column** (`< 360 px`) rows so every label and numeric input is readable and easy to tap.
+     - **Wrapped Action Bar**: `Save & Apply Live`, `Duplicate`, and `Delete` wrap cleanly with full reactivity (`US-14` preserved).
+
+#### `US-33` — Touch-First Scientific Bottom Sheets for All Tooltips, Pillars, Chart Guides & Table Headers
+- **As a** runner inspecting biomechanical metrics on a touchscreen device without a mouse cursor,
+- **I want** tapping any KPI card, Health Score/Pillar gauge, `ⓘ How to read` guide badge, Tier 4 column header (`ⓘ`), or `Partial` lap badge to slide up a clean scrollable bottom sheet,
+- **So that** I can read every formula, explanation, 3-zone target range, and calibration driver comfortably on my phone.
+- **Acceptance Criteria**:
+  1. **Zero-Truncation Scientific Fidelity (§9.3)**: Every mobile bottom sheet renders 100% of the underlying `MetricTooltipSpec`, `SplitColumnTooltipSpec`, or `ChartReadingGuideSpec` (Header + Formula, Section 1 *What It Is / What It Shows*, Section 2 *Running Impact / How to Read*, Section 3 complete 3-zone `Optimal` / `Monitor` / `Action Needed` ranges + `Calibration Drivers`, or *Target & Interpretation*) inside a `SingleChildScrollView` capped at `<= 85%` viewport height with drag handle, `Close` / `Chiudi` button, swipe-down, and tap-outside dismissal.
+  2. **Unified Dual Input (`Desktop Hover` + `Mobile Tap`)**:
+     - On `Desktop (>= 1024 px)`: preserves existing non-blocking hover popovers (`OverlayPortal` + `IgnorePointer`, `US-13`), clamped safely inside viewport width (`min(340/360, screenWidth - 32)`).
+     - On `Mobile / Tablet (< 1024 px)`: tapping any `MetricTooltip`, `ScientificHeaderTooltip`, or `ChartInfoTooltip` opens the dark-lab modal bottom sheet without interfering with vertical/horizontal page scrolling.
+     - Subtle visual affordance (e.g., compact `ⓘ` indicator on KPI cards/pillars on narrow viewports) signals tappability clearly.
+
+#### `US-34` — Responsive Activity Trim & Lap Editor, Touch Action Sheet & Dedicated `"Edit Laps"` List Sheet
+- **As a** runner trimming warm-ups/cool-downs or refining laps on a smartphone touchscreen,
+- **I want** the Activity Trim & Lap Editor to fit cleanly on small screens, let me tap/long-press the track for quick actions, and offer a dedicated `"Edit Laps"` (`"Modifica Lap"`) thumb-friendly list sheet,
+- **So that** I can split/merge laps and assign phases (`Warm-Up`, `Active`, `Rest`, `Cool-Down`, `Unstructured`) accurately even on 20–29 lap workouts without needing a mouse right-click.
+- **Acceptance Criteria**:
+  1. **Responsive `ActivityTrimPanel` Layout**:
+     - **Header (`< 768 px`)**: Stacks title + status pills above a wrapped action bar (`FIT Laps`, `Auto 1 km`, **`Edit Laps` / `Modifica Lap`**, `Apply Phase Trim`, `View Full Activity`) with zero overflow.
+     - **Heuristic Suggestion Banner (`< 600 px`)**: Stacks `Apply Suggested Trim` & `Dismiss` buttons cleanly below the rationale text.
+     - **3-Part Numeric Readout Bar (`< 600 px`)**: Displays the highlighted `Analyzed Core Block` tile full-width on top, with `Start Trim` and `End Trim` side-by-side (`50% / 50%`) below.
+  2. **Touch-Ergonomic `LapEditorTrack` & Bottom Action Menu**:
+     - Expands touch lanes on `< 600 px` (Top Lane `>= 44 px`, Bottom Trim Slider `>= 40 px`, pin hit radius `>= 22 px` on touch) while keeping vertical separation between Lap Pins and Trim Sliders (`US-26`).
+     - Supports **long-press (and tap on non-dragged track)** on mobile/tablet to open a styled **Bottom Action Sheet** exposing the exact same actions as desktop right-click (`Add Lap Marker Here ({Km} km)` / `Remove Marker (Merge Lap X & Lap Y)` + phase selectors for the target/adjacent laps). Desktop right-click `showMenu` remains unchanged.
+     - Updates hint bar text dynamically for touch viewports (localized bilingual touch hint replacing `"Right-click"` on `< 1024 px`).
+  3. **Dedicated `"Edit Laps"` (`"Modifica Lap"`) List Sheet (Client Option A)**:
+     - Accessible via a prominent compact button in `ActivityTrimPanel` (available on mobile/tablet and desktop).
+     - Renders a scrollable full-run list of all `EditableLap` items (`Lap 1`…`Lap K`), each showing Lap #, distance range (`0.00 – 1.91 km`), length (`1.91 km`), current color-coded phase selector (`Warm-Up`, `Active`, `Rest`, `Cool-Down`, `Unstructured`), a **Split at Midpoint** action (disabled when `lap.distanceM < 100.0 m` so both halves obey the `50.0 m` minimum guardrail), and a **Merge with Next** action (for `k < K`).
+     - Enforces 100% of Sprint 5 §8.1–8.3 biomechanical invariants (zero-gap partition, `50.0 m` min lap length, dominant-segment phase inheritance, zero forced trim-slider jumps, real-time sync across Tiers 1–4, and session-only state).
+
+#### `US-35` — Responsive Tiers 1–3 Layout, Mobile Chart Readability (Charts 1–7A) & Chart 1 Y-Axis Inversion Fix
+- **As a** runner studying my biomechanics and charts in portrait or landscape on my phone,
+- **I want** every dashboard card, KPI grid, legend, and chart canvas across Tiers 1–3 to render cleanly with accurate axes, zero clipped bars, zero overlapping labels, and touch crosshair scrubbing,
+- **So that** mobile visual analysis is just as clear and scientifically accurate as desktop.
+- **Acceptance Criteria**:
+  1. **Responsive `SectionCard` Header**: On `< 768 px`, places `tierBadge`, title/subtitle, and `ⓘ How to read` cleanly in the top row and wraps `trailing` controls (dropdowns, mode toggles, KPI badges, sync hints) into a dedicated full-width sub-row below — eliminating overflow across Charts 1, 2, 5, 7A, and 7B.
+  2. **Tier 1 Responsive Ergonomics**:
+     - `HealthScorePanel`: Renders the 4 Health Pillars as a clean **2×2 grid** on `< 600 px` (preserves 4-across `Row` on `>= 600 px`).
+     - `KpiCardsGrid`: Renders **2 columns** on `340–650 px` mobile screens (`1 col` only if `< 340 px`, `2 cols` on `650–950 px`, `4 cols` on `> 950 px`) with compact non-overflowing card headers.
+     - `VirtualCoachPanel`: Wraps `_strengthBadge` text in `Flexible` so long localized strength titles wrap gracefully without overflowing.
+  3. **Tier 2 — Chart 1 (`SynchronizedExplorerChart`)**:
+     - Externalizes the series legend (`— Primary  --- Secondary`) into a compact `Wrap` row above the canvas (§9.1.1).
+     - **Scientific Axis Fix (§9.2)**: Fixes primary Y-axis label inversion so all 6 non-`paceGap` tracks (`heartRate`, `powerRe`, `cadenceStep`, `gctFlight`, `stiffnessVo`, `gctBalance`) display `maxPrimary` at **TOP** and `minPrimary` at **BOTTOM** (while `paceGap` keeps faster/lower min/km at top). Expands `gctBalance` Y-axis bounds to include `[49.5, 50.5]` and plots the dashed `50% Symmetric` line on that shared scale.
+     - Adds **touch tap-down and horizontal drag crosshair scrubbing** (using horizontal drag recognizer so vertical page scrolling is never hijacked) paired with a compact wrapped live readout bar and localized mobile touch hint (`Tap or drag chart to inspect` / `Tocca o trascina sul grafico per ispezionare`).
+     - Applies `>= 36.0 px` mobile `L*` tag decluttering guard (`>= 28.0 px` on desktop) below `y >= 22.0 px`.
+  4. **Tier 3 — Charts 2–7A (§9.1.2–9.1.4)**:
+     - Converts all non-wrapping `Row` legends/headers to `Wrap` or responsive stacked layouts (Charts 3, 4, 5, 7A).
+     - **Charts 3 & 4**: Implements §9.1.2 two-tier adaptive bar geometry (`M_side = 12–16 px` on `< 600 px`, `p_min = 9.0 px/split`, `p_scroll >= 12.0–14.0 px/split`) with automatic horizontal scroll + localized swipe hint (`Swipe to inspect all {Count} laps →` / `Scorri per vedere tutti i {Count} lap →`) whenever `N` splits exceed fit-to-width, guaranteeing **zero right-edge bar clipping** on 29-lap runs. Stacks Chart 4's top Left/Badge/Right summary cleanly on `< 600 px`.
+     - **Chart 6 (`PaceBucketProfileChart`)**: Renders X-axis pace bucket labels rotated (`-35°` to `-45°`) or stacked 2-line on `< 480 px` with `>= 4 px` collision thinning / horizontal scroll fallback so pace labels never overlap.
+     - **Chart 7A (`FatigueDriftRadarChart`)**: Uses quadrant-aware outer vertex label anchoring (top/bottom centered, right left-aligned outside, left right-aligned outside with soft wrapping) and side-label clearance (`>= 72–82 px`/side) so all 6 English & Italian labels never overlap the hexagon or clip outside the canvas.
+
+#### `US-36` — Tier 4 Splits Heatmap Table Frozen `SPLIT` Column & Sprint 6 Responsive Verification Suite (`19`–`24`)
+- **As a** runner inspecting all 18 split/lap columns on a smartphone,
+- **I want** the `SPLIT` (Lap / Km) column frozen on the left while I swipe horizontally across metrics, and I want automated visual & layout verification across mobile, tablet, and desktop viewports,
+- **So that** I always know which kilometer or lap I am reading and can trust that every screen works cleanly on any device.
+- **Acceptance Criteria**:
+  1. **Frozen Column 1 (`SPLIT`) + Synchronized Horizontal Scroll (`SplitsHeatmapTable`)**:
+     - Freezes Column 1 (`SPLIT`, width `~116–132 px`, subtle right shadow/border divider) displaying Lap/Km #, color-coded Phase pill, tappable `Partial` badge, and shifted `start–end km` span.
+     - Renders Columns 2–18 (`DIST` through `ORI`) inside a horizontally scrollable area with a visible scrollbar + localized swipe hint (`Scroll metrics →` / `Scorri metriche →` on `< 1024 px`).
+     - Enforces strictly synchronized `headingRowHeight` and `dataRowHeight` between the frozen Column 1 and scrolling Columns 2–18 across every row (zero vertical misalignment).
+     - All 18 column headers open their full 3-zone scientific breakdown (hover popover on desktop `>= 1024 px`, scrollable bottom sheet on tap `< 1024 px`).
+  2. **Zero-Overflow Automated Responsive Test Suite**:
+     - Automated Flutter widget tests inside Docker verify `0` layout/RenderFlex overflow exceptions across **`375×812` (Mobile Portrait)**, **`812×375` (Mobile Landscape)**, **`768×1024` (Tablet)**, and **`1440×900` (Desktop)** for Empty State, `24915433799.zip` (29 laps), and `25271317917.zip` (structured 4x1600m), in both `EN` and `IT`, plus unit/widget verification of Chart 1 Y-axis label ordering, bottom-sheet tooltips, `"Edit Laps"` sheet split/merge/phase mutations, and frozen Tier 4 `SPLIT` column sync.
+  3. **Sprint 6 Mobile & Tablet Visual Evidence Suite (`docs/04-reviews/screenshots/19`–`24`)**:
+     - Extends `scripts/generate-reports.sh` and golden screenshot tests inside Docker to emit 6 new visual verification PNGs (while preserving existing desktop PNGs `01`–`18` regression-free):
+       - `19-sprint6-mobile-portrait-empty-and-header.png` (`390×844` — Clean mobile startup Empty State + adaptive TopControlBar)
+       - `20-sprint6-mobile-portrait-tier1-trim-coach.png` (`390×844` — Loaded `25271317917.zip`: scrolling ActivityBanner, responsive ActivityTrimPanel, 2×2 Pillars, 2-col KPI grid, Virtual Coach)
+       - `21-sprint6-mobile-portrait-charts-tier2-tier3.png` (`390×844` — `24915433799.zip` 29-lap mobile charts: Chart 1 fixed Y-axis + external legend, Charts 3 & 4 scrollable with zero clipping, Chart 6 clean labels, Chart 7A quadrant-anchored radar)
+       - `22-sprint6-mobile-portrait-tier4-frozen-and-sheet.png` (`390×844` — Tier 4 Splits Table with frozen `SPLIT` column scrolled horizontally + tap-triggered 3-zone Scientific Bottom Sheet)
+       - `23-sprint6-mobile-edit-laps-and-profile-sheets.png` (`390×844` — Touch-friendly `"Edit Laps"` (`"Modifica Lap"`) list sheet and responsive Mobile Profile Manager sheet in Italian `IT`)
+       - `24-sprint6-mobile-landscape-and-tablet.png` (`812×375` landscape / `768×1024` tablet verification showing full-width chart ergonomics and non-pinned banner)
+
+### 10.4 Sprint 6 Bilingual Copy Keys (`en` / `it`)
+
+| Key | English (`en`) | Italian (`it`) |
+| :--- | :--- | :--- |
+| `mobileChartSwipeLapsHint(count)` | `Swipe to inspect all {count} laps →` | `Scorri per vedere tutti i {count} lap →` |
+| `mobileTableScrollMetricsHint` | `Scroll metrics →` | `Scorri metriche →` |
+| `mobileExplorerTouchHint` | `Tap or drag chart to inspect` | `Tocca o trascina sul grafico per ispezionare` |
+| `mobileEditLapsBtn` | `Edit Laps` | `Modifica Lap` |
+| `mobileEditLapsTitle` | `Edit Laps & Phases` | `Modifica Lap e Fasi` |
+| `mobileSplitLapBtn` | `Split` | `Dividi` |
+| `mobileMergeNextBtn` | `Merge ↓` | `Unisci ↓` |
+| `mobileLapEditorHintBar` | `Drag pins to move laps • Tap/long-press track or use Edit Laps to split, merge & label phases` | `Trascina i pin per spostare i lap • Tocca/tieni premuto o usa Modifica Lap per dividere, unire e cambiare fase` |
+| `mobileSheetCloseBtn` | `Close` | `Chiudi` |

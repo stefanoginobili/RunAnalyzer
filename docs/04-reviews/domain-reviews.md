@@ -263,3 +263,47 @@ All 4 Sprint 5 Golden PNG screenshots were visually inspected:
 
 #### 4. Verdict
 - **Status**: **`APPROVED_FOR_DEMO`** — Sprint 5 (`RunAnalyzer v1.4 Evolution`) meets 100% of Section 8's mathematical, physiological, visual, and bilingual specifications and is approved for Client Demo.
+
+
+---
+
+### Domain Review `DREV-06` — Sprint 6 (`TASK-26` through `TASK-31` — RunAnalyzer v1.5: Full Mobile & Responsive Web UI, Chart 1 Y-Axis Fix & Touch Scientific Fidelity)
+- **Date**: `2026-12-07`
+- **Fixtures Audited**:
+  1. `test/fixtures/24915433799.zip` (`24915433799_ACTIVITY.fit`, $28.90\text{ km}$ unstructured Long Run, `29` Garmin FIT laps — mobile portrait `375 px` charts, Tier 4 frozen `SPLIT` column + scientific bottom sheet, and desktop `1440 px` parity)
+  2. `test/fixtures/25271317917.zip` (`25271317917_ACTIVITY.fit`, `4x1600m Threshold` structured Pace workout — mobile portrait Tier 1/Trim/Coach, bilingual `IT` `Modifica Lap e Fasi` & Runner Profile sheets, mobile landscape `812 px`, and tablet `768 px`)
+- **Active Runner & Hardware Profile**: `Default Runner (Epix 2 Pro + HRM-200 + RD Pod)` ($m = 91.0\text{ kg}$, $H = 172.0\text{ cm}$, $L_0 = 80.0\text{ cm} = 0.80\text{ m}$, $\text{HR}_{\text{rest}} = 40\text{ bpm}$, $\text{HR}_{\max} = 180\text{ bpm}$, $\text{LTHR} = 165\text{ bpm}$, $\text{Threshold Pace} = 4\text{:}35\text{ /km}$, `Tier 1 — Waist / Pelvic CoM [Gold Standard]`)
+- **Outcome**: **`APPROVED_FOR_DEMO`**
+
+#### 1. Numerical & Biomechanical Regression Invariance Audit (`diagnostic-report.md`)
+Verified zero numerical regressions across all Sprint 1–5 biomechanical, physiological, trimming, and lap-editing pipelines:
+- **`24915433799.zip` (Untrimmed Baseline)**: `Overall 84 / 100` (Spring-Mass `81`, Gait & Propulsion `85`, Bilateral Symmetry `84`, Durability `86`), `9012` active samples (`150.2 min`), `28.90 km`, `Avg Pace 5:15 /km`, `Avg GAP 5:15 /km`, `HR 153.57 bpm`, `Power 395.64 W`, `RE_GAP 0.75 kg/N`, `Cadence 178.39 spm`, `GCT 259.67 ms`, `Flight 76.91 ms`, `DF 77.16%`, `Peak vGRF 1819.35 N (2.04 BW)`, `k_leg 10.81 kN/m (0.12 kN/m/kg)`, `k_vert 33.98 kN/m`, `VR 6.72%`, `ORI 14.81`, `GCT Balance 49.25% L (Δtc 5.48 ms)`, `Pa:Hr 4.20%`, `BFDI 0.9 / 100`.
+- **`25271317917.zip` (`4x1600m Threshold` Auto-Trimmed Core `1.91–9.82 km`)**: `Overall 70 / 100`, `7.91 km`, `Avg Pace / GAP 4:35 /km`, `Avg HR 156.7 bpm`, `Tempo / Lactate Threshold (CV)`, `Work-Bout Pa:Hr 0.80%` (`workBout = true`, $G_{\text{eff}} = 0\text{ min}$), `BFDI 28.1 / 100`, plus exact invariance across Sprint 5 Scenarios A1 (`Mid-Repeat Split`), A2 (`Auto 1 km` neutral-phase switch), and B (`Merge Lap 1+2 & Apply Warm-Up Phase Trim`).
+
+#### 2. Chart 1 Primary Y-Axis Min/Max Inversion Fix & `gctBalance` `50.0%` Shared Scale (§9.2)
+Verified directly in `lib/ui/tier2_timeseries/synchronized_explorer_chart.dart` and `test/unit/responsive_charts_test.dart`:
+1. **Primary Y-Axis Ordering (`formatExplorerPrimaryAxisLabels`)**:
+   - **`paceGap`**: Correctly places fastest pace (`minPrimary`, lower `sec/km`) at TOP and slowest pace (`maxPrimary`, higher `sec/km`) at BOTTOM, matching the inverted pace curve (`normY = 1.0 - (val - minVal) / range`).
+   - **All 6 Non-Pace Tracks (`heartRate`, `powerRe`, `cadenceStep`, `gctFlight`, `stiffnessVo`, `gctBalance`)**: Correctly places `maxPrimary` at TOP and `minPrimary` at BOTTOM, resolving the Sprint 1–5 primary label inversion and matching both the ascending plotted curves and secondary Y-axis labels. Confirmed by automated counter-test verifying `double.parse(top) > double.parse(bot)` across all 6 tracks.
+2. **`gctBalance` `50.0%` Shared-Scale Reference Line (`computeExplorerPrimaryAxisBounds`)**:
+   - Expands primary bounds to at least `[49.5, 50.5]` so the dashed `50.0%` symmetry line and `50.0%` label always plot accurately on the shared primary GCT Balance scale rather than pinning to the bottom edge. Confirmed by left-biased (`[51.2, 51.8, 52.4]`) and right-biased (`[48.1, 48.6, 49.0]`) unit counter-tests.
+
+#### 3. Mobile Chart Readability, Zero-Clipping & Quadrant Radar Visual Audit (§9.1)
+Inspected `21-sprint6-mobile-portrait-charts-tier2-tier3.png` (`375 px` portrait viewport on `29`-lap `24915433799.zip`):
+- **Chart 1 (`SynchronizedExplorerChart`)**: Externalized legend (`— Pace   --- GAP   Tap or drag chart to inspect`) sits cleanly above the canvas with **zero collision** against top-left/top-right Y-axis bounds (`3:41` / `2:48`, bottom `7:39` / `10:17`); `L5`, `L9`, `L13`, `L17`, `L21` lap tags sit cleanly below the top Y-axis band (`y = 22 px`, `>= 36 px` compact clearance); synchronized live readout wraps cleanly above the plot; touch tap/horizontal-drag scrub area verified in code.
+- **Chart 3 (`GaitDutyRibbonChart`)**: Activates adaptive horizontal scroll (`Swipe to inspect all 29 laps →`) backed by `computeAdaptiveBarLayout` unit assertions (`rightEdge <= canvasWidth`), guaranteeing **zero clipping of late-run fatigued $T_3$ splits (`L25–L29`)** while preserving exact `t_c`/`t_f` Step Duty Factor proportions, continuous red ORI trend line, decluttered `L1, L3, ... L25` labels, and wrapped bottom legend.
+- **Chart 4 (`GctAsymmetryChart`)**: Stacks top Bilateral Balance gauge cleanly on portrait mobile (`LEFT FOOT: 49.2%` / `RIGHT FOOT: 50.8%` on Row 1, centered `BALANCE: OPTIMAL (ΔTC 5.5MS)` badge on Row 2, diverging progress bar on Row 3); bottom diverging bar chart preserves full-width `50.0%` symmetry centerline, explicit `L`/`R` polarity cues, and horizontal scroll (`Swipe to inspect all 29 laps →`) with zero $T_3$ clipping.
+- **Chart 6 (`PaceBucketProfileChart`)**: Renders `-45°` rotated pace bucket labels (`3:00 - 3:15` through `5:00 - 5:15`+) with zero text overlap, horizontal swipe cue (`Swipe pace buckets →`), monotonic speed ordering, crisp cadence bars vs. red theoretical `SPM_ref(v)` curve, and wrapped legend.
+- **Chart 7A (`FatigueDriftRadarChart`)**: Quadrant-aware outer vertex anchoring renders all 6 bilingual axis labels (`Leg Stiffness`, `Flight Time`, `GCT Economy`, `Vertical Economy`, `Symmetry`, `Aerobic Econ.`) cleanly outside the hexagon with **zero polygon collision and zero viewport clipping**, clearly distinguishing the green `T1` and red `T3` polygons alongside `BFDI: 1 / 100`, 4 delta pills, and wrapped legend.
+
+#### 4. Zero-Truncation Scientific Bottom Sheets, Frozen `SPLIT` Column & Mobile Lap Editor Audit (§9.3–§9.4)
+Inspected Screenshots `19`, `20`, `22`, `23`, `24`, and `01`:
+- **`22-sprint6-mobile-portrait-tier4-frozen-and-sheet.png`**:
+  - **Frozen `SPLIT` Column**: Column 1 (`SPLIT ⓘ`) stays pinned on the left with a crisp vertical border while metric columns (`POWER ⓘ`, `RE_GAP ⓘ`, `CADENCE`) scroll horizontally (`Scroll metrics →`). Retains `Lap N`, amber `Partial` badge (`Lap 2`), shifted distance span (`0.00 – 0.60 km`, `0.60 – 1.61 km`, ...), pixel-aligned row heights across frozen/scrolling sections, and un-truncated 3-zone color-coded heatmap cells with units.
+  - **Zero-Truncation Scientific Bottom Sheet**: Tapping `RE_GAP ⓘ` opens the scrollable `RUNNING EFFECTIVENESS GAP (KG/N)` sheet retaining **100% of §6.2 & §9.3 payload**: Title + Formula (`RE_GAP = (m * v_GAP) / P`), `1. What It Is`, `2. Running Impact`, all 3 color-coded dynamic zones (`Optimal: >= 0.73 kg/N (<= 1.40 J/kg/m)`, `Monitor: 0.67 – 0.73 kg/N`, `Action Needed: < 0.67 kg/N (> 1.52 J/kg/m)`), and `Drivers: Body Mass m=91 kg, Power Sensor (Garmin Native Power), Split GAP Speed`.
+- **`19-sprint6-mobile-portrait-empty-and-header.png` & `20-sprint6-mobile-portrait-tier1-trim-coach.png`**: Clean mobile portrait Top Control Bar, empty state, Activity Banner, responsive Dual-Lane Trim & Lap Editor (`FIT Laps`, `Auto 1 km`, `Edit Laps`, `View Full Activity`), Tier 1 `70 / 100` gauge + 2×2 Pillars & KPI cards with explicit `ⓘ` touch cues, and readable full-width 3-layer Virtual Running Coach prescriptions.
+- **`23-sprint6-mobile-edit-laps-and-profile-sheets.png`**: Authentic bilingual Italian (`IT`) **`Modifica Lap e Fasi`** bottom sheet (`Lap FIT (10)`, `Lap FIT` / `Auto 1 km`, `Escluso dal taglio` indicator on trimmed `Lap 1`, all 5 phase selector pills with active checkmark, and `Dividi` / `Unisci ↓` actions enforcing §8.1–8.3 invariants) plus responsive **`GESTIONE PROFILI ATLETA & HARDWARE`** modal sheet exposing all anthropometric, physiological, and Sensor Tier fields cleanly.
+- **`24-sprint6-mobile-landscape-and-tablet.png` & `01-full-dashboard-overview.png`**: Mobile landscape (`812 px`) and tablet (`768 px`) adapt cleanly without overflow; desktop (`1440 px`) retains 100% visual and functional parity with zero regressions.
+
+#### 5. Verdict
+- **Status**: **`APPROVED_FOR_DEMO`** — Sprint 6 (`RunAnalyzer v1.5 — Mobile & Responsive Web UI`) satisfies 100% of Section 9's mathematical, biomechanical, visual readability, scientific tooltip retention, and multi-viewport requirements and is approved for Client Demo.

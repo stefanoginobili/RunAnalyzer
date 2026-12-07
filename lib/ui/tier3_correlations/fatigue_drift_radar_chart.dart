@@ -5,6 +5,7 @@ import '../../domain/models/analyzed_activity.dart';
 import '../../domain/models/app_locale.dart';
 import '../../domain/services/chart_reading_guide_builder.dart';
 import '../../l10n/app_strings.dart';
+import '../common/responsive.dart';
 import '../common/section_card.dart';
 import '../theme/lab_theme.dart';
 
@@ -22,6 +23,7 @@ class FatigueDriftRadarChart extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = AppStrings.of(locale);
     final isIt = s.isIt;
+    final isMobile = Responsive.isMobile(context);
     final bfdi = activity.biomechanicalFatigueDriftIndex ?? 0.0;
     final dKLeg = activity.fatigueDriftLegStiffnessPercent ?? 0.0;
     final dGct = activity.fatigueDriftGctPercent ?? 0.0;
@@ -34,6 +36,7 @@ class FatigueDriftRadarChart extends StatelessWidget {
       locale: locale,
       isHillyCourse: activity.isHillyCourse,
     );
+    final canvasHeight = isMobile ? 250.0 : 220.0;
 
     return SectionCard(
       title: s.chart7aTitle,
@@ -44,14 +47,24 @@ class FatigueDriftRadarChart extends StatelessWidget {
       trailing: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(
-          color: bfdi < 20 ? LabTheme.optimalGreenBg.withOpacity(0.4) : (bfdi < 45 ? LabTheme.monitorAmberBg.withOpacity(0.4) : LabTheme.actionRedBg.withOpacity(0.4)),
+          color: bfdi < 20
+              ? LabTheme.optimalGreenBg.withOpacity(0.4)
+              : (bfdi < 45
+                  ? LabTheme.monitorAmberBg.withOpacity(0.4)
+                  : LabTheme.actionRedBg.withOpacity(0.4)),
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: bfdi < 20 ? LabTheme.optimalGreen : (bfdi < 45 ? LabTheme.monitorAmber : LabTheme.actionRed)),
+          border: Border.all(
+            color: bfdi < 20
+                ? LabTheme.optimalGreen
+                : (bfdi < 45 ? LabTheme.monitorAmber : LabTheme.actionRed),
+          ),
         ),
         child: Text(
           'BFDI: ${bfdi.toStringAsFixed(0)} / 100',
           style: TextStyle(
-            color: bfdi < 20 ? LabTheme.optimalGreen : (bfdi < 45 ? LabTheme.monitorAmber : LabTheme.actionRed),
+            color: bfdi < 20
+                ? LabTheme.optimalGreen
+                : (bfdi < 45 ? LabTheme.monitorAmber : LabTheme.actionRed),
             fontWeight: FontWeight.bold,
             fontSize: 12,
           ),
@@ -67,21 +80,33 @@ class FatigueDriftRadarChart extends StatelessWidget {
             alignment: WrapAlignment.center,
             children: [
               _deltaPill('Δk_leg', '${dKLeg.toStringAsFixed(1)}%', dKLeg >= -5.0),
-              _deltaPill('Δt_c', '${dGct >= 0 ? '+' : ''}${dGct.toStringAsFixed(1)}%', dGct <= 5.0),
-              _deltaPill('ΔVR', '${dVr >= 0 ? '+' : ''}${dVr.toStringAsFixed(1)}%', dVr <= 5.0),
-              _deltaPill('Δ|AI_GCT|', '${dAsym >= 0 ? '+' : ''}${dAsym.toStringAsFixed(2)}%', dAsym <= 0.4),
+              _deltaPill(
+                'Δt_c',
+                '${dGct >= 0 ? '+' : ''}${dGct.toStringAsFixed(1)}%',
+                dGct <= 5.0,
+              ),
+              _deltaPill(
+                'ΔVR',
+                '${dVr >= 0 ? '+' : ''}${dVr.toStringAsFixed(1)}%',
+                dVr <= 5.0,
+              ),
+              _deltaPill(
+                'Δ|AI_GCT|',
+                '${dAsym >= 0 ? '+' : ''}${dAsym.toStringAsFixed(2)}%',
+                dAsym <= 0.4,
+              ),
             ],
           ),
           const SizedBox(height: 12),
 
           // Radar Polygon Canvas
           SizedBox(
-            height: 220,
+            height: canvasHeight,
             child: LayoutBuilder(
               builder: (context, constraints) {
                 return RepaintBoundary(
                   child: CustomPaint(
-                    size: Size(constraints.maxWidth, 220),
+                    size: Size(constraints.maxWidth, canvasHeight),
                     painter: _RadarPainter(
                       dKLeg: dKLeg,
                       dGct: dGct,
@@ -89,6 +114,7 @@ class FatigueDriftRadarChart extends StatelessWidget {
                       dAsym: dAsym,
                       bfdi: bfdi,
                       isIt: isIt,
+                      isMobile: isMobile,
                     ),
                   ),
                 );
@@ -96,12 +122,23 @@ class FatigueDriftRadarChart extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 18,
+            runSpacing: 6,
             children: [
-              _legendDot(LabTheme.optimalGreen, isIt ? 'T1: Poligono Inizio Corsa (Fresco)' : 'T1: Early Run Fresh Polygon'),
-              const SizedBox(width: 18),
-              _legendDot(LabTheme.actionRed, isIt ? 'T3: Poligono Fine Corsa (Affaticato)' : 'T3: Late Run Fatigued Polygon'),
+              _legendDot(
+                LabTheme.optimalGreen,
+                isIt
+                    ? 'T1: Poligono Inizio Corsa (Fresco)'
+                    : 'T1: Early Run Fresh Polygon',
+              ),
+              _legendDot(
+                LabTheme.actionRed,
+                isIt
+                    ? 'T3: Poligono Fine Corsa (Affaticato)'
+                    : 'T3: Late Run Fatigued Polygon',
+              ),
             ],
           ),
         ],
@@ -120,7 +157,11 @@ class FatigueDriftRadarChart extends StatelessWidget {
       ),
       child: Text(
         '$label: $value',
-        style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
+        style: TextStyle(
+          color: color,
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }
@@ -129,9 +170,18 @@ class FatigueDriftRadarChart extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
         const SizedBox(width: 5),
-        Text(text, style: const TextStyle(color: LabTheme.textSecondary, fontSize: 11)),
+        Flexible(
+          child: Text(
+            text,
+            style: const TextStyle(color: LabTheme.textSecondary, fontSize: 11),
+          ),
+        ),
       ],
     );
   }
@@ -144,6 +194,7 @@ class _RadarPainter extends CustomPainter {
   final double dAsym;
   final double bfdi;
   final bool isIt;
+  final bool isMobile;
 
   static const List<String> axisLabelsEn = [
     'Leg Stiffness',
@@ -170,12 +221,16 @@ class _RadarPainter extends CustomPainter {
     required this.dAsym,
     required this.bfdi,
     this.isIt = false,
+    this.isMobile = false,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = math.min(size.width, size.height) / 2 - 28;
+    final center = Offset(size.width / 2.0, size.height / 2.0);
+    final double sideBudget = isMobile ? 76.0 : 96.0;
+    final double radius = math
+        .min((size.width / 2.0) - sideBudget, (size.height / 2.0) - 28.0)
+        .clamp(48.0, 90.0);
     const numAxes = 6;
     const angleStep = (2 * math.pi) / numAxes;
 
@@ -190,7 +245,10 @@ class _RadarPainter extends CustomPainter {
       final path = Path();
       for (int i = 0; i < numAxes; i++) {
         final angle = -math.pi / 2 + (i * angleStep);
-        final pt = Offset(center.dx + r * math.cos(angle), center.dy + r * math.sin(angle));
+        final pt = Offset(
+          center.dx + r * math.cos(angle),
+          center.dy + r * math.sin(angle),
+        );
         if (i == 0) {
           path.moveTo(pt.dx, pt.dy);
         } else {
@@ -201,22 +259,97 @@ class _RadarPainter extends CustomPainter {
       canvas.drawPath(path, gridPaint);
     }
 
-    // Draw axes and labels
-    const textStyle = TextStyle(color: LabTheme.textMuted, fontSize: 9.5, fontWeight: FontWeight.bold, fontFamily: 'Roboto');
+    // Draw axes and §9.1.4 Quadrant-Aware Outer Vertex Anchored Labels
+    final textStyle = TextStyle(
+      color: LabTheme.textMuted,
+      fontSize: isMobile ? 9.0 : 9.5,
+      fontWeight: FontWeight.bold,
+      fontFamily: 'Roboto',
+      height: 1.15,
+    );
+    final labels = isIt ? axisLabelsIt : axisLabelsEn;
+
     for (int i = 0; i < numAxes; i++) {
       final angle = -math.pi / 2 + (i * angleStep);
-      final pt = Offset(center.dx + radius * math.cos(angle), center.dy + radius * math.sin(angle));
+      final cosA = math.cos(angle);
+      final pt = Offset(
+        center.dx + radius * cosA,
+        center.dy + radius * math.sin(angle),
+      );
       canvas.drawLine(center, pt, gridPaint);
 
-      final labelPt = Offset(center.dx + (radius + 16) * math.cos(angle), center.dy + (radius + 16) * math.sin(angle));
-      final labels = isIt ? axisLabelsIt : axisLabelsEn;
-      final tp = TextPainter(text: TextSpan(text: labels[i], style: textStyle), textDirection: TextDirection.ltr)..layout();
-      tp.paint(canvas, Offset(labelPt.dx - tp.width / 2, labelPt.dy - tp.height / 2));
+      if (i == 0) {
+        // Top vertex: centered above
+        final tp = TextPainter(
+          text: TextSpan(text: labels[i], style: textStyle),
+          textDirection: TextDirection.ltr,
+          textAlign: TextAlign.center,
+          maxLines: 2,
+        )..layout(maxWidth: size.width - 16.0);
+        tp.paint(
+          canvas,
+          Offset(
+            pt.dx - tp.width / 2.0,
+            math.max(2.0, pt.dy - 8.0 - tp.height),
+          ),
+        );
+      } else if (i == 3) {
+        // Bottom vertex: centered below
+        final tp = TextPainter(
+          text: TextSpan(text: labels[i], style: textStyle),
+          textDirection: TextDirection.ltr,
+          textAlign: TextAlign.center,
+          maxLines: 2,
+        )..layout(maxWidth: size.width - 16.0);
+        tp.paint(
+          canvas,
+          Offset(
+            pt.dx - tp.width / 2.0,
+            math.min(size.height - tp.height - 2.0, pt.dy + 8.0),
+          ),
+        );
+      } else if (cosA > 0) {
+        // Right vertices: left-aligned outside (pt.dx + 8) bounded to right edge
+        final double anchorX = pt.dx + 8.0;
+        final double maxW = math.max(44.0, size.width - anchorX - 4.0);
+        final tp = TextPainter(
+          text: TextSpan(text: labels[i], style: textStyle),
+          textDirection: TextDirection.ltr,
+          textAlign: TextAlign.left,
+          maxLines: 2,
+        )..layout(maxWidth: maxW);
+        final double drawY = (pt.dy - tp.height / 2.0)
+            .clamp(2.0, math.max(2.0, size.height - tp.height - 2.0))
+            .toDouble();
+        tp.paint(canvas, Offset(anchorX, drawY));
+      } else {
+        // Left vertices: right-aligned outside (pt.dx - 8) bounded to left edge
+        final double anchorX = pt.dx - 8.0;
+        final double maxW = math.max(44.0, anchorX - 4.0);
+        final tp = TextPainter(
+          text: TextSpan(text: labels[i], style: textStyle),
+          textDirection: TextDirection.ltr,
+          textAlign: TextAlign.right,
+          maxLines: 2,
+        )..layout(maxWidth: maxW);
+        final double drawX = math.max(4.0, anchorX - tp.width);
+        final double drawY = (pt.dy - tp.height / 2.0)
+            .clamp(2.0, math.max(2.0, size.height - tp.height - 2.0))
+            .toDouble();
+        tp.paint(canvas, Offset(drawX, drawY));
+      }
     }
 
     // T1 Polygon (Fresh = baseline ~0.85 across all axes)
     final t1Ratios = [0.88, 0.85, 0.86, 0.87, 0.90, 0.88];
-    _drawPolygon(canvas, center, radius, t1Ratios, LabTheme.optimalGreen.withOpacity(0.25), LabTheme.optimalGreen);
+    _drawPolygon(
+      canvas,
+      center,
+      radius,
+      t1Ratios,
+      LabTheme.optimalGreen.withOpacity(0.25),
+      LabTheme.optimalGreen,
+    );
 
     // T3 Polygon (Degraded by drift deltas)
     final kLegRatio = (0.88 * (1.0 + (dKLeg / 100.0))).clamp(0.2, 1.0);
@@ -226,11 +359,32 @@ class _RadarPainter extends CustomPainter {
     final aeroRatio = (0.88 * (1.0 - (bfdi / 200.0))).clamp(0.2, 1.0);
     final flightRatio = (0.85 * (1.0 - (dGct / 150.0))).clamp(0.2, 1.0);
 
-    final t3Ratios = [kLegRatio, flightRatio, gctRatio, vrRatio, asymRatio, aeroRatio];
-    _drawPolygon(canvas, center, radius, t3Ratios, LabTheme.actionRed.withOpacity(0.3), LabTheme.actionRed);
+    final t3Ratios = [
+      kLegRatio,
+      flightRatio,
+      gctRatio,
+      vrRatio,
+      asymRatio,
+      aeroRatio,
+    ];
+    _drawPolygon(
+      canvas,
+      center,
+      radius,
+      t3Ratios,
+      LabTheme.actionRed.withOpacity(0.3),
+      LabTheme.actionRed,
+    );
   }
 
-  void _drawPolygon(Canvas canvas, Offset center, double maxR, List<double> ratios, Color fill, Color stroke) {
+  void _drawPolygon(
+    Canvas canvas,
+    Offset center,
+    double maxR,
+    List<double> ratios,
+    Color fill,
+    Color stroke,
+  ) {
     const numAxes = 6;
     const angleStep = (2 * math.pi) / numAxes;
     final path = Path();
@@ -238,7 +392,10 @@ class _RadarPainter extends CustomPainter {
     for (int i = 0; i < numAxes; i++) {
       final r = maxR * ratios[i];
       final angle = -math.pi / 2 + (i * angleStep);
-      final pt = Offset(center.dx + r * math.cos(angle), center.dy + r * math.sin(angle));
+      final pt = Offset(
+        center.dx + r * math.cos(angle),
+        center.dy + r * math.sin(angle),
+      );
       if (i == 0) {
         path.moveTo(pt.dx, pt.dy);
       } else {
@@ -247,10 +404,28 @@ class _RadarPainter extends CustomPainter {
     }
     path.close();
 
-    canvas.drawPath(path, Paint()..color = fill..style = PaintingStyle.fill);
-    canvas.drawPath(path, Paint()..color = stroke..style = PaintingStyle.stroke..strokeWidth = 2.0);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = fill
+        ..style = PaintingStyle.fill,
+    );
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = stroke
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0,
+    );
   }
 
   @override
-  bool shouldRepaint(covariant _RadarPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _RadarPainter oldDelegate) =>
+      oldDelegate.dKLeg != dKLeg ||
+      oldDelegate.dGct != dGct ||
+      oldDelegate.dVr != dVr ||
+      oldDelegate.dAsym != dAsym ||
+      oldDelegate.bfdi != bfdi ||
+      oldDelegate.isIt != isIt ||
+      oldDelegate.isMobile != isMobile;
 }

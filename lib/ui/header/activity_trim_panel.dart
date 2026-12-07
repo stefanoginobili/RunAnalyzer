@@ -5,7 +5,9 @@ import '../../domain/models/activity_trim.dart';
 import '../../domain/models/editable_lap.dart';
 import '../../l10n/app_strings.dart';
 import '../../state/app_controller.dart';
+import '../common/responsive.dart';
 import '../theme/lab_theme.dart';
+import 'edit_laps_sheet.dart';
 import 'lap_editor_track.dart';
 
 class ActivityTrimPanel extends StatefulWidget {
@@ -74,6 +76,153 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
     final bool canApplyPhaseTrim = controller.canApplyPhaseTrim;
     final bool hasFitLaps =
         det.resolvedRawLaps.any((l) => l.rawDistanceM > 1e-6);
+    final isMobile = Responsive.isMobile(context);
+
+    final actionButtons = <Widget>[
+      if (hasFitLaps)
+        _buildSourceResetButton(
+          buttonKey: const ValueKey('lap_source_fit_btn'),
+          label: s.lapSourceFitBtn,
+          isSelected: controller.lapSource == LapSource.fitOriginal,
+          onPressed: () {
+            setState(() => _dragValues = null);
+            controller.resetLapsToFit();
+          },
+        ),
+      _buildSourceResetButton(
+        buttonKey: const ValueKey('lap_source_auto1km_btn'),
+        label: s.lapSourceAuto1KmBtn,
+        isSelected: controller.lapSource == LapSource.auto1Km,
+        onPressed: () {
+          setState(() => _dragValues = null);
+          controller.resetLapsToAuto1Km();
+        },
+      ),
+      OutlinedButton.icon(
+        key: const ValueKey('edit_laps_btn'),
+        onPressed: () => showEditLapsSheet(context, controller),
+        icon: const Icon(Icons.format_list_bulleted, size: 14),
+        label: Text(
+          s.mobileEditLapsBtn,
+          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+        ),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: LabTheme.primaryCyan,
+          side: BorderSide(color: LabTheme.primaryCyan.withOpacity(0.55)),
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+          minimumSize: Size.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+      ),
+      if (canApplyPhaseTrim)
+        OutlinedButton.icon(
+          key: const ValueKey('apply_phase_trim_btn'),
+          onPressed: () {
+            setState(() => _dragValues = null);
+            controller.applyPhaseTrim();
+          },
+          icon: const Icon(Icons.auto_fix_high, size: 14),
+          label: Text(
+            s.lapApplyPhaseTrimBtn,
+            style: const TextStyle(fontSize: 11),
+          ),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: LabTheme.primaryCyan,
+            side: BorderSide(
+              color: LabTheme.primaryCyan.withOpacity(0.6),
+            ),
+            padding: const EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: 6,
+            ),
+            minimumSize: Size.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+        ),
+      if (activeRange.isTrimmed)
+        OutlinedButton.icon(
+          key: const ValueKey('view_full_activity_btn'),
+          onPressed: () {
+            setState(() => _dragValues = null);
+            controller.resetTrimToFull();
+          },
+          icon: const Icon(Icons.unfold_more, size: 14),
+          label: Text(
+            s.trimResetFullBtn,
+            style: const TextStyle(fontSize: 11),
+          ),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: LabTheme.textPrimary,
+            side: const BorderSide(color: LabTheme.borderLight),
+            padding: const EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: 6,
+            ),
+            minimumSize: Size.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+        ),
+    ];
+
+    final toggleBtn = IconButton(
+      key: const ValueKey('trim_panel_toggle_btn'),
+      onPressed: () => controller.toggleTrimPanelExpanded(),
+      icon: Icon(
+        controller.isTrimPanelExpanded ? Icons.expand_less : Icons.expand_more,
+        color: LabTheme.textSecondary,
+        size: 20,
+      ),
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(),
+    );
+
+    final titleAndPills = Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      runSpacing: 6,
+      children: [
+        Text(
+          s.trimLapEditorTitle,
+          style: const TextStyle(
+            color: LabTheme.textPrimary,
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        _pillBadge(
+          key: const ValueKey('lap_source_badge'),
+          label: s.lapSourceBadge(
+            controller.lapSource,
+            controller.editableLaps.length,
+          ),
+          color: sourceColor,
+        ),
+        _pillBadge(
+          label: s.trimModeLabel(controller.trimMode),
+          color: modeColor,
+        ),
+        if (det.workoutName != null && det.workoutName!.isNotEmpty)
+          _pillBadge(
+            label: det.workoutName!,
+            color: LabTheme.accentIndigo,
+            icon: Icons.fitness_center,
+          ),
+        if (modalityLabel != null)
+          _pillBadge(
+            label: modalityLabel,
+            color: LabTheme.optimalGreen,
+          ),
+        if (!controller.isTrimPanelExpanded)
+          _pillBadge(
+            label: s.trimCoreSummaryChip(
+              _fmtKm(previewRange.trimmedDistanceM),
+              _fmtKm(previewRange.rawTotalDistanceM),
+              (previewRange.coreFraction * 100).round(),
+            ),
+            color: LabTheme.textSecondary,
+          ),
+      ],
+    );
 
     return Container(
       key: const ValueKey('activity_trim_panel'),
@@ -92,172 +241,84 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // Header strip (always visible)
-          InkWell(
-            onTap: () => controller.toggleTrimPanelExpanded(),
-            borderRadius: BorderRadius.vertical(
-              top: const Radius.circular(12),
-              bottom: Radius.circular(controller.isTrimPanelExpanded ? 0 : 12),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.content_cut,
-                    size: 16,
-                    color: LabTheme.primaryCyan,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        Text(
-                          s.trimLapEditorTitle,
-                          style: const TextStyle(
-                            color: LabTheme.textPrimary,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        _pillBadge(
-                          key: const ValueKey('lap_source_badge'),
-                          label: s.lapSourceBadge(
-                            controller.lapSource,
-                            controller.editableLaps.length,
-                          ),
-                          color: sourceColor,
-                        ),
-                        _pillBadge(
-                          label: s.trimModeLabel(controller.trimMode),
-                          color: modeColor,
-                        ),
-                        if (det.workoutName != null &&
-                            det.workoutName!.isNotEmpty)
-                          _pillBadge(
-                            label: det.workoutName!,
-                            color: LabTheme.accentIndigo,
-                            icon: Icons.fitness_center,
-                          ),
-                        if (modalityLabel != null)
-                          _pillBadge(
-                            label: modalityLabel,
-                            color: LabTheme.optimalGreen,
-                          ),
-                        if (!controller.isTrimPanelExpanded)
-                          _pillBadge(
-                            label: s.trimCoreSummaryChip(
-                              _fmtKm(previewRange.trimmedDistanceM),
-                              _fmtKm(previewRange.rawTotalDistanceM),
-                              (previewRange.coreFraction * 100).round(),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final useCompactHeader =
+                  !Responsive.isDesktop(context) || constraints.maxWidth < 860.0;
+              return InkWell(
+                onTap: () => controller.toggleTrimPanelExpanded(),
+                borderRadius: BorderRadius.vertical(
+                  top: const Radius.circular(12),
+                  bottom:
+                      Radius.circular(controller.isTrimPanelExpanded ? 0 : 12),
+                ),
+                child: Padding(
+                  padding: isMobile
+                      ? const EdgeInsets.symmetric(horizontal: 12, vertical: 10)
+                      : const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  child: useCompactHeader
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Padding(
+                                  padding: EdgeInsets.only(top: 2),
+                                  child: Icon(
+                                    Icons.content_cut,
+                                    size: 16,
+                                    color: LabTheme.primaryCyan,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(child: titleAndPills),
+                                const SizedBox(width: 8),
+                                toggleBtn,
+                              ],
                             ),
-                            color: LabTheme.textSecondary,
-                          ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      // Lap Source Reset Control Group (FIT Laps | Auto 1 km)
-                      if (hasFitLaps)
-                        _buildSourceResetButton(
-                          buttonKey: const ValueKey('lap_source_fit_btn'),
-                          label: s.lapSourceFitBtn,
-                          isSelected:
-                              controller.lapSource == LapSource.fitOriginal,
-                          onPressed: () {
-                            setState(() => _dragValues = null);
-                            controller.resetLapsToFit();
-                          },
-                        ),
-                      _buildSourceResetButton(
-                        buttonKey: const ValueKey('lap_source_auto1km_btn'),
-                        label: s.lapSourceAuto1KmBtn,
-                        isSelected: controller.lapSource == LapSource.auto1Km,
-                        onPressed: () {
-                          setState(() => _dragValues = null);
-                          controller.resetLapsToAuto1Km();
-                        },
-                      ),
-                      if (canApplyPhaseTrim)
-                        OutlinedButton.icon(
-                          key: const ValueKey('apply_phase_trim_btn'),
-                          onPressed: () {
-                            setState(() => _dragValues = null);
-                            controller.applyPhaseTrim();
-                          },
-                          icon: const Icon(Icons.auto_fix_high, size: 14),
-                          label: Text(
-                            s.lapApplyPhaseTrimBtn,
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: LabTheme.primaryCyan,
-                            side: BorderSide(
-                              color: LabTheme.primaryCyan.withOpacity(0.6),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: actionButtons,
                             ),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 6,
+                          ],
+                        )
+                      : Row(
+                          children: [
+                            const Icon(
+                              Icons.content_cut,
+                              size: 16,
+                              color: LabTheme.primaryCyan,
                             ),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                        ),
-                      if (activeRange.isTrimmed)
-                        OutlinedButton.icon(
-                          key: const ValueKey('view_full_activity_btn'),
-                          onPressed: () {
-                            setState(() => _dragValues = null);
-                            controller.resetTrimToFull();
-                          },
-                          icon: const Icon(Icons.unfold_more, size: 14),
-                          label: Text(
-                            s.trimResetFullBtn,
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: LabTheme.textPrimary,
-                            side: const BorderSide(color: LabTheme.borderLight),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 6,
+                            const SizedBox(width: 8),
+                            Expanded(child: titleAndPills),
+                            const SizedBox(width: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                ...actionButtons,
+                                toggleBtn,
+                              ],
                             ),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
+                          ],
                         ),
-                      IconButton(
-                        key: const ValueKey('trim_panel_toggle_btn'),
-                        onPressed: () => controller.toggleTrimPanelExpanded(),
-                        icon: Icon(
-                          controller.isTrimPanelExpanded
-                              ? Icons.expand_less
-                              : Icons.expand_more,
-                          color: LabTheme.textSecondary,
-                          size: 20,
-                        ),
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
+                ),
+              );
+            },
           ),
 
           // Collapsible Body
           if (controller.isTrimPanelExpanded) ...[
             const Divider(height: 1, color: LabTheme.border),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+              padding: isMobile
+                  ? const EdgeInsets.fromLTRB(12, 10, 12, 12)
+                  : const EdgeInsets.fromLTRB(16, 12, 16, 14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -270,6 +331,7 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
                       det: det,
                       suggestion: det.heuristicRange!,
                       controller: controller,
+                      isMobile: isMobile,
                     ),
                     const SizedBox(height: 12),
                   ],
@@ -306,7 +368,11 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
                   const SizedBox(height: 10),
 
                   // 3. Live 3-Part Numeric Readout Bar
-                  _buildNumericReadoutBar(s: s, previewRange: previewRange),
+                  _buildNumericReadoutBar(
+                    s: s,
+                    previewRange: previewRange,
+                    isMobile: isMobile,
+                  ),
                 ],
               ),
             ),
@@ -372,6 +438,7 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
     required TrimDetectionResult det,
     required ActivityTrimRange suggestion,
     required AppController controller,
+    required bool isMobile,
   }) {
     final wuSpan = det.hasHeuristicWarmup
         ? '${s.trimLapPhaseWarmup}: 0.00–${_fmtKm(suggestion.startDistanceM)} km (${_fmtDuration(suggestion.startElapsedSec)})'
@@ -384,115 +451,146 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
         ? det.startReason
         : det.endReason;
 
+    final infoColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              s.trimSuggestionBannerTitle,
+              style: const TextStyle(
+                color: LabTheme.textPrimary,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            _pillBadge(
+              label: s.trimConfidenceLabel(det.confidence),
+              color: det.confidence == TrimConfidence.high
+                  ? LabTheme.optimalGreen
+                  : (det.confidence == TrimConfidence.medium
+                      ? LabTheme.monitorAmber
+                      : LabTheme.textSecondary),
+            ),
+            _pillBadge(
+              label: s.trimReasonLabel(primaryReason),
+              color: LabTheme.primaryCyan,
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          det.antiFatigueGuardTriggered && !det.hasHeuristicCooldown
+              ? '$spansSummary  •  ${s.trimAntiFatigueNote}'
+              : spansSummary,
+          style: const TextStyle(
+            color: LabTheme.textSecondary,
+            fontSize: 11.5,
+          ),
+        ),
+      ],
+    );
+
+    final actionsWrap = Wrap(
+      spacing: 8,
+      runSpacing: 6,
+      children: [
+        ElevatedButton(
+          key: const ValueKey('apply_suggested_trim_btn'),
+          onPressed: () {
+            setState(() => _dragValues = null);
+            controller.applySuggestedTrim();
+          },
+          style: ElevatedButton.styleFrom(
+            backgroundColor: LabTheme.monitorAmber,
+            foregroundColor: Colors.black,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            minimumSize: Size.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          child: Text(
+            s.trimSuggestionApplyBtn,
+            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+          ),
+        ),
+        TextButton(
+          key: const ValueKey('dismiss_suggested_trim_btn'),
+          onPressed: () {
+            setState(() => _dragValues = null);
+            controller.dismissTrimSuggestion();
+          },
+          style: TextButton.styleFrom(
+            foregroundColor: LabTheme.textSecondary,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            minimumSize: Size.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          child: Text(
+            s.trimSuggestionDismissBtn,
+            style: const TextStyle(fontSize: 11),
+          ),
+        ),
+      ],
+    );
+
     return Container(
       key: const ValueKey('heuristic_suggestion_banner'),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: EdgeInsets.symmetric(
+        horizontal: isMobile ? 12 : 14,
+        vertical: 10,
+      ),
       decoration: BoxDecoration(
         color: LabTheme.monitorAmberBg.withOpacity(0.18),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: LabTheme.monitorAmber.withOpacity(0.55)),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          const Icon(Icons.auto_fix_high, color: LabTheme.monitorAmber, size: 18),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: isMobile
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      s.trimSuggestionBannerTitle,
-                      style: const TextStyle(
-                        color: LabTheme.textPrimary,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
+                    const Padding(
+                      padding: EdgeInsets.only(top: 2),
+                      child: Icon(
+                        Icons.auto_fix_high,
+                        color: LabTheme.monitorAmber,
+                        size: 18,
                       ),
                     ),
-                    _pillBadge(
-                      label: s.trimConfidenceLabel(det.confidence),
-                      color: det.confidence == TrimConfidence.high
-                          ? LabTheme.optimalGreen
-                          : (det.confidence == TrimConfidence.medium
-                              ? LabTheme.monitorAmber
-                              : LabTheme.textSecondary),
-                    ),
-                    _pillBadge(
-                      label: s.trimReasonLabel(primaryReason),
-                      color: LabTheme.primaryCyan,
-                    ),
+                    const SizedBox(width: 10),
+                    Expanded(child: infoColumn),
                   ],
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  det.antiFatigueGuardTriggered && !det.hasHeuristicCooldown
-                      ? '$spansSummary  •  ${s.trimAntiFatigueNote}'
-                      : spansSummary,
-                  style: const TextStyle(
-                    color: LabTheme.textSecondary,
-                    fontSize: 11.5,
-                  ),
+                const SizedBox(height: 10),
+                actionsWrap,
+              ],
+            )
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                const Icon(
+                  Icons.auto_fix_high,
+                  color: LabTheme.monitorAmber,
+                  size: 18,
                 ),
+                const SizedBox(width: 10),
+                Expanded(child: infoColumn),
+                const SizedBox(width: 12),
+                actionsWrap,
               ],
             ),
-          ),
-          const SizedBox(width: 12),
-          Wrap(
-            spacing: 8,
-            children: [
-              ElevatedButton(
-                key: const ValueKey('apply_suggested_trim_btn'),
-                onPressed: () {
-                  setState(() => _dragValues = null);
-                  controller.applySuggestedTrim();
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: LabTheme.monitorAmber,
-                  foregroundColor: Colors.black,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                child: Text(
-                  s.trimSuggestionApplyBtn,
-                  style: const TextStyle(
-                      fontSize: 11, fontWeight: FontWeight.bold),
-                ),
-              ),
-              TextButton(
-                key: const ValueKey('dismiss_suggested_trim_btn'),
-                onPressed: () {
-                  setState(() => _dragValues = null);
-                  controller.dismissTrimSuggestion();
-                },
-                style: TextButton.styleFrom(
-                  foregroundColor: LabTheme.textSecondary,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                child: Text(
-                  s.trimSuggestionDismissBtn,
-                  style: const TextStyle(fontSize: 11),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
     );
   }
 
   Widget _buildNumericReadoutBar({
     required AppStrings s,
     required ActivityTrimRange previewRange,
+    required bool isMobile,
   }) {
     final pct = (previewRange.coreFraction * 100.0).round();
     final startKm = _fmtKm(previewRange.startDistanceM);
@@ -501,45 +599,61 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
     final coreKm = _fmtKm(previewRange.trimmedDistanceM);
     final excludedEndKm = _fmtKm(previewRange.excludedEndDistanceM);
 
+    final startTile = _readoutTile(
+      label: s.trimStartLabel,
+      primary: '0.00 -> $startKm km',
+      secondary: previewRange.excludedStartDistanceM > 1.0
+          ? '-$startKm km  (${_fmtDuration(previewRange.startElapsedSec)})'
+          : '00:00',
+      color: previewRange.excludedStartDistanceM > 1.0
+          ? LabTheme.monitorAmber
+          : LabTheme.textSecondary,
+    );
+
+    final coreTile = _readoutTile(
+      label: s.trimCoreWindowLabel,
+      primary: '$coreKm / $totalKm km ($pct%)',
+      secondary:
+          '${_fmtDuration(previewRange.trimmedElapsedSec)}  •  $startKm – $endKm km',
+      color: LabTheme.primaryCyan,
+      highlight: true,
+    );
+
+    final endTile = _readoutTile(
+      label: s.trimEndLabel,
+      primary: '$endKm -> $totalKm km',
+      secondary: previewRange.excludedEndDistanceM > 1.0
+          ? '-$excludedEndKm km  (${_fmtDuration(previewRange.excludedEndElapsedSec)})'
+          : '00:00',
+      color: previewRange.excludedEndDistanceM > 1.0
+          ? LabTheme.accentPurple
+          : LabTheme.textSecondary,
+    );
+
+    if (isMobile) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          coreTile,
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(child: startTile),
+              const SizedBox(width: 8),
+              Expanded(child: endTile),
+            ],
+          ),
+        ],
+      );
+    }
+
     return Row(
       children: [
-        Expanded(
-          child: _readoutTile(
-            label: s.trimStartLabel,
-            primary: '0.00 -> $startKm km',
-            secondary: previewRange.excludedStartDistanceM > 1.0
-                ? '-$startKm km  (${_fmtDuration(previewRange.startElapsedSec)})'
-                : '00:00',
-            color: previewRange.excludedStartDistanceM > 1.0
-                ? LabTheme.monitorAmber
-                : LabTheme.textSecondary,
-          ),
-        ),
+        Expanded(child: startTile),
         const SizedBox(width: 10),
-        Expanded(
-          flex: 2,
-          child: _readoutTile(
-            label: s.trimCoreWindowLabel,
-            primary: '$coreKm / $totalKm km ($pct%)',
-            secondary:
-                '${_fmtDuration(previewRange.trimmedElapsedSec)}  •  $startKm – $endKm km',
-            color: LabTheme.primaryCyan,
-            highlight: true,
-          ),
-        ),
+        Expanded(flex: 2, child: coreTile),
         const SizedBox(width: 10),
-        Expanded(
-          child: _readoutTile(
-            label: s.trimEndLabel,
-            primary: '$endKm -> $totalKm km',
-            secondary: previewRange.excludedEndDistanceM > 1.0
-                ? '-$excludedEndKm km  (${_fmtDuration(previewRange.excludedEndElapsedSec)})'
-                : '00:00',
-            color: previewRange.excludedEndDistanceM > 1.0
-                ? LabTheme.accentPurple
-                : LabTheme.textSecondary,
-          ),
-        ),
+        Expanded(child: endTile),
       ],
     );
   }
@@ -618,12 +732,16 @@ class _ActivityTrimPanelState extends State<ActivityTrimPanel> {
             Icon(icon, size: 11, color: color),
             const SizedBox(width: 4),
           ],
-          Text(
-            label,
-            style: TextStyle(
-              color: color,
-              fontSize: 10.5,
-              fontWeight: FontWeight.w700,
+          Flexible(
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              maxLines: 1,
+              style: TextStyle(
+                color: color,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         ],

@@ -8,6 +8,7 @@ import '../../domain/services/chart_reading_guide_builder.dart';
 import '../../domain/services/kpi_tooltip_builder.dart';
 import '../../l10n/app_strings.dart';
 import '../common/metric_tooltip.dart';
+import '../common/responsive.dart';
 import '../common/section_card.dart';
 import '../common/status_badge.dart';
 import '../theme/lab_theme.dart';
@@ -39,6 +40,7 @@ class HealthScorePanel extends StatelessWidget {
       locale: locale,
       isHillyCourse: isHillyCourse,
     );
+    final useTouch = Responsive.useTouchSheets(context);
 
     return SectionCard(
       title: s.tier1Title,
@@ -49,25 +51,40 @@ class HealthScorePanel extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final isNarrow = constraints.maxWidth < 750;
+          final isTwoByTwo = constraints.maxWidth < 520;
 
           if (isNarrow) {
             return Column(
               children: [
-                _buildOverallGauge(s),
+                _buildOverallGauge(s, showTouchCue: useTouch),
                 const SizedBox(height: 16),
                 const Divider(color: LabTheme.border),
                 const SizedBox(height: 16),
-                _buildPillarGauges(s),
+                _buildPillarGauges(
+                  s,
+                  isTwoByTwo: isTwoByTwo,
+                  showTouchCue: useTouch,
+                ),
               ],
             );
           }
 
           return Row(
             children: [
-              Expanded(flex: 3, child: _buildOverallGauge(s)),
+              Expanded(
+                flex: 3,
+                child: _buildOverallGauge(s, showTouchCue: useTouch),
+              ),
               Container(width: 1, height: 110, color: LabTheme.border),
               const SizedBox(width: 24),
-              Expanded(flex: 7, child: _buildPillarGauges(s)),
+              Expanded(
+                flex: 7,
+                child: _buildPillarGauges(
+                  s,
+                  isTwoByTwo: false,
+                  showTouchCue: useTouch,
+                ),
+              ),
             ],
           );
         },
@@ -75,7 +92,7 @@ class HealthScorePanel extends StatelessWidget {
     );
   }
 
-  Widget _buildOverallGauge(AppStrings s) {
+  Widget _buildOverallGauge(AppStrings s, {required bool showTouchCue}) {
     final score = scores.overallScore;
     final zone = _zoneForScore(score);
     final color = _colorForScore(score);
@@ -119,24 +136,48 @@ class HealthScorePanel extends StatelessWidget {
                   ),
                   const Text(
                     '/ 100',
-                    style: TextStyle(color: LabTheme.textMuted, fontSize: 10, fontWeight: FontWeight.bold),
+                    style: TextStyle(
+                      color: LabTheme.textMuted,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ],
               ),
             ],
           ),
           const SizedBox(height: 8),
-          StatusBadge(
-            zone: zone,
-            customLabel: '${s.overallForm}: ${zone == MetricStatusZone.optimal ? s.statusOptimal : (zone == MetricStatusZone.monitor ? s.statusMonitor : s.statusActionNeeded)}',
-            locale: locale,
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: StatusBadge(
+                  zone: zone,
+                  customLabel:
+                      '${s.overallForm}: ${zone == MetricStatusZone.optimal ? s.statusOptimal : (zone == MetricStatusZone.monitor ? s.statusMonitor : s.statusActionNeeded)}',
+                  locale: locale,
+                ),
+              ),
+              if (showTouchCue) ...[
+                const SizedBox(width: 5),
+                Icon(
+                  Icons.info_outline,
+                  size: 11,
+                  color: LabTheme.primaryCyan.withOpacity(0.75),
+                ),
+              ],
+            ],
           ),
         ],
       ),
     );
   }
 
-  Widget _buildPillarGauges(AppStrings s) {
+  Widget _buildPillarGauges(
+    AppStrings s, {
+    required bool isTwoByTwo,
+    required bool showTouchCue,
+  }) {
     const kpiBuilder = KpiTooltipBuilder();
     final springParts = s.pillarSpringTitle.split(' ');
     final econParts = s.pillarEconomyTitle.split(' ');
@@ -165,38 +206,66 @@ class HealthScorePanel extends StatelessWidget {
       isHillyCourse: isHillyCourse,
     );
 
+    final springItem = _pillarItem(
+      springParts.first,
+      springParts.length > 1 ? springParts.sublist(1).join(' ') : '',
+      scores.springMassElasticity,
+      Icons.line_axis,
+      springSpec,
+      showTouchCue: showTouchCue,
+    );
+    final econItem = _pillarItem(
+      econParts.first,
+      econParts.length > 1 ? econParts.sublist(1).join(' ') : '',
+      scores.gaitPropulsionEconomy,
+      Icons.directions_run,
+      econSpec,
+      showTouchCue: showTouchCue,
+    );
+    final symItem = _pillarItem(
+      symParts.first,
+      symParts.length > 1 ? symParts.sublist(1).join(' ') : '',
+      scores.bilateralSymmetry,
+      Icons.balance,
+      symSpec,
+      showTouchCue: showTouchCue,
+    );
+    final durItem = _pillarItem(
+      durParts.first,
+      durParts.length > 1 ? durParts.sublist(1).join(' ') : '',
+      scores.cardiovascularNeuromuscularDurability,
+      Icons.battery_charging_full,
+      durSpec,
+      showTouchCue: showTouchCue,
+    );
+
+    if (isTwoByTwo) {
+      return Column(
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: springItem),
+              const SizedBox(width: 10),
+              Expanded(child: econItem),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: symItem),
+              const SizedBox(width: 10),
+              Expanded(child: durItem),
+            ],
+          ),
+        ],
+      );
+    }
+
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceAround,
-      children: [
-        _pillarItem(
-          springParts.first,
-          springParts.length > 1 ? springParts.sublist(1).join(' ') : '',
-          scores.springMassElasticity,
-          Icons.line_axis,
-          springSpec,
-        ),
-        _pillarItem(
-          econParts.first,
-          econParts.length > 1 ? econParts.sublist(1).join(' ') : '',
-          scores.gaitPropulsionEconomy,
-          Icons.directions_run,
-          econSpec,
-        ),
-        _pillarItem(
-          symParts.first,
-          symParts.length > 1 ? symParts.sublist(1).join(' ') : '',
-          scores.bilateralSymmetry,
-          Icons.balance,
-          symSpec,
-        ),
-        _pillarItem(
-          durParts.first,
-          durParts.length > 1 ? durParts.sublist(1).join(' ') : '',
-          scores.cardiovascularNeuromuscularDurability,
-          Icons.battery_charging_full,
-          durSpec,
-        ),
-      ],
+      children: [springItem, econItem, symItem, durItem],
     );
   }
 
@@ -205,8 +274,9 @@ class HealthScorePanel extends StatelessWidget {
     String line2,
     int score,
     IconData icon,
-    MetricTooltipSpec spec,
-  ) {
+    MetricTooltipSpec spec, {
+    required bool showTouchCue,
+  }) {
     final color = _colorForScore(score);
 
     return MetricTooltip(
@@ -217,9 +287,26 @@ class HealthScorePanel extends StatelessWidget {
         children: [
           Icon(icon, size: 16, color: color),
           const SizedBox(height: 6),
-          Text(
-            '$score%',
-            style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.bold),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '$score%',
+                style: TextStyle(
+                  color: color,
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              if (showTouchCue) ...[
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.info_outline,
+                  size: 11,
+                  color: LabTheme.primaryCyan.withOpacity(0.75),
+                ),
+              ],
+            ],
           ),
           const SizedBox(height: 4),
           SizedBox(
@@ -237,7 +324,11 @@ class HealthScorePanel extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             line1,
-            style: const TextStyle(color: LabTheme.textSecondary, fontSize: 10, fontWeight: FontWeight.w600),
+            style: const TextStyle(
+              color: LabTheme.textSecondary,
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+            ),
             textAlign: TextAlign.center,
           ),
           Text(

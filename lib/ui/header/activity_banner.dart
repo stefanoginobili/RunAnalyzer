@@ -4,6 +4,7 @@ import '../../domain/models/analyzed_activity.dart';
 import '../../domain/models/app_locale.dart';
 import '../../domain/models/runner_profile.dart';
 import '../../l10n/app_strings.dart';
+import '../common/responsive.dart';
 import '../theme/lab_theme.dart';
 
 class ActivityBanner extends StatelessWidget {
@@ -26,9 +27,12 @@ class ActivityBanner extends StatelessWidget {
     final gapStr = _formatPace(activity.avgGapPaceSecPerKm);
     final trimRange = activity.trimRange;
     final workoutName = activity.trimDetection?.workoutName ?? raw.workout?.name;
+    final isMobile = Responsive.isMobile(context);
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+      padding: isMobile
+          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 10)
+          : const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
       decoration: const BoxDecoration(
         color: LabTheme.cardSurface,
         border: Border(bottom: BorderSide(color: LabTheme.border, width: 1)),
@@ -38,7 +42,7 @@ class ActivityBanner extends StatelessWidget {
         children: [
           Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 10,
+            spacing: isMobile ? 8 : 10,
             runSpacing: 6,
             children: [
               Container(
@@ -59,9 +63,9 @@ class ActivityBanner extends StatelessWidget {
               ),
               Text(
                 raw.fileName,
-                style: const TextStyle(
+                style: TextStyle(
                   color: LabTheme.textPrimary,
-                  fontSize: 14,
+                  fontSize: isMobile ? 13 : 14,
                   fontWeight: FontWeight.bold,
                 ),
               ),
@@ -82,12 +86,16 @@ class ActivityBanner extends StatelessWidget {
                       const Icon(Icons.fitness_center,
                           size: 11, color: LabTheme.accentIndigo),
                       const SizedBox(width: 4),
-                      Text(
-                        workoutName,
-                        style: const TextStyle(
-                          color: LabTheme.textPrimary,
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
+                      Flexible(
+                        child: Text(
+                          workoutName,
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                          style: const TextStyle(
+                            color: LabTheme.textPrimary,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                     ],
@@ -111,18 +119,22 @@ class ActivityBanner extends StatelessWidget {
                       const Icon(Icons.content_cut,
                           size: 11, color: LabTheme.primaryCyan),
                       const SizedBox(width: 4),
-                      Text(
-                        s.trimCoreSummaryChip(
-                          (trimRange.trimmedDistanceM / 1000.0)
-                              .toStringAsFixed(2),
-                          (trimRange.rawTotalDistanceM / 1000.0)
-                              .toStringAsFixed(2),
-                          (trimRange.coreFraction * 100).round(),
-                        ),
-                        style: const TextStyle(
-                          color: LabTheme.primaryCyan,
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.bold,
+                      Flexible(
+                        child: Text(
+                          s.trimCoreSummaryChip(
+                            (trimRange.trimmedDistanceM / 1000.0)
+                                .toStringAsFixed(2),
+                            (trimRange.rawTotalDistanceM / 1000.0)
+                                .toStringAsFixed(2),
+                            (trimRange.coreFraction * 100).round(),
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                          style: const TextStyle(
+                            color: LabTheme.primaryCyan,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
                     ],
@@ -132,10 +144,10 @@ class ActivityBanner extends StatelessWidget {
                 '•  ${raw.records.isNotEmpty ? raw.records.first.timestamp.toLocal().toString().split('.')[0] : ''}',
                 style: const TextStyle(color: LabTheme.textMuted, fontSize: 12),
               ),
-              const SizedBox(width: 14),
               // Hardware Sensor Badges
               Wrap(
                 spacing: 6,
+                runSpacing: 6,
                 children: [
                   _sensorBadge(activity.profile.watchModel, Icons.watch),
                   _sensorBadge(activity.profile.hrSensorModel, Icons.monitor_heart),
@@ -144,11 +156,11 @@ class ActivityBanner extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          SizedBox(height: isMobile ? 10 : 12),
           // Macro Metrics Ribbon
           Wrap(
-            spacing: 24,
-            runSpacing: 10,
+            spacing: isMobile ? 14 : 24,
+            runSpacing: isMobile ? 8 : 10,
             children: [
               _metricCallout(s.distance, '$distKm km', Icons.straighten),
               _metricCallout(s.activeTime, '$activeMin min', Icons.timer),
@@ -182,12 +194,16 @@ class ActivityBanner extends StatelessWidget {
         children: [
           Icon(icon, size: 12, color: isTier ? LabTheme.optimalGreen : LabTheme.textSecondary),
           const SizedBox(width: 4),
-          Text(
-            label,
-            style: TextStyle(
-              color: isTier ? LabTheme.optimalGreen : LabTheme.textSecondary,
-              fontSize: 10.5,
-              fontWeight: FontWeight.w600,
+          Flexible(
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              maxLines: 1,
+              style: TextStyle(
+                color: isTier ? LabTheme.optimalGreen : LabTheme.textSecondary,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],
@@ -201,19 +217,25 @@ class ActivityBanner extends StatelessWidget {
       children: [
         Icon(icon, size: 14, color: LabTheme.primaryCyan.withOpacity(0.8)),
         const SizedBox(width: 6),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label.toUpperCase(),
-              style: const TextStyle(color: LabTheme.textMuted, fontSize: 9.5, letterSpacing: 0.5),
-            ),
-            Text(
-              value,
-              style: const TextStyle(color: LabTheme.textPrimary, fontSize: 13, fontWeight: FontWeight.bold),
-            ),
-          ],
+        Flexible(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label.toUpperCase(),
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
+                style: const TextStyle(color: LabTheme.textMuted, fontSize: 9.5, letterSpacing: 0.5),
+              ),
+              Text(
+                value,
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
+                style: const TextStyle(color: LabTheme.textPrimary, fontSize: 13, fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
         ),
       ],
     );

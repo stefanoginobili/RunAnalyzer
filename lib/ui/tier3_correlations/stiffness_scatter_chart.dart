@@ -46,6 +46,7 @@ class _StiffnessScatterChartState extends State<StiffnessScatterChart> {
       locale: widget.locale,
       trailing: Wrap(
         spacing: 6,
+        runSpacing: 6,
         children: [
           _modeButton(0, isIt ? 'TCS vs Rigidezza' : 'GCT vs Stiffness'),
           _modeButton(1, isIt ? 'Cadenza vs TCS' : 'Cadence vs GCT'),
@@ -114,7 +115,12 @@ class _StiffnessScatterChartState extends State<StiffnessScatterChart> {
           decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
         const SizedBox(width: 5),
-        Text(text, style: const TextStyle(color: LabTheme.textSecondary, fontSize: 11)),
+        Flexible(
+          child: Text(
+            text,
+            style: const TextStyle(color: LabTheme.textSecondary, fontSize: 11),
+          ),
+        ),
       ],
     );
   }

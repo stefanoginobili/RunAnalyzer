@@ -440,4 +440,31 @@ class AppStrings {
 
   String get trimLegendGapSpeed => isIt ? 'Passo GAP' : 'GAP Speed';
   String get trimLegendHeartRate => isIt ? 'Freq. Cardiaca' : 'Heart Rate';
+
+  // Sprint 6: Mobile & Responsive Web UI Keys (§10.4)
+  String mobileChartSwipeLapsHint(int count) => isIt
+      ? 'Scorri per vedere tutti i $count lap'
+      : 'Swipe to inspect all $count laps';
+
+  String get mobileTableScrollMetricsHint =>
+      isIt ? 'Scorri metriche' : 'Scroll metrics';
+
+  String get mobileExplorerTouchHint => isIt
+      ? 'Tocca o trascina sul grafico per ispezionare'
+      : 'Tap or drag chart to inspect';
+
+  String get mobileEditLapsBtn => isIt ? 'Modifica Lap' : 'Edit Laps';
+
+  String get mobileEditLapsTitle =>
+      isIt ? 'Modifica Lap e Fasi' : 'Edit Laps & Phases';
+
+  String get mobileSplitLapBtn => isIt ? 'Dividi' : 'Split';
+
+  String get mobileMergeNextBtn => isIt ? 'Unisci' : 'Merge';
+
+  String get mobileLapEditorHintBar => isIt
+      ? 'Trascina i pin per spostare i lap • Tocca/tieni premuto o usa Modifica Lap per dividere, unire e cambiare fase'
+      : 'Drag pins to move laps • Tap/long-press track or use Edit Laps to split, merge & label phases';
+
+  String get mobileSheetCloseBtn => isIt ? 'Chiudi' : 'Close';
 }

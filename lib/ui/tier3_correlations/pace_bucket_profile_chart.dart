@@ -42,18 +42,76 @@ class PaceBucketProfileChart extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(
-            height: 220,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                return RepaintBoundary(
-                  child: CustomPaint(
-                    size: Size(constraints.maxWidth, 220),
-                    painter: _PaceBucketPainter(buckets: buckets),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final isCompact = constraints.maxWidth < 480.0;
+              final chartHeight = isCompact ? 245.0 : 220.0;
+              final bool needsScroll = isCompact &&
+                  (buckets.length * 33.0 + 52.0 > constraints.maxWidth);
+              final double canvasWidth = needsScroll
+                  ? math.max(
+                      constraints.maxWidth,
+                      buckets.length * 44.0 + 52.0,
+                    )
+                  : constraints.maxWidth;
+
+              final canvasWidget = RepaintBoundary(
+                child: CustomPaint(
+                  size: Size(canvasWidth, chartHeight),
+                  painter: _PaceBucketPainter(
+                    buckets: buckets,
+                    isCompact: isCompact,
                   ),
-                );
-              },
-            ),
+                ),
+              );
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (needsScroll)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: Row(
+                          key: const ValueKey('chart6_swipe_hint'),
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                isIt
+                                    ? 'Scorri fasce passo'
+                                    : 'Swipe pace buckets',
+                                style: const TextStyle(
+                                  color: LabTheme.primaryCyan,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            const Icon(
+                              Icons.arrow_forward,
+                              size: 12,
+                              color: LabTheme.primaryCyan,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  SizedBox(
+                    height: chartHeight,
+                    child: needsScroll
+                        ? SingleChildScrollView(
+                            key: const ValueKey('chart6_horizontal_scroll'),
+                            scrollDirection: Axis.horizontal,
+                            child: canvasWidget,
+                          )
+                        : canvasWidget,
+                  ),
+                ],
+              );
+            },
           ),
           const SizedBox(height: 8),
           Wrap(
@@ -61,9 +119,22 @@ class PaceBucketProfileChart extends StatelessWidget {
             spacing: 16,
             runSpacing: 6,
             children: [
-              _legendBar(LabTheme.primaryCyan, isIt ? 'Cadenza Passo Effettiva (SPM)' : 'Actual Step Cadence (SPM)'),
-              _legendLine(LabTheme.actionRed, isIt ? 'SPM_ref(v) Teorica' : 'Theoretical SPM_ref(v) = 152 + 6.5v'),
-              _legendLine(LabTheme.optimalGreen, isIt ? 'TCS Medio (ms)' : 'Mean GCT (ms)'),
+              _legendBar(
+                LabTheme.primaryCyan,
+                isIt
+                    ? 'Cadenza Passo Effettiva (SPM)'
+                    : 'Actual Step Cadence (SPM)',
+              ),
+              _legendLine(
+                LabTheme.actionRed,
+                isIt
+                    ? 'SPM_ref(v) Teorica'
+                    : 'Theoretical SPM_ref(v) = 152 + 6.5v',
+              ),
+              _legendLine(
+                LabTheme.optimalGreen,
+                isIt ? 'TCS Medio (ms)' : 'Mean GCT (ms)',
+              ),
             ],
           ),
         ],
@@ -75,9 +146,21 @@ class PaceBucketProfileChart extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(width: 10, height: 10, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2))),
+        Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
         const SizedBox(width: 5),
-        Text(text, style: const TextStyle(color: LabTheme.textSecondary, fontSize: 11)),
+        Flexible(
+          child: Text(
+            text,
+            style: const TextStyle(color: LabTheme.textSecondary, fontSize: 11),
+          ),
+        ),
       ],
     );
   }
@@ -88,7 +171,12 @@ class PaceBucketProfileChart extends StatelessWidget {
       children: [
         Container(width: 14, height: 2, color: color),
         const SizedBox(width: 5),
-        Text(text, style: const TextStyle(color: LabTheme.textSecondary, fontSize: 11)),
+        Flexible(
+          child: Text(
+            text,
+            style: const TextStyle(color: LabTheme.textSecondary, fontSize: 11),
+          ),
+        ),
       ],
     );
   }
@@ -96,8 +184,12 @@ class PaceBucketProfileChart extends StatelessWidget {
 
 class _PaceBucketPainter extends CustomPainter {
   final List<PaceBucketSummary> buckets;
+  final bool isCompact;
 
-  _PaceBucketPainter({required this.buckets});
+  _PaceBucketPainter({
+    required this.buckets,
+    required this.isCompact,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -107,37 +199,86 @@ class _PaceBucketPainter extends CustomPainter {
     final h = size.height;
     final n = buckets.length;
 
-    final barWidth = math.min(36.0, (w - 60) / (n * 1.6));
-    final spacing = (w - 60 - (n * barWidth)) / math.max(1, n - 1);
+    final double leftMargin = isCompact ? 36.0 : 30.0;
+    final double rightMargin = isCompact ? 16.0 : 30.0;
+    final double bottomPad = isCompact ? 50.0 : 30.0;
+    final double plotWidth = math.max(10.0, w - leftMargin - rightMargin);
+    final double barWidth = math.min(
+      36.0,
+      math.max(10.0, plotWidth / (n * (isCompact ? 1.55 : 1.6))),
+    );
+    final double spacing = n > 1
+        ? math.max(4.0, (plotWidth - (n * barWidth)) / (n - 1))
+        : 0.0;
 
     const minCad = 140.0;
     const maxCad = 200.0;
     const cadRange = maxCad - minCad;
 
-    // Draw Cadence Bars and Theoretical Line
+    final double barAreaH = math.max(20.0, h - bottomPad - 10.0);
+    final double barBaseY = h - bottomPad;
+    final double slotPitch = barWidth + spacing;
+
+    final double lastCenterX = leftMargin + (n - 1) * slotPitch + (barWidth / 2);
+    double lastLabeledCenterX = -1000.0;
+
     final theoPoints = <Offset>[];
 
     for (int i = 0; i < n; i++) {
       final b = buckets[i];
-      final x = 30 + i * (barWidth + spacing);
+      final x = n == 1
+          ? leftMargin + (plotWidth - barWidth) / 2.0
+          : leftMargin + i * slotPitch;
+      final centerX = x + (barWidth / 2.0);
 
       // Actual Cadence Bar
       final normCad = ((b.avgCadenceSpm - minCad) / cadRange).clamp(0.0, 1.0);
-      final barH = normCad * (h - 40);
-      final rect = Rect.fromLTWH(x, h - 30 - barH, barWidth, barH);
-      canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(3)), Paint()..color = LabTheme.primaryCyan.withOpacity(0.8));
+      final barH = normCad * barAreaH;
+      final rect = Rect.fromLTWH(x, barBaseY - barH, barWidth, barH);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect, const Radius.circular(3)),
+        Paint()..color = LabTheme.primaryCyan.withOpacity(0.8),
+      );
 
       // Theoretical point
-      final normTheo = ((b.theoreticalCadenceSpm - minCad) / cadRange).clamp(0.0, 1.0);
-      final theoY = (h - 40) * (1.0 - normTheo) + 10;
-      theoPoints.add(Offset(x + (barWidth / 2), theoY));
+      final normTheo =
+          ((b.theoreticalCadenceSpm - minCad) / cadRange).clamp(0.0, 1.0);
+      final theoY = barAreaH * (1.0 - normTheo) + 10.0;
+      theoPoints.add(Offset(centerX, theoY));
 
-      // Label below bar
+      // X-Axis Label (rotated -40° on < 480 px with >= 4 px collision guard)
       final textPainter = TextPainter(
-        text: TextSpan(text: b.label, style: const TextStyle(color: LabTheme.textMuted, fontSize: 8.5, fontFamily: 'Roboto')),
+        text: TextSpan(
+          text: b.label,
+          style: TextStyle(
+            color: LabTheme.textMuted,
+            fontSize: isCompact ? 8.5 : 8.5,
+            fontFamily: 'Roboto',
+          ),
+        ),
         textDirection: TextDirection.ltr,
       )..layout();
-      textPainter.paint(canvas, Offset(x + (barWidth / 2) - (textPainter.width / 2), h - 20));
+
+      if (isCompact) {
+        final bool isFirstOrLast = i == 0 || i == n - 1;
+        final bool passesThinning = slotPitch >= 26.0 || (i % 2 == 0);
+        final bool clearsPrev = centerX - lastLabeledCenterX >= 22.0;
+        final bool clearsLast =
+            i == n - 1 || (lastCenterX - centerX) >= 22.0;
+        if ((isFirstOrLast || passesThinning) && clearsPrev && clearsLast) {
+          canvas.save();
+          canvas.translate(centerX, barBaseY + 6.0);
+          canvas.rotate(-40.0 * math.pi / 180.0);
+          textPainter.paint(canvas, Offset(-textPainter.width, 0));
+          canvas.restore();
+          lastLabeledCenterX = centerX;
+        }
+      } else {
+        textPainter.paint(
+          canvas,
+          Offset(centerX - (textPainter.width / 2.0), h - 20.0),
+        );
+      }
     }
 
     // Connect theoretical line
@@ -146,7 +287,13 @@ class _PaceBucketPainter extends CustomPainter {
       for (int i = 1; i < theoPoints.length; i++) {
         path.lineTo(theoPoints[i].dx, theoPoints[i].dy);
       }
-      canvas.drawPath(path, Paint()..color = LabTheme.actionRed..strokeWidth = 2.0..style = PaintingStyle.stroke);
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = LabTheme.actionRed
+          ..strokeWidth = 2.0
+          ..style = PaintingStyle.stroke,
+      );
 
       for (final p in theoPoints) {
         canvas.drawCircle(p, 3.5, Paint()..color = LabTheme.actionRed);
@@ -155,5 +302,6 @@ class _PaceBucketPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _PaceBucketPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _PaceBucketPainter oldDelegate) =>
+      oldDelegate.buckets != buckets || oldDelegate.isCompact != isCompact;
 }

@@ -758,3 +758,203 @@ To publish a single unified multi-architecture OCI/Docker image supporting both 
     - **Environment Variables** (`release`): `DOCKERHUB_USERNAME` (Docker Hub username) and `DOCKERHUB_REPOSITORY` (explicit repository name, e.g., `runanalyzer` or `org/runanalyzer`).
     - **Environment Secrets** (`release`): `DOCKERHUB_TOKEN` (Docker Hub Personal Access Token scoped to **Read & Write**; account passwords must never be used).
   - Uses `docker/build-push-action@v7` with `platforms: linux/amd64,linux/arm64`, `target: prod-web`, GitHub Actions layer caching (`type=gha`), OCI image labels, and a Markdown Job Summary.
+
+
+---
+
+## 10. Sprint 6 (`v1.5 Evolution`) Architecture — Full Mobile & Responsive Web UI (`US-31` – `US-36`)
+
+> **Author**: `tech-lead`  
+> **Status**: `APPROVED_FOR_DEVELOPMENT`  
+> **Scope**: `US-31` (Viewport Hygiene, Responsive App Shell, Adaptive `TopControlBar` & Scrolling `ActivityBanner`), `US-32` (Responsive `ProfileManagerModal`), `US-33` (Unified Touch-First Scientific Bottom Sheets), `US-34` (Responsive `ActivityTrimPanel`, Touch-Ergonomic `LapEditorTrack` & Dedicated `EditLapsSheet`), `US-35` (Responsive Tiers 1–3, Chart 1–7A Mobile Readability & Chart 1 Y-Axis Inversion Fix), `US-36` (Tier 4 Frozen `SPLIT` Column, Multi-Viewport Zero-Overflow Test Suite & Golden PNGs `19`–`24`).
+
+### 10.1 Pragmatic Responsive Breakpoint System (`lib/ui/common/responsive.dart`)
+
+To eliminate scattered viewport magic numbers across 18 UI widgets while staying strictly KISS/YAGNI (zero external responsive packages), introduce a tiny, allocation-free helper class **`Responsive`** in `lib/ui/common/responsive.dart` backed by `MediaQuery.sizeOf(context)` (preventing unnecessary widget rebuilds when soft-keyboard `viewInsets` animate):
+
+- **Canonical Constants**:
+  - `static const double mobileBreakpoint = 600.0;` (`Mobile`: `width < 600.0`)
+  - `static const double compactBreakpoint = 768.0;` (`Compact` headers/cards: `width < 768.0`)
+  - `static const double profileModalDesktopMinWidth = 900.0;` (preserves exact `860×620` Master-Detail `Dialog` on `>= 900 px`, including Golden `07` at `1000×800`)
+  - `static const double desktopBreakpoint = 1024.0;` (`Tablet / Landscape Phone`: `600.0 <= width < 1024.0`; `Desktop`: `width >= 1024.0`)
+- **Static Query Helpers**:
+  - `static double widthOf(BuildContext context) => MediaQuery.sizeOf(context).width;`
+  - `static bool isMobile(BuildContext context) => widthOf(context) < mobileBreakpoint;`
+  - `static bool isTablet(BuildContext context) => widthOf(context) >= mobileBreakpoint && widthOf(context) < desktopBreakpoint;`
+  - `static bool isDesktop(BuildContext context) => widthOf(context) >= desktopBreakpoint;`
+  - `static bool isCompact(BuildContext context) => widthOf(context) < compactBreakpoint;`
+  - `static bool useTouchSheets(BuildContext context) => widthOf(context) < desktopBreakpoint;`
+  - `static EdgeInsets pagePadding(BuildContext context)`:
+    - `isMobile`: `EdgeInsets.symmetric(horizontal: 12, vertical: 12)`
+    - `isTablet`: `EdgeInsets.symmetric(horizontal: 16, vertical: 14)`
+    - `isDesktop`: `EdgeInsets.symmetric(horizontal: 20, vertical: 16)` *(100% identical to v1.4.2 desktop)*
+  - `static EdgeInsets cardBodyPadding(BuildContext context)`:
+    - `isMobile`: `EdgeInsets.all(12)` *(reclaims `+8 px` horizontal chart plot width on `375 px`)*
+    - `>= 600 px`: `EdgeInsets.all(16)` *(preserves v1.4.2 desktop)*
+
+---
+
+### 10.2 Viewport Hygiene, Responsive Shell, `TopControlBar` & `ActivityBanner` (`US-31`)
+
+1. **Web Viewport & Safe-Area Hygiene (`web/index.html`)**:
+   - Update `<meta name="viewport">` to include `viewport-fit=cover`.
+   - Add `<meta name="theme-color" content="#0b0f19">` matching `LabTheme.background`.
+   - Update `#loading-indicator` height to `height: 100vh; height: 100dvh;` (progressive fallback for mobile Safari/Chrome dynamic address bars).
+2. **`DashboardScreen` (`lib/ui/dashboard_screen.dart`)**:
+   - Wrap `Scaffold.body` in `SafeArea(child: Column(...))`.
+   - **Desktop (`Responsive.isDesktop(context) == true`)**: Keeps `ActivityBanner` pinned directly beneath `TopControlBar` above `Expanded(child: SingleChildScrollView(...))` (100% v1.4.2 parity).
+   - **Mobile & Tablet (`< 1024 px`)**: Moves `ActivityBanner` **inside** the main `SingleChildScrollView` as the top edge-to-edge child immediately above `Padding(padding: Responsive.pagePadding(context), child: Column(...))` so portrait (`375×812`) and landscape (`812×375`) smartphones maximize vertical reading real estate for Tiers 1–4.
+   - **Responsive Empty State (`_buildEmptyState(BuildContext context, AppStrings s)`)**:
+     - Reduces outer scroll padding (`EdgeInsets.symmetric(horizontal: 12, vertical: 16)`) and card inner padding (`EdgeInsets.symmetric(horizontal: 16, vertical: 24)`) on `< 600 px`.
+     - Ensures `empty_state_upload_button`, `empty_state_sample_long_run`, and `empty_state_sample_threshold` have `minimumSize: const Size(0, 44)` touch targets.
+3. **Adaptive `TopControlBar` (`lib/ui/header/top_control_bar.dart`)**:
+   - **Desktop (`>= 1024 px`)**: Preserves the exact existing single-row `Row` layout untouched.
+   - **Mobile & Tablet (`< 1024 px`)**: Renders a compact 2-row `Column` (`padding: EdgeInsets.symmetric(horizontal: isMobile ? 12 : 16, vertical: 8)`):
+     - **Row 1**: Compact Brand Logo (`Icons.show_chart` + `s.appTitle`; hides `s.appSubtitle` on `< 440 px` to prevent crowding) + `Spacer()` + compact `EN | IT` pill + compact `Upload`/`Carica` button (`padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6)`) + Profile Manager `IconButton` (`constraints: BoxConstraints(minWidth: 36, minHeight: 36)`).
+     - **Row 2 (`SizedBox(height: 6)`)**:
+       - When `act == null`: Full-width active `RunnerProfile` dropdown (`isExpanded: true`).
+       - When `act != null`:
+         - `Row` pairing `Expanded(child: _buildProfileDropdown(isCompact: true))` + `SizedBox(width: 8)` + `Expanded(child: _buildRunTypeDropdown(isCompact: true))` (both using `isExpanded: true` and `overflow: TextOverflow.ellipsis`).
+         - Immediately below on `< 600 px` (or inline on `600–1023 px`), a compact `Wrap(spacing: 6, runSpacing: 4)` renders the full localized `autoDetectedBadge` / `manualOverrideBadge` pill (crucial for long Italian strings such as `"Rilevato Automaticamente"` / `"Selezionato Manualmente"`) + optional `resetToAuto` link, guaranteeing **zero `RenderFlex` overflow at `375 px` in both `EN` and `IT`**.
+4. **Overflow-Proof `ActivityBanner` (`lib/ui/header/activity_banner.dart`)**:
+   - Uses responsive padding (`horizontal: 12, vertical: 10` on `< 600 px`; `horizontal: 20, vertical: 14` on `>= 600 px`).
+   - Removes stray `const SizedBox(width: 14)` inside `Wrap` (line 135).
+   - Wraps `Text` inside `_sensorBadge`, workout name pill, and trim summary pill in `Flexible(child: Text(..., overflow: TextOverflow.ellipsis, maxLines: 1))`.
+   - Tightens macro metrics `Wrap` spacing to `14 px` (`runSpacing: 8 px`) on `< 600 px`.
+5. **Sprint 6 Localization Keys (`lib/l10n/app_strings.dart`)**:
+   - Add all 9 canonical bilingual (`en`/`it`) keys from PRD §10.4 / Domain Guidelines §9.5: `mobileChartSwipeLapsHint(int count)`, `mobileTableScrollMetricsHint`, `mobileExplorerTouchHint`, `mobileEditLapsBtn`, `mobileEditLapsTitle`, `mobileSplitLapBtn`, `mobileMergeNextBtn`, `mobileLapEditorHintBar`, `mobileSheetCloseBtn`.
+
+---
+
+### 10.3 Responsive `ProfileManagerModal` (`US-32`)
+
+Upgrade `lib/ui/header/profile_manager_modal.dart` while keeping the exact constructor signature `ProfileManagerModal({required AppController controller})` and `showDialog` invocation compatible across `TopControlBar` and Golden Test `07`:
+
+1. **Desktop Parity (`screenWidth >= 900.0`)**:
+   - Preserves the exact `860 × 620` side-by-side Master-Detail `Dialog` (clamping height via `math.min(620.0, screenSize.height - 48.0)` so short landscape windows never overflow).
+2. **Mobile / Tablet Adaptive Sheet (`screenWidth < 900.0`)**:
+   - Renders a viewport-bounded `Dialog` (`insetPadding: EdgeInsets.all(isMobile ? 8 : 16)`) wrapped in `SafeArea` with `AnimatedPadding(padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom), ...)` so opening the mobile soft keyboard scrolls form fields smoothly above the keyboard without clipping.
+   - **Header**: `Icon` + `Expanded(Text(s.profileModalTitle, maxLines: 2, overflow: TextOverflow.ellipsis))` + `Close` `IconButton`; when `widget.controller.rawActivity != null`, renders `Import from FIT` as a compact button in the header (on `>= 520 px`) or cleanly in the top toolbar strip below the header (on `< 520 px`) so `375 px` never overflows.
+   - **Top Profile Picker Strip** (replaces `250 px` left sidebar): Horizontal `SingleChildScrollView(scrollDirection: Axis.horizontal)` of selectable dark-lab profile chips (name + weight + green active indicator) paired with a compact `+ New` button (`s.newProfileBtn`).
+   - **Responsive Form Grid (`_buildResponsiveFieldGrid`)**: Uses `LayoutBuilder` over form width:
+     - `>= 520 px`: single horizontal `Row` (preserves desktop 3-col Anthropometrics & 4-col Physiological Anchors).
+     - `300 – 519 px`: clean **2-column** `Row` pairs (`10 px` gap).
+     - `< 300 px`: **1-column** stacked `Column`.
+   - **Wrapped Action Bar**: Uses `Wrap(spacing: 10, runSpacing: 8, alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center)` for `Save & Apply Live`, `Duplicate`, and `Delete` (preserving 100% `US-14` live-reanalysis reactivity).
+
+---
+
+### 10.4 Unified Touch-First Scientific Bottom Sheets (`US-33`, Domain §9.3)
+
+Refactor `lib/ui/common/metric_tooltip.dart` around a single DRY helper while preserving 100% of desktop `US-13` pointer-transparent hover semantics:
+
+1. **Shared Helper `showScientificBottomSheet`**:
+   ```dart
+   Future<void> showScientificBottomSheet({
+     required BuildContext context,
+     required Widget content,
+     required AppLocale locale,
+   })
+   ```
+   - Presents `showModalBottomSheet<void>(isScrollControlled: true, useSafeArea: true, backgroundColor: const Color(0xFF141923), shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16)), side: BorderSide(color: LabTheme.primaryCyan.withOpacity(0.45), width: 1.2)))`.
+   - Caps height at `MediaQuery.sizeOf(ctx).height * 0.85` with a top drag handle (`36×4 px`), a top-right `Close` / `Chiudi` button (`ValueKey('scientific_sheet_close_btn')`, `s.mobileSheetCloseBtn`), and `Flexible(child: SingleChildScrollView(padding: EdgeInsets.fromLTRB(16, 4, 16, 20), child: content))`.
+   - Dismissible via swipe-down, tap-outside scrim, or `Close` / `Chiudi` button.
+2. **Card Reuse with Zero-Truncation §9.3 Fidelity**:
+   - Add `final bool isBottomSheet;` (default `false`) to `_SimpleMetricTooltipCard`, `_KpiMetricTooltipCard`, `ScientificTooltipCard`, and `ChartReadingGuideCard`.
+   - `isBottomSheet == false` (Desktop hover): Retains exact v1.4.2 hover styling (`OverlayPortal` + `IgnorePointer(ignoring: true)`), clamping popover width safely via `math.min(340.0 / 360.0, MediaQuery.sizeOf(context).width - 32.0)`.
+   - `isBottomSheet == true` (Touch sheet): Renders full width (`double.infinity`) with flat styling (no nested card border/shadow) and **100% verbatim retention** of Header + Formula, Section 1, Section 2, and Section 3 (all 3 dynamic zones `Optimal`/`Monitor`/`Action Needed` + `Calibration Drivers`, or `Target & Interpretation`).
+3. **Dual-Input Triggering across All 3 Widgets (`MetricTooltip`, `ScientificHeaderTooltip`, `ChartInfoTooltip`)**:
+   - On `Responsive.useTouchSheets(context)` (`< 1024 px`), wraps the child in `GestureDetector(behavior: HitTestBehavior.opaque, onTap: () { _portalController.hide(); showScientificBottomSheet(...); })` — registering **only** `onTap` (never drag recognizers) so vertical/horizontal scrolling is never intercepted.
+   - Keeps `MouseRegion` active so desktop (`>= 1024 px`) and mouse-attached tablets retain non-blocking hover popovers (`US-13`).
+4. **Subtle Mobile Tap Cue**:
+   - On `< 1024 px`, `KpiCardsGrid._kpiCard` and `HealthScorePanel` (overall & pillar gauges) render a compact cyan `ⓘ` cue (`fontSize: 10`, `0.75` opacity) signaling tappability cleanly.
+
+---
+
+### 10.5 Responsive Trim & Lap Editor, Touch Action Sheet & `EditLapsSheet` (`US-34`)
+
+1. **Responsive `ActivityTrimPanel` (`lib/ui/header/activity_trim_panel.dart`)**:
+   - **Header (`Responsive.isCompact(context)`, `< 768 px`)**: Stacks vertically: Top `Row` with cut icon + `Expanded(Wrap(title + badges))` + `trim_panel_toggle_btn`, followed by a dedicated `Wrap(spacing: 6, runSpacing: 6)` action bar containing `FIT Laps`, `Auto 1 km`, **`Edit Laps` (`ValueKey('edit_laps_btn')`)**, `Apply Phase Trim` (conditional), and `View Full Activity` (conditional). Desktop (`>= 768 px`) retains the single-row header with `Edit Laps` seamlessly included.
+   - **Heuristic Suggestion Banner (`< 600 px`)**: Stacks `Apply Suggested Trim` & `Dismiss` (`Wrap`) underneath the rationale text.
+   - **3-Part Numeric Readout Bar (`< 600 px`)**: Places highlighted `Analyzed Core Block` full-width on top, and `Start Trim` / `End Trim` in a `50% / 50%` `Row` below (`>= 600 px` preserves existing 3-column `Row`).
+2. **Touch-Ergonomic `LapEditorTrack` (`lib/ui/header/lap_editor_track.dart`)**:
+   - Responsive lane geometry (still sharing `_kTrackHorizontalInset = 14.0` pixel-for-pixel across all 3 bands):
+     - Top Lane height: `isMobile ? 44.0 : 32.0`
+     - Middle Sparkline Band height: `72.0`
+     - Bottom `RangeSlider` Lane height: `isMobile ? 40.0 : 32.0` (`enabledThumbRadius: isMobile ? 9.5 : 7.5`)
+     - Pin hit radius passed into `_findHitMarkerIndex`: `useTouch ? 22.0 : 11.0`
+   - **Touch Bottom Action Sheet**: On `Responsive.useTouchSheets(context)` (`< 1024 px`), attaches `onLongPressStart` and `onTapUp` (which fires only when not dragging a pin) on both `lap_editor_top_lane` and `lap_editor_middle_band` to invoke `_openTouchActionSheet(context, localDx, baseLaps, innerWidth)` (`showModalBottomSheet` exposing the exact parity actions: `Remove Marker (Merge Lap X & Y)` + Left/Right phase chip selectors when hitting an interior marker, or `Add Lap Marker Here ({Km} km)` + target lap phase chip selector when tapping a segment). Desktop right-click `onSecondaryTapDown` -> `showMenu` remains 100% unchanged.
+   - **Dynamic Hint Bar**: Renders `s.mobileLapEditorHintBar` on `< 1024 px` and preserves `s.lapEditorHintBar` on `>= 1024 px`.
+3. **New Dedicated `EditLapsSheet` (`lib/ui/header/edit_laps_sheet.dart`)**:
+   - Exported helper `Future<void> showEditLapsSheet(BuildContext context, AppController controller)` opening a dark-lab `showModalBottomSheet` (`isScrollControlled: true`, `useSafeArea: true`, max height `88%`).
+   - Built inside `ListenableBuilder(listenable: controller, ...)` so mutations reflect live without closing the sheet.
+   - **Header & Quick Toolbar**: Drag handle, `s.mobileEditLapsTitle`, live `lapSourceBadge`, `s.mobileSheetCloseBtn`, plus `FIT Laps`, `Auto 1 km`, and conditional `Apply Phase Trim` buttons.
+   - **Scrollable Full-Run Lap List (`ListView.separated`)**: For each `EditableLap` (`Lap 1 .. Lap K`):
+     - Displays `Lap N`, raw span (`start – end km`), length (`X.XX km`), and subtle dimmed badge if outside current trim window.
+     - Thumb-friendly 5-phase color-coded pill selector (`Warm-Up`, `Active`, `Rest`, `Cool-Down`, `Unstructured`) calling `controller.setLapPhase(lap.lapIndex, phase)`.
+     - **Split at Midpoint** button (`ValueKey('edit_laps_split_${lap.lapIndex}')`, `s.mobileSplitLapBtn`): computes `mid = (lap.startDistanceM + lap.endDistanceM) / 2.0`; enabled iff `lap.distanceM >= 100.0` (`2 * LapEditorService.minLapDistanceM`) and `const LapEditorService().canAddMarkerAt(laps, mid)`; calls `controller.addLapMarker(mid)`.
+     - **Merge with Next** button (`ValueKey('edit_laps_merge_${lap.lapIndex}')`, `s.mobileMergeNextBtn`): shown for `index < laps.length - 1`; calls `controller.removeLapMarker(index)`.
+   - **Domain Invariant Guarantee**: Delegates 100% of mutations to `AppController`, preserving every §8.1–8.3 invariant (zero-gap partition, `50.0 m` guardrail, dominant-segment phase inheritance, zero forced trim-slider jumps, session-only memory, real-time sync across Tiers 1–4).
+
+---
+
+### 10.6 Responsive Tiers 1–3, Chart Readability (`Charts 1–7A`) & Chart 1 Axis Fix (`US-35`, Domain §9.1–9.2)
+
+1. **Responsive `SectionCard` (`lib/ui/common/section_card.dart`)**:
+   - On `Responsive.isCompact(context)` (`< 768 px`): renders `tierBadge` + wrapping `title` (`maxLines: 2`) + `subtitle` on the left with `ChartInfoTooltip` on the top-right; places `trailing` (if non-null) in a dedicated full-width sub-row (`SizedBox(height: 8)`) directly below the title row. Uses `Responsive.cardBodyPadding(context)` when default padding is supplied. Desktop (`>= 768 px`) stays 100% unchanged.
+2. **Tier 1 Responsive Ergonomics**:
+   - **`HealthScorePanel`**: Renders the 4 pillars as a **2×2 grid** (`Column` of two `Row`s with `Expanded` pillar tiles) when `constraints.maxWidth < 520` (preserves 4-across `Row` on `>= 520 px`).
+   - **`KpiCardsGrid`**: Sets `crossAxisCount = constraints.maxWidth > 950 ? 4 : (constraints.maxWidth >= 340 ? 2 : 1)` with `spacing: isMobile ? 8 : 12`. On `< 600 px`, uses compact card layout (`padding: 10`, title + subtle `ⓘ` on Row 1, value at `15.5 px` on Row 2, `StatusBadge` + `subValue` cleanly below) so both English and Italian 2-column cards never clip or overflow at `375 px`.
+   - **`VirtualCoachPanel`**: Wraps `_strengthBadge` text inside `Flexible(child: Text(..., softWrap: true))`.
+3. **Chart 1 (`lib/ui/tier2_timeseries/synchronized_explorer_chart.dart`)**:
+   - **Externalized Series Legend (§9.1.1)**: Removes top-center canvas legend (`tpLegend`); renders a `Wrap(spacing: 14, runSpacing: 4, alignment: WrapAlignment.center)` above the canvas displaying solid primary / dashed secondary swatches + track names, plus `s.mobileExplorerTouchHint` on `< 1024 px`. Adds `runSpacing: 6` to `trailing` `Wrap`.
+   - **Pure Testable Axis Helpers & §9.2 Scientific Fix**:
+     - `ExplorerAxisBounds computeExplorerPrimaryAxisBounds(ExplorerTrackType trackType, List<double> validValues)`: for `gctBalance`, expands bounds to `min = math.min(rawMin, 49.5)` and `max = math.max(rawMax, 50.5)` so `50.0%` always lies within the primary scale; for all other tracks, uses `[rawMin, rawMax]`.
+     - `(String topLabel, String bottomLabel) formatExplorerPrimaryAxisLabels(ExplorerTrackType trackType, double minPrimary, double maxPrimary)`: returns `(_formatPace(minPrimary), _formatPace(maxPrimary))` for `paceGap` (faster pace at top), and **`(maxPrimary.toStringAsFixed(1), minPrimary.toStringAsFixed(1))`** for all 6 non-pace tracks (`heartRate`, `powerRe`, `cadenceStep`, `gctFlight`, `stiffnessVo`, `gctBalance`).
+     - **`gctBalance` `50%` Reference Line**: Plots the dashed horizontal `50.0%` reference line directly on the shared primary scale (`y50 = h * 0.12 + (1.0 - (50.0 - minVal) / range) * (h * 0.72)`) with a right-aligned `'50.0%'` label, bypassing the independent secondary min/max loop.
+   - **Touch Crosshair Scrubbing (`US-35`)**: Wraps canvas in `GestureDetector(onTapDown: ..., onHorizontalDragStart: ..., onHorizontalDragUpdate: ...)` inside `MouseRegion` — deliberately omitting `onVerticalDrag*` / `onPan*` so vertical page scrolling is never hijacked. Responsive height: `isMobile ? 230.0 : 280.0`.
+   - **Responsive `L*` Decluttering Guard**: Passes `isCompactWidth: constraints.maxWidth < 600.0` to `_ExplorerChartPainter`, applying `minTagClearance = isCompactWidth ? 36.0 : 28.0` at `y = 22.0` with `>= 44.0 px` left/right safe margins.
+4. **Shared Adaptive Bar Chart Geometry (`lib/ui/common/chart_layout.dart`) for Charts 3 & 4 (§9.1.2)**:
+   - Pure, unit-testable `AdaptiveBarLayout computeAdaptiveBarLayout({required int count, required double viewportWidth, required bool isMobile, double desktopSideMargin = 24.0})`:
+     - `sideMargin = isMobile ? 14.0 : desktopSideMargin`, `minBarWidth = 7.0`, `minGap = 2.0`, `minPitch = 9.0`, `scrollBarWidth = 10.0`, `scrollGap = 3.0` (`scrollPitch = 13.0 px/split`).
+     - If `2 * sideMargin + count * minPitch - minGap <= viewportWidth`: `needsScroll = false`, `canvasWidth = viewportWidth`, `gap = isMobile ? (count > 12 ? 2.5 : 4.0) : 4.0`, `barWidth = math.max(minBarWidth, ((viewportWidth - 2 * sideMargin) - math.max(0, count - 1) * gap) / count)`.
+     - Else: `needsScroll = true`, `barWidth = 10.0`, `gap = 3.0`, `canvasWidth = math.max(viewportWidth, 2 * sideMargin + count * barWidth + math.max(0, count - 1) * gap)`.
+     - Guarantees clinical invariant `sideMargin + count * barWidth + (count - 1) * gap + sideMargin <= canvasWidth + 0.01` (zero late-run $T_3$ bar clipping).
+   - **Chart 3 (`GaitDutyRibbonChart`) & Chart 4 (`GctAsymmetryChart`)**: Wrap `CustomPaint` in `SingleChildScrollView(scrollDirection: Axis.horizontal)` whenever `layout.needsScroll == true` with localized swipe hint `s.mobileChartSwipeLapsHint(splits.length)`; convert Chart 3 legend `Row` to `Wrap`; scale Chart 3 ORI dot radius to `isMobile ? 2.5 : 3.5`; stack Chart 4's top Bilateral Balance summary (`LEFT FOOT` + `RIGHT FOOT` row above centered `StatusBadge`) on `< 600 px` and add subtle `L`/`R` polarity markers at the `50.0%` center line; ensure X-axis `L*` labels preserve both first (`0`) and last (`n - 1`) lap anchors with `>= 5.0 px` clearance.
+5. **Charts 2, 5, 6 & 7A**:
+   - **Chart 2 (`StiffnessScatterChart`)**: Adds `runSpacing: 6` to `trailing` `Wrap`.
+   - **Chart 5 (`AerobicDecouplingChart`)**: Converts `trailing` `Row` and bottom legend `Row` to `Wrap`.
+   - **Chart 6 (`PaceBucketProfileChart`)**: On `constraints.maxWidth < 480`, uses `height: 245`, `sideMargin: 16`, and paints X-axis bucket labels rotated `-40°` (`-40 * math.pi / 180.0`) with `>= 4.0 px` horizontal pitch guard (thinning to every 2nd bucket preserving first/last if pitch `< 26 px`, or horizontal scrolling at `48 px/bucket` if `n * 44 + 32 > w`). Fixes `shouldRepaint` to compare `buckets` and `isCompact`.
+   - **Chart 7A (`FatigueDriftRadarChart`)**: Converts bottom legend `Row` to `Wrap`; sets mobile canvas height to `250.0 px`; implements §9.1.4 **Quadrant-Aware Outer Vertex Anchoring** (`sideBudget = isMobile ? 76.0 : 96.0`, `radius = math.min((w/2) - sideBudget, (h/2) - 28).clamp(48.0, 90.0)`, top/bottom centered above/below vertex, right vertices left-aligned at `pt.dx + 8` bounded to right edge, left vertices right-aligned at `pt.dx - 8` bounded to left edge, `maxLines: 2` soft wrap). Fixes `shouldRepaint` field comparison.
+
+---
+
+### 10.7 Tier 4 Frozen `SPLIT` Column (`US-36`, Domain §9.4) & Verification Suite (`19`–`24`)
+
+1. **Frozen Column 1 (`SPLIT`) in `SplitsHeatmapTable` (`lib/ui/tier4_splits/splits_heatmap_table.dart`)**:
+   - Upgrade to `StatefulWidget` owning a single `ScrollController _horizontalScrollController` (disposed cleanly) for a visible horizontal `Scrollbar(thumbVisibility: true)`.
+   - Convert `SectionCard.trailing` `Row` to `Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center)`.
+   - Lock exact shared geometry constants across both tables so vertical alignment never drifts across all `N` rows:
+     - `static const double _kHeadingRowHeight = 40.0;`
+     - `static const double _kDataRowHeight = 52.0;` (`dataRowMinHeight == dataRowMaxHeight == 52.0`)
+     - `static const double _kFrozenColWidth = 128.0;`
+   - Render optional localized swipe cue (`ValueKey('tier4_scroll_metrics_hint')`, `s.mobileTableScrollMetricsHint`) right-aligned above the table on `< 1024 px`.
+   - Render `Row(crossAxisAlignment: CrossAxisAlignment.start)` containing:
+     1. **Left Frozen Pane (`ValueKey('tier4_frozen_split_column')`, `width: _kFrozenColWidth`)**: Decorated with crisp right divider (`Border(right: BorderSide(color: LabTheme.borderLight, width: 1.2))`) and subtle right elevation shadow. Renders a 1-column `DataTable` for Column 1 (`SPLIT`) with `ScientificHeaderTooltip(spec: tooltips.first)` and `_buildSplitCell(sp, s)` inside `SizedBox(width: _kFrozenColWidth - 16)`. Inside `_buildSplitCell`, use a compact `Wrap(spacing: 4, runSpacing: 2)` for `Lap N` + Phase pill + tappable `Partial` `MetricTooltip` badge above `$startKm – $endKm km` so even `Lap 29 + Active + Partial` fits cleanly inside `128 px` with zero horizontal overflow.
+     2. **Right Horizontally Scrollable Pane (`Expanded`)**: `Scrollbar` + `SingleChildScrollView(key: const ValueKey('tier4_metrics_scroll_view'), scrollDirection: Axis.horizontal)` wrapping a 17-column `DataTable` (`DIST` through `ORI`, Columns 2–18) with identical `_kHeadingRowHeight` / `_kDataRowHeight` and all 17 `ScientificHeaderTooltip` headers + 15 heatmap columns intact.
+2. **Sprint 6 Unit, Counter-Test & Multi-Viewport Overflow Test Suite**:
+   - **`test/unit/responsive_charts_test.dart` (new)**:
+     - Chart 1 primary Y-axis label ordering across all 7 `ExplorerTrackType` tracks (`paceGap` faster-on-top vs 6 non-pace max-on-top).
+     - Chart 1 `gctBalance` counter-test proving bounds expand to include `[49.5, 50.5]` and `50.0%` reference line never pins to the bottom edge.
+     - Charts 3 & 4 `computeAdaptiveBarLayout` verification proving `29` laps on `327 px` activates `needsScroll == true`, `barWidth >= 7.0`, `pitch >= 12.0`, and zero right-edge clipping (`sideMargin + N*w + (N-1)*g + sideMargin <= canvasWidth + 0.01`), while `7` laps fits without scrolling.
+   - **`test/widget/mobile_responsive_widget_test.dart` (new)**:
+     - Multi-viewport zero-overflow harness capturing `FlutterError.onError` across **`375×812`**, **`812×375`**, **`768×1024`**, and **`1440×900`** for Empty State, `24915433799.zip` (29 laps), and `25271317917.zip` (4x1600m) in both **`EN`** and **`IT`**.
+     - Interaction & counter-tests: scrolling vs pinned `ActivityBanner` placement (`< 1024` vs `>= 1024`), touch bottom sheets for `MetricTooltip` / `ChartInfoTooltip` / `ScientificHeaderTooltip` (verifying 3-zone text & `Close`/`Chiudi`), mobile `ProfileManagerModal` zero-overflow & live weight reactivity, `EditLapsSheet` split / disabled `< 100 m` split counter-test / merge / phase edit with zero slider jump, long-press track touch bottom action sheet, Chart 1 touch crosshair scrubbing, and Tier 4 frozen `SPLIT` column staying fixed (`dx` invariant) during horizontal scroll of `tier4_metrics_scroll_view`.
+3. **Sprint 6 Responsive Golden Screenshot Suite (`19`–`24`) in `test/goldens/dashboard_screenshots_test.dart`**:
+   - Preserves existing desktop PNGs `01`–`18` regression-free and adds 6 Sprint 6 PNGs emitted automatically by `./scripts/generate-reports.sh` inside Docker:
+     - `19-sprint6-mobile-portrait-empty-and-header.png` (`390×844`)
+     - `20-sprint6-mobile-portrait-tier1-trim-coach.png` (`390×1480` showcasing scrolling `ActivityBanner`, responsive `ActivityTrimPanel`, 2×2 Pillars, 2-col KPIs, Virtual Coach at exact `390 px` mobile width)
+     - `21-sprint6-mobile-portrait-charts-tier2-tier3.png` (`390×1680` on `24915433799.zip` 29 laps: Chart 1 fixed Y-axis + external legend, Charts 3 & 4 scrollable with zero clipping, Chart 6 rotated labels, Chart 7A quadrant-anchored radar)
+     - `22-sprint6-mobile-portrait-tier4-frozen-and-sheet.png` (`390×844` showing Tier 4 frozen `SPLIT` column scrolled horizontally + tap-triggered 3-zone Scientific Bottom Sheet)
+     - `23-sprint6-mobile-edit-laps-and-profile-sheets.png` (side-by-side dual `MediaQuery(size: Size(390, 844))` frames in Italian `IT`: `EditLapsSheet` on left + Mobile `ProfileManagerModal` on right)
+     - `24-sprint6-mobile-landscape-and-tablet.png` (stacked dual `MediaQuery` frames: `812×375` mobile landscape on top + `768×1024` tablet below)
