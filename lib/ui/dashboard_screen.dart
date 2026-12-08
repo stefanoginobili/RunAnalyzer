@@ -36,7 +36,6 @@ class DashboardScreen extends StatelessWidget {
         final isDesktop = Responsive.isDesktop(context);
 
         return Scaffold(
-          key: ValueKey('dashboard-rev-${controller.analysisRevision}-${locale.name}'),
           body: SafeArea(
             child: Column(
               children: [
@@ -66,6 +65,7 @@ class DashboardScreen extends StatelessWidget {
                       : (act == null
                           ? _buildEmptyState(context, s)
                           : SingleChildScrollView(
+                              key: const ValueKey('dashboard_main_scroll_view'),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [

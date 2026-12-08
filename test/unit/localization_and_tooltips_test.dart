@@ -233,8 +233,14 @@ void main() {
       expect(it.lapSourceBadge(LapSource.auto1Km, 13), equals('Auto 1 km (13)'));
       expect(en.lapSourceBadge(LapSource.custom, 8), equals('Custom Laps (8)'));
       expect(it.lapSourceBadge(LapSource.custom, 8), equals('Lap Personalizzati (8)'));
-      expect(en.lapCtxAddMarker('2.71'), equals('Add Lap Marker Here (2.71 km)'));
-      expect(it.lapCtxAddMarker('2.71'), equals('Aggiungi Separatore Lap qui (2.71 km)'));
+      expect(
+        en.lapCtxAddMarker('2.71', '12:45'),
+        equals('Add Lap Marker Here (2.71 km • 12:45)'),
+      );
+      expect(
+        it.lapCtxAddMarker('2.71', '12:45'),
+        equals('Aggiungi Marcatore Lap Qui (2.71 km • 12:45)'),
+      );
       expect(en.lapCtxAddMarkerDisabled, equals('Too close to boundary (min 50 m lap)'));
       expect(it.lapCtxAddMarkerDisabled, equals('Troppo vicino al bordo (lap minimo 50 m)'));
       expect(en.lapCtxRemoveMarker(1, 2), equals('Remove Marker (Merge Lap 1 & Lap 2)'));
@@ -255,8 +261,14 @@ void main() {
       expect(it.lapPhaseCooldown, equals('Defaticamento'));
       expect(en.lapPhaseNeutral, equals('Unstructured'));
       expect(it.lapPhaseNeutral, equals('Non Strutturato'));
-      expect(en.lapDragTooltip(1, 2, '1.91'), equals('Lap 1 / Lap 2 boundary: 1.91 km'));
-      expect(it.lapDragTooltip(1, 2, '1.91'), equals('Confine Lap 1 / Lap 2: 1.91 km'));
+      expect(
+        en.lapDragTooltip(1, 2, '1.91', '09:09', '09:09', '07:06'),
+        equals('Lap 1 / Lap 2: 1.91 km • 09:09 (L1: 09:09 | L2: 07:06)'),
+      );
+      expect(
+        it.lapDragTooltip(1, 2, '1.91', '09:09', '09:09', '07:06'),
+        equals('Lap 1 / Lap 2: 1.91 km • 09:09 (L1: 09:09 | L2: 07:06)'),
+      );
       expect(en.trimLegendGapSpeed, equals('GAP Speed'));
       expect(it.trimLegendGapSpeed, equals('Passo GAP'));
       expect(en.trimLegendHeartRate, equals('Heart Rate'));

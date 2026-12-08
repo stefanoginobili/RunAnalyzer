@@ -454,6 +454,7 @@ class _DecouplingPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _DecouplingPainter oldDelegate) {
     return oldDelegate.steadySamples != steadySamples ||
+        oldDelegate.steadySamples.length != steadySamples.length ||
         oldDelegate.ef1 != ef1 ||
         oldDelegate.ef2 != ef2;
   }

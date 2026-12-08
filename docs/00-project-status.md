@@ -1,7 +1,7 @@
 # Project Status — RunAnalyzer
 
-- **Current Phase**: `COMPLETED — Sprint 7 (RunAnalyzer v1.6 — Lap & Phase Filter Editor & Non-Contiguous Biomechanics)`
-- **Iteration / Sprint**: `Sprint 7 (RunAnalyzer v1.6 — Lap & Phase Filter Editor & Non-Contiguous Biomechanics)`
+- **Current Phase**: `COMPLETED — Sprint 7 + v1.6.1 UX Polish (Scroll Preservation & Elapsed-Time Lap Tooltips)`
+- **Iteration / Sprint**: `Sprint 7 (RunAnalyzer v1.6.1 — Lap & Phase Filter Editor & Non-Contiguous Biomechanics)`
 - **Active Agent**: `None (Milestone Complete & Validated)`
 - **Last Updated**: 2026-12-08
 

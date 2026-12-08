@@ -13,6 +13,51 @@ class LapEditorService {
 
   const LapEditorService();
 
+  /// O(log N) binary-search + linear interpolation lookup mapping raw activity
+  /// distance (m) to cumulative elapsed time (sec) along sorted [records].
+  static double interpolateElapsedSecAtDistance(
+    List<CleanedRecordData> records,
+    double distanceM,
+  ) {
+    if (records.isEmpty) return 0.0;
+    if (distanceM <= records.first.distanceM) return records.first.elapsedSec;
+    if (distanceM >= records.last.distanceM) return records.last.elapsedSec;
+
+    int lo = 0;
+    int hi = records.length - 1;
+    while (lo + 1 < hi) {
+      final mid = (lo + hi) >> 1;
+      if (records[mid].distanceM < distanceM) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+
+    final d0 = records[lo].distanceM;
+    final d1 = records[hi].distanceM;
+    final t0 = records[lo].elapsedSec;
+    final t1 = records[hi].elapsedSec;
+    final span = d1 - d0;
+    if (span.abs() <= 1e-6) return t0;
+
+    final frac = ((distanceM - d0) / span).clamp(0.0, 1.0);
+    return t0 + frac * (t1 - t0);
+  }
+
+  /// Formats elapsed or split duration cleanly: `MM:SS` under 1 hour, `H:MM:SS` at >= 1 hour.
+  static String formatClockDuration(double sec) {
+    if (!sec.isFinite || sec <= 0.0) return '00:00';
+    final total = sec.round();
+    final hours = total ~/ 3600;
+    final mins = (total % 3600) ~/ 60;
+    final secs = total % 60;
+    if (hours > 0) {
+      return '$hours:${mins.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}';
+    }
+    return '${mins.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}';
+  }
+
   List<EditableLap> fromFitLaps({
     required List<ResolvedRawLap> resolvedRawLaps,
     required double rawTotalDistanceM,

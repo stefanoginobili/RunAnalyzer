@@ -55,6 +55,21 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
   }
 
   @override
+  void didUpdateWidget(covariant LapEditorTrack oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.prepared != oldWidget.prepared) {
+      _pendingDragMarkerIndex = null;
+      _draggingMarkerIndex = null;
+      _draggingMarkerDistanceM = null;
+      _hoveredMarkerIndex = null;
+    } else if (_draggingMarkerIndex != null &&
+        _draggingMarkerIndex! >= widget.controller.editableLaps.length - 1) {
+      _draggingMarkerIndex = null;
+      _draggingMarkerDistanceM = null;
+    }
+  }
+
+  @override
   void dispose() {
     _enableWebContextMenu();
     super.dispose();
@@ -269,20 +284,49 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                               ),
                             ),
                           ),
-                          if (dragIdx != null && dragDist != null)
-                            _buildPinDragTooltip(
-                              label: s.lapDragTooltip(
-                                dragIdx + 1,
-                                dragIdx + 2,
-                                _fmtKm(dragDist),
-                              ),
-                              centerDx: _distanceToDx(
-                                dragDist,
-                                innerWidth,
-                                widget.rawTotalDist,
-                              ),
-                              maxWidth: constraints.maxWidth,
-                            ),
+                          if (dragIdx != null &&
+                              dragDist != null &&
+                              dragIdx + 1 < baseLaps.length)
+                            () {
+                              final leftLap = baseLaps[dragIdx];
+                              final rightLap = baseLaps[dragIdx + 1];
+                              final boundarySec = widget.prepared
+                                  .interpolateElapsedSecAtDistance(dragDist);
+                              final leftStartSec = widget.prepared
+                                  .interpolateElapsedSecAtDistance(
+                                leftLap.startDistanceM,
+                              );
+                              final rightEndSec = widget.prepared
+                                  .interpolateElapsedSecAtDistance(
+                                rightLap.endDistanceM,
+                              );
+                              final leftDurSec =
+                                  math.max(0.0, boundarySec - leftStartSec);
+                              final rightDurSec =
+                                  math.max(0.0, rightEndSec - boundarySec);
+                              return _buildPinDragTooltip(
+                                label: s.lapDragTooltip(
+                                  leftLap.lapIndex,
+                                  rightLap.lapIndex,
+                                  _fmtKm(dragDist),
+                                  LapEditorService.formatClockDuration(
+                                    boundarySec,
+                                  ),
+                                  LapEditorService.formatClockDuration(
+                                    leftDurSec,
+                                  ),
+                                  LapEditorService.formatClockDuration(
+                                    rightDurSec,
+                                  ),
+                                ),
+                                centerDx: _distanceToDx(
+                                  dragDist,
+                                  innerWidth,
+                                  widget.rawTotalDist,
+                                ),
+                                maxWidth: constraints.maxWidth,
+                              );
+                            }(),
                         ],
                       ),
                     ),
@@ -398,34 +442,43 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
     required double centerDx,
     required double maxWidth,
   }) {
-    const approxWidth = 200.0;
-    final left = (centerDx - approxWidth / 2)
-        .clamp(4.0, math.max(4.0, maxWidth - approxWidth - 4.0))
+    final double pillMaxW = math.max(120.0, math.min(maxWidth - 8.0, 420.0));
+    final double estWidth = math.min(pillMaxW, label.length * 6.2 + 24.0);
+    final double left = (centerDx - estWidth / 2.0)
+        .clamp(4.0, math.max(4.0, maxWidth - estWidth - 4.0))
         .toDouble();
+    final double availableRight = math.max(100.0, maxWidth - left - 4.0);
     return Positioned(
       top: -26,
       left: left,
       child: IgnorePointer(
-        child: Container(
-          key: const ValueKey('lap_pin_drag_tooltip'),
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-          decoration: BoxDecoration(
-            color: LabTheme.cardSurface,
-            borderRadius: BorderRadius.circular(5),
-            border: Border.all(color: LabTheme.primaryCyan),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.45),
-                blurRadius: 6,
-              ),
-            ],
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: math.min(pillMaxW, availableRight),
           ),
-          child: Text(
-            label,
-            style: const TextStyle(
-              color: LabTheme.primaryCyan,
-              fontSize: 10.5,
-              fontWeight: FontWeight.w700,
+          child: Container(
+            key: const ValueKey('lap_pin_drag_tooltip'),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: LabTheme.cardSurface,
+              borderRadius: BorderRadius.circular(5),
+              border: Border.all(color: LabTheme.primaryCyan),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.45),
+                  blurRadius: 6,
+                ),
+              ],
+            ),
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: LabTheme.primaryCyan,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         ),
@@ -592,6 +645,11 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                       builder: (_) {
                         final canAdd = const LapEditorService()
                             .canAddMarkerAt(laps, distanceM);
+                        final elapsedText =
+                            LapEditorService.formatClockDuration(
+                          widget.prepared
+                              .interpolateElapsedSecAtDistance(distanceM),
+                        );
                         return OutlinedButton.icon(
                           key: const ValueKey('touch_sheet_add_marker_btn'),
                           onPressed: canAdd
@@ -611,7 +669,10 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                           ),
                           label: Text(
                             canAdd
-                                ? s.lapCtxAddMarker(_fmtKm(distanceM))
+                                ? s.lapCtxAddMarker(
+                                    _fmtKm(distanceM),
+                                    elapsedText,
+                                  )
                                 : s.lapCtxAddMarkerDisabled,
                             style: TextStyle(
                               color: canAdd
@@ -871,6 +932,9 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
       ));
     } else {
       final canAdd = const LapEditorService().canAddMarkerAt(laps, distanceM);
+      final elapsedText = LapEditorService.formatClockDuration(
+        widget.prepared.interpolateElapsedSecAtDistance(distanceM),
+      );
       items.add(
         PopupMenuItem<VoidCallback>(
           key: const ValueKey('ctx_add_marker_item'),
@@ -889,7 +953,7 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
               Flexible(
                 child: Text(
                   canAdd
-                      ? s.lapCtxAddMarker(_fmtKm(distanceM))
+                      ? s.lapCtxAddMarker(_fmtKm(distanceM), elapsedText)
                       : s.lapCtxAddMarkerDisabled,
                   style: TextStyle(
                     color: canAdd ? LabTheme.textPrimary : LabTheme.textMuted,

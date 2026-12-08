@@ -132,7 +132,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Exclude Lap 2 from Analysis'), findsOneWidget);
-      expect(find.text('Add Lap Marker Here (2.71 km)'), findsOneWidget);
+      expect(find.textContaining('Add Lap Marker Here (2.71 km • '), findsOneWidget);
       expect(find.text('Set Phase for Lap 2'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('ctx_add_marker_item')));
@@ -233,7 +233,14 @@ void main() {
       await tester.pump();
       await dragGesture.moveBy(const Offset(18.0, 0.0));
       await tester.pump();
-      expect(find.byKey(const ValueKey('lap_pin_drag_tooltip')), findsOneWidget);
+      final tooltipFinder = find.byKey(const ValueKey('lap_pin_drag_tooltip'));
+      expect(tooltipFinder, findsOneWidget);
+      final tooltipText = tester.widget<Text>(
+        find.descendant(of: tooltipFinder, matching: find.byType(Text)),
+      );
+      expect(tooltipText.data, contains('km • '));
+      expect(tooltipText.data, contains('(L1:'));
+      expect(tooltipText.data, contains('| L2:'));
       await dragGesture.up();
       await tester.pumpAndSettle();
 

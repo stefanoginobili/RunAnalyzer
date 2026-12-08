@@ -552,9 +552,9 @@ class AppStrings {
   String lapSourceBadge(LapSource source, int count) =>
       '${_lapSourceBaseLabel(source)} ($count)';
 
-  String lapCtxAddMarker(String km) => isIt
-      ? 'Aggiungi Separatore Lap qui ($km km)'
-      : 'Add Lap Marker Here ($km km)';
+  String lapCtxAddMarker(String km, String elapsed) => isIt
+      ? 'Aggiungi Marcatore Lap Qui ($km km • $elapsed)'
+      : 'Add Lap Marker Here ($km km • $elapsed)';
 
   String get lapCtxAddMarkerDisabled => isIt
       ? 'Troppo vicino al bordo (lap minimo 50 m)'
@@ -576,9 +576,15 @@ class AppStrings {
       ? 'Imposta Fase per Lap $lapIndex (Destra)'
       : 'Set Phase for Lap $lapIndex (Right)';
 
-  String lapDragTooltip(int left, int right, String km) => isIt
-      ? 'Confine Lap $left / Lap $right: $km km'
-      : 'Lap $left / Lap $right boundary: $km km';
+  String lapDragTooltip(
+    int left,
+    int right,
+    String km,
+    String elapsed,
+    String leftDur,
+    String rightDur,
+  ) =>
+      'Lap $left / Lap $right: $km km • $elapsed (L$left: $leftDur | L$right: $rightDur)';
 
   String get trimLegendGapSpeed => isIt ? 'Passo GAP' : 'GAP Speed';
   String get trimLegendHeartRate => isIt ? 'Freq. Cardiaca' : 'Heart Rate';

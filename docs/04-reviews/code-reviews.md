@@ -244,3 +244,22 @@
 ### 3. Post-Domain-Review Addendum (`DREV-07-F1`) — `APPROVED`
 - **Scope**: Unified run-wide `avgSpeed` / `avgGapSpeed` in `lib/domain/services/activity_analyzer.dart:351-380` with `SplitCalculator._aggregateChunk`'s `segmentId`-clamped `movingDistM / movingSec` + `mean(gradeCostFactor)` formula (fixing Garmin Track-Mode `enhanced_speed` vs. distance divergence from `4:19 /km` → `4:26 /km` on Scenario 1 and `4:25 /km` on Scenario 6 while preserving exact Long Run baseline parity `84/100`), fixed Italian `Metà` accents in `lib/ui/tier3_correlations/aerobic_decoupling_chart.dart:189,193`, and added Mean Value Theorem regression counter-test in `test/unit/phase_filter_test.dart:497-538`.
 - **Re-Verified Docker Gates**: `./scripts/analyze.sh` (`0` issues), `./scripts/test.sh` (`139 / 139` passing), `./scripts/generate-reports.sh` (`30 / 30` Golden PNGs + diagnostic reports).
+
+
+---
+
+## `CREV-08` — Patch Release `v1.6.1` (`US-43`: Scroll Position Preservation & Elapsed-Time Lap Tooltips)
+- **Date**: 2026-12-08
+- **Reviewer**: `tech-lead`
+- **Scope**: `v1.6.1` (`US-43`) — Dashboard scroll preservation, `CustomPainter`/hover reactivity audit, $O(\log N)$ distance-to-elapsed-time interpolation, and extended lap pin-drag & context-menu/touch-sheet elapsed-time tooltips
+- **Verdict**: `APPROVED`
+
+### 1. Code, Reactivity & Visual Verification
+- **Scroll Preservation (`lib/ui/dashboard_screen.dart`)**: **PASS**. Removed the destructive `Scaffold` `ValueKey('dashboard-rev-...')` and anchored `SingleChildScrollView` with stable `ValueKey('dashboard_main_scroll_view')`, retaining scroll position across phase filter toggles, lap phase edits, pin drags, and EN/IT locale switches.
+- **Reactivity & `shouldRepaint` Audit**: **PASS**. `SynchronizedExplorerChart.didUpdateWidget` safely resets out-of-range `hoveredSampleIndex` via post-frame callback; `_DecouplingPainter.shouldRepaint` checks `steadySamples` reference/length + `ef1`/`ef2`; all 9 dashboard `CustomPainter`s verified to repaint reactively without `Scaffold` teardown.
+- **Pure-Dart Elapsed-Time Interpolation & UI Tooltips**: **PASS**. `LapEditorService.interpolateElapsedSecAtDistance` ($O(\log N)$ binary search + linear interpolation with flat-span `<= 1e-6` protection) and `formatClockDuration` (`MM:SS` / `H:MM:SS`) remain 100% Flutter-free and exposed cleanly via `PreparedRawActivity`. `LapEditorTrack` renders the extended pin-drag tooltip with clamped mobile/desktop width (`ConstrainedBox` + `TextOverflow.ellipsis`) and displays elapsed time in both desktop right-click and mobile touch-sheet `"Add Lap Marker Here"` actions (`EN` & `IT`). Visual check of `17-sprint5-context-menu-and-phase-trim.png` confirms crisp `Add Lap Marker Here (1.10 km • 06:03)` output.
+
+### 2. Quality Gate Summary (`v1.6.1`)
+- **Static Analysis (`./scripts/analyze.sh` in Docker)**: `0 errors, 0 warnings`.
+- **Automated Test Suite (`./scripts/test.sh` in Docker)**: `143 / 143` tests passing (`100%` pass rate — includes new `US-43` interpolation/clock counter-tests, multi-mutation scroll-preservation & hover-safety widget test, and `375×812` mobile touch-sheet + pin-drag clamp test).
+- **Diagnostic & Visual Evidence (`./scripts/generate-reports.sh` in Docker)**: `30 / 30` Golden PNGs regenerated cleanly.

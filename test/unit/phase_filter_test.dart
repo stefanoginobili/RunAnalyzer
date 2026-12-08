@@ -13,6 +13,7 @@ import 'package:run_analyzer/domain/services/activity_analyzer.dart';
 import 'package:run_analyzer/domain/services/activity_phase_filter_service.dart';
 import 'package:run_analyzer/domain/services/durability_engine.dart';
 import 'package:run_analyzer/domain/services/lap_editor_service.dart';
+import 'package:run_analyzer/domain/services/signal_cleaner.dart';
 import 'package:run_analyzer/platform/storage_adapter_stub.dart';
 import 'package:run_analyzer/state/app_controller.dart';
 
@@ -535,6 +536,92 @@ void main() {
         expect(longAnalyzed.healthScores.overallScore, equals(84));
         expect(longAnalyzed.aerobicDecouplingPaHrPercent!, closeTo(4.20, 0.1));
         expect(longAnalyzed.biomechanicalFatigueDriftIndex!, closeTo(0.9, 0.3));
+      });
+    });
+
+    group('5. US-43 Distance-to-Elapsed-Time Interpolation & Clock Formatting Counter-Tests', () {
+      CleanedRecordData rec(int idx, double distM, double sec) => CleanedRecordData(
+            index: idx,
+            timestamp: DateTime.utc(2026, 12, 8).add(Duration(seconds: sec.round())),
+            elapsedSec: sec,
+            distanceM: distM,
+            speedMs: 4.0,
+            paceSecPerKm: 250.0,
+            altitudeM: 100.0,
+            gradePercent: 0.0,
+            isValidSample: true,
+            isRunningActive: true,
+            isSteadyCardioValid: true,
+          );
+
+      test('interpolateElapsedSecAtDistance handles empty, clamped bounds, exact hits, midpoint interpolation & flat spans', () {
+        expect(LapEditorService.interpolateElapsedSecAtDistance(const [], 500.0), equals(0.0));
+
+        final records = [
+          rec(0, 100.0, 25.0),
+          rec(1, 1000.0, 250.0),
+          rec(2, 2000.0, 550.0),
+          rec(3, 2000.0, 600.0), // stationary flat distance pause!
+          rec(4, 3000.0, 900.0),
+        ];
+
+        // Below minimum & above maximum clamp cleanly
+        expect(LapEditorService.interpolateElapsedSecAtDistance(records, 0.0), equals(25.0));
+        expect(LapEditorService.interpolateElapsedSecAtDistance(records, 5000.0), equals(900.0));
+
+        // Exact endpoints
+        expect(LapEditorService.interpolateElapsedSecAtDistance(records, 1000.0), equals(250.0));
+        expect(LapEditorService.interpolateElapsedSecAtDistance(records, 3000.0), equals(900.0));
+
+        // Midpoint & quarter interpolation between 1000 m (250s) and 2000 m (550s)
+        expect(LapEditorService.interpolateElapsedSecAtDistance(records, 1500.0), closeTo(400.0, 1e-6));
+        expect(LapEditorService.interpolateElapsedSecAtDistance(records, 1250.0), closeTo(325.0, 1e-6));
+
+        // Exact hit at flat span d == 2000.0 & micro-span <= 1e-6 never divide by zero / never NaN
+        final atFlat = LapEditorService.interpolateElapsedSecAtDistance(records, 2000.0);
+        expect(atFlat.isFinite, isTrue);
+        expect(atFlat, equals(550.0));
+        final microSpanRecords = [
+          rec(0, 1000.0, 250.0),
+          rec(1, 2000.0, 550.0),
+          rec(2, 2000.0 + 1e-7, 600.0),
+        ];
+        expect(
+          LapEditorService.interpolateElapsedSecAtDistance(
+            microSpanRecords,
+            2000.0 + 5e-8,
+          ),
+          equals(550.0),
+        );
+
+        // Real-fixture PreparedRawActivity integration
+        final rawThresh = ingestor.ingestBytes(thresholdZipBytes, fileName: '25271317917.zip');
+        final prepThresh = analyzer.prepare(rawThresh);
+        final lap1EndM = prepThresh.resolvedRawLaps.first.rawEndDistanceM;
+        expect(
+          prepThresh.interpolateElapsedSecAtDistance(lap1EndM),
+          inInclusiveRange(500.0, 700.0),
+        );
+
+        final rawLong = ingestor.ingestBytes(longRunZipBytes, fileName: '24915433799.zip');
+        final prepLong = analyzer.prepare(rawLong);
+        expect(
+          LapEditorService.formatClockDuration(
+            prepLong.interpolateElapsedSecAtDistance(20000.0),
+          ),
+          startsWith('1:'), // >= 1 hour formatted H:MM:SS!
+        );
+      });
+
+      test('formatClockDuration switches cleanly between MM:SS and H:MM:SS and handles invalid inputs', () {
+        expect(LapEditorService.formatClockDuration(-5.0), equals('00:00'));
+        expect(LapEditorService.formatClockDuration(double.nan), equals('00:00'));
+        expect(LapEditorService.formatClockDuration(0.0), equals('00:00'));
+        expect(LapEditorService.formatClockDuration(549.0), equals('09:09'));
+        expect(LapEditorService.formatClockDuration(1035.0), equals('17:15'));
+        expect(LapEditorService.formatClockDuration(3599.0), equals('59:59'));
+        expect(LapEditorService.formatClockDuration(3600.0), equals('1:00:00'));
+        expect(LapEditorService.formatClockDuration(3912.0), equals('1:05:12'));
       });
     });
   });

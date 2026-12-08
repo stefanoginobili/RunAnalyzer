@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:run_analyzer/data/fit/activity_ingestor.dart';
 import 'package:run_analyzer/domain/models/app_locale.dart';
+import 'package:run_analyzer/domain/models/lap_filter_state.dart';
 import 'package:run_analyzer/domain/models/raw_fit_activity.dart';
 import 'package:run_analyzer/platform/storage_adapter_stub.dart';
 import 'package:run_analyzer/state/app_controller.dart';
@@ -312,6 +313,143 @@ void main() {
       expect(find.byKey(const ValueKey('chart2_insufficient_distance_badge')), findsOneWidget);
       expect(find.text('Insufficient Data (< 1 min)'), findsAtLeastNWidgets(1));
       expect(find.text('Insufficient Distance (< 300 m / 90 s)'), findsAtLeastNWidgets(1));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('US-43: Dashboard preserves scroll offset across phase filter, lap phase, pin move, and locale switches with 100% reactive redraw', (tester) async {
+      final controller = await createController(
+        zipBytes: thresholdZipBytes,
+        fileName: '25271317917.zip',
+        fixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+
+      final errors = await pumpDashboard(
+        tester,
+        viewport: const Size(1440, 900),
+        controller: controller,
+      );
+      expect(errors, isEmpty);
+
+      // Scroll dashboard body down to 320.0 px
+      final scrollFinder = find.byKey(const ValueKey('dashboard_main_scroll_view'));
+      expect(scrollFinder, findsOneWidget);
+      final scrollWidget = tester.widget<SingleChildScrollView>(scrollFinder);
+      final scrollableState = tester.state<ScrollableState>(
+        find.descendant(
+          of: scrollFinder,
+          matching: find.byType(Scrollable),
+        ).first,
+      );
+      expect(scrollWidget.key, isNotNull);
+      // 1. Scroll down 60 px (panel chips still visible in viewport), tap Rest chip -> updates & keeps scroll
+      scrollableState.position.jumpTo(60.0);
+      await tester.pumpAndSettle();
+      expect(scrollableState.position.pixels, closeTo(60.0, 1.0));
+      await tester.tap(find.byKey(const ValueKey('phase_chip_rest')));
+      await tester.pumpAndSettle();
+      expect(controller.analyzedActivity!.includedLapSummaries.length, equals(7));
+      expect(find.textContaining('7.91'), findsAtLeastNWidgets(1));
+      expect(scrollableState.position.pixels, closeTo(60.0, 5.0));
+
+      // 2. Scroll deeper down to 320.0 px (KPI grid) -> phase filter, lap phase, pin move & locale switch all preserve 320 px!
+      scrollableState.position.jumpTo(320.0);
+      await tester.pumpAndSettle();
+      expect(scrollableState.position.pixels, closeTo(320.0, 1.0));
+
+      controller.updateLapPhase(1, LapPhase.rest);
+      await tester.pumpAndSettle();
+      expect(controller.analyzedActivity!.includedLapSummaries.length, equals(8));
+      expect(scrollableState.position.pixels, closeTo(320.0, 20.0));
+      expect(scrollableState.position.pixels, greaterThan(250.0));
+
+      controller.moveLapBoundary(0, 1750.0);
+      await tester.pumpAndSettle();
+      expect(controller.editableLaps.first.endDistanceM, closeTo(1750.0, 1.0));
+      expect(scrollableState.position.pixels, closeTo(320.0, 20.0));
+
+      controller.togglePhaseFilter(PhaseFilterGroup.rest);
+      await tester.pumpAndSettle();
+      expect(scrollableState.position.pixels, closeTo(320.0, 20.0));
+
+      await controller.setLocale(AppLocale.it);
+      await tester.pumpAndSettle();
+      expect(find.text('Editor Lap e Filtro Fasi'), findsOneWidget);
+      expect(scrollableState.position.pixels, closeTo(320.0, 20.0));
+      expect(scrollableState.position.pixels, greaterThan(250.0));
+
+      // 3. SynchronizedExplorerChart hover safety counter-test: hover far end, then filter down -> no RangeError
+      await controller.setLocale(AppLocale.en);
+      await tester.pumpAndSettle();
+      controller.togglePhaseFilter(PhaseFilterGroup.rest);
+      await tester.pumpAndSettle();
+      controller.setHoveredIndex(controller.analyzedActivity!.activeSamples.length - 1);
+      await tester.pumpAndSettle();
+      controller.togglePhaseFilter(PhaseFilterGroup.rest);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('US-43: Mobile 375x812 touch sheet shows elapsed time & pin-drag extended tooltip clamps without overflow', (tester) async {
+      final controller = await createController(
+        zipBytes: thresholdZipBytes,
+        fileName: '25271317917.zip',
+        fixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+
+      final errors = await pumpDashboard(
+        tester,
+        viewport: const Size(375, 812),
+        controller: controller,
+      );
+      expect(errors, isEmpty);
+
+      // 1. Long-press middle of Lap 2 -> touch sheet shows Add Lap Marker Here (km • MM:SS)
+      final middleBand = find.byKey(const ValueKey('lap_editor_middle_band'));
+      await tester.ensureVisible(middleBand);
+      await tester.pumpAndSettle();
+      final rect = tester.getRect(middleBand);
+      final lap2MidM =
+          (controller.editableLaps[1].startDistanceM + controller.editableLaps[1].endDistanceM) / 2.0;
+      final totalM = controller.preparedActivity!.rawTotalDistanceM;
+      final tapX = rect.left + 14.0 + ((lap2MidM / totalM) * (rect.width - 28.0));
+      await tester.longPressAt(Offset(tapX, rect.center.dy));
+      await tester.pumpAndSettle();
+
+      final addBtn = find.byKey(const ValueKey('touch_sheet_add_marker_btn'));
+      expect(addBtn, findsOneWidget);
+      final btnText = tester.widget<Text>(
+        find.descendant(of: addBtn, matching: find.byType(Text)),
+      );
+      expect(btnText.data, contains('Add Lap Marker Here ('));
+      expect(btnText.data, contains('km • '));
+      expect(btnText.data, contains(':'));
+
+      await tester.tap(find.byKey(const ValueKey('touch_lap_sheet_close_btn')));
+      await tester.pumpAndSettle();
+
+      // 2. Drag first boundary pin on narrow 375 px viewport -> extended tooltip renders & clamps cleanly
+      final topLane = find.byKey(const ValueKey('lap_editor_top_lane'));
+      await tester.ensureVisible(topLane);
+      await tester.pumpAndSettle();
+      final topRect = tester.getRect(topLane);
+      final pin0Dist = controller.editableLaps[0].endDistanceM;
+      final pinPt = Offset(
+        topRect.left + 14.0 + ((pin0Dist / totalM) * (topRect.width - 28.0)),
+        topRect.center.dy,
+      );
+      final drag = await tester.startGesture(pinPt);
+      await tester.pump();
+      await drag.moveBy(const Offset(22.0, 0.0));
+      await tester.pump();
+      await drag.moveBy(const Offset(12.0, 0.0));
+      await tester.pump();
+      final tooltipFinder = find.byKey(const ValueKey('lap_pin_drag_tooltip'));
+      expect(tooltipFinder, findsOneWidget);
+      final tooltipBox = tester.getRect(tooltipFinder);
+      expect(tooltipBox.left, greaterThanOrEqualTo(0.0));
+      expect(tooltipBox.right, lessThanOrEqualTo(375.0));
+      await drag.up();
+      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     });
   });

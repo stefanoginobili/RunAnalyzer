@@ -122,6 +122,22 @@ class SynchronizedExplorerChart extends StatefulWidget {
 class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
   ExplorerTrackType _selectedTrack = ExplorerTrackType.paceGap;
 
+  @override
+  void didUpdateWidget(covariant SynchronizedExplorerChart oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.activity != oldWidget.activity) {
+      final hovered = widget.controller.hoveredSampleIndex;
+      final newLen = widget.activity.activeSamples.length;
+      if (hovered != null && (newLen == 0 || hovered >= newLen)) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            widget.controller.setHoveredIndex(null);
+          }
+        });
+      }
+    }
+  }
+
   void _updateScrubFromLocalDx(double dx, double width, int sampleCount) {
     if (sampleCount <= 1 || width <= 0.0) return;
     final fraction = (dx / width).clamp(0.0, 1.0);

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import '../services/lap_editor_service.dart';
 import '../services/signal_cleaner.dart';
 import 'raw_fit_activity.dart';
 
@@ -124,4 +125,12 @@ class PreparedRawActivity {
   });
 
   List<ResolvedRawLap> get resolvedRawLaps => heuristicSuggestion.resolvedRawLaps;
+
+  /// Returns interpolated cumulative elapsed seconds at raw [distanceM].
+  double interpolateElapsedSecAtDistance(double distanceM) {
+    return LapEditorService.interpolateElapsedSecAtDistance(
+      fullCleanedRecords,
+      distanceM,
+    );
+  }
 }

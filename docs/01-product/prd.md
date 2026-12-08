@@ -849,3 +849,16 @@ Implements 100% of the canonical localization keys defined in [`docs/01-product/
 | `phaseChipZeroActiveSuffix` | `0 active` | `0 attivi` |
 | `filterAnalyzedTileLabel` | `Analyzed Selection` | `Selezione Analizzata` |
 | `filterExcludedTileLabel` | `Excluded Laps` | `Lap Esclusi` |
+
+
+### 11.5 Post-Sprint 7 (`v1.6.1`) UX Polish — Scroll Position Preservation & Lap Pin Elapsed Time (`US-43`)
+
+#### `US-43` — Scroll-Preserving Live Recalculation & Extended Elapsed-Time Lap Marker Tooltips
+- **As a** runner refining lap boundaries, phases, or filters in the `Lap & Phase Filter Editor`,
+- **I want** the page to stay anchored at my current scroll position whenever I edit a lap, phase, filter, profile, or run type—and to see cumulative elapsed time plus both adjacent laps' resulting durations when dragging a boundary pin (and elapsed time when adding a new marker),
+- **So that** I never lose my place on screen during iterative edits and can align lap boundaries by both distance and clock time.
+- **Acceptance Criteria**:
+  1. **Zero Scroll-to-Top Jump (`DashboardScreen`)**: Removes the destructive `ValueKey('dashboard-rev-${controller.analysisRevision}-${locale.name}')` from `Scaffold` in `lib/ui/dashboard_screen.dart` so `SingleChildScrollView` preserves its exact `ScrollPosition` across every lap boundary drag, split, merge, phase change, phase filter chip click, per-lap override toggle, heuristic lap creation, reset (`FIT Laps` / `Auto 1 km` / `All Laps` / `Active Only`), run-type override, profile edit, and locale switch (`EN | IT`), while guaranteeing 100% reactive redraw across all charts (`shouldRepaint` & safe `didUpdateWidget` index clamping in `SynchronizedExplorerChart`).
+  2. **Extended Pin-Drag Tooltip (`LapEditorTrack`)**: Computes exact elapsed time at any raw distance via fast $O(\log N)$ binary-search linear interpolation over `prepared.fullCleaned` (formatted `MM:SS` under 1 hour, `H:MM:SS` at `>= 1 hour`), displaying cumulative distance, cumulative elapsed time, and the resulting duration of both adjacent laps: `Lap {Left} / Lap {Right}: {Km} km • {Elapsed} (L{Left}: {LeftDur} | L{Right}: {RightDur})`, clamped safely within the track width on desktop and mobile.
+  3. **Elapsed Time in Add-Marker Menu (Desktop Right-Click & Mobile Touch Sheet)**: Displays both distance and cumulative elapsed time in the `"Add Lap Marker Here"` action (`Add Lap Marker Here ({Km} km • {Elapsed})` / `Aggiungi Marcatore Lap Qui ({Km} km • {Elapsed})`).
+  4. **Automated Docker Regression Tests**: Unit tests verifying $O(\log N)$ distance-to-time interpolation & `MM:SS`/`H:MM:SS` formatting + widget regression tests proving `ScrollController.offset` remains preserved (`> 0`) after toggling phase filters, dragging a lap pin, changing a lap phase, and switching locale, while KPI/chart output updates reactively.

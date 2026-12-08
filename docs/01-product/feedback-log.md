@@ -318,3 +318,17 @@ This document tracks all alignment, discovery, and milestone validation sessions
 
 - **Validation Outcome**: **`VALIDATED`**
 - **Next Actions**: Sprint 7 (`RunAnalyzer v1.6 — Lap & Phase Filter Editor & Non-Contiguous Biomechanics`) is 100% complete and approved by Tech Lead (`CREV-07`), Domain Expert (`DREV-07`), and Client (`SPRINT_7_VALIDATED`). Ready to test live via `./scripts/build-and-serve.sh` or sync & release via `git-sync` upon human request.
+
+
+---
+
+### 2026-12-08 — Post-Sprint 7 (`v1.6.1` UX Polish) Client Feedback — Scroll Preservation & Lap Pin Drag Time Display
+
+- **Initiated By**: `user` (via Physical Human, after testing `v1.6` live)
+- **Feedback**:
+  - Confirmed the new `Lap & Phase Filter Editor` bar works great.
+  - **Issue 1 (Scroll-to-Top Jump Bug)**: Every edit in the lap/phase bar (dragging a lap boundary pin, changing a lap phase, toggling a phase filter, or per-lap inclusion) causes the page to reload/jump back to the top (`offset = 0`). Must eliminate this scroll jump completely so the user's viewport position stays anchored during all lap/phase/filter edits (caused by `Scaffold` `ValueKey('dashboard-rev-${controller.analysisRevision}-${locale.name}')` recreating the `SingleChildScrollView` tree on every analysis revision).
+  - **Enhancement 2 (Elapsed Time on Lap Boundary Pin Drag & Add-Marker Menu)**:
+    - Extended pin-drag tooltip displaying cumulative distance, cumulative elapsed time, and resulting durations of both adjacent laps (e.g., `Lap 2 / Lap 3: 3.51 km • 17:15 (L2: 07:15 | L3: 03:00)`).
+    - Also display cumulative elapsed time alongside distance in the Desktop right-click context menu and Mobile touch bottom action sheet `"Add Lap Marker Here"` item (e.g., `Add Lap Marker Here (3.51 km • 17:15)` / `Aggiungi Marcatore Lap Qui (3,51 km • 17:15)`).
+- **Status**: `COMPLETED_V1_6_1` (Implemented in `lib/`, verified with `143 / 143` passing Docker tests, `0` warnings, `30 / 30` regenerated PNGs, and `CREV-08: APPROVED`).
