@@ -264,8 +264,16 @@ class HealthScorePanel extends StatelessWidget {
     }
 
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceAround,
-      children: [springItem, econItem, symItem, durItem],
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: springItem),
+        const SizedBox(width: 8),
+        Expanded(child: econItem),
+        const SizedBox(width: 8),
+        Expanded(child: symItem),
+        const SizedBox(width: 8),
+        Expanded(child: durItem),
+      ],
     );
   }
 

@@ -34,7 +34,6 @@ class DashboardScreen extends StatelessWidget {
         final act = controller.analyzedActivity;
         final locale = controller.locale;
         final s = AppStrings.of(locale);
-        final isDesktop = Responsive.isDesktop(context);
 
         final inspectedData =
             controller.isLapInspectorOpen ? controller.inspectedLapData : null;
@@ -44,13 +43,10 @@ class DashboardScreen extends StatelessWidget {
             child: Stack(
               children: [
                 Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     // Persistent Top Control Bar
                     TopControlBar(controller: controller),
-
-                    // Pinned Activity Banner on Desktop (>= 1024 px)
-                    if (act != null && isDesktop)
-                      ActivityBanner(activity: act, locale: locale),
 
                     // Main Dashboard Scrollable Area
                     Expanded(
@@ -83,11 +79,10 @@ class DashboardScreen extends StatelessWidget {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.stretch,
                                     children: [
-                                      if (!isDesktop)
-                                        ActivityBanner(
-                                          activity: act,
-                                          locale: locale,
-                                        ),
+                                      ActivityBanner(
+                                        activity: act,
+                                        locale: locale,
+                                      ),
                                       Padding(
                                         padding: Responsive.pagePadding(context),
                                         child: Column(

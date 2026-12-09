@@ -1,7 +1,7 @@
 # Project Status — RunAnalyzer
 
-- **Current Phase**: `COMPLETED — Sprint 8 + v1.7.1 API-Key-Free Dark OSM Hotfix (RunAnalyzer v1.7.1)`
-- **Iteration / Sprint**: `Sprint 8 (RunAnalyzer v1.7.1 — On-Demand Lap GPS Map & Elevation Inspector)`
+- **Current Phase**: `COMPLETED — Sprint 8 + v1.7.2 ActivityBanner Wide-Viewport & Non-Sticky Polish (RunAnalyzer v1.7.2)`
+- **Iteration / Sprint**: `Sprint 8 + v1.7.2 (RunAnalyzer v1.7.2 — On-Demand Lap GPS Map & Wide Header Polish)`
 - **Active Agent**: `None (Milestone Complete & Validated)`
 - **Last Updated**: 2026-12-09
 

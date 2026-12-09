@@ -821,9 +821,8 @@ To eliminate scattered viewport magic numbers across 18 UI widgets while staying
    - Add `<meta name="theme-color" content="#0b0f19">` matching `LabTheme.background`.
    - Update `#loading-indicator` height to `height: 100vh; height: 100dvh;` (progressive fallback for mobile Safari/Chrome dynamic address bars).
 2. **`DashboardScreen` (`lib/ui/dashboard_screen.dart`)**:
-   - Wrap `Scaffold.body` in `SafeArea(child: Column(...))`.
-   - **Desktop (`Responsive.isDesktop(context) == true`)**: Keeps `ActivityBanner` pinned directly beneath `TopControlBar` above `Expanded(child: SingleChildScrollView(...))` (100% v1.4.2 parity).
-   - **Mobile & Tablet (`< 1024 px`)**: Moves `ActivityBanner` **inside** the main `SingleChildScrollView` as the top edge-to-edge child immediately above `Padding(padding: Responsive.pagePadding(context), child: Column(...))` so portrait (`375×812`) and landscape (`812×375`) smartphones maximize vertical reading real estate for Tiers 1–4.
+   - Wrap `Scaffold.body` in `SafeArea(child: Stack(children: [Column(crossAxisAlignment: CrossAxisAlignment.stretch, ...), ...]))`.
+   - **All Viewports (`v1.7.2` / `US-50`)**: `ActivityBanner` is mounted unconditionally **inside** the main `SingleChildScrollView` as the top edge-to-edge child immediately above `Padding(padding: Responsive.pagePadding(context), child: Column(...))` so it scrolls naturally (non-sticky) across mobile, tablet, and desktop viewports while maximizing vertical reading space for Tiers 1–4.
    - **Responsive Empty State (`_buildEmptyState(BuildContext context, AppStrings s)`)**:
      - Reduces outer scroll padding (`EdgeInsets.symmetric(horizontal: 12, vertical: 16)`) and card inner padding (`EdgeInsets.symmetric(horizontal: 16, vertical: 24)`) on `< 600 px`.
      - Ensures `empty_state_upload_button`, `empty_state_sample_long_run`, and `empty_state_sample_threshold` have `minimumSize: const Size(0, 44)` touch targets.
@@ -836,11 +835,11 @@ To eliminate scattered viewport magic numbers across 18 UI widgets while staying
        - When `act != null`:
          - `Row` pairing `Expanded(child: _buildProfileDropdown(isCompact: true))` + `SizedBox(width: 8)` + `Expanded(child: _buildRunTypeDropdown(isCompact: true))` (both using `isExpanded: true` and `overflow: TextOverflow.ellipsis`).
          - Immediately below on `< 600 px` (or inline on `600–1023 px`), a compact `Wrap(spacing: 6, runSpacing: 4)` renders the full localized `autoDetectedBadge` / `manualOverrideBadge` pill (crucial for long Italian strings such as `"Rilevato Automaticamente"` / `"Selezionato Manualmente"`) + optional `resetToAuto` link, guaranteeing **zero `RenderFlex` overflow at `375 px` in both `EN` and `IT`**.
-4. **Overflow-Proof `ActivityBanner` (`lib/ui/header/activity_banner.dart`)**:
-   - Uses responsive padding (`horizontal: 12, vertical: 10` on `< 600 px`; `horizontal: 20, vertical: 14` on `>= 600 px`).
-   - Removes stray `const SizedBox(width: 14)` inside `Wrap` (line 135).
-   - Wraps `Text` inside `_sensorBadge`, workout name pill, and trim summary pill in `Flexible(child: Text(..., overflow: TextOverflow.ellipsis, maxLines: 1))`.
-   - Tightens macro metrics `Wrap` spacing to `14 px` (`runSpacing: 8 px`) on `< 600 px`.
+4. **Full-Width Overflow-Proof `ActivityBanner` (`lib/ui/header/activity_banner.dart`, updated `v1.7.2` / `US-50`)**:
+   - Enforces `width: double.infinity` and `LayoutBuilder`-driven responsive padding (`horizontal: 12, vertical: 10` on `< 600 px`; `horizontal: 16, vertical: 12` on `600–1023 px`; `horizontal: 20, vertical: 14` on `>= 1024 px`).
+   - On wide viewports (`>= 1024 px`), splits session identity (left `Expanded(Wrap)`) from hardware sensor badges (right-aligned `ConstrainedBox(Wrap)`), separated by a `1 px` `LabTheme.border` divider from a full-width proportional-flex `Row` (`ValueKey('activity_banner_wide_metrics_row')`) of dark-lab macro metric tiles (`FittedBox(fit: BoxFit.scaleDown)` values).
+   - Wraps `Text` inside `_sensorBadge`, workout name pill, and filter summary pill in `Flexible(child: Text(..., overflow: TextOverflow.ellipsis, maxLines: 1))`.
+   - On `< 1024 px`, keeps the compact wrapped callout ribbon (`spacing: 14/20`, `runSpacing: 8/10`) with zero overflow.
 5. **Sprint 6 Localization Keys (`lib/l10n/app_strings.dart`)**:
    - Add all 9 canonical bilingual (`en`/`it`) keys from PRD §10.4 / Domain Guidelines §9.5: `mobileChartSwipeLapsHint(int count)`, `mobileTableScrollMetricsHint`, `mobileExplorerTouchHint`, `mobileEditLapsBtn`, `mobileEditLapsTitle`, `mobileSplitLapBtn`, `mobileMergeNextBtn`, `mobileLapEditorHintBar`, `mobileSheetCloseBtn`.
 
@@ -1477,7 +1476,7 @@ Extend `lib/state/app_controller.dart` with lightweight, memoized Inspector stat
 4. **60 FPS Scrub Isolation & `US-43` Scroll Preservation Guarantee**:
    - **Never** store live scrub fraction on `AppController`. `LapInspectorContent` owns a local `final ValueNotifier<double?> _scrubFraction = ValueNotifier<double?>(null);` (reset to `null` in `didUpdateWidget` whenever `data.lapIndex` changes).
    - `DashboardScreen` wraps its `Scaffold.body` `SafeArea` child in a persistent `Stack`:
-     - Child 0: the **exact existing `Column` (`TopControlBar` + desktop `ActivityBanner` + `Expanded(child: SingleChildScrollView(key: ValueKey('dashboard_main_scroll_view'), ...))`)** — mounted at the exact same widget-tree position regardless of whether `controller.isLapInspectorOpen` is `true` or `false`.
+     - Child 0: the **exact existing `Column(crossAxisAlignment: CrossAxisAlignment.stretch)` (`TopControlBar` + `Expanded(child: SingleChildScrollView(key: ValueKey('dashboard_main_scroll_view'), ...))` containing scrolling `ActivityBanner` + dashboard tiers)** — mounted at the exact same widget-tree position regardless of whether `controller.isLapInspectorOpen` is `true` or `false`.
      - Child 1: `if (controller.isLapInspectorOpen && controller.inspectedLapData != null) LapInspectorHost(controller: controller, data: controller.inspectedLapData!)`.
    - Because opening, switching, stepping, or closing the Inspector neither increments `_analysisRevision` nor mutates the element tree of `dashboard_main_scroll_view`, `ScrollController.offset` is **mathematically invariant (`0.0 px` drift)** across all Inspector interactions on both desktop and mobile.
 

@@ -183,7 +183,7 @@ void main() {
     );
 
     testWidgets(
-      'ActivityBanner scrolls inside SingleChildScrollView on <1024px and stays pinned on >=1024px',
+      'ActivityBanner scrolls inside SingleChildScrollView across all viewports (non-sticky) and spans full width with zero side gaps on wide screens',
       (tester) async {
         final controller = await createController(
           zipBytes: thresholdZipBytes,
@@ -191,33 +191,114 @@ void main() {
           fixture: SampleFixtureId.threshold4x1600m25271317917,
         );
 
-        // Mobile (<1024px): ActivityBanner is inside SingleChildScrollView
-        await pumpWithCapturedErrors(
+        // Mobile (<1024px): ActivityBanner scrolls inside SingleChildScrollView & uses compact layout
+        final mobileErrors = await pumpWithCapturedErrors(
           tester,
           viewport: const Size(375, 812),
           child: DashboardScreen(controller: controller),
         );
+        expect(mobileErrors, isEmpty);
         expect(
           find.descendant(
-            of: find.byType(SingleChildScrollView).first,
+            of: find.byKey(const ValueKey('dashboard_main_scroll_view')),
             matching: find.byType(ActivityBanner),
           ),
           findsOneWidget,
         );
+        expect(
+          find.byKey(const ValueKey('activity_banner_wide_metrics_row')),
+          findsNothing,
+        );
 
-        // Desktop (>=1024px): ActivityBanner is pinned outside SingleChildScrollView
+        // Exact desktop breakpoint (1024px): ActivityBanner standalone renders wide metrics row with zero overflow
+        for (final locale in [AppLocale.en, AppLocale.it]) {
+          final errors1024 = await pumpWithCapturedErrors(
+            tester,
+            viewport: const Size(1024, 240),
+            child: Scaffold(
+              body: ActivityBanner(
+                activity: controller.analyzedActivity!,
+                locale: locale,
+              ),
+            ),
+          );
+          expect(errors1024, isEmpty);
+          expect(
+            find.byKey(const ValueKey('activity_banner_wide_metrics_row')),
+            findsOneWidget,
+          );
+          final rect1024 = tester.getRect(find.byType(ActivityBanner));
+          expect(rect1024.left, closeTo(0.0, 0.5));
+          expect(rect1024.width, closeTo(1024.0, 0.5));
+        }
+
+        // Desktop & Ultrawide (>=1024px): ActivityBanner is non-sticky (inside scroll view),
+        // spans full viewport width edge-to-edge (zero side gaps), and uses wide metric strip.
+        for (final locale in [AppLocale.en, AppLocale.it]) {
+          await controller.setLocale(locale);
+          for (final viewport in const [
+            Size(1280, 800),
+            Size(1440, 900),
+            Size(1920, 1080),
+          ]) {
+            final errors = await pumpWithCapturedErrors(
+              tester,
+              viewport: viewport,
+              child: DashboardScreen(controller: controller),
+            );
+            expect(
+              errors,
+              isEmpty,
+              reason:
+                  'Unexpected overflow/error at ${viewport.width}x${viewport.height} (${locale.name})',
+            );
+            final bannerFinder = find.byType(ActivityBanner);
+            expect(bannerFinder, findsOneWidget);
+            expect(
+              find.descendant(
+                of: find.byKey(const ValueKey('dashboard_main_scroll_view')),
+                matching: bannerFinder,
+              ),
+              findsOneWidget,
+            );
+            expect(
+              find.byKey(const ValueKey('activity_banner_wide_metrics_row')),
+              findsOneWidget,
+            );
+
+            final bannerRect = tester.getRect(bannerFinder);
+            expect(
+              bannerRect.left,
+              closeTo(0.0, 0.5),
+              reason:
+                  'ActivityBanner must not leave left side gap at ${viewport.width}px',
+            );
+            expect(
+              bannerRect.width,
+              closeTo(viewport.width, 0.5),
+              reason:
+                  'ActivityBanner must span full width with no side gaps at ${viewport.width}px',
+            );
+          }
+        }
+
+        // Counter-test: scrolling dashboard_main_scroll_view on desktop moves ActivityBanner upward (not sticky)
         await pumpWithCapturedErrors(
           tester,
           viewport: const Size(1440, 900),
           child: DashboardScreen(controller: controller),
         );
-        expect(find.byType(ActivityBanner), findsOneWidget);
+        final initialTop = tester.getTopLeft(find.byType(ActivityBanner)).dy;
+        await tester.drag(
+          find.byKey(const ValueKey('dashboard_main_scroll_view')),
+          const Offset(0, -350),
+        );
+        await tester.pumpAndSettle();
+        final scrolledTop = tester.getTopLeft(find.byType(ActivityBanner)).dy;
         expect(
-          find.descendant(
-            of: find.byType(SingleChildScrollView).first,
-            matching: find.byType(ActivityBanner),
-          ),
-          findsNothing,
+          scrolledTop,
+          lessThan(initialTop - 200),
+          reason: 'ActivityBanner must scroll away with content on desktop (non-sticky)',
         );
       },
     );

@@ -533,7 +533,7 @@ Following public deployment (`v1.4.2`), client smartphone testing (`docs/01-prod
 | :--- | :---: | :--- | :--- | :--- |
 | **`Mobile`** | `< 600 px` | Smartphones portrait (`375×812`, `390×844`) | Compact 2-row `TopControlBar`, scrolling `ActivityBanner`, `12 px` page gutters, 2×2 Pillars, 2-col KPI grid (`>= 340 px`), full-screen modal sheets, frozen `SPLIT` table col | Tap → scrollable dark-lab Bottom Sheet (`showModalBottomSheet`); track tap/long-press + `"Edit Laps"` sheet |
 | **`Tablet / Landscape Phone`** | `600 px – 1023 px` | Smartphones landscape (`812×375`), tablets (`768×1024`) | Wrapped compact `TopControlBar`, scrolling `ActivityBanner`, `16 px` gutters, 2-col KPIs, stacked `SectionCard` controls when needed, responsive Profile modal | Tap → Bottom Sheet (and mouse hover if mouse pointer present) |
-| **`Desktop`** | `>= 1024 px` | Laptops & monitors (`1280+`, `1440×900`) | **100% preserved existing v1.4.2 desktop laboratory layout** (single-row `TopControlBar`, pinned `ActivityBanner`, `860×620` Master-Detail Profile dialog, 4-col KPI grid) | Non-blocking hover popovers (`OverlayPortal` + `IgnorePointer`, `US-13`) + right-click `showMenu` on Lap Editor (plus `"Edit Laps"` convenience access) |
+| **`Desktop`** | `>= 1024 px` | Laptops & monitors (`1280+`, `1440×900`, `1920×1080`) | Single-row `TopControlBar`, full-width scrolling `ActivityBanner` (non-sticky, wide balanced layout — `US-50`), `860×620` Master-Detail Profile dialog, 4-col KPI grid | Non-blocking hover popovers (`OverlayPortal` + `IgnorePointer`, `US-13`) + right-click `showMenu` on Lap Editor (plus `"Edit Laps"` convenience access) |
 
 ### 10.2 Sprint 6 Prioritized Backlog Summary (`US-31` – `US-36`)
 
@@ -1045,3 +1045,20 @@ Implements 100% of the canonical localization keys defined in [`docs/01-product/
 | `lapInspectorReadoutLapDist` | `Lap` | `Lap` |
 | `lapInspectorReadoutAlt` | `Alt` | `Alt` |
 | `lapInspectorReadoutGrade` | `Grade` | `Pend.` |
+
+---
+
+### 12.5 Post-Sprint 8 (`v1.7.2`) UX Polish — Non-Sticky Full-Width Wide-Viewport `ActivityBanner` (`US-50`)
+
+#### `US-50` — Non-Sticky Edge-to-Edge `ActivityBanner` with Balanced Wide-Viewport Layout
+- **As a** runner inspecting an activity on desktop or ultrawide screens (`>= 1024 px`),
+- **I want** the `RUNNING SESSION` / `SESSIONE DI CORSA` header (`ActivityBanner`) to scroll naturally with the page (never pinned/sticky) and span the full viewport width edge-to-edge without empty side gaps,
+- **So that** I get maximum vertical space while scrolling through Tiers 1–4 and enjoy a balanced, laboratory-grade header across wide monitors (`1280 px`, `1440 px`, `1920 px+`).
+- **Acceptance Criteria**:
+  1. **Non-Sticky Across All Viewports (`DashboardScreen`)**: `ActivityBanner` is rendered unconditionally as the first edge-to-edge child inside `SingleChildScrollView(key: ValueKey('dashboard_main_scroll_view'))` on mobile, tablet, AND desktop (`>= 1024 px`), leaving only `TopControlBar` persistent at the top.
+  2. **Zero Side Gaps (Edge-to-Edge Full Width)**: `DashboardScreen`'s root `Column` uses `CrossAxisAlignment.stretch` and `ActivityBanner`'s root container enforces `width: double.infinity`, aligning inner content edges vertically with `TopControlBar` and dashboard cards (`20 px` desktop / `16 px` tablet / `12 px` mobile horizontal padding).
+  3. **Balanced Wide-Viewport Internal Layout (`>= 1024 px`)**:
+     - **Top Metadata Row**: Splits session identity (`RUNNING SESSION` / `SESSIONE DI CORSA` badge, file name, optional workout & filter pills, timestamp) on the left and hardware sensor badges flush right.
+     - **Macro Metrics Strip**: Renders macro KPIs (`Distance`, `Active Time`, `Avg Pace`, `GAP`, `Elevation`, optional `Avg HR` & `Avg Power`) in a full-width proportional-flex row of subtle dark-lab metric tiles separated from metadata by a crisp `1 px` divider, with zero text truncation or RenderFlex overflow in `EN` and `IT` at `1024 px`, `1280 px`, `1440 px`, and `1920 px`.
+  4. **Compact Mobile & Tablet Preservation (`< 1024 px`)**: Retains the compact wrapped layout on mobile and tablet with zero overflow.
+
