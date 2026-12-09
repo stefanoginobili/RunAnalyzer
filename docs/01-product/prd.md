@@ -862,3 +862,186 @@ Implements 100% of the canonical localization keys defined in [`docs/01-product/
   2. **Extended Pin-Drag Tooltip (`LapEditorTrack`)**: Computes exact elapsed time at any raw distance via fast $O(\log N)$ binary-search linear interpolation over `prepared.fullCleaned` (formatted `MM:SS` under 1 hour, `H:MM:SS` at `>= 1 hour`), displaying cumulative distance, cumulative elapsed time, and the resulting duration of both adjacent laps: `Lap {Left} / Lap {Right}: {Km} km • {Elapsed} (L{Left}: {LeftDur} | L{Right}: {RightDur})`, clamped safely within the track width on desktop and mobile.
   3. **Elapsed Time in Add-Marker Menu (Desktop Right-Click & Mobile Touch Sheet)**: Displays both distance and cumulative elapsed time in the `"Add Lap Marker Here"` action (`Add Lap Marker Here ({Km} km • {Elapsed})` / `Aggiungi Marcatore Lap Qui ({Km} km • {Elapsed})`).
   4. **Automated Docker Regression Tests**: Unit tests verifying $O(\log N)$ distance-to-time interpolation & `MM:SS`/`H:MM:SS` formatting + widget regression tests proving `ScrollController.offset` remains preserved (`> 0`) after toggling phase filters, dragging a lap pin, changing a lap phase, and switching locale, while KPI/chart output updates reactively.
+
+
+---
+
+## 12. Sprint 8 (v1.7 Evolution) — On-Demand Lap GPS Map & Elevation Inspector (`US-44` through `US-49`)
+
+Following client feedback (`docs/01-product/feedback-log.md`, 2026-12-09) and Domain Expert geospatial/biomechanical formalization (§11 of [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md)), **Sprint 8 (v1.7 Evolution)** introduces an **On-Demand Lap GPS Map & Elevation Inspector** triggered directly from any lap row in **Tier 4 (`Chart 7B` / `SplitsHeatmapTable`)**. Runners inspecting anomalous pace fades, heart-rate spikes, vertical-oscillation jumps, or bilateral asymmetry shifts can immediately see **where on the route** that lap occurred—complete with a 3-layer GPS context map (respecting Sprint 7's Lap & Phase Filter), 3 map tile styles (`Dark Matter`, `OSM`, `Topo`), 3 polyline coloring modes (`Clean Highlight`, `Grade / Slope`, `Pace`), a locally auto-scaled lap elevation profile (`12.0 m` minimum span floor), up to 2 simultaneous telemetry overlays (FIFO across 7 sensor streams), and live zero-latency chart-to-map scrub synchronization—while preserving 100% local `.fit` processing, scroll safety (`US-13`), scroll-position anchoring (`US-43`), indoor/GPS-less graceful degradation, and full `EN`/`IT` responsive parity across desktop and mobile.
+
+### 12.1 Sprint 8 UX Architecture & Interaction Blueprint
+
+1. **Tier 4 (`Chart 7B` / `SplitsHeatmapTable`) Interactive Entry Point & Active-Row Cue**:
+   - **Clickable Lap Rows**: Every included lap row in `SplitsHeatmapTable` becomes clickable/tappable (desktop pointer cursor `SystemMouseCursors.click` + subtle hover elevation) to open the **Lap GPS Map & Elevation Inspector** for that exact `EditableLap` (`lapIndex`).
+   - **Frozen `SPLIT` Column Affordance**: A subtle, compact map/pin icon cue (`14–16 px`, muted cyan on idle, bright accent on hover/active) renders inside the frozen `SPLIT` column alongside the lap header so the affordance stays visible even when scrolling Columns 2–18 horizontally on narrow viewports. Hovering displays a bilingual tooltip (`Inspect Lap GPS Map & Elevation Profile` / `Ispeziona Mappa GPS e Profilo Altimetrico del Lap`).
+   - **Active-Row Highlight & Live Row Switching**: While the Inspector is open for `Lap N`, that row renders a crisp active highlight (synchronized across both frozen Column 1 and scrolling Columns 2–18). Clicking another lap row while the Inspector is open switches directly to the newly clicked lap (resetting scrub state and auto-fitting the map camera) without dismissing and re-animating the panel.
+   - **Zero Layout Shift & Scroll Preservation (`US-43`)**: When closed, Tier 4 retains 100% Sprint 7 layout parity. Opening, stepping between laps, or closing the Inspector **never** resets or shifts the main dashboard's vertical `ScrollPosition`.
+
+2. **Responsive Inspector Container (Desktop vs. Mobile/Tablet)**:
+   - **Desktop (`>= 1024 px`) — Non-Blocking Right-Side Drawer**:
+     - Slides in from the right (`~480–540 px` wide, `100%` viewport height, dark-lab surface `#0F172A` with crisp left accent border and light/non-jarring backdrop) so the runner stays anchored on Tier 4 without losing dashboard context or scroll position.
+     - Dismissible via the header Close (`×`) button, keyboard `Esc`, or clicking outside the drawer.
+     - Scrollable internal body (`CustomScrollView` / `SingleChildScrollView`) so compact laptop heights (`1440×900`, `1280×720`) never clip the lower elevation/overlay chart.
+   - **Mobile & Tablet (`< 1024 px`) — Draggable Touch Bottom Sheet**:
+     - Presented via `DraggableScrollableSheet` (matching Sprint 6 dark-lab bottom sheets; initial height `~86%`, expandable to `~96%`, swipe-down-to-dismiss + backdrop tap + header Close button) with a centered `36×4 px` drag handle.
+     - Engineered for **zero horizontal RenderFlex overflow** down to `375×812` portrait, `812×375` landscape, and `768×1024` tablet viewports in both `EN` and `IT`.
+   - **Reactive State Coupling**: Updates live if `RunnerProfile`, `SessionRunType`, `Locale`, or `LapFilterState` changes (re-computing dynamic Pace coloring targets, `k_leg` overlay values, and localized strings); if an underlying lap edit removes or excludes the inspected lap, re-anchors gracefully to the nearest valid included lap or closes cleanly.
+
+3. **Compact Inspector Header & Sequential Lap Navigation**:
+   - **Identity Row**: Bold **`Lap {N}`** label + canonical **Phase Pill** (`Warm-Up`, `Active`, `Rest`, `Cool-Down`, `Unstructured` per §10.1.1) + **Raw Activity Distance Span** (`13.00 – 14.00 km`) + Dismiss (`×`) button.
+   - **Sequential Included-Lap Stepper (`◀ Previous Lap` / `Next Lap ▶`)**:
+     - Steps seamlessly through the chronologically ordered **currently included laps** ($\mathcal{L}_{\text{inc}}$) without closing the panel (e.g., stepping `Lap 2 → Lap 4 → Lap 6 → Lap 8` on `25271317917.zip` in `Active`-Only mode, or `Lap 1 .. Lap 29` on `24915433799.zip`).
+     - Displays compact position cue (`1 / 4` or `14 / 29`), disables `Previous` on the first included lap and `Next` on the last included lap, updates the Tier 4 active-row highlight, clears any active scrub index, and auto-fits the map camera to the new lap.
+   - **Compact Summary KPI Strip** (responsive 3×2 / wrapped dark-lab mini-tiles, zero truncation):
+     - **`Pace`** (`mm:ss /km`), **`GAP`** (`mm:ss /km`), **`Avg HR`** (`bpm`, or `—` if unavailable);
+     - **`+D / -D`** (`+24 m / -6 m`, mathematically identical to Tier 4 `SplitSummary` per §11.2), **`Avg Grade`** (`+1.8%`), and **`Peak Uphill / Downhill`** (`+5.4% / -2.1%` over Stage 3 smoothed grade).
+
+4. **Upper Section — Interactive GPS Route Map (`~240–280 px` desktop / `~210–240 px` mobile)**:
+   - **3-Layer Full-Route Visual Hierarchy (§11.1.3)**:
+     - **Layer 1 (Bottom) — Excluded Laps**: Muted slate dashed stroke (`#64748B`, `~40%` opacity, `2.0–2.5 px`, `[6, 4]`), mirroring the dimmed/hatched excluded lanes of `LapEditorTrack` so full start-to-finish route geography is never lost.
+     - **Layer 2 (Middle) — Included Non-Selected Laps**: Subtle solid context stroke (`#38BDF8` on `Dark Matter`, `#0284C7` on light `OSM`/`Topo`, `~52%` opacity, `2.5–3.0 px`).
+     - **Layer 3 (Top Foreground) — Selected Lap**: High-contrast `4.5–5.0 px` colored polyline wrapped inside a `7.5–8.0 px` dark outer halo/casing (`#0B0F19`, `~88%` opacity), topped with circular Start (**`A`**, Emerald) and End (**`B`**, Red, with `< 15.0 m` closed-loop offset guard) badges, distance-spaced forward directional chevrons (`➤`, $\Delta s = \text{clamp}(D_{\text{lap}}/6, 120, 350)\text{ m}$), and the live scrub beacon.
+   - **3-Way Map Tile Style Selector** (compact segmented pill bar with crisp `EN`/`IT` labels & tooltips):
+     - **`Dark Matter`** *(Default)* — CartoDB Dark Matter (`LabTheme` dark laboratory aesthetic).
+     - **`OSM`** — OpenStreetMap Standard (street names, parks, bridges, urban landmarks).
+     - **`Topo`** — OpenTopoMap (contour lines, hillshading, trails, and topographic relief).
+   - **3-Way Polyline Coloring Selector (§11.3)** (compact segmented pill bar + inline color legend when `Grade` or `Pace` is active):
+     - **`Clean Highlight`** *(Default)* — Phase-aware foreground accent color (§10.1.1).
+     - **`Grade / Slope`** — 5 Minetti-anchored physiological bands (`< -4%` Steep Downhill, `-4%..-1.5%` Moderate Downhill, `-1.5%..+1.5%` Flat, `+1.5%..+4%` Moderate Uphill, `> +4%` Steep Uphill) + compact 5-swatch legend.
+     - **`Pace`** — 5 Profile + `SessionRunType`-calibrated dynamic bands (`Stop/Slow`, `Slower`, `On Target`, `Brisk`, `Fast Surge`) + live `mm:ss /km` target bracket legend (e.g., `Target (CV): 4:24–4:46 /km`) updating reactively when Profile or Run Type changes.
+   - **Camera, Zoom & Scroll-Safe Ergonomics (`US-13`)**:
+     - Auto-fits the selected lap on open and lap switch (`~16%` viewport padding, `80.0 m` minimum span floor preventing over-zoom past `z = 19`).
+     - Floating **`Fit Lap`** / **`Fit Full Run`** camera toggle pill + explicit **`+` / `-` Zoom** buttons (`>= 32 px` desktop / `>= 40 px` mobile) + subtle tile attribution badge (`© OpenStreetMap • © CARTO` / `© OpenStreetMap` / `© OpenTopoMap`).
+     - **Scroll-Safe Guarantee**: Raw mouse-wheel / two-finger trackpad scrolling over the map canvas **never** traps or hijacks drawer/page vertical scrolling (pan via drag, zoom via `+`/`-` buttons, pinch gesture on touch, or modifier-gated wheel zoom).
+   - **Privacy & Indoor / GPS-Less Graceful Fallback (§11.1.2)**:
+     - **100% Local `.fit` Processing**: All coordinate parsing, outlier rejection, RDP simplification, and polyline coloring execute strictly in-browser. External raster map tiles are fetched on-demand **only** when the user opens the Inspector on an outdoor activity with `hasValidGpsTrack == true`.
+     - **Indoor / No GPS Fallback Card**: Whenever `hasValidGpsTrack == false` (treadmill, null GPS, or stationary indoor drift with $d_{\text{bbox}} < 25\text{ m}$ or $L_{\text{gps}} < 50\text{ m}$), replaces the map pane cleanly with a compact bilingual fallback card (`Indoor / No GPS Track` / `Indoor / Nessuna Traccia GPS` + localized explanation) while leaving the Header KPIs, Prev/Next Lap stepper, and Lower Elevation & Multi-Metric Profile 100% functional.
+
+5. **Lower Section — Lap Elevation Profile & Multi-Metric Overlay Chart (`~185–220 px` plot canvas)**:
+   - **Local Elevation Profile (§11.4.1)**: Shaded terrain area polygon (`#64748B` fill + `#94A3B8` ridge stroke) plotted against lap-local distance `[0.0, D_lap]` on the X-axis and altitude (`m`) on the Left Y-Axis, auto-scaled with `30%` headroom and a mandatory **`12.0 m` minimum vertical span floor** (keeping flat athletics tracks clean while making `8–10 m` bridges/climbs unmistakable).
+   - **Interactive 7-Stream Overlay Chip Bar & Max-2 FIFO Concurrency (§11.4.2–11.4.3)**:
+     - Compact wrapping chip bar listing all 7 telemetry overlays: **`Grade`**, **`Pace & GAP`** *(Default ON)*, **`Heart Rate`**, **`Power`**, **`Cadence`**, **`GCT`**, and **`Leg Stiffness (k_leg)`**, accompanied by a subtle `Up to 2 overlays` / `Max 2 metriche` hint.
+     - **Max 2 Simultaneous Overlays (FIFO Rule)**: Overlay #1 owns the Right Y-Axis (solid `2.0 px` stroke, matching colored min/max ticks); Overlay #2 plots on its own independent auto-scaled range (dashed `[5, 3]` `1.8 px` stroke) with its physical min–max bounds shown in its active legend pill (e.g., `HR: 154–166 bpm`). Tapping a 3rd chip automatically drops the oldest active overlay, promotes Overlay #2 to Primary, and activates the new overlay as Secondary.
+     - **Sensor-Availability Guard**: Chips whose sensor stream has `0` non-null samples in the inspected lap render muted/disabled with an explanatory bilingual tooltip (`Sensor data unavailable for this lap` / `Dati sensore non disponibili per questo lap`).
+     - **Axis Orientation Fidelity (§9.2 & §11.4.2)**: `Pace & GAP` strictly inverted (faster pace = higher); `GCT` and all other 5 streams standard (higher value = higher).
+   - **Live Chart-to-Map Scrub Synchronization (§11.4.4)**:
+     - Hovering (desktop) or tapping and horizontally dragging (mobile touch, preserving vertical sheet scroll) sweeps a crisp vertical crosshair across the profile and moves a synchronized high-contrast **glowing GPS beacon** (`6 px` white core + `12 px` accent ring + `15 px` `#0B0F19` halo) live along the road via $O(\log N_k)$ distance interpolation (with $\pm 15\text{ s} / \pm 75\text{ m}$ nearest-valid fallback on GPS dropouts).
+     - Compact non-overflowing **Live Readout Strip** displays: **Lap Distance** (`0.62 km`), **Raw Run Distance** (`Raw 2.53 km`), **Altitude** (`128.4 m`), **Smoothed Grade** (`+3.2%`), and **every active overlay metric** at the scrubbed sample (`Pace 4:25 /km • GAP 4:14 /km • HR 162 bpm`); when idle, displays the localized scrub prompt.
+
+---
+
+### 12.2 Sprint 8 Prioritized Backlog Summary (`US-44` – `US-49`)
+
+| ID | User Story / Functional Requirement | Priority | Status |
+| :--- | :--- | :---: | :---: |
+| `US-44` | **GPS Coordinate Hygiene, Outlier Rejection, Indoor Detection & Dual-Tier RDP Track Pipeline** | `P0 - Critical` | `READY` |
+| `US-45` | **Lap Terrain Summary (`+D / -D`, Avg/Peak Grades), Polyline Coloring Engine & Multi-Overlay Telemetry Model** | `P0 - Critical` | `READY` |
+| `US-46` | **Tier 4 Clickable Lap Rows, Responsive On-Demand Inspector Shell (Desktop Drawer / Mobile Sheet) & Stepper Header** | `P0 - Critical` | `READY` |
+| `US-47` | **Interactive GPS Route Map (3-Layer Hierarchy, 3-Way Tile Switcher `Dark Matter`/`OSM`/`Topo`, 3-Way Coloring, Camera Controls & Indoor Fallback)** | `P0 - Critical` | `READY` |
+| `US-48` | **Lap Elevation Profile (`12 m` Floor), Max-2 FIFO Multi-Metric Overlays & Live Chart-to-Map Scrub Synchronization** | `P0 - Critical` | `READY` |
+| `US-49` | **Sprint 8 Bilingual Localization (`EN`/`IT`), Dual-Fixture Diagnostic Report, Automated Docker Regression Suite & Visual Evidence (`31`–`36`)** | `P0 - Critical` | `READY` |
+
+---
+
+### 12.3 Detailed User Stories & Acceptance Criteria (`US-44` – `US-49`)
+
+#### `US-44` — GPS Coordinate Hygiene, Outlier Rejection, Indoor Detection & Dual-Tier RDP Track Pipeline
+- **As a** runner uploading real outdoor `.fit` workouts (marathons, urban runs, 400 m track intervals) or indoor treadmill sessions,
+- **I want** GPS coordinates to be rigorously validated, cleaned of Null-Island or teleport glitches, accurately partitioned across my edited laps, and smoothly simplified only when needed,
+- **So that** route maps render crisply at 60 FPS without fake straight-line spikes, track-oval rounding, or empty ocean screens on indoor runs.
+- **Acceptance Criteria**:
+  1. **Stage 1B WGS-84 Validation & Teleport Rejection (§11.1.1)**: Propagates `latitudeDeg`, `longitudeDeg`, `isGpsValid`, and `isGpsTrackBreak` through `SignalCleaner` into `SamplePoint`. Enforces `isCoordSane` (non-null, finite, $\phi \in (-90, +90)$, $\lambda \in [-180, +180]$, Null-Island exclusion $|\phi| > 10^{-5} \lor |\lambda| > 10^{-5}$), start-anchor consensus, sequential Haversine plausibility gate $\max(18.0\text{ m}, 15.0\text{ m/s} \cdot \Delta t)$, post-pause/tunnel re-anchoring (`isGpsTrackBreak = true` when $\Delta t > 10.0\text{ s}$ or $d > 150.0\text{ m}$), and interior micro-gap linear interpolation ($\le 3$ samples, $\Delta t \le 4.0\text{ s}$, $d \le 60.0\text{ m}$).
+  2. **Deterministic Outdoor vs. Indoor Detection (§11.1.2)**: Computes `hasValidGpsTrack` over `fullCleaned` strictly as $(N_{\text{gps,valid}} \ge 10) \land (d_{\text{bbox}} \ge 25.0\text{ m}) \land (L_{\text{gps}} \ge 50.0\text{ m})$, rejecting both GPS-less treadmill files and stationary indoor GPS drift while classifying `24915433799.zip` and `25271317917.zip` as `true`.
+  3. **Lap Polyline Partitioning & Visual Boundary Stitch (§11.1.3)**: Partitions coordinates strictly via `ActivityPhaseFilterService.assignRecordsToLaps` (half-open ownership, zero telemetry double-counting), prepends a render-only stitch vertex from $E_{k-1}$ iff `!isGpsTrackBreak && dt <= 3.0 s && d_hav <= 45.0 m`, and splits polyline strokes cleanly at every `isGpsTrackBreak == true`.
+  4. **Dual-Tier RDP Simplification (§11.1.4)**: Keeps the selected lap 100% un-simplified 1 Hz whenever $N_{\text{sel}} \le 1{,}500$ (otherwise render-only RDP $\varepsilon_{\text{sel}} = 1.5\text{ m}$ pinning `A`/`B`/track breaks); applies per-lap background RDP ($\varepsilon_{\text{bg}} = 3.0\text{ m}$) when total background vertices exceed $2{,}500$; live chart-to-map scrubbing always indexes the full un-simplified 1 Hz sequence.
+  5. **Zero Sprint 1–7 Regression**: Preserves 100% numerical invariance across all existing biomechanical, physiological, and scoring outputs on `24915433799.zip` (`84 / 100`) and `25271317917.zip` (`71 / 100`).
+
+#### `US-45` — Lap Terrain Summary (`+D / -D`, Avg/Peak Grades), Polyline Coloring Engine & Multi-Overlay Telemetry Model
+- **As a** runner investigating why a specific lap felt hard or slow,
+- **I want** exact lap elevation gain/loss, average and peak uphill/downhill grades, Minetti-calibrated slope colors, profile-calibrated pace colors, and crisp 5-second smoothed lap overlays,
+- **So that** every number in the Inspector matches Tier 4 and reflects true local road mechanics without barometric noise.
+- **Acceptance Criteria**:
+  1. **Exact Lap Terrain & Elevation Summary (§11.2)**: Computes `elevationGainM`, `elevationLossM`, `avgGradePercent`, `maxUphillGradePercent`, `maxDownhillGradePercent`, `minAltitudeM`, and `maxAltitudeM` for any `EditableLap`. Guarantees exact identity with Tier 4 `SplitSummary` (`±0.01 m` on `+D/-D`, `±0.01%` on `Avg Grade`) and enforces $g_{\text{down}} \le \bar{g}_k \le g_{\text{up}}$ within $[-30.0\%, +30.0\%]$ using Stage 3 smoothed grade.
+  2. **3-Way Polyline Coloring Classification (§11.3)**:
+     - `Clean Highlight`: Maps each lap phase to its canonical §10.1.1 foreground accent color.
+     - `Grade / Slope`: Classifies consecutive segment midpoints $\tilde{g}_j$ across the 5 Minetti bands (`< -4.0%`, `[-4.0%, -1.5%)`, `[-1.5%, +1.5%]`, `(+1.5%, +4.0%]`, `> +4.0%`).
+     - `Pace`: Classifies 5 s lap-clamped local speed $\tilde{v}_j$ via $IF_j = \tilde{v}_j / v_{\text{LT}}$ against active `RunnerProfile` + `SessionRunType.coefficients` (`Stop/Slow`, `Slower`, `On Target`, `Brisk`, `Fast Surge`) and formats the live target legend bracket in `mm:ss /km` (e.g., `4:24 – 4:46 /km` for `CV` at `4:35 /km` LT; `5:02 – 5:44 /km` for `LL`).
+  3. **Lap-Local Elevation Framing & 7-Stream Smoothing (§11.4.1–11.4.2)**: Computes Y-axis elevation bounds with $\Delta z_{\text{plot}} = \max(12.0\text{ m}, 1.30 \cdot \Delta z_{\text{raw}})$ centered on $z_{\text{mid}}$, plus lap-clamped 5 s centered moving averages for `Pace`, `GAP`, `Power`, `Cadence`, `GCT`, and `k_leg`, 3 s centered moving average for `Heart Rate`, and direct Stage 3 `gradePercent` for `Grade`, exposing per-stream `isAvailable` flags (`count > 0`) cleanly.
+  4. **Deterministic $O(\log N_k)$ Distance Scrub Lookup (§11.4.4)**: Resolves any normalized scrub position $u \in [0.0, 1.0]$ to exact `lapDistanceM`, `rawDistanceM`, interpolated WGS-84 coordinates (with $\pm 15\text{ s} / \pm 75\text{ m}$ nearest-valid fallback), altitude, smoothed grade, and active overlay values.
+
+#### `US-46` — Tier 4 Clickable Lap Rows, Responsive On-Demand Inspector Shell (Desktop Drawer / Mobile Sheet) & Stepper Header
+- **As a** runner reviewing my splits in Tier 4 (`SplitsHeatmapTable`) on desktop or smartphone,
+- **I want** to click or tap any lap row to open an on-demand Inspector panel with summary KPIs and Previous/Next lap navigation without losing my place in the dashboard,
+- **So that** I can inspect individual laps rapidly in context and step across consecutive or non-contiguous included laps effortlessly.
+- **Acceptance Criteria**:
+  1. **Tier 4 Row Interaction & Frozen Column Cue**: Renders a subtle map/pin icon affordance inside the frozen `SPLIT` column of every included lap row (`SplitsHeatmapTable`) with bilingual tooltip and desktop pointer cursor; clicking/tapping any row opens (or switches) the Inspector to that lap and applies a synchronized active-row highlight across both frozen Column 1 and scrolling Columns 2–18 while the Inspector is open.
+  2. **Desktop Right-Side Drawer (`>= 1024 px`)**: Opens as a non-blocking right-side drawer (`~480–540 px` wide) preserving the main dashboard's exact scroll position (`ScrollController.offset` unchanged on open, lap switch, and close); dismissible via Close (`×`) button, `Esc` key, or clicking outside.
+  3. **Mobile / Tablet Draggable Bottom Sheet (`< 1024 px`)**: Opens as a dark-lab `DraggableScrollableSheet` with centered drag handle, swipe-down/tap-outside/Close dismissal, and zero horizontal overflow across `375×812`, `812×375`, and `768×1024` in `EN` and `IT`.
+  4. **Compact Header & Included-Lap Stepper**: Displays `Lap {N}`, canonical phase pill, raw distance span (`13.00 – 14.00 km`), compact KPI strip (`Pace`, `GAP`, `HR`, `+D / -D`, `Avg Grade`, `Peak Uphill / Downhill`), and **`◀ Previous Lap` / `Next Lap ▶`** buttons stepping strictly across included laps ($\mathcal{L}_{\text{inc}}$) with disabled boundary states, active-row sync, scrub reset, and camera auto-fit.
+
+#### `US-47` — Interactive GPS Route Map (3-Layer Hierarchy, 3-Way Tile Switcher `Dark Matter`/`OSM`/`Topo`, 3-Way Coloring, Camera Controls & Indoor Fallback)
+- **As a** runner mapping a lap onto real roads, hills, bridges, or a 400 m track,
+- **I want** an interactive GPS route map with selectable `Dark Matter` / `OSM` / `Topo` map layers, `Clean Highlight` / `Grade` / `Pace` route coloring, directional arrows, camera fit controls, and a clean indoor fallback,
+- **So that** I can understand terrain, turns, and pacing spatially on any basemap without sacrificing page scrolling or privacy.
+- **Acceptance Criteria**:
+  1. **3-Layer Full-Route Context Hierarchy (§11.1.3)**: Renders Layer 1 (Excluded laps dimmed dashed `#64748B`), Layer 2 (Included non-selected laps subtle solid `#38BDF8` on Dark Matter / `#0284C7` on OSM & Topo), and Layer 3 (Selected lap `4.5–5.0 px` core inside `7.5–8.0 px` `#0B0F19` halo + `A`/`B` markers with `< 15.0 m` closed-loop offset guard + distance-spaced white directional chevrons `➤`).
+  2. **3-Way Map Tile Style Selector**: Provides instant switching between **`Dark Matter`** (default, CartoDB Dark Matter), **`OSM`** (OpenStreetMap Standard), and **`Topo`** (OpenTopoMap) with crisp `EN`/`IT` labels, tooltips, and compact tile attribution credits. External tile requests occur **strictly on demand** when the Inspector opens on a GPS-valid run (100% local `.fit` processing preserved).
+  3. **3-Way Polyline Coloring Toggle & Inline Legend**: Switches smoothly between **`Clean Highlight`** (default), **`Grade / Slope`** (5 Minetti bands + 5-swatch legend), and **`Pace`** (5 Profile + `SessionRunType`-calibrated bands + live `mm:ss /km` target bracket legend).
+  4. **Camera Auto-Fit, Zoom Controls & Scroll Safety (`US-13`)**: Auto-fits selected lap bounds (`~16%` padding, `80.0 m` min span floor) on open/lap change; provides **`Fit Lap` / `Fit Full Run`** toggle + explicit **`+` / `-` Zoom** buttons; raw mouse-wheel / two-finger trackpad scrolling over the map never traps vertical page/drawer scrolling.
+  5. **Indoor / GPS-Less Graceful Fallback**: When `hasValidGpsTrack == false`, renders the clean bilingual `"Indoor / No GPS Track"` fallback card in place of the map (zero external tile requests, zero Null-Island ocean) while keeping Header KPIs, Prev/Next Lap navigation, and the Lower Elevation & Multi-Metric Profile fully usable.
+
+#### `US-48` — Lap Elevation Profile (`12 m` Floor), Max-2 FIFO Multi-Metric Overlays & Live Chart-to-Map Scrub Synchronization
+- **As a** runner correlating hills and turns with my physiological and biomechanical response inside a lap,
+- **I want** a locally scaled elevation profile where I can overlay up to 2 telemetry metrics and scrub along the lap to watch my exact GPS position move along the map,
+- **So that** I can pinpoint precisely where pace dipped, HR surged, GCT climbed, or leg stiffness dropped.
+- **Acceptance Criteria**:
+  1. **Local Elevation Profile with `12.0 m` Span Floor (§11.4.1)**: Plots lap elevation (`m`, shaded area + ridge stroke) on the Left Y-Axis against lap-local distance `[0.0, D_lap]`, enforcing $\Delta z_{\text{plot}} = \max(12.0\text{ m}, 1.30 \cdot \Delta z_{\text{raw}})$ so flat tracks (`25271317917.zip`) stay visually flat while `8–10 m` climbs stand out clearly.
+  2. **7-Overlay Chip Bar & Max-2 FIFO Concurrency (§11.4.2–11.4.3)**:
+     - Renders all 7 telemetry overlay chips (`Grade`, `Pace & GAP` default ON, `Heart Rate`, `Power`, `Cadence`, `GCT`, `Leg Stiffness (k_leg)`) plus the `Up to 2 overlays` / `Max 2 metriche` cue.
+     - Enforces hard cap = `2` simultaneous overlays with automatic **FIFO replacement** on 3rd chip tap; Overlay #1 owns Right Y-Axis (solid stroke + colored axis labels), Overlay #2 plots dashed with its physical min–max bounds shown in its active legend pill.
+     - Enforces inverted Y-axis for `Pace & GAP` (faster = higher) and standard Y-axis for `GCT` and all other 5 streams.
+     - Disables unavailable sensor chips cleanly with localized tooltip (`Sensor data unavailable for this lap`) and zero runtime errors or NaNs.
+  3. **Live Chart-to-Map Scrub Synchronization (§11.4.4)**:
+     - Hover (desktop) or tap-and-horizontal-drag (mobile touch, never blocking vertical sheet scroll) moves a vertical crosshair on the chart and a synchronized high-contrast **glowing concentric GPS beacon** (`6 px` white core / `12 px` accent ring / `15 px` `#0B0F19` halo) live along the route polyline.
+     - Updates a compact non-overflowing live readout strip showing `Lap Dist`, `Raw Dist`, `Alt (m)`, `Grade (%)`, and active overlay metrics with units; hides the map beacon gracefully (while continuing to update chart readout) if the scrubbed point falls inside an extended GPS dropout.
+
+#### `US-49` — Sprint 8 Bilingual Localization (`EN`/`IT`), Dual-Fixture Diagnostic Report, Automated Docker Regression Suite & Visual Evidence (`31`–`36`)
+- **As a** sports scientist (`domain-expert`) and runner (`user`) validating Sprint 8,
+- **I want** complete `EN`/`IT` localization, updated quantitative diagnostic reports, automated Docker unit/widget regression tests across all 4 viewports, and 6 Golden PNG screenshots proving every outdoor, track, tile-style, mobile, and indoor fallback scenario,
+- **So that** geospatial accuracy, biomechanical identity, responsive zero-overflow ergonomics, and bilingual polish are verified before release.
+- **Acceptance Criteria**:
+  1. **100% Bilingual Coverage (`EN` / `IT`)**: Implements all §11.6 (`domain-guidelines.md`) and §12.4 (`prd.md`) copy keys (including all 3 tile styles `Dark Matter` / `OSM` / `Topo`, coloring legends, 7 overlay chips, indoor fallback, and updated Tier 4 `ⓘ How to Read` guide mentioning clickable lap rows).
+  2. **Automated Docker Test Suite (`0` `dart analyze` warnings, 100% passing)**:
+     - **Pure-Dart Unit & Counter-Tests**: Coordinate sanity & Null-Island `(0, 0)` rejection, `500 m / 1 s` teleport spike rejection, tunnel/pause `isGpsTrackBreak`, $\le 3\text{ s}$ micro-gap interpolation, `hasValidGpsTrack` (outdoor vs. GPS-less treadmill vs. `< 25 m` stationary indoor drift), dual-tier RDP accuracy, exact `±0.01` `Inspector == SplitSummary` identity across all 29 laps of `24915433799.zip` and all 10 laps of `25271317917.zip`, Grade 5-band & Profile/RunType dynamic Pace 5-band classification, `12.0 m` elevation span floor, Max-2 FIFO overlay logic, and $O(\log N_k)$ scrub interpolation.
+     - **Widget & Multi-Viewport Regression Tests (Deterministic Offline Tiles in Docker)**: Verifies zero RenderFlex overflows across `375×812`, `812×375`, `768×1024`, and `1440×900` (`EN` & `IT`), Tier 4 click-to-open & active-row highlight, scroll-position preservation (`US-43`), `Prev`/`Next` lap stepping, 3-way tile & coloring toggles, Max-2 FIFO chip switching, unavailable sensor disabling, chart-to-map scrub updates, and indoor `"No GPS Track"` fallback.
+  3. **Updated Dual-Fixture Diagnostic Report (`diagnostic-report.md` & `diagnostic-report.json`)**: Adds Sprint 8 Geospatial & Lap Inspector audit section reporting `hasValidGpsTrack`, valid/rejected GPS sample counts, RDP compression stats, full per-lap `+D / -D / Avg Grade / Peak Uphill / Peak Downhill / z_plot_span` verification (`24915433799.zip` & `25271317917.zip`), and Sprint 1–7 baseline invariance (`84/100` & `71/100`).
+  4. **Sprint 8 Golden Visual Evidence Suite (`docs/04-reviews/screenshots/31`–`36`)**:
+     - `31-sprint8-desktop-lap-inspector-hilly-grade.png` (`1440×900` — `24915433799.zip` hilly lap in Right-Side Drawer with Tier 4 active-row highlight on left, `Dark Matter` basemap, `Grade / Slope` 5-band coloring + legend, `A`/`B` + chevrons, Elevation + `Pace & GAP` + `Heart Rate` dual overlay + live scrub beacon & readout).
+     - `32-sprint8-desktop-track-4x1600m-pace-layers.png` (`1440×900` — `25271317917.zip` `Active`-Only `Lap 2` showing 3-layer map hierarchy [Excluded WU/Rest/CD dimmed dashed, Included `L4/L6/L8` solid, Selected `L2` foreground], `Pace` coloring with `Target (CV): 4:24–4:46 /km` legend, and `12.0 m` flat-track elevation floor).
+     - `33-sprint8-map-styles-topo-and-osm.png` (`1440×900` — `Topo` [OpenTopoMap] and `OSM` [OpenStreetMap Standard] tile style switching + `Fit Full Run` view + `Clean Highlight` phase-colored foreground with dark halo contrast).
+     - `34-sprint8-italian-inspector-overlays-and-scrub.png` (`1440×900` — Native Italian `IT` localization across Inspector header, `Lap Precedente`/`Lap Successivo`, 3-way map & coloring toggles, `Passo e GAP` + `Rigidezza (k_leg)` FIFO overlays, and live scrub readout).
+     - `35-sprint8-mobile-portrait-inspector-sheet.png` (`390×844` — Smartphone Portrait Tier 4 frozen `SPLIT` map cue + Draggable Bottom Sheet open with zero overflow, compact KPI strip, map controls, and touch-scrubbed elevation/overlay profile).
+     - `36-sprint8-indoor-no-gps-fallback.png` (`1440×900` — Synthetic GPS-less indoor activity rendering the bilingual `"Indoor / No GPS Track"` fallback card while keeping Header KPIs and Elevation/Telemetry Profile + overlays fully interactive).
+
+### 12.4 Sprint 8 Bilingual Copy Keys (`en` / `it`)
+
+Implements 100% of the canonical localization keys defined in [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md) §11.6 (`lap_inspector_title` through `lap_inspector_sensor_unavailable`), extending the map tile style controls to the **3-Way Tile Style Selector** (`Dark Matter` / `OSM` / `Topo`) plus concise UI chrome labels:
+
+| Key | English (`en`) | Italian (`it`) |
+| :--- | :--- | :--- |
+| `lapInspectorTileDarkLabel` | `Dark` | `Scura` |
+| `lapInspectorTileDarkTooltip` | `OpenStreetMap Dark (Dark Theme)` | `OpenStreetMap Scuro (Tema Scuro)` |
+| `lapInspectorTileOsmLabel` | `OSM` | `OSM` |
+| `lapInspectorTileOsmTooltip` | `OpenStreetMap Standard (Streets & Landmarks)` | `OpenStreetMap Standard (Strade e Punti di Riferimento)` |
+| `lapInspectorTileTopoLabel` | `Topo` | `Topo` |
+| `lapInspectorTileTopoTooltip` | `OpenTopoMap (Contours, Hills & Trails)` | `OpenTopoMap (Curve di Livello, Rilievi e Sentieri)` |
+| `lapInspectorMapStyleAriaLabel` | `Map Style` | `Stile Mappa` |
+| `lapInspectorColorModeAriaLabel` | `Route Coloring` | `Colorazione Traccia` |
+| `lapInspectorZoomInTooltip` | `Zoom In` | `Ingrandisci` |
+| `lapInspectorZoomOutTooltip` | `Zoom Out` | `Riduci` |
+| `lapInspectorCloseTooltip` | `Close Inspector` | `Chiudi Ispettore` |
+| `lapInspectorLocalPrivacyNote` | `FIT parsed locally • Map tiles loaded on demand` | `File FIT elaborato in locale • Mappe caricate su richiesta` |
+| `lapInspectorReadoutLapDist` | `Lap` | `Lap` |
+| `lapInspectorReadoutAlt` | `Alt` | `Alt` |
+| `lapInspectorReadoutGrade` | `Grade` | `Pend.` |

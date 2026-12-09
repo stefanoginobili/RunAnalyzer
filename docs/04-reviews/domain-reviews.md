@@ -355,3 +355,48 @@ Inspected Screenshots `19`, `20`, `22`, `23`, `24`, and `01`:
      - **Scenarios 4 & 5 (`24915433799.zip` Unfiltered & Heuristic Warm-Up Excluded)**: Preserves exact **`84 / 100`** (`81/85/84/86`, `28.90 km`, `Avg Pace 5:13 /km`, `GAP 5:09 /km`, `Pa:Hr 4.20%`, `BFDI 0.9 / 100`) and `27.21 km` (`G_eff = 0 min`, `Pa:Hr 4.13%`, `BFDI 0.6 / 100`, `84 / 100`).
   2. **Italian Accent Polish Confirmed (`29`)**: Chart 5 Italian legend cleanly renders `Media Prima Metà (H1)` and `Media Seconda Metà (H2)` alongside aligned `PASSO MEDIO 4:26 /km` and Tier 4 lap rows.
 - **Final Verdict**: **`APPROVED_FOR_DEMO`** — Sprint 7 (`RunAnalyzer v1.6 — Lap-Phase Activity Filtering, Non-Contiguous Biomechanics & Heuristic Lap Tagging`) is 100% scientifically, biomechanically, visually, and linguistically verified against Section 10 and is approved for Client Demo.
+
+
+---
+
+### Domain Review `DREV-08` — Sprint 8 (`TASK-38` through `TASK-43` — RunAnalyzer v1.7: On-Demand Lap GPS Map & Elevation Inspector)
+- **Date**: `2026-12-09`
+- **Fixtures Audited**:
+  1. `test/fixtures/24915433799.zip` (`24915433799_ACTIVITY.fit`, $28.90\text{ km}$ hilly unstructured Long Run, `29` Garmin FIT laps — Desktop `Grade / Slope` Inspector `Lap 2`, `Topo` `Fit Full Run` & `OSM` `Fit Lap` `Lap 10`, and Mobile Portrait `390×844` sheet)
+  2. `test/fixtures/25271317917.zip` (`25271317917_ACTIVITY.fit`, `4x1600m Threshold` structured track workout, `10` FIT laps — Desktop Default `Active`-Only `Pace` mode & 3-layer hierarchy on `Lap 2`, plus Italian `IT` `Clean Highlight` + `Passo e GAP` / `Rigidezza (k_leg)` dual overlay + live scrub on `Lap 4`)
+  3. Synthetic Indoor / Corrupt-GPS Fixtures (`treadmill_steady_5k.fit` null-GPS indoor run, stationary `< 25 m` bbox indoor drift, and Null-Island `(0, 0)` + `500 m/s` teleport spike injection)
+- **Active Runner & Hardware Profile**: `Default Runner (Epix 2 Pro + HRM-200 + RD Pod)` ($m = 91.0\text{ kg}$, $H = 172.0\text{ cm}$, $L_0 = 80.0\text{ cm} = 0.80\text{ m}$, $\text{HR}_{\text{rest}} = 40\text{ bpm}$, $\text{HR}_{\max} = 180\text{ bpm}$, $\text{LTHR} = 165\text{ bpm}$, $\text{Threshold Pace} = 4\text{:}35\text{ /km}$, `Tier 1 — Waist / Pelvic CoM [Gold Standard]`)
+- **Outcome**: **`APPROVED_FOR_DEMO`**
+
+#### 1. Sprint 1–7 Numerical & Biomechanical Regression Invariance Audit (`diagnostic-report.md`)
+Verified zero regressions across all Sprints 1–7 biomechanical, physiological, and lap-phase filtering baselines:
+- **`24915433799.zip` (Unfiltered `29/29`)**: `Overall 84 / 100` (Spring-Mass `81`, Gait `85`, Symmetry `84`, Durability `86`), `28.90 km`, `Avg Pace 5:13 /km`, `Avg GAP 5:09 /km`, `Avg HR 153.6 bpm`, `k_leg 10.81 kN/m`, `GCT 260 ms`, `ORI 14.8`, `Pa:Hr 4.20%`, `BFDI 0.9 / 100`, `G_eff = 10 min`, `Long Endurance Run (LL)`.
+- **`25271317917.zip` (Default `Active`-Only `L2, L4, L6, L8`)**: `Overall 71 / 100`, `6.38 km`, `3` gaps, `Avg Pace / GAP 4:26 /km`, `Avg HR 160.7 bpm`, `k_leg 9.29 kN/m`, `GCT 244 ms`, `ORI 43.2`, `Work-Bout Pa:Hr 0.80% (true)`, `BFDI 26.2 / 100`, `G_eff = 0 min`, `Tempo / Lactate Threshold (CV)` (plus exact parity across Scenarios 2, 3, 5, and 6).
+
+#### 2. Geospatial Hygiene, Exact Tier 4 ↔ Inspector Terrain Identity & Elevation Framing Audit (§11.1–§11.4)
+Verified against `diagnostic-report.md` (§9), `signal_cleaner.dart`, `lap_inspector_service.dart`, and `lap_inspector_data.dart` (`159 / 159` Docker tests passing):
+1. **`24915433799.zip` (`29/29` Laps)**:
+   - `hasValidGpsTrack = true` (`9068 / 9068` valid GPS samples, `BBox Diag = 4850.2 m`, `Track Length = 29.10 km`, zero Null-Island or non-finite coordinates).
+   - **Exact Tier 4 ↔ Inspector Mathematical Identity**: `Max +D / -D / Avg Grade Diff = 0.0000 m / 0.0000 m / 0.0000%` across all 29 laps (e.g., `Lap 2`: `+6.8 / -23.2 m`, `-1.46%`, Peak `+2.0% / -14.7%`, `z_plot_span = 25.74 m`; `Lap 8`: `+24.4 / -3.2 m`, `+2.22%`, Peak `+10.4% / -3.3%`; `Lap 28`: `+24.6 / -4.4 m`, `+2.34%`, Peak `+15.5% / -1.9%`), with `g_down <= avgGrade <= g_up` inside `[-30%, +30%]`.
+   - **Dual-Tier Geometry**: Selected laps remain `100%` un-simplified (`292–341` raw vertices), while background route compresses cleanly via `3.0 m` RDP (`8739 -> 448` vertices).
+   - **Dynamic Pace Target Bracket**: `LL: 5:02 /km – 5:44 /km` (exact `IF [0.80, 0.91]` calibration at `4:35 /km` LT).
+2. **`25271317917.zip` (`Active`-Only `4/10` & All `10/10` Laps)**:
+   - `hasValidGpsTrack = true` (`3547 / 3547` valid GPS samples, `BBox Diag = 179.4 m` 400 m track oval, `Track Length = 12.08 km`), `0.0000 m / 0.0000 m / 0.0000%` Tier 4 ↔ Inspector identity across every lap, and clean background RDP (`3117 -> 292` / `2947 -> 281`).
+   - **Flat-Track `12.0 m` Elevation Framing Floor**: Confirmed `z_plot_span = 12.00 m` across all 10 track laps (`L2`: `+0.0 / -0.0 m`, `0.00%`, `430 -> 430` raw vertices, `5` chevrons).
+   - **Dynamic Pace Target Bracket**: `CV: 4:24 /km – 4:46 /km` (exact `IF [0.96, 1.04]` calibration at `4:35 /km` LT).
+3. **Synthetic Indoor / Corrupt-GPS Counter-Tests & Axis Polarity**:
+   - Null-GPS treadmill (`hasValidGpsTrack = false`, `0/20`) and stationary indoor drift (`hasValidGpsTrack = false`, `bboxDiagonalM = 11.31 m < 25 m`) trigger indoor fallback deterministically.
+   - Isolated Null-Island `(0, 0)` and `500 m/s` teleport spikes are masked by Stage 1B's Haversine speed gate and smoothly restored via `<= 3 s` interior micro-gap interpolation (`maxLatDeg = 45.464955`).
+   - Confirmed `LapOverlayMetric.isInvertedAxis => this == LapOverlayMetric.paceGap` (`Pace & GAP` inverted matching Chart 1 §9.2; `GCT` and all 5 other overlays standard ascending).
+
+#### 3. Visual, Responsive (`1440 px` & `390×844`) & Bilingual (`EN` / `IT`) Golden PNG Audit (§11.5–§11.6)
+Inspected all 6 Sprint 8 Golden PNG screenshots:
+- **`31-sprint8-desktop-lap-inspector-hilly-grade.png`**: Desktop right-side drawer on `24915433799.zip` `Lap 2` (`+7 m / -23 m`, `-1.5%`, `+2.0% / -14.7%`) showing Dark Matter tiles (`© OpenStreetMap • © CARTO`), muted background route context, crisp dark-haloed 5-band Minetti `Grade / Slope` polyline with `A`/`B` markers, directional chevrons, inline 5-swatch legend, elevation profile (`162–188 m`), inverted `Pace & GAP` (`4:04` top / `10:20` bottom) + dashed secondary `Heart Rate` (`- - Heart Rate 141–150 bpm`), glowing scrub beacon synced to the vertical crosshair, and live readout strip (`Lap 0.43 km • Raw 1.43 km • Alt 168.2 m • Grade +0.6% • Pace / GAP 5:22 / 5:05 • HR 145 bpm`).
+- **`32-sprint8-desktop-track-4x1600m-pace-layers.png`**: Desktop `25271317917.zip` `Lap 2 Active` (`1 / 4`, `4:29 /km`, `GAP 4:29 /km`, `HR 159 bpm`) demonstrating the 3-layer map hierarchy (dimmed dashed excluded approach/rest track + bold foreground `Lap 2`), separated `A`/`B` loop markers on the 400 m track oval, directional chevrons, dynamic `Target (CV: 4:24–4:46 /km)` `Pace` coloring, and flat horizontal elevation ridge framed cleanly inside `189 m – 195 m – 201 m` (`12.0 m` floor).
+- **`33-sprint8-map-styles-topo-and-osm.png`**: Side-by-side `Topo` (`Fit Full Run`, `© OpenStreetMap • © OpenTopoMap (CC-BY-SA)`) and `OSM` (`Fit Lap`, `© OpenStreetMap contributors`) on `Lap 10` in `Clean Highlight` mode — dark outer casing preserves high contrast across both light topographic and street basemaps, paired with the privacy footer (`FIT parsed locally • Map tiles loaded on demand`).
+- **`34-sprint8-italian-inspector-overlays-and-scrub.png`**: Authentic Italian (`IT`) localization across `Lap 4 — Mappa GPS e Altimetria` (`Attivo`, `Lap Precedente` / `Lap Successivo`, `Scura | OSM | Topo`, `Evidenziazione | Pendenza | Passo`, `Centra Lap | Centra Corsa`, `Max 2 metriche`, `Passo e GAP` + `- - Rigidezza (k_leg) 7.5–13.0`, and localized scrub readout `Lap 0.93 km • Grezzo 4.97 km • Alt 195.4 m • Pend. +0.0% • Passo / GAP 4:16 / 4:16 • k_leg 9.10 kN/m` synced to the map beacon).
+- **`35-sprint8-mobile-portrait-inspector-sheet.png`**: Mobile portrait (`390×844`) displaying tappable map icons inside Tier 4's frozen `SPLIT` column and a clean, zero-overflow modal bottom sheet with Dark Matter `Grade / Slope` map, wrapped 5-swatch legend, wrapped overlay chips (`Pace & GAP` + `- - Heart Rate 144–160 bpm`), live scrub readout, and elevation chart (`163–191 m`).
+- **`36-sprint8-indoor-no-gps-fallback.png`**: Synthetic `treadmill_steady_5k.fit` cleanly hiding the map canvas behind the `Indoor / No GPS Track` notice (zero ocean/Null-Island tiles) while keeping the `12.0 m`-floored elevation & dual-overlay telemetry profile (`Pace & GAP` + `Heart Rate`) 100% scrubbable.
+
+#### 4. Verdict
+- **Status**: **`APPROVED_FOR_DEMO`** — Sprint 8 (`RunAnalyzer v1.7 — On-Demand Lap GPS Map & Elevation Inspector`) meets 100% of Section 11's geospatial, mathematical, biomechanical, visual, responsive, and bilingual specifications and is approved for Client Demo.

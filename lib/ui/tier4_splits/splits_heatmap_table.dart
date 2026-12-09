@@ -53,7 +53,9 @@ class _SplitsHeatmapTableState extends State<SplitsHeatmapTable> {
   static const double _kHeadingRowHeight = 40.0;
   static const double _kDataRowHeight = 52.0;
   static const double _kSeparatorRowHeight = 28.0;
-  static const double _kFrozenColWidth = 132.0;
+  static const double _kFrozenColWidth = 140.0;
+
+  int? _hoveredLapIndex;
 
   static const List<double> _kMetricColWidths = [
     64.0, // 2. DIST
@@ -295,20 +297,8 @@ class _SplitsHeatmapTableState extends State<SplitsHeatmapTable> {
                     ),
                     for (final entry in entries)
                       switch (entry) {
-                        _LapRowEntry(:final split) => Container(
-                            height: _kDataRowHeight,
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            alignment: Alignment.centerLeft,
-                            decoration: const BoxDecoration(
-                              border: Border(
-                                bottom: BorderSide(
-                                  color: LabTheme.border,
-                                  width: 1,
-                                ),
-                              ),
-                            ),
-                            child: _buildSplitCell(split, s),
-                          ),
+                        _LapRowEntry(:final split) =>
+                          _buildFrozenRow(split, activity, controller, s),
                         _DiscontinuityRowEntry(:final discontinuity) =>
                           Container(
                             key: ValueKey(
@@ -421,7 +411,13 @@ class _SplitsHeatmapTableState extends State<SplitsHeatmapTable> {
                           for (final entry in entries)
                             switch (entry) {
                               _LapRowEntry(:final split) =>
-                                _buildMetricsRow(split, profile, isStryd),
+                                _buildMetricsRow(
+                                  split,
+                                  activity,
+                                  controller,
+                                  profile,
+                                  isStryd,
+                                ),
                               _DiscontinuityRowEntry(:final discontinuity) =>
                                 _buildDiscontinuityRow(discontinuity, s),
                             },
@@ -469,11 +465,88 @@ class _SplitsHeatmapTableState extends State<SplitsHeatmapTable> {
     );
   }
 
+  bool _isLapRowClickable(AnalyzedActivity activity, SplitSummary sp) {
+    if (!sp.isGarminLap) return false;
+    final lapIdx = sp.originalLapIndex ?? sp.splitIndex;
+    return activity.includedLaps.any((l) => l.lapIndex == lapIdx);
+  }
+
+  Widget _buildFrozenRow(
+    SplitSummary split,
+    AnalyzedActivity activity,
+    AppController controller,
+    AppStrings s,
+  ) {
+    final lapIdx = split.originalLapIndex ?? split.splitIndex;
+    final isClickable = _isLapRowClickable(activity, split);
+    final isInspected = isClickable && controller.inspectedLapIndex == lapIdx;
+    final isHovered = isClickable && _hoveredLapIndex == lapIdx;
+
+    final Color bgColor;
+    if (isInspected) {
+      bgColor = LabTheme.primaryCyan.withOpacity(0.14);
+    } else if (isHovered) {
+      bgColor = LabTheme.primaryCyan.withOpacity(0.06);
+    } else {
+      bgColor = Colors.transparent;
+    }
+
+    return MouseRegion(
+      cursor: isClickable ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      onEnter: isClickable
+          ? (_) => setState(() => _hoveredLapIndex = lapIdx)
+          : null,
+      onExit: isClickable
+          ? (_) {
+              if (_hoveredLapIndex == lapIdx) {
+                setState(() => _hoveredLapIndex = null);
+              }
+            }
+          : null,
+      child: GestureDetector(
+        key: ValueKey('tier4_lap_row_frozen_$lapIdx'),
+        behavior: HitTestBehavior.opaque,
+        onTap: isClickable ? () => controller.openLapInspector(lapIdx) : null,
+        child: Container(
+          height: _kDataRowHeight,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          alignment: Alignment.centerLeft,
+          decoration: BoxDecoration(
+            color: bgColor,
+            border: Border(
+              left: isInspected
+                  ? const BorderSide(color: LabTheme.primaryCyan, width: 3.0)
+                  : BorderSide.none,
+              bottom: const BorderSide(
+                color: LabTheme.border,
+                width: 1,
+              ),
+            ),
+          ),
+          child: _buildSplitCell(
+            split,
+            s,
+            lapIdx: lapIdx,
+            isClickable: isClickable,
+            isInspected: isInspected,
+            isHovered: isHovered,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildMetricsRow(
     SplitSummary sp,
+    AnalyzedActivity activity,
+    AppController controller,
     RunnerProfile profile,
     bool isStryd,
   ) {
+    final lapIdx = sp.originalLapIndex ?? sp.splitIndex;
+    final isClickable = _isLapRowClickable(activity, sp);
+    final isInspected = isClickable && controller.inspectedLapIndex == lapIdx;
+    final isHovered = isClickable && _hoveredLapIndex == lapIdx;
     final evaluator = widget.evaluator;
     final v = sp.avgSpeedMs;
     final runType = widget.controller.activeRunType;
@@ -615,30 +688,67 @@ class _SplitsHeatmapTableState extends State<SplitsHeatmapTable> {
       ),
     ];
 
-    return Container(
-      height: _kDataRowHeight,
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: LabTheme.border, width: 1)),
-      ),
-      child: Row(
-        children: [
-          for (int c = 0; c < cells.length; c++)
-            SizedBox(
-              width: _kMetricColWidths[c],
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: cells[c],
-                ),
-              ),
+    final Color rowBg;
+    if (isInspected) {
+      rowBg = LabTheme.primaryCyan.withOpacity(0.14);
+    } else if (isHovered) {
+      rowBg = LabTheme.primaryCyan.withOpacity(0.06);
+    } else {
+      rowBg = Colors.transparent;
+    }
+
+    return MouseRegion(
+      cursor: isClickable ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      onEnter: isClickable
+          ? (_) => setState(() => _hoveredLapIndex = lapIdx)
+          : null,
+      onExit: isClickable
+          ? (_) {
+              if (_hoveredLapIndex == lapIdx) {
+                setState(() => _hoveredLapIndex = null);
+              }
+            }
+          : null,
+      child: GestureDetector(
+        key: ValueKey('tier4_lap_row_metrics_$lapIdx'),
+        behavior: HitTestBehavior.opaque,
+        onTap: isClickable ? () => controller.openLapInspector(lapIdx) : null,
+        child: Container(
+          height: _kDataRowHeight,
+          decoration: BoxDecoration(
+            color: rowBg,
+            border: const Border(
+              bottom: BorderSide(color: LabTheme.border, width: 1),
             ),
-        ],
+          ),
+          child: Row(
+            children: [
+              for (int c = 0; c < cells.length; c++)
+                SizedBox(
+                  width: _kMetricColWidths[c],
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: cells[c],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
 
-  Widget _buildSplitCell(SplitSummary sp, AppStrings s) {
+  Widget _buildSplitCell(
+    SplitSummary sp,
+    AppStrings s, {
+    required int lapIdx,
+    required bool isClickable,
+    required bool isInspected,
+    required bool isHovered,
+  }) {
     if (!sp.isGarminLap) {
       return Text(
         sp.name,
@@ -657,62 +767,85 @@ class _SplitsHeatmapTableState extends State<SplitsHeatmapTable> {
     final startKm = (sp.startDistanceM / 1000.0).toStringAsFixed(2);
     final endKm = (sp.endDistanceM / 1000.0).toStringAsFixed(2);
 
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Wrap(
-          spacing: 4,
-          runSpacing: 1,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(
-              sp.name,
-              style: const TextStyle(
-                fontWeight: FontWeight.bold,
-                color: LabTheme.primaryCyan,
-                fontSize: 10.5,
-                height: 1.05,
-              ),
-            ),
-            if (phaseLabel != null)
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 4, vertical: 0.5),
-                decoration: BoxDecoration(
-                  color: phaseColor.withOpacity(0.16),
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(
-                    color: phaseColor.withOpacity(0.5),
-                    width: 0.7,
+        Expanded(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Wrap(
+                spacing: 4,
+                runSpacing: 1,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    sp.name,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: LabTheme.primaryCyan,
+                      fontSize: 10.5,
+                      height: 1.05,
+                    ),
                   ),
-                ),
-                child: Text(
-                  phaseLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: phaseColor,
-                    fontSize: 8.0,
-                    fontWeight: FontWeight.w700,
-                    height: 1.05,
-                  ),
+                  if (phaseLabel != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 0.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: phaseColor.withOpacity(0.16),
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(
+                          color: phaseColor.withOpacity(0.5),
+                          width: 0.7,
+                        ),
+                      ),
+                      child: Text(
+                        phaseLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: phaseColor,
+                          fontSize: 8.0,
+                          fontWeight: FontWeight.w700,
+                          height: 1.05,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '$startKm – $endKm km',
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
+                style: const TextStyle(
+                  color: LabTheme.textMuted,
+                  fontSize: 8.5,
+                  height: 1.05,
                 ),
               ),
-          ],
-        ),
-        const SizedBox(height: 2),
-        Text(
-          '$startKm – $endKm km',
-          overflow: TextOverflow.ellipsis,
-          maxLines: 1,
-          style: const TextStyle(
-            color: LabTheme.textMuted,
-            fontSize: 8.5,
-            height: 1.05,
+            ],
           ),
         ),
+        if (isClickable) ...[
+          const SizedBox(width: 4),
+          Tooltip(
+            message: s.lapInspectorOpenTooltip,
+            child: Icon(
+              Icons.map_outlined,
+              key: ValueKey('tier4_lap_map_cue_$lapIdx'),
+              size: 14.5,
+              color: (isInspected || isHovered)
+                  ? LabTheme.primaryCyan
+                  : LabTheme.primaryCyan.withOpacity(0.62),
+            ),
+          ),
+        ],
       ],
     );
   }

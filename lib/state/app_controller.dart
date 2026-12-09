@@ -8,11 +8,13 @@ import '../domain/models/app_locale.dart';
 import '../domain/models/editable_lap.dart';
 import '../domain/models/heuristic_phase_detection.dart';
 import '../domain/models/lap_filter_state.dart';
+import '../domain/models/lap_inspector_data.dart';
 import '../domain/models/raw_fit_activity.dart';
 import '../domain/models/runner_profile.dart';
 import '../domain/models/session_run_type.dart';
 import '../domain/services/activity_analyzer.dart';
 import '../domain/services/lap_editor_service.dart';
+import '../domain/services/lap_inspector_service.dart';
 import '../platform/file_picker_adapter.dart';
 import '../platform/storage_adapter.dart';
 
@@ -41,6 +43,7 @@ class AppController extends ChangeNotifier {
   final ActivityAnalyzer activityAnalyzer;
   final FilePickerAdapter filePicker;
   final StorageAdapter _storage;
+  final LapInspectorService _lapInspectorService;
 
   RawFitActivity? _rawActivity;
   PreparedRawActivity? _preparedActivity;
@@ -70,13 +73,24 @@ class AppController extends ChangeNotifier {
   int? _hoveredSampleIndex;
   int _selectedScatterMode = 0;
 
+  // Sprint 8: On-Demand Lap GPS Map & Elevation Inspector State (in-memory only)
+  int? _inspectedLapIndex;
+  MapTileStyle _mapTileStyle = MapTileStyle.darkMatter;
+  MapRouteColorMode _mapColorMode = MapRouteColorMode.highlight;
+  List<LapOverlayMetric> _activeLapOverlays = const [LapOverlayMetric.paceGap];
+  LapInspectorData? _cachedInspectorData;
+  int _cachedInspectorRevision = -1;
+  int? _cachedInspectorLapIndex;
+
   AppController({
     ProfileRepository? profileRepo,
     this.activityIngestor = const ActivityIngestor(),
     this.activityAnalyzer = const ActivityAnalyzer(),
+    LapInspectorService lapInspectorService = const LapInspectorService(),
     FilePickerAdapter? filePicker,
     StorageAdapter? storage,
   })  : _storage = storage ?? StorageAdapter.create(),
+        _lapInspectorService = lapInspectorService,
         profileRepo = profileRepo ?? ProfileRepository(storage: storage),
         filePicker = filePicker ?? FilePickerAdapter.create();
 
@@ -129,6 +143,35 @@ class AppController extends ChangeNotifier {
   bool get useSmoothedStream => _useSmoothedStream;
   int? get hoveredSampleIndex => _hoveredSampleIndex;
   int get selectedScatterMode => _selectedScatterMode;
+
+  int? get inspectedLapIndex => _inspectedLapIndex;
+  bool get isLapInspectorOpen => _inspectedLapIndex != null;
+  MapTileStyle get mapTileStyle => _mapTileStyle;
+  MapRouteColorMode get mapColorMode => _mapColorMode;
+  List<LapOverlayMetric> get activeLapOverlays => _activeLapOverlays;
+
+  LapInspectorData? get inspectedLapData {
+    final lapIdx = _inspectedLapIndex;
+    final prepared = _preparedActivity;
+    final activity = _analyzedActivity;
+    if (lapIdx == null || prepared == null || activity == null) {
+      return null;
+    }
+    if (_cachedInspectorData != null &&
+        _cachedInspectorRevision == _analysisRevision &&
+        _cachedInspectorLapIndex == lapIdx) {
+      return _cachedInspectorData;
+    }
+    final built = _lapInspectorService.buildLapInspectorData(
+      prepared: prepared,
+      activity: activity,
+      lapIndex: lapIdx,
+    );
+    _cachedInspectorData = built;
+    _cachedInspectorRevision = _analysisRevision;
+    _cachedInspectorLapIndex = lapIdx;
+    return built;
+  }
 
   RunnerProfile get activeProfile => profileRepo.activeProfile;
   RunnerProfile get currentProfile => activeProfile;
@@ -240,6 +283,11 @@ class AppController extends ChangeNotifier {
       _isHeuristicSuggestionDismissed = false;
       _filterFeedbackReason = null;
       _hoveredSampleIndex = null;
+      _inspectedLapIndex = null;
+      _cachedInspectorData = null;
+      _cachedInspectorRevision = -1;
+      _cachedInspectorLapIndex = null;
+      _activeLapOverlays = const [LapOverlayMetric.paceGap];
 
       final prepared = _preparedActivity!;
       final fullDist = prepared.rawTotalDistanceM;
@@ -584,7 +632,106 @@ class AppController extends ChangeNotifier {
       _activeRunType = _autoDetectedRunType;
     }
     _analysisRevision++;
+    _cachedInspectorData = null;
+    if (_inspectedLapIndex != null) {
+      final included = _analyzedActivity?.includedLaps ?? const [];
+      if (included.isEmpty) {
+        _inspectedLapIndex = null;
+      } else if (!included.any((l) => l.lapIndex == _inspectedLapIndex)) {
+        EditableLap nearest = included.first;
+        int bestDist = (nearest.lapIndex - _inspectedLapIndex!).abs();
+        for (final candidate in included.skip(1)) {
+          final dist = (candidate.lapIndex - _inspectedLapIndex!).abs();
+          if (dist < bestDist) {
+            bestDist = dist;
+            nearest = candidate;
+          }
+        }
+        _inspectedLapIndex = nearest.lapIndex;
+      }
+      if (_inspectedLapIndex != null) {
+        _pruneUnavailableOverlays(inspectedLapData);
+      }
+    }
     _errorMessage = null;
+  }
+
+  /// Opens (or switches) the On-Demand Lap Inspector without incrementing [analysisRevision].
+  void openLapInspector(int lapIndex) {
+    final activity = _analyzedActivity;
+    if (activity == null) return;
+    final existsInIncluded =
+        activity.includedLaps.any((l) => l.lapIndex == lapIndex);
+    if (!existsInIncluded) return;
+    if (_inspectedLapIndex == lapIndex) return;
+
+    _inspectedLapIndex = lapIndex;
+    _cachedInspectorData = null;
+    _pruneUnavailableOverlays(inspectedLapData);
+    notifyListeners();
+  }
+
+  void closeLapInspector() {
+    if (_inspectedLapIndex == null) return;
+    _inspectedLapIndex = null;
+    _cachedInspectorData = null;
+    notifyListeners();
+  }
+
+  void stepInspectedLap(int delta) {
+    final activity = _analyzedActivity;
+    final currentLapIdx = _inspectedLapIndex;
+    if (activity == null || currentLapIdx == null) return;
+    final included = activity.includedLaps;
+    if (included.isEmpty) return;
+    final pos = included.indexWhere((l) => l.lapIndex == currentLapIdx);
+    if (pos == -1) return;
+    final targetPos = (pos + delta).clamp(0, included.length - 1);
+    if (targetPos == pos) return;
+    openLapInspector(included[targetPos].lapIndex);
+  }
+
+  void setMapTileStyle(MapTileStyle style) {
+    if (_mapTileStyle == style) return;
+    _mapTileStyle = style;
+    notifyListeners();
+  }
+
+  void setMapColorMode(MapRouteColorMode mode) {
+    if (_mapColorMode == mode) return;
+    _mapColorMode = mode;
+    notifyListeners();
+  }
+
+  void toggleLapOverlay(LapOverlayMetric metric) {
+    final data = inspectedLapData;
+    if (data == null || data.overlayStats[metric]?.isAvailable != true) return;
+    _activeLapOverlays = List.unmodifiable(
+      LapInspectorService.toggleOverlayFifo(_activeLapOverlays, metric),
+    );
+    notifyListeners();
+  }
+
+  void _pruneUnavailableOverlays(LapInspectorData? data) {
+    if (data == null) return;
+    final retained = _activeLapOverlays
+        .where((m) => data.overlayStats[m]?.isAvailable == true)
+        .toList();
+    if (retained.isNotEmpty) {
+      _activeLapOverlays = List.unmodifiable(retained);
+      return;
+    }
+    if (data.overlayStats[LapOverlayMetric.paceGap]?.isAvailable == true) {
+      _activeLapOverlays = const [LapOverlayMetric.paceGap];
+      return;
+    }
+    for (final m in LapOverlayMetric.values) {
+      if (data.overlayStats[m]?.isAvailable == true) {
+        _activeLapOverlays = List.unmodifiable([m]);
+        return;
+      }
+    }
+    _activeLapOverlays = const [];
   }
 
   Future<void> selectProfile(String profileId) async {

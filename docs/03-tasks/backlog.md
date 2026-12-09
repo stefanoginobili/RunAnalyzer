@@ -756,3 +756,126 @@ Allowed task statuses: `TODO` | `IN_PROGRESS` | `IN_REVIEW` | `CHANGES_REQUESTED
   - [x] `./scripts/analyze.sh` passes inside Docker with `0` errors and `0` warnings.
   - [x] `./scripts/test.sh` passes `100%` of unit, counter, widget, and regression tests inside Docker.
   - [x] `./scripts/generate-reports.sh` updates `diagnostic-report.json`, `diagnostic-report.md`, and emits all `30/30` Golden PNGs (`01`–`30`, including Sprint 7 `25`–`30`) cleanly inside Docker.
+
+
+---
+
+## Sprint 8 — On-Demand Lap GPS Map & Elevation Inspector (`US-44` – `US-49`)
+
+| Task ID | Title | Linked Stories | Status |
+| :--- | :--- | :---: | :---: |
+| `TASK-38` | Stage 1B GPS Hygiene (`SignalCleaner`), `GpsTrackQuality` Indoor Detection & Pure-Dart `WebMercatorProjection` | `US-44` | `DONE` |
+| `TASK-39` | Pure-Dart `LapInspectorData` & `LapInspectorService` (3-Layer RDP Polylines, Terrain Identity, 3-Way Coloring, 7-Stream Smoothing, FIFO & Scrub Resolver) | `US-44`, `US-45` | `DONE` |
+| `TASK-40` | Reactive `AppController` Inspector State, Sprint 8 Bilingual Copy (`EN`/`IT`), Tier 4 Clickable Rows & Responsive `LapInspectorHost` / `LapInspectorHeader` | `US-46`, `US-49` | `DONE` |
+| `TASK-41` | Pure-Flutter Web Mercator `SlippyMapViewport`, Injectable `MapTileBuilder` (`Dark Matter`/`OSM`/`Topo` + Offline Test Tiles) & `LapGpsMapView` | `US-47` | `DONE` |
+| `TASK-42` | `LapElevationOverlayChart` (`12.0 m` Floor, 7-Stream Max-2 FIFO Overlays) & 60 FPS `ValueNotifier` Chart-to-Map Scrub Synchronization | `US-48` | `DONE` |
+| `TASK-43` | Sprint 8 Dual-Fixture Diagnostic Report Extension, Docker Unit/Widget Regression Suite & Golden Visual Evidence (`31`–`36`) | `US-49` | `DONE` |
+
+---
+
+### `TASK-38` — Stage 1B GPS Hygiene (`SignalCleaner`), `GpsTrackQuality` Indoor Detection & Pure-Dart `WebMercatorProjection`
+- **Linked Requirements**: `US-44`, `Domain Guidelines §11.1.1–11.1.2`, `Tech-Spec §12.1–12.2.2`
+- **Technical Goal**: Implement deterministic WGS-84 coordinate hygiene, kinematic teleport spike rejection, tunnel/pause track-break tagging, $\le 3\text{ s}$ GPS micro-gap interpolation, and `hasValidGpsTrack` indoor detection inside `SignalCleaner`, propagate GPS fields through `SamplePoint` / `PreparedRawActivity` / `AnalyzedActivity` with zero impact on Sprint 1–7 biomechanical outputs, and create the pure-Dart `WebMercatorProjection` helper.
+- **Involved Files / Modules**:
+  - `lib/domain/services/signal_cleaner.dart` (add `latitudeDeg`, `longitudeDeg`, `isGpsValid`, `isGpsTrackBreak` on `CleanedRecordData`; implement `isCoordSane`, `haversineDistanceM`, start-anchor consensus, sequential plausibility gate, tunnel re-anchor, $\le 3\text{ s}$ micro-gap interpolation, `evaluateGpsTrackQuality`)
+  - `lib/domain/models/sample_point.dart` (add `latitudeDeg`, `longitudeDeg`, `isGpsValid = false`, `isGpsTrackBreak = false`)
+  - `lib/domain/services/biomechanics_engine.dart` (propagate GPS fields into `SamplePoint`)
+  - `lib/domain/models/lap_inspector_data.dart` (initial `GpsTrackQuality` model)
+  - `lib/domain/models/heuristic_phase_detection.dart` (attach `GpsTrackQuality gpsTrackQuality` to `PreparedRawActivity`)
+  - `lib/domain/models/analyzed_activity.dart` (attach `GpsTrackQuality gpsTrackQuality` + `hasValidGpsTrack` getter)
+  - `lib/domain/services/activity_analyzer.dart` (evaluate `gpsTrackQuality` once in `prepare(...)` and pass GPS fields through `slicedCleaned` & `_applyRollingAverages`)
+  - `lib/domain/services/web_mercator_projection.dart` (new: Pure-Dart EPSG:3857 projection, `GeoBounds`, `fitBounds` with `16%` padding & `80.0 m` floor, `bearingRad`)
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Keep Stage 1B strictly additive inside `SignalCleaner` without touching any distance, speed, grade, or active-gating logic so Sprint 1–7 scores stay 100% invariant.
+  - *Strategic Foresight*: Keeping `WebMercatorProjection` in pure Dart (`lib/domain/`) makes camera `fitBounds`, bearing math, and pixel projection directly unit-testable without Flutter bindings.
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] Rejects `(0.0, 0.0)` Null-Island, non-finite, out-of-range, and `500 m / 1 s` teleport spikes cleanly; sets `isGpsTrackBreak = true` on `dt > 10 s` re-anchors; interpolates $\le 3\text{ s}$ micro-gaps only.
+  - [x] `hasValidGpsTrack == true` on `24915433799.zip` and `25271317917.zip`; `false` on GPS-less treadmill and `< 25 m` stationary indoor drift.
+  - [x] Zero Flutter imports in `lib/domain/`; Sprint 1–7 baseline numbers (`84/100`, `71/100`) remain bit-identical.
+
+---
+
+### `TASK-39` — Pure-Dart `LapInspectorData` & `LapInspectorService` (3-Layer RDP Polylines, Terrain Identity, 3-Way Coloring, 7-Stream Smoothing, FIFO & Scrub Resolver)
+- **Linked Requirements**: `US-44`, `US-45`, `Domain Guidelines §11.1.3–11.4.4`, `Tech-Spec §12.2.3`
+- **Technical Goal**: Build the complete Pure-Dart domain model (`lap_inspector_data.dart`) and stateless service (`lap_inspector_service.dart`) powering the Lap GPS Map & Elevation Inspector: 3-layer lap polyline partitioning + render-only boundary stitch, dual-tier equirectangular RDP (`1.5 m` / `3.0 m`), directional chevrons & `< 15.0 m` closed-loop guard, exact `SplitSummary`-identical terrain summary + Stage 3 peak grades, 5-band Grade & Profile+RunType dynamic 5-band Pace classifiers + target bracket, `12.0 m` elevation framing floor, 7-stream lap-clamped smoothing with sensor-availability flags, Max-2 FIFO overlay reducer, and $O(\log N_k)$ distance scrub resolver with GPS interpolation & dropout fallback.
+- **Involved Files / Modules**:
+  - `lib/domain/models/lap_inspector_data.dart` (complete immutable data contracts: `MapTileStyle`, `MapRouteColorMode`, `LapOverlayMetric`, `GradeColorBand`, `PaceColorBand`, `GpsVertex`, `DirectionalChevron`, `LapRoutePolyline`, `LapTerrainSummary`, `LapProfileSample`, `LapOverlayStreamStats`, `LapScrubSnapshot`, `PaceColorTargetBracket`, `LapInspectorData`)
+  - `lib/domain/services/lap_inspector_service.dart` (new: `buildLapInspectorData`, `simplifyPolylineRdp`, `classifyGradeBand`, `classifyPaceBand`, `buildPaceTargetBracket`, `toggleOverlayFifo`, `resolveScrub`)
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Reuse `ActivityPhaseFilterService.assignRecordsToLaps` and `activity.samples` for included laps rather than re-running biomechanics.
+  - *Strategic Foresight*: Pre-computing all 7 smoothed streams, min/max bounds, availability flags, and RDP-compressed polylines inside a single immutable `LapInspectorData` snapshot enables instant tab/overlay switching and zero allocation inside `CustomPainter.paint`.
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] Exact `±0.01` mathematical identity between `LapTerrainSummary` and `SplitSummary` (`+D`, `-D`, `Avg Grade`) across all 29 laps of `24915433799.zip` and all 10 laps of `25271317917.zip`, with `g_down <= avgGrade <= g_up` inside `[-30%, +30%]`.
+  - [x] Selected laps `<= 1500` vertices render 100% un-simplified 1 Hz; `elevationPlotSpanM >= 12.0 m` on every lap; `paceGap` marks `isInvertedAxis == true` and `gct` marks `isInvertedAxis == false`.
+  - [x] `toggleOverlayFifo` and `resolveScrub` are pure, $O(\log N_k)$, and NaN-free across missing-sensor and GPS-dropout edge cases.
+
+---
+
+### `TASK-40` — Reactive `AppController` Inspector State, Sprint 8 Bilingual Copy (`EN`/`IT`), Tier 4 Clickable Rows & Responsive `LapInspectorHost` / `LapInspectorHeader`
+- **Linked Requirements**: `US-46`, `US-49` (l10n), `US-43` (scroll preservation), `PRD §12.1, §12.4`, `Domain Guidelines §11.6`, `Tech-Spec §12.3–12.4`
+- **Technical Goal**: Add memoized Inspector state & mutators to `AppController` (without incrementing `analysisRevision`), implement all 54 Sprint 8 bilingual (`en`/`it`) localization keys in `AppStrings` + updated Tier 4 `ChartReadingGuideBuilder` copy, make Tier 4 (`SplitsHeatmapTable`) lap rows clickable with frozen `SPLIT` map-pin cue and synchronized hover/active row highlight, mount the non-destructive `Stack`-based responsive `LapInspectorHost` (Desktop Right-Side Drawer `>= 1024 px` / Mobile `DraggableScrollableSheet` `< 1024 px`) inside `DashboardScreen`, and build `LapInspectorHeader` (identity, phase pill, raw span, `◀ Prev / Next ▶` included-lap stepper, 6-tile KPI strip).
+- **Involved Files / Modules**:
+  - `lib/state/app_controller.dart` (add `inspectedLapIndex`, `mapTileStyle`, `mapColorMode`, `activeLapOverlays`, memoized `inspectedLapData`, `openLapInspector`, `closeLapInspector`, `stepInspectedLap`, `setMapTileStyle`, `setMapColorMode`, `toggleLapOverlay`, re-anchoring in `_runAnalyzePrepared` and reset in `ingestAndAnalyzeBytes`)
+  - `lib/l10n/app_strings.dart` (add all 39 Domain §11.6 keys + 15 PRD §12.4 keys in `EN` and `IT`)
+  - `lib/domain/services/chart_reading_guide_builder.dart` (update `'chart7b_splits_table'` guide in `EN` and `IT` to document clicking/tapping lap rows to open the GPS Map & Elevation Inspector)
+  - `lib/ui/tier4_splits/splits_heatmap_table.dart` (clickable lap rows with pointer cursor, frozen `SPLIT` column `tier4_lap_map_cue_$lapIdx` icon + tooltip, synchronized hover & active-row highlight across frozen + scrolling panes)
+  - `lib/ui/tier4_splits/lap_inspector/lap_inspector_header.dart` (new)
+  - `lib/ui/tier4_splits/lap_inspector/lap_inspector_content.dart` (new: stateful coordinator owning local `ValueNotifier<double?> _scrubFraction`)
+  - `lib/ui/tier4_splits/lap_inspector/lap_inspector_host.dart` (new: Desktop Right-Side Drawer + `Esc`/backdrop dismiss; Mobile/Tablet `DraggableScrollableSheet` with swipe-down & backdrop dismiss)
+  - `lib/ui/dashboard_screen.dart` (wrap `SafeArea` child in persistent `Stack` mounting `LapInspectorHost` as sibling overlay so `dashboard_main_scroll_view` never resets scroll offset)
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Declarative `Stack` overlay for both Desktop Drawer and Mobile `DraggableScrollableSheet` avoids imperative `Navigator` route synchronization bugs and guarantees instant viewport-resize continuity.
+  - *Strategic Foresight*: Keeping `_scrubFraction` strictly inside `LapInspectorContent`'s local `ValueNotifier<double?>` guarantees scrubbing never triggers `AppController.notifyListeners()`.
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] Clicking/tapping any Tier 4 lap row opens the Inspector cleanly; clicking another row switches laps in-place; `dashboard_main_scroll_view` `ScrollController.offset` stays 100% invariant (`US-43`).
+  - [x] `◀ Prev / Next ▶` steps strictly over included laps (`L2 → L4 → L6 → L8` in `Active`-Only mode) with disabled boundary states and zero RenderFlex overflows across `375×812` through `1440×900` in `EN` and `IT`.
+
+---
+
+### `TASK-41` — Pure-Flutter Web Mercator `SlippyMapViewport`, Injectable `MapTileBuilder` (`Dark Matter`/`OSM`/`Topo` + Offline Test Tiles) & `LapGpsMapView`
+- **Linked Requirements**: `US-47`, `US-13` (scroll safety), `Domain Guidelines §11.1.2–11.1.4, §11.3`, `Tech-Spec §12.1, §12.4.2`
+- **Technical Goal**: Implement the zero-dependency Pure-Flutter Web Mercator XYZ `SlippyMapViewport` (with `maxNativeZoom` over-zoom scaling for `Topo`, animated `fitBounds`, scroll-safe pan/pinch & modifier-gated wheel zoom, `RepaintBoundary` 3-layer route painter with dark halo/casing, `A`/`B` markers + `< 15.0 m` closed-loop offset guard, distance-spaced bearing chevrons, and `ValueListenableBuilder` 60 FPS scrub beacon), the injectable `LapMapTileProviderScope` + `defaultNetworkMapTileBuilder` + deterministic `offlineProceduralMapTileBuilder`, and `LapGpsMapView` (3-way tile selector, 3-way coloring selector, inline dynamic Grade/Pace legends, floating `Fit Lap`/`Fit Full Run` & `+`/`-` zoom controls, attribution badge, and Indoor/No-GPS fallback card).
+- **Involved Files / Modules**:
+  - `lib/ui/tier4_splits/lap_inspector/map_tile_provider.dart` (new)
+  - `lib/ui/tier4_splits/lap_inspector/slippy_map_viewport.dart` (new)
+  - `lib/ui/tier4_splits/lap_inspector/lap_gps_map_view.dart` (new)
+  - `lib/ui/tier4_splits/lap_inspector/lap_inspector_content.dart` (wire `LapGpsMapView` + shared `_scrubFraction`)
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Standard `Image.network` with zero custom HTTP headers avoids Flutter Web CORS preflight issues while leveraging native browser tile caching.
+  - *Strategic Foresight*: `LapMapTileProviderScope` cleanly decouples real web raster tiles from offline Docker widget/Golden PNG test tiles without a single `if (kTest)` branch in production widgets.
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] All 3 map layers (`Excluded` dashed slate, `Included Context` solid cyan/blue, `Selected` dark halo + colored core + `A`/`B` + chevrons) render crisply on `Dark Matter`, `OSM`, and `Topo` (including over-zoomed `z > 17` on `Topo`).
+  - [x] Raw mouse-wheel / trackpad scrolling over the map never hijacks drawer/page scrolling (`US-13`).
+  - [x] When `hasValidGpsTrack == false`, renders `lap_inspector_indoor_fallback` cleanly with zero tile requests.
+
+---
+
+### `TASK-42` — `LapElevationOverlayChart` (`12.0 m` Floor, 7-Stream Max-2 FIFO Overlays) & 60 FPS `ValueNotifier` Chart-to-Map Scrub Synchronization
+- **Linked Requirements**: `US-48`, `Domain Guidelines §11.4`, `Tech-Spec §12.4.2`
+- **Technical Goal**: Build `LapElevationOverlayChart` featuring the 7-stream interactive overlay chip bar (with Max-2 FIFO concurrency, Secondary legend range pill, and disabled sensor-unavailable chips + tooltips), compact live readout strip (`Lap Dist`, `Raw Dist`, `Alt`, `Grade`, active overlays), and `RepaintBoundary`-wrapped dual-axis `CustomPainter` (`12.0 m` floor Left Y-Axis elevation, Right Y-Axis Primary overlay with inverted `Pace & GAP` / standard `GCT`, Secondary dashed overlay), wired via `ValueNotifier<double?>` for zero-rebuild 60 FPS chart-to-map scrub synchronization (desktop hover + mobile horizontal drag without blocking vertical sheet scroll).
+- **Involved Files / Modules**:
+  - `lib/ui/tier4_splits/lap_inspector/lap_elevation_overlay_chart.dart` (new)
+  - `lib/ui/tier4_splits/lap_inspector/lap_inspector_content.dart` (wire `LapElevationOverlayChart` + shared `_scrubFraction` with `LapGpsMapView`)
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Omit vertical drag recognizers from the chart's `GestureDetector` (`onTapDown` + `onHorizontalDrag*` only) so mobile `DraggableScrollableSheet` vertical scrolling works natively without custom gesture arenas.
+  - *Strategic Foresight*: Passing `repaint: scrubFraction` directly into the `CustomPainter` constructor repaints only the chart and beacon canvases on pointer motion, keeping frame times well under `4 ms`.
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] Flat track laps (`25271317917.zip` `Lap 2`) obey `>= 12.0 m` elevation axis span; `Pace & GAP` plots faster at top; `GCT` plots higher `ms` at top; `Grade` renders dashed `0.0%` reference line.
+  - [x] Tapping a 3rd overlay chip drops the oldest active overlay (FIFO) and promotes Overlay #2 to Primary; missing-sensor chips are cleanly disabled.
+  - [x] Hovering/horizontally dragging sweeps the chart crosshair, updates the readout strip, and moves the glowing concentric GPS beacon on the map in lockstep (gracefully hiding the beacon on GPS dropouts).
+
+---
+
+### `TASK-43` — Sprint 8 Dual-Fixture Diagnostic Report Extension, Docker Unit/Widget Regression Suite & Golden Visual Evidence (`31`–`36`)
+- **Linked Requirements**: `US-49`, `Domain Guidelines §11.5`, `AGENTS.md §1.6`, `Tech-Spec §12.5`
+- **Technical Goal**: Extend `DiagnosticExporter` and `diagnostic_report_generator_test.dart` with the `sprint8LapInspector` audit block, author comprehensive pure-Dart unit/counter tests (`lap_inspector_test.dart`) and offline-deterministic 4-viewport widget regression tests (`lap_inspector_widget_test.dart`), and append Sprint 8 Golden PNGs `31`–`36` to `dashboard_screenshots_test.dart` using `LapMapTileProviderScope(tileBuilder: offlineProceduralMapTileBuilder, ...)` — verified 100% inside Docker.
+- **Involved Files / Modules**:
+  - `lib/domain/services/diagnostic_exporter.dart` (add `sprint8LapInspector` JSON & Markdown sections auditing `gpsTrackQuality`, RDP stats, per-lap terrain & `zPlotSpanM` tables, dynamic Pace target brackets, and synthetic indoor/teleport checks)
+  - `test/reports/diagnostic_report_generator_test.dart` (add Sprint 8 assertions verifying `±0.01` `SplitSummary` identity, `hasValidGpsTrack`, `Lap 2` `>= 12.0 m` floor, and Sprint 1–7 `84/100` & `71/100` invariance)
+  - `test/unit/lap_inspector_test.dart` (new: full §11.1–11.5 unit & counter-test suite)
+  - `test/widget/lap_inspector_widget_test.dart` (new: 4-viewport `375×812` / `812×375` / `768×1024` / `1440×900` zero-overflow sweep in `EN` & `IT`, Tier 4 tap + active highlight + `US-43` scroll preservation, `Prev`/`Next` stepping, 3-way tile/color toggles, Max-2 FIFO + disabled sensor chips, live scrub readout, `Esc`/backdrop dismiss, Indoor fallback)
+  - `test/goldens/dashboard_screenshots_test.dart` (append Sprint 8 Golden PNGs `31`–`36` wrapped in `LapMapTileProviderScope` with offline procedural tiles)
+- **Docker Verification Commands & DoD**:
+  - [x] `./scripts/analyze.sh` passes inside Docker with `0` errors and `0` warnings.
+  - [x] `./scripts/test.sh` passes `100%` of unit, counter, widget, and regression tests inside Docker with zero external network calls.
+  - [x] `./scripts/generate-reports.sh` updates `diagnostic-report.json`, `diagnostic-report.md`, and emits all `36/36` Golden PNGs (`01`–`36`, including Sprint 8 `31`–`36`) cleanly inside Docker.

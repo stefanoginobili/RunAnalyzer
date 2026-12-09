@@ -1,9 +1,17 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import '../models/analyzed_activity.dart';
+import '../models/app_locale.dart';
 import '../models/coaching_insight.dart';
+import '../models/heuristic_phase_detection.dart';
+import '../models/lap_inspector_data.dart';
+import '../models/raw_fit_activity.dart';
 import '../models/runner_profile.dart';
 import '../models/split_summary.dart';
+import 'activity_analyzer.dart';
+import 'lap_inspector_service.dart';
+import 'signal_cleaner.dart';
 import 'threshold_evaluator.dart';
 
 class DiagnosticScenarioReport {
@@ -11,12 +19,14 @@ class DiagnosticScenarioReport {
   final String title;
   final String subtitle;
   final AnalyzedActivity activity;
+  final PreparedRawActivity? prepared;
 
   const DiagnosticScenarioReport({
     required this.key,
     required this.title,
     required this.subtitle,
     required this.activity,
+    this.prepared,
   });
 }
 
@@ -30,13 +40,19 @@ class DiagnosticExporter {
 
   String toDualFixtureJson(
     AnalyzedActivity baseline,
-    List<DiagnosticScenarioReport> scenarios,
-  ) {
+    List<DiagnosticScenarioReport> scenarios, {
+    PreparedRawActivity? baselinePrepared,
+  }) {
     const encoder = JsonEncoder.withIndent('  ');
     final map = toJsonMap(baseline);
     map['sprint7ValidationScenarios'] = {
       for (final scenario in scenarios) scenario.key: toJsonMap(scenario.activity),
     };
+    map['sprint8LapInspector'] = _buildSprint8AuditJson(
+      baseline: baseline,
+      baselinePrepared: baselinePrepared,
+      scenarios: scenarios,
+    );
     return encoder.convert(map);
   }
 
@@ -753,8 +769,9 @@ class DiagnosticExporter {
 
   String toDualFixtureMarkdown(
     AnalyzedActivity baseline,
-    List<DiagnosticScenarioReport> scenarios,
-  ) {
+    List<DiagnosticScenarioReport> scenarios, {
+    PreparedRawActivity? baselinePrepared,
+  }) {
     final buf = StringBuffer(toMarkdown(baseline));
     if (scenarios.isEmpty) return buf.toString();
 
@@ -822,7 +839,325 @@ class DiagnosticExporter {
       }
     }
 
+    _appendSprint8MarkdownSection(
+      buf,
+      baseline: baseline,
+      baselinePrepared: baselinePrepared,
+      scenarios: scenarios,
+    );
+
     return buf.toString();
+  }
+
+  Map<String, dynamic> _buildSprint8AuditJson({
+    required AnalyzedActivity baseline,
+    PreparedRawActivity? baselinePrepared,
+    required List<DiagnosticScenarioReport> scenarios,
+  }) {
+    final audits = _collectSprint8FixtureAudits(
+      baseline: baseline,
+      baselinePrepared: baselinePrepared,
+      scenarios: scenarios,
+    );
+    final synthetic = _runSprint8SyntheticCounterTests();
+
+    return {
+      'fixtures': {
+        for (final audit in audits)
+          audit.key: {
+            'fileName': audit.activity.rawActivity.fileName,
+            'gpsTrackQuality': {
+              'hasValidGpsTrack': audit.gpsQuality.hasValidGpsTrack,
+              'totalSampleCount': audit.gpsQuality.totalSampleCount,
+              'validGpsSampleCount': audit.gpsQuality.validGpsSampleCount,
+              'rejectedOrMissingCount': audit.gpsQuality.rejectedOrMissingCount,
+              'trackBreakCount': audit.gpsQuality.trackBreakCount,
+              'bboxDiagonalM': audit.gpsQuality.bboxDiagonalM,
+              'continuousTrackLengthM': audit.gpsQuality.continuousTrackLengthM,
+            },
+            'paceTargetBracket': {
+              'runType': audit.paceBracket.runType.name,
+              'fastTargetPace': _formatPace(
+                audit.paceBracket.fastTargetPaceSecPerKm,
+              ),
+              'slowTargetPace': _formatPace(
+                audit.paceBracket.slowTargetPaceSecPerKm,
+              ),
+            },
+            'rdpBackgroundStats': {
+              'rawBackgroundVertices': audit.rawBgVertices,
+              'renderedBackgroundVertices': audit.renderedBgVertices,
+              'backgroundRdpApplied': audit.bgRdpApplied,
+            },
+            'maxGainDiffM': audit.maxGainDiffM,
+            'maxLossDiffM': audit.maxLossDiffM,
+            'maxGradeDiffPercent': audit.maxGradeDiffPercent,
+            'minElevationPlotSpanM': audit.minElevationPlotSpanM,
+            'laps': audit.lapRows,
+          },
+      },
+      'syntheticCounterTests': synthetic,
+    };
+  }
+
+  void _appendSprint8MarkdownSection(
+    StringBuffer buf, {
+    required AnalyzedActivity baseline,
+    PreparedRawActivity? baselinePrepared,
+    required List<DiagnosticScenarioReport> scenarios,
+  }) {
+    final audits = _collectSprint8FixtureAudits(
+      baseline: baseline,
+      baselinePrepared: baselinePrepared,
+      scenarios: scenarios,
+    );
+    final synthetic = _runSprint8SyntheticCounterTests();
+
+    buf.writeln();
+    buf.writeln('---');
+    buf.writeln(
+      '## 9. Sprint 8 Geospatial Hygiene, Lap Inspector Terrain Identity & Elevation Framing Audit',
+    );
+    buf.writeln();
+    buf.writeln(
+      '| Audit Target | File | hasValidGpsTrack | Valid / Total GPS | BBox Diag | Track Length | Pace Target Bracket | Max +D/-D/Grade Diff | Min z_plot_span | Bg RDP (Raw -> Rendered) |',
+    );
+    buf.writeln(
+      '| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |',
+    );
+
+    for (final a in audits) {
+      final q = a.gpsQuality;
+      final shortRun = a.paceBracket.runType.shortLabel(AppLocale.en);
+      final fast = _formatPace(a.paceBracket.fastTargetPaceSecPerKm);
+      final slow = _formatPace(a.paceBracket.slowTargetPaceSecPerKm);
+      final diffStr =
+          '${a.maxGainDiffM.toStringAsFixed(4)}m / ${a.maxLossDiffM.toStringAsFixed(4)}m / ${a.maxGradeDiffPercent.toStringAsFixed(4)}%';
+      final rdpStr = a.bgRdpApplied
+          ? '${a.rawBgVertices} -> ${a.renderedBgVertices}'
+          : '${a.rawBgVertices} (unsimplified)';
+      buf.writeln(
+        '| ${a.title} | `${a.activity.rawActivity.fileName}` | ${q.hasValidGpsTrack} | ${q.validGpsSampleCount}/${q.totalSampleCount} | ${q.bboxDiagonalM.toStringAsFixed(1)} m | ${(q.continuousTrackLengthM / 1000.0).toStringAsFixed(2)} km | $shortRun: $fast–$slow | $diffStr | ${a.minElevationPlotSpanM.toStringAsFixed(2)} m | $rdpStr |',
+      );
+    }
+    buf.writeln();
+
+    buf.writeln('### Synthetic Counter-Tests:');
+    final nullGps = synthetic['nullGpsIndoor'] as Map<String, dynamic>;
+    final drift = synthetic['stationaryIndoorDrift'] as Map<String, dynamic>;
+    final teleport =
+        synthetic['teleportAndNullIslandRejected'] as Map<String, dynamic>;
+    buf.writeln(
+      '- **Null-GPS Treadmill**: `hasValidGpsTrack=${nullGps['hasValidGpsTrack']}`, validSamples=${nullGps['validGpsSampleCount']}/${nullGps['totalSampleCount']}',
+    );
+    buf.writeln(
+      '- **Stationary Indoor Drift (< 25 m bbox)**: `hasValidGpsTrack=${drift['hasValidGpsTrack']}`, bboxDiagonalM=${(drift['bboxDiagonalM'] as double).toStringAsFixed(2)} m',
+    );
+    buf.writeln(
+      '- **Null-Island (0, 0) & 500 m/s Teleport Spike Rejection**: rejected=${teleport['rejectedOrMissingCount']}/${teleport['rawCount']}, maxLatDeg=${(teleport['maxLatDeg'] as double).toStringAsFixed(6)}',
+    );
+    buf.writeln();
+
+    for (final a in audits) {
+      buf.writeln('### ${a.title} — Per-Lap Terrain & Elevation Framing');
+      buf.writeln();
+      buf.writeln(
+        '| Lap | Phase | Distance | Inspector +D / -D | SplitSummary +D / -D | Avg Grade (Insp / Split) | Peak Up / Down | z_plot_span | Vertices (Raw -> Rendered) | Chevrons |',
+      );
+      buf.writeln(
+        '| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |',
+      );
+      for (final row in a.lapRows) {
+        buf.writeln(
+          '| L${row['lapIndex']} | ${row['phase']} | ${((row['distanceM'] as double) / 1000.0).toStringAsFixed(2)} km | +${(row['elevationGainM'] as double).toStringAsFixed(1)} / -${(row['elevationLossM'] as double).toStringAsFixed(1)} m | +${(row['splitSummaryGainM'] as double).toStringAsFixed(1)} / -${(row['splitSummaryLossM'] as double).toStringAsFixed(1)} m | ${(row['avgGradePercent'] as double).toStringAsFixed(2)}% / ${(row['splitSummaryAvgGradePercent'] as double).toStringAsFixed(2)}% | +${(row['maxUphillGradePercent'] as double).toStringAsFixed(1)}% / ${(row['maxDownhillGradePercent'] as double).toStringAsFixed(1)}% | ${(row['elevationPlotSpanM'] as double).toStringAsFixed(2)} m | ${row['rawVertexCount']} -> ${row['renderedVertexCount']} | ${row['chevronsCount']} |',
+        );
+      }
+      buf.writeln();
+    }
+  }
+
+  List<_Sprint8FixtureAudit> _collectSprint8FixtureAudits({
+    required AnalyzedActivity baseline,
+    PreparedRawActivity? baselinePrepared,
+    required List<DiagnosticScenarioReport> scenarios,
+  }) {
+    const analyzer = ActivityAnalyzer();
+    const inspector = LapInspectorService();
+
+    final targets = <(String, String, AnalyzedActivity, PreparedRawActivity?)>[
+      (
+        '24915433799_baseline29',
+        '24915433799.zip (29/29 Laps)',
+        baseline,
+        baselinePrepared,
+      ),
+    ];
+
+    for (final s in scenarios) {
+      if (s.key == '25271317917_defaultActiveOnly') {
+        targets.add((
+          '25271317917_activeOnly4',
+          '25271317917.zip (Active-Only 4/10 Laps)',
+          s.activity,
+          s.prepared,
+        ));
+      } else if (s.key == '25271317917_allPhasesUnfiltered') {
+        targets.add((
+          '25271317917_all10',
+          '25271317917.zip (All 10/10 Laps)',
+          s.activity,
+          s.prepared,
+        ));
+      }
+    }
+
+    final audits = <_Sprint8FixtureAudit>[];
+    for (final (key, title, act, prepOpt) in targets) {
+      final prep = prepOpt ?? analyzer.prepare(act.rawActivity);
+      final lapRows = <Map<String, dynamic>>[];
+      double maxGainDiff = 0.0;
+      double maxLossDiff = 0.0;
+      double maxGradeDiff = 0.0;
+      double minSpan = double.infinity;
+      int rawBg = 0;
+      int renderedBg = 0;
+      bool bgRdp = false;
+      PaceColorTargetBracket bracket = LapInspectorService.buildPaceTargetBracket(
+        act.profile,
+        act.sessionRunType,
+      );
+
+      for (final split in act.includedLapSummaries) {
+        final lapIdx = split.originalLapIndex ?? split.splitIndex;
+        final insp = inspector.buildLapInspectorData(
+          prepared: prep,
+          activity: act,
+          lapIndex: lapIdx,
+        );
+        if (insp == null) continue;
+
+        if (lapRows.isEmpty) {
+          rawBg = insp.totalRawBackgroundVertices;
+          renderedBg = insp.totalRenderedBackgroundVertices;
+          bgRdp = insp.backgroundRdpApplied;
+          bracket = insp.paceTargetBracket;
+        }
+
+        final gainDiff =
+            (insp.terrain.elevationGainM - split.elevationGainM).abs();
+        final lossDiff =
+            (insp.terrain.elevationLossM - split.elevationLossM).abs();
+        final gradeDiff =
+            (insp.terrain.avgGradePercent - split.avgGradePercent).abs();
+        maxGainDiff = math.max(maxGainDiff, gainDiff);
+        maxLossDiff = math.max(maxLossDiff, lossDiff);
+        maxGradeDiff = math.max(maxGradeDiff, gradeDiff);
+        minSpan = math.min(minSpan, insp.terrain.elevationPlotSpanM);
+
+        lapRows.add({
+          'lapIndex': lapIdx,
+          'phase': insp.terrain.lapPhase.name,
+          'distanceM': insp.terrain.distanceM,
+          'elevationGainM': insp.terrain.elevationGainM,
+          'splitSummaryGainM': split.elevationGainM,
+          'gainDiffM': gainDiff,
+          'elevationLossM': insp.terrain.elevationLossM,
+          'splitSummaryLossM': split.elevationLossM,
+          'lossDiffM': lossDiff,
+          'avgGradePercent': insp.terrain.avgGradePercent,
+          'splitSummaryAvgGradePercent': split.avgGradePercent,
+          'gradeDiffPercent': gradeDiff,
+          'maxUphillGradePercent': insp.terrain.maxUphillGradePercent,
+          'maxDownhillGradePercent': insp.terrain.maxDownhillGradePercent,
+          'elevationPlotSpanM': insp.terrain.elevationPlotSpanM,
+          'rawVertexCount': insp.selectedLapPolyline.rawVertexCount,
+          'renderedVertexCount': insp.selectedLapPolyline.renderedVertexCount,
+          'wasSimplified': insp.selectedLapPolyline.wasSimplified,
+          'chevronsCount': insp.selectedLapPolyline.chevrons.length,
+          'isClosedLoopOverlap': insp.selectedLapPolyline.isClosedLoopOverlap,
+        });
+      }
+
+      audits.add(_Sprint8FixtureAudit(
+        key: key,
+        title: title,
+        activity: act,
+        gpsQuality: prep.gpsTrackQuality,
+        paceBracket: bracket,
+        rawBgVertices: rawBg,
+        renderedBgVertices: renderedBg,
+        bgRdpApplied: bgRdp,
+        maxGainDiffM: maxGainDiff,
+        maxLossDiffM: maxLossDiff,
+        maxGradeDiffPercent: maxGradeDiff,
+        minElevationPlotSpanM: minSpan.isFinite ? minSpan : 0.0,
+        lapRows: lapRows,
+      ));
+    }
+    return audits;
+  }
+
+  Map<String, dynamic> _runSprint8SyntheticCounterTests() {
+    const cleaner = SignalCleaner();
+    final t0 = DateTime.utc(2026, 12, 9, 8, 0, 0);
+
+    final nullGpsCleaned = cleaner.cleanRecords([
+      for (int i = 0; i < 20; i++)
+        RawRecord(
+          timestamp: t0.add(Duration(seconds: i)),
+          distanceM: i * 3.2,
+          speedMs: 3.2,
+          altitudeM: 100.0,
+        ),
+    ]);
+    final nullGpsQ = cleaner.evaluateGpsTrackQuality(nullGpsCleaned);
+
+    final driftCleaned = cleaner.cleanRecords([
+      for (int i = 0; i < 25; i++)
+        RawRecord(
+          timestamp: t0.add(Duration(seconds: i)),
+          latitudeDeg: 45.4642 + ((i % 2 == 0 ? 4.0 : -4.0) / 111195.0),
+          longitudeDeg: 9.1900 + ((i % 3 == 0 ? 4.0 : -4.0) / 78000.0),
+          distanceM: i * 3.0,
+          speedMs: 3.0,
+          altitudeM: 100.0,
+        ),
+    ]);
+    final driftQ = cleaner.evaluateGpsTrackQuality(driftCleaned);
+
+    final teleportCleaned = cleaner.cleanRecords([
+      for (int i = 0; i < 25; i++)
+        RawRecord(
+          timestamp: t0.add(Duration(seconds: i)),
+          latitudeDeg: i == 5
+              ? 0.0
+              : (i == 12 ? 45.4642 + 0.008 : 45.4642 + i * 3.5 / 111195.0),
+          longitudeDeg: i == 5 ? 0.0 : 9.1900 + i * 2.0 / 78000.0,
+          distanceM: i * 3.5,
+          speedMs: 3.5,
+          altitudeM: 100.0,
+        ),
+    ]);
+    final teleportQ = cleaner.evaluateGpsTrackQuality(teleportCleaned);
+
+    return {
+      'nullGpsIndoor': {
+        'hasValidGpsTrack': nullGpsQ.hasValidGpsTrack,
+        'validGpsSampleCount': nullGpsQ.validGpsSampleCount,
+        'totalSampleCount': nullGpsQ.totalSampleCount,
+      },
+      'stationaryIndoorDrift': {
+        'hasValidGpsTrack': driftQ.hasValidGpsTrack,
+        'bboxDiagonalM': driftQ.bboxDiagonalM,
+        'continuousTrackLengthM': driftQ.continuousTrackLengthM,
+      },
+      'teleportAndNullIslandRejected': {
+        'rawCount': teleportQ.totalSampleCount,
+        'validGpsSampleCount': teleportQ.validGpsSampleCount,
+        'rejectedOrMissingCount': teleportQ.rejectedOrMissingCount,
+        'maxLatDeg': teleportQ.maxLatDeg ?? 0.0,
+      },
+    };
   }
 
   Map<String, dynamic> _splitToJson(SplitSummary s) {
@@ -960,4 +1295,36 @@ class DiagnosticExporter {
     final s = totalSec % 60;
     return '$m:${s.toString().padLeft(2, '0')} /km';
   }
+}
+
+class _Sprint8FixtureAudit {
+  final String key;
+  final String title;
+  final AnalyzedActivity activity;
+  final GpsTrackQuality gpsQuality;
+  final PaceColorTargetBracket paceBracket;
+  final int rawBgVertices;
+  final int renderedBgVertices;
+  final bool bgRdpApplied;
+  final double maxGainDiffM;
+  final double maxLossDiffM;
+  final double maxGradeDiffPercent;
+  final double minElevationPlotSpanM;
+  final List<Map<String, dynamic>> lapRows;
+
+  const _Sprint8FixtureAudit({
+    required this.key,
+    required this.title,
+    required this.activity,
+    required this.gpsQuality,
+    required this.paceBracket,
+    required this.rawBgVertices,
+    required this.renderedBgVertices,
+    required this.bgRdpApplied,
+    required this.maxGainDiffM,
+    required this.maxLossDiffM,
+    required this.maxGradeDiffPercent,
+    required this.minElevationPlotSpanM,
+    required this.lapRows,
+  });
 }

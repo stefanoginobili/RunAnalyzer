@@ -11,6 +11,10 @@ class SamplePoint {
   final double paceSecPerKm;
   final double altitudeM;
   final double gradePercent;
+  final double? latitudeDeg;
+  final double? longitudeDeg;
+  final bool isGpsValid;
+  final bool isGpsTrackBreak;
   final double? heartRateBpm;
   final double? cadenceSpm;
   final double? powerWatts;
@@ -84,6 +88,10 @@ class SamplePoint {
     required this.paceSecPerKm,
     required this.altitudeM,
     required this.gradePercent,
+    this.latitudeDeg,
+    this.longitudeDeg,
+    this.isGpsValid = false,
+    this.isGpsTrackBreak = false,
     this.heartRateBpm,
     this.cadenceSpm,
     this.powerWatts,

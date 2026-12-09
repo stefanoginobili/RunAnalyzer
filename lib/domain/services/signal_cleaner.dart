@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import '../models/lap_inspector_data.dart';
 import '../models/raw_fit_activity.dart';
 
 class CleanedRecordData {
@@ -11,6 +12,10 @@ class CleanedRecordData {
   final double paceSecPerKm;
   final double altitudeM;
   final double gradePercent;
+  final double? latitudeDeg;
+  final double? longitudeDeg;
+  final bool isGpsValid;
+  final bool isGpsTrackBreak;
   final double? heartRateBpm;
   final double? cadenceSpm;
   final double? powerWatts;
@@ -32,6 +37,10 @@ class CleanedRecordData {
     required this.paceSecPerKm,
     required this.altitudeM,
     required this.gradePercent,
+    this.latitudeDeg,
+    this.longitudeDeg,
+    this.isGpsValid = false,
+    this.isGpsTrackBreak = false,
     this.heartRateBpm,
     this.cadenceSpm,
     this.powerWatts,
@@ -47,7 +56,120 @@ class CleanedRecordData {
 }
 
 class SignalCleaner {
+  static const double earthRadiusM = 6371008.8;
+
   const SignalCleaner();
+
+  /// WGS-84 coordinate sanity predicate excluding null/NaN/poles/FIT sentinels and Null-Island (0, 0).
+  static bool isCoordSane(double? latDeg, double? lonDeg) {
+    if (latDeg == null || lonDeg == null) return false;
+    if (!latDeg.isFinite || !lonDeg.isFinite) return false;
+    if (latDeg <= -90.0 || latDeg >= 90.0) return false;
+    if (lonDeg < -180.0 || lonDeg > 180.0) return false;
+    return latDeg.abs() > 1e-5 || lonDeg.abs() > 1e-5;
+  }
+
+  /// Great-circle Haversine surface distance in meters between two WGS-84 points.
+  static double haversineDistanceM(
+    double lat1Deg,
+    double lon1Deg,
+    double lat2Deg,
+    double lon2Deg,
+  ) {
+    const degToRad = math.pi / 180.0;
+    final dLat = (lat2Deg - lat1Deg) * degToRad;
+    final dLon = (lon2Deg - lon1Deg) * degToRad;
+    final lat1 = lat1Deg * degToRad;
+    final lat2 = lat2Deg * degToRad;
+    final sinHalfLat = math.sin(dLat / 2.0);
+    final sinHalfLon = math.sin(dLon / 2.0);
+    final a = (sinHalfLat * sinHalfLat) +
+        math.cos(lat1) * math.cos(lat2) * (sinHalfLon * sinHalfLon);
+    final c = 2.0 * math.asin(math.sqrt(a.clamp(0.0, 1.0)));
+    return earthRadiusM * c;
+  }
+
+  static bool _isJumpPlausible(
+    double lat1Deg,
+    double lon1Deg,
+    double lat2Deg,
+    double lon2Deg,
+    double dtSec,
+  ) {
+    final d = haversineDistanceM(lat1Deg, lon1Deg, lat2Deg, lon2Deg);
+    return d <= math.max(18.0, 15.0 * math.max(1.0, dtSec));
+  }
+
+  /// Single-pass O(N) outdoor vs. indoor GPS track quality evaluator (§11.1.2).
+  GpsTrackQuality evaluateGpsTrackQuality(
+    List<CleanedRecordData> fullCleaned,
+  ) {
+    final total = fullCleaned.length;
+    if (total == 0) {
+      return const GpsTrackQuality.empty();
+    }
+
+    int validCount = 0;
+    int trackBreakCount = 0;
+    double? minLat;
+    double? maxLat;
+    double? minLon;
+    double? maxLon;
+    double continuousLengthM = 0.0;
+    CleanedRecordData? prevValid;
+
+    for (final r in fullCleaned) {
+      if (!r.isGpsValid || r.latitudeDeg == null || r.longitudeDeg == null) {
+        continue;
+      }
+      final lat = r.latitudeDeg!;
+      final lon = r.longitudeDeg!;
+      validCount++;
+      if (r.isGpsTrackBreak) {
+        trackBreakCount++;
+      }
+
+      minLat = minLat == null ? lat : math.min(minLat, lat);
+      maxLat = maxLat == null ? lat : math.max(maxLat, lat);
+      minLon = minLon == null ? lon : math.min(minLon, lon);
+      maxLon = maxLon == null ? lon : math.max(maxLon, lon);
+
+      if (prevValid != null && !r.isGpsTrackBreak) {
+        continuousLengthM += haversineDistanceM(
+          prevValid.latitudeDeg!,
+          prevValid.longitudeDeg!,
+          lat,
+          lon,
+        );
+      }
+      prevValid = r;
+    }
+
+    final bboxDiagonalM = (minLat != null &&
+            maxLat != null &&
+            minLon != null &&
+            maxLon != null)
+        ? haversineDistanceM(minLat, minLon, maxLat, maxLon)
+        : 0.0;
+
+    final hasValidTrack = validCount >= 10 &&
+        bboxDiagonalM >= 25.0 &&
+        continuousLengthM >= 50.0;
+
+    return GpsTrackQuality(
+      hasValidGpsTrack: hasValidTrack,
+      totalSampleCount: total,
+      validGpsSampleCount: validCount,
+      rejectedOrMissingCount: total - validCount,
+      trackBreakCount: trackBreakCount,
+      minLatDeg: minLat,
+      maxLatDeg: maxLat,
+      minLonDeg: minLon,
+      maxLonDeg: maxLon,
+      bboxDiagonalM: bboxDiagonalM,
+      continuousTrackLengthM: continuousLengthM,
+    );
+  }
 
   List<CleanedRecordData> cleanRecords(List<RawRecord> rawRecords) {
     if (rawRecords.isEmpty) return const [];
@@ -125,6 +247,20 @@ class SignalCleaner {
     _interpolateMicroGaps(maskedVo, 3);
     _interpolateMicroGaps(maskedStepLen, 3);
     _interpolateMicroGaps(maskedPwr, 3);
+
+    // Stage 1B: WGS-84 Coordinate Hygiene, Teleport Rejection & Micro-Gap Interpolation
+    final gpsLat = List<double?>.filled(n, null);
+    final gpsLon = List<double?>.filled(n, null);
+    final gpsValid = List<bool>.filled(n, false);
+    final gpsTrackBreak = List<bool>.filled(n, false);
+    _cleanGpsCoordinates(
+      rawRecords: rawRecords,
+      elapsedSecList: elapsedSecList,
+      gpsLat: gpsLat,
+      gpsLon: gpsLon,
+      gpsValid: gpsValid,
+      gpsTrackBreak: gpsTrackBreak,
+    );
 
     // Stage 2: Active Running Gate & Pause Trimming
     final isRunningActive = List<bool>.filled(n, false);
@@ -225,6 +361,10 @@ class SignalCleaner {
         paceSecPerKm: paceSec,
         altitudeM: maskedAlt[i],
         gradePercent: smoothedGrade[i],
+        latitudeDeg: gpsLat[i],
+        longitudeDeg: gpsLon[i],
+        isGpsValid: gpsValid[i],
+        isGpsTrackBreak: gpsTrackBreak[i],
         heartRateBpm: maskedHr[i],
         cadenceSpm: maskedCad[i],
         powerWatts: maskedPwr[i],
@@ -240,6 +380,125 @@ class SignalCleaner {
     }
 
     return result;
+  }
+
+  static void _cleanGpsCoordinates({
+    required List<RawRecord> rawRecords,
+    required List<double> elapsedSecList,
+    required List<double?> gpsLat,
+    required List<double?> gpsLon,
+    required List<bool> gpsValid,
+    required List<bool> gpsTrackBreak,
+  }) {
+    final n = rawRecords.length;
+    final saneIndices = <int>[];
+    for (int i = 0; i < n; i++) {
+      final r = rawRecords[i];
+      if (isCoordSane(r.latitudeDeg, r.longitudeDeg)) {
+        saneIndices.add(i);
+      }
+    }
+    if (saneIndices.isEmpty) return;
+
+    // Start-Anchor Consensus: bypass isolated cold-lock glitches at start
+    int startAnchorPos = -1;
+    for (int k = 0; k < saneIndices.length; k++) {
+      final currIdx = saneIndices[k];
+      if (k == saneIndices.length - 1) {
+        startAnchorPos = k;
+        break;
+      }
+      final nextIdx = saneIndices[k + 1];
+      final dt = elapsedSecList[nextIdx] - elapsedSecList[currIdx];
+      if (_isJumpPlausible(
+        rawRecords[currIdx].latitudeDeg!,
+        rawRecords[currIdx].longitudeDeg!,
+        rawRecords[nextIdx].latitudeDeg!,
+        rawRecords[nextIdx].longitudeDeg!,
+        dt,
+      )) {
+        startAnchorPos = k;
+        break;
+      }
+    }
+    if (startAnchorPos == -1) return;
+
+    int anchorIdx = saneIndices[startAnchorPos];
+    gpsLat[anchorIdx] = rawRecords[anchorIdx].latitudeDeg;
+    gpsLon[anchorIdx] = rawRecords[anchorIdx].longitudeDeg;
+    gpsValid[anchorIdx] = true;
+
+    // Sequential Plausibility Gate & Tunnel/Pause Re-Anchoring
+    for (int m = startAnchorPos + 1; m < saneIndices.length; m++) {
+      final i = saneIndices[m];
+      final currLat = rawRecords[i].latitudeDeg!;
+      final currLon = rawRecords[i].longitudeDeg!;
+      final dt = math.max(1.0, elapsedSecList[i] - elapsedSecList[anchorIdx]);
+      final d = haversineDistanceM(
+        gpsLat[anchorIdx]!,
+        gpsLon[anchorIdx]!,
+        currLat,
+        currLon,
+      );
+
+      if (d <= math.max(18.0, 15.0 * dt)) {
+        gpsLat[i] = currLat;
+        gpsLon[i] = currLon;
+        gpsValid[i] = true;
+        gpsTrackBreak[i] = dt > 10.0 || d > 150.0;
+        anchorIdx = i;
+      } else if (dt > 10.0 && m + 1 < saneIndices.length) {
+        final nextIdx = saneIndices[m + 1];
+        final nextDt = elapsedSecList[nextIdx] - elapsedSecList[i];
+        if (_isJumpPlausible(
+          currLat,
+          currLon,
+          rawRecords[nextIdx].latitudeDeg!,
+          rawRecords[nextIdx].longitudeDeg!,
+          nextDt,
+        )) {
+          gpsLat[i] = currLat;
+          gpsLon[i] = currLon;
+          gpsValid[i] = true;
+          gpsTrackBreak[i] = true;
+          anchorIdx = i;
+        }
+      }
+    }
+
+    // Interior Micro-Gap Linear Interpolation (<= 3 samples, dt <= 4.0s, d <= 60.0m)
+    int idx = 0;
+    while (idx < n) {
+      if (!gpsValid[idx]) {
+        final gapStart = idx;
+        while (idx < n && !gpsValid[idx]) {
+          idx++;
+        }
+        final gapEnd = idx;
+        final gapLen = gapEnd - gapStart;
+        if (gapLen <= 3 && gapStart > 0 && gapEnd < n) {
+          final s = gapStart - 1;
+          final e = gapEnd;
+          if (!gpsTrackBreak[e] &&
+              (elapsedSecList[e] - elapsedSecList[s]) <= 4.0) {
+            final sLat = gpsLat[s]!;
+            final sLon = gpsLon[s]!;
+            final eLat = gpsLat[e]!;
+            final eLon = gpsLon[e]!;
+            if (haversineDistanceM(sLat, sLon, eLat, eLon) <= 60.0) {
+              for (int k = 0; k < gapLen; k++) {
+                final t = (k + 1) / (gapLen + 1);
+                gpsLat[gapStart + k] = sLat + (eLat - sLat) * t;
+                gpsLon[gapStart + k] = sLon + (eLon - sLon) * t;
+                gpsValid[gapStart + k] = true;
+              }
+            }
+          }
+        }
+      } else {
+        idx++;
+      }
+    }
   }
 
   static void _interpolateMicroGaps(List<double?> list, int maxGap) {

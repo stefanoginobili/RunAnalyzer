@@ -1996,3 +1996,265 @@ Evaluate `T1` (Early Fresh) and `T3` (Late Fatigued) strictly along the **concat
 | `gate_warmup_excluded_badge` | `Warm-Up Gate: 0 min (Warm-Up Lap Excluded)` | `Soglia Riscaldamento: 0 min (Lap Riscaldamento Escluso)` |
 | `bfdi_insufficient_distance_badge` | `Insufficient Distance (< 300 m / 90 s)` | `Distanza Insufficiente (< 300 m / 90 s)` |
 | `decoupling_insufficient_data_badge` | `Insufficient Data (< 1 min)` | `Dati Insufficienti (< 1 min)` |
+
+
+---
+
+## 11. Sprint 8 (v1.7) — On-Demand Lap GPS Map & Elevation Inspector
+
+While Tier 2 (Chart 1) and Tier 4 (`SplitsHeatmapTable`) expose macro-level telemetry and per-lap summaries, runners and coaches inspecting an anomalous lap (e.g., a sudden pace fade, heart-rate spike, vertical-oscillation jump, or bilateral asymmetry shift) need immediate **spatial and topographic context**: *Was that lap climbing an overpass, navigating tight 90° urban turns, running repeated 400 m track bends, or slowing at a traffic light?*
+
+Section 11 establishes the complete geospatial, mathematical, biomechanical, and visualization specifications for the **On-Demand Lap GPS Map & Elevation Inspector**, aligned seamlessly with `RawRecord` (`latitudeDeg`, `longitudeDeg`), `SignalCleaner`, `SplitCalculator`, `EditableLap` (§8), `LapFilterState` (§10), and `SynchronizedExplorerChart` (§9.2).
+
+---
+
+### 11.1 GPS Coordinate Hygiene, Outlier Rejection, Lap Mapping & Indoor Detection
+
+#### 11.1.1 Stage 1B — WGS-84 Coordinate Validation & Kinematic Jump Rejection
+
+Garmin `.fit` `position_lat` and `position_long` semicircles are decoded in `RawRecord` into WGS-84 decimal degrees (`latitudeDeg`, `longitudeDeg`) via $\text{deg} = \text{semicircles} \times (180 / 2^{31})$. Propagate cleaned geospatial coordinates (`latitudeDeg`, `longitudeDeg`, `isGpsValid`, `isGpsTrackBreak`) through `CleanedRecordData` into `SamplePoint` via the following deterministic pipeline inside `SignalCleaner`:
+
+1. **Coordinate Sanity Predicate (`isCoordSane`)**: A raw sample $(\phi_i, \lambda_i)$ is structurally sane iff:
+   - Both $\phi_i$ (`latitudeDeg`) and $\lambda_i$ (`longitudeDeg`) are non-null and finite (`!isNaN && !isInfinite`);
+   - Geographic bounds: $\phi_i \in (-90.0,\; +90.0)^\circ$ and $\lambda_i \in [-180.0,\; +180.0]^\circ$ (strictly excluding polar/FIT `0x7FFFFFFF` `sint32` invalid sentinels);
+   - **Null-Island Sentinel Exclusion**: $|\phi_i| > 10^{-5} \;\lor\; |\lambda_i| > 10^{-5}$ (excludes uninitialized `(0.0, 0.0)` fixes within $\sim 1.1\text{ m}$ of the equator/prime-meridian origin).
+
+2. **Haversine Surface Distance**: For any two WGS-84 points $A = (\phi_1, \lambda_1)$ and $B = (\phi_2, \lambda_2)$ in radians, compute surface distance using mean Earth radius $R_\oplus = 6{,}371{,}008.8\text{ m}$:
+   $$d_{\text{hav}}(A, B) = 2 R_\oplus \arcsin\!\left(\sqrt{\sin^2\!\left(\frac{\phi_2 - \phi_1}{2}\right) + \cos\phi_1 \cos\phi_2 \sin^2\!\left(\frac{\lambda_2 - \lambda_1}{2}\right)}\right)$$
+
+3. **Kinematic Teleport / Spike Outlier Rejection**:
+   - **Start-Anchor Consensus**: Initialize the accepted GPS anchor $p_{\text{anchor}} = (\phi_a, \lambda_a, t_a)$ at the first sane coordinate $i_0$ whose implied speed to the next sane coordinate $i_1$ satisfies $d_{\text{hav}}(p_{i_0}, p_{i_1}) \le \max(18.0\text{ m},\; 15.0 \cdot \max(1.0,\; t_{i_1} - t_{i_0}))$ (preventing a single cold-lock glitch at $i = 0$ from poisoning the track; if only one sane coordinate exists, accept it directly).
+   - **Sequential Plausibility Gate**: For each subsequent sane coordinate $p_i$ with $\Delta t = \max(1.0,\; t_i - t_a)$ seconds and $d = d_{\text{hav}}(p_a, p_i)$:
+     - **Accept (Continuous)**: If $d \le \max(18.0\text{ m},\; 15.0\text{ m/s} \cdot \Delta t)$ (`15.0 m/s` $\approx 54\text{ km/h}$ covers elite sprint speeds plus GNSS CEP jitter; `18.0 m` short-interval buffer prevents false rejections under dense urban/tree multipath): mark `isGpsValid = true`, `isGpsTrackBreak = (\Delta t > 10.0\text{ s} \;\lor\; d > 150.0\text{ m})`, and advance $p_{\text{anchor}} \leftarrow p_i$.
+     - **Re-Anchor After Pause / Tunnel Outage**: If $\Delta t > 10.0\text{ s}$ and $p_i$ agrees with the next sane coordinate $p_{i_{\text{next}}}$ within the plausibility gate ($d_{\text{hav}}(p_i, p_{i_{\text{next}}}) \le \max(18.0\text{ m},\; 15.0 \cdot \max(1.0, t_{i_{\text{next}}} - t_i))$): accept $p_i$ with `isGpsTrackBreak = true` (prevents drawing fake straight-line chords across tunnels or paused car/transit transfers) and advance $p_{\text{anchor}} \leftarrow p_i$.
+     - **Reject (Teleport Spike)**: Otherwise mask $p_i$ (`isGpsValid = false`, `latitudeDeg = null`, `longitudeDeg = null`) and keep $p_{\text{anchor}}$ unchanged.
+
+4. **Interior Micro-Gap Linear Interpolation ($\le 3\text{ s}$)**: Matching Stage 1's 3-second micro-gap convention (`SignalCleaner._interpolateMicroGaps`), if an interior dropout of `1–3` consecutive samples is bounded by accepted anchors $p_{\text{start}}, p_{\text{end}}$ with $(t_{\text{end}} - t_{\text{start}}) \le 4.0\text{ s}$ and $d_{\text{hav}}(p_{\text{start}}, p_{\text{end}}) \le 60.0\text{ m}$, linearly interpolate $(\phi, \lambda)$ and set `isGpsValid = true` so 1 Hz scrubbing and lap boundary pins stay seamless. Gaps $> 3\text{ s}$ remain `null`.
+
+#### 11.1.2 Deterministic Outdoor vs. Indoor / GPS-Less Detection (`hasValidGpsTrack`)
+
+Evaluate `hasValidGpsTrack` over the cleaned full-run stream (`fullCleaned`):
+
+$$\texttt{hasValidGpsTrack} \iff \big(N_{\text{gps,valid}} \ge 10\big) \;\land\; \big(d_{\text{bbox}} \ge 25.0\text{ m}\big) \;\land\; \big(L_{\text{gps}} \ge 50.0\text{ m}\big)$$
+
+where:
+- $N_{\text{gps,valid}}$ is the count of samples with `isGpsValid == true`;
+- $d_{\text{bbox}} = d_{\text{hav}}(\phi_{\min}, \lambda_{\min},\; \phi_{\max}, \lambda_{\max})$ is the WGS-84 bounding-box diagonal of valid coordinates (rejects stationary indoor/treadmill GPS drift oscillating within $\pm 5\text{–}10\text{ m}$ of a window);
+- $L_{\text{gps}} = \sum_{\text{continuous valid pairs}} d_{\text{hav}}(p_{j-1}, p_j)$ is the summed continuous Haversine track length (excluding `isGpsTrackBreak` jumps).
+
+**Graceful Indoor / GPS-Less Degradation**:
+- When `hasValidGpsTrack == false`, the Inspector **never** renders an empty ocean or Null-Island map tile canvas. Instead, it displays a clean bilingual notice (`"Indoor / No GPS Track"` / `"Indoor / Nessuna Traccia GPS"`) in place of the map pane while keeping the **Lap Elevation & Multi-Metric Profile Inspector** 100% openable and interactive (allowing full per-lap inspection of Pace, HR, Power, Cadence, GCT, and $k_{\text{leg}}$ with live chart scrub readout).
+
+#### 11.1.3 Mapping GPS Polylines to `EditableLap` Boundaries & 3-Layer Map Hierarchy
+
+1. **Single Source of Truth Ownership**: Assign every raw cleaned sample to its unique `EditableLap` $E_k \in \mathcal{L}$ using `ActivityPhaseFilterService.assignRecordsToLaps(editableLaps, fullCleaned)` (§10.4.1 half-open $[d_{\text{start},k}, d_{\text{end},k})$, closed on $k = K$).
+2. **Visual Boundary Stitch (Zero Polyline Micro-Gaps)**: While all telemetry sums remain strictly half-open (zero double-counting), when constructing the **render polyline** for lap $E_k$ ($k > 1$), prepend the last valid GPS vertex of $E_{k-1}$ as a render-only leading vertex iff the boundary step is continuous (`!isGpsTrackBreak`, $\Delta t \le 3.0\text{ s}$, $d_{\text{hav}} \le 45.0\text{ m}$). Break strokes strictly wherever `isGpsTrackBreak == true`.
+3. **3-Layer Full-Route Context Hierarchy**: Always preserve macro spatial context of the entire run while spotlighting the inspected lap $E_{k_{\text{sel}}}$:
+   - **Layer 1 (Bottom) — Excluded Laps** ($\{E_k \in \mathcal{L} : \neg\text{isIncluded}(E_k)\}$): Muted slate (`#64748B`, `~40%` opacity, `2.0–2.5 px`, dashed `[6, 4]`), visually mirroring the dimmed/hatched excluded lanes of `LapEditorTrack` (§10.7.2).
+   - **Layer 2 (Middle) — Included Non-Selected Laps** ($\{E_k \in \mathcal{L}_{\text{inc}} : k \neq k_{\text{sel}}\}$): Muted context accent (`#38BDF8` on Dark Matter / `#0284C7` on Light OSM/Topo, `~52%` opacity, `2.5–3.0 px` solid stroke).
+   - **Layer 3 (Top Foreground) — Selected Lap ($E_{k_{\text{sel}}}$)**: Prominent `4.5–5.0 px` colored core stroke over a `7.5–8.0 px` dark outer casing/halo (`#0B0F19` at `~88%` opacity) in the active Polyline Coloring Mode (§11.3), topped with `A`/`B` markers, directional chevrons, and the live scrub beacon.
+4. **Camera Auto-Fit Guardrails**: Opening or switching the inspected lap auto-fits the map viewport to $E_{k_{\text{sel}}}$'s valid GPS bounds with `~16%` padding and a minimum span floor of `80.0 m` (so a short `50 m` lap never over-zooms past tile zoom `z = 19`), paired with a 1-click **`Fit Lap`** / **`Fit Full Run`** toggle.
+
+#### 11.1.4 Dual-Tier Track Simplification (Crisp Marathon Performance & Tight Track Fidelity)
+
+To guarantee smooth 60 FPS pan/zoom on 1 Hz marathons ($\sim 10{,}800+$ samples) without rounding tight $36.5\text{ m}$ athletics-track bends (`25271317917.zip`), highway ramps, or urban 90° corners:
+1. **Selected Lap ($E_{k_{\text{sel}}}$)**:
+   - Render **100% un-simplified 1 Hz valid vertices** whenever $N_{\text{sel}} \le 1{,}500$ (covers every standard lap up to $\sim 25\text{ min}$ / $5\text{ km}$, including 100% of laps in `24915433799.zip` and `25271317917.zip`).
+   - If a custom/unsplit lap exceeds $1{,}500$ vertices, apply **Ramer–Douglas–Peucker (RDP)** in local equirectangular meters ($\Delta x = R_\oplus \cos\bar{\phi} \cdot \Delta\lambda$, $\Delta y = R_\oplus \cdot \Delta\phi$) with tight tolerance $\varepsilon_{\text{sel}} = 1.5\text{ m}$ (pinning `A`, `B`, and all `isGpsTrackBreak` endpoints) **for polyline rendering only**; live chart-to-map scrubbing (§11.4.4) ALWAYS indexes the full un-simplified 1 Hz sample sequence.
+2. **Background Context Route (Layers 1 & 2)**:
+   - When total background vertices exceed $2{,}500$, apply per-lap RDP with tolerance $\varepsilon_{\text{bg}} = 3.0\text{ m}$ (preserving every lap's first and last valid vertex and all track breaks). Compresses a 10,800-point marathon by $\sim 75\%$ with $< 3.0\text{ m}$ maximum lateral deviation while keeping corners, bridges, and ovals crisp.
+3. **Repeated Loop / Track Disambiguation**: Render consecutive segments of the selected lap in strict chronological order (later passes drawn atop earlier passes), paired with `A`/`B` markers, distance-spaced directional chevrons, and the live scrub beacon so overlapping 400 m track passes (`25271317917.zip` `4x1600m`) remain completely readable.
+
+---
+
+### 11.2 Lap Terrain & Elevation Summary Metrics (`+D / -D`, Avg Grade, Peak Grades)
+
+For any inspected `EditableLap` $E_k \in \mathcal{L}$ (included or excluded), let $\mathcal{S}_k^{\text{all}}$ be all cleaned samples owned by $E_k$, let $\mathcal{S}_k^{\text{active}} = \{ s \in \mathcal{S}_k^{\text{all}} : s.\text{isRunningActive} \}$, and define the **canonical lap metric sequence**:
+
+$$\mathcal{S}_k = \begin{cases} \mathcal{S}_k^{\text{active}} & \text{if } |\mathcal{S}_k^{\text{active}}| \ge 1 \\ \mathcal{S}_k^{\text{all}} & \text{otherwise (standing / zero-active-sample lap)} \end{cases}$$
+
+Compute all 5 deterministic terrain & elevation metrics for $E_k$:
+
+1. **Elevation Gain (`+D`, meters)** & **Elevation Loss (`-D`, meters)**:
+   $$\text{ElevGain}_k = \sum_{j=2}^{|\mathcal{S}_k|} \max\big(0.0,\; z_{k,j} - z_{k,j-1}\big), \qquad \text{ElevLoss}_k = \sum_{j=2}^{|\mathcal{S}_k|} \max\big(0.0,\; z_{k,j-1} - z_{k,j}\big)$$
+   - **Exact Tier 4 & §10.4.2 Mathematical Identity**: Matches `SplitCalculator._aggregateChunk` (`split_calculator.dart`) and `SplitCalculator._buildNonActiveLapSummary` verbatim. Every included lap MUST satisfy `Inspector.elevationGainM == SplitSummary.elevationGainM` and `Inspector.elevationLossM == SplitSummary.elevationLossM` (`±0.01 m`), preserving full Sprint 1–7 numerical invariance. *(Barometric micro-jitter protection is intentionally enforced visually via §11.4.1's `12.0 m` vertical span floor and mathematically in Peak Grades via Stage 3 smoothing, rather than altering `SplitCalculator`'s canonical sum.)*
+   - Optional secondary tooltip metric: Net Elevation Change $\Delta z_{\text{net},k} = z_{k,\text{last}} - z_{k,\text{first}} \equiv \text{ElevGain}_k - \text{ElevLoss}_k$.
+2. **Average Grade (`Avg Grade`, %)**:
+   $$\bar{g}_k = \frac{1}{|\mathcal{S}_k|} \sum_{j=1}^{|\mathcal{S}_k|} g_{k,j}$$
+   where $g_{k,j}$ is the Stage 3 spatially smoothed grade (`SignalCleaner`, adaptive $\ge 30\text{ m}$ horizontal window, clamped $[-30.0\%, +30.0\%]$). Guarantees exact identity with Tier 4 `SplitSummary.avgGradePercent`.
+3. **Peak Uphill Grade (`Max Uphill`, %)** & **Peak Downhill Grade (`Max Downhill`, %)**:
+   $$g_{\text{up},k} = \max_{j \in \{1, \dots, |\mathcal{S}_k|\}} g_{k,j}, \qquad g_{\text{down},k} = \min_{j \in \{1, \dots, |\mathcal{S}_k|\}} g_{k,j}$$
+   - Computed strictly over the Stage 3 smoothed grade stream $g_i$ (never raw 1 s $\Delta z / \Delta d$) so 0.2 m barometric quantization steps never fabricate phantom `+15%` walls on flat roads or athletics tracks.
+   - Always obey the mathematical invariant $g_{\text{down},k} \le \bar{g}_k \le g_{\text{up},k}$ and $[-30.0\%, +30.0\%]$ bounds. Format with explicit sign (`+4.6%`, `-3.8%`, `0.0%`).
+4. **Lap Altitude Bounds (`Min Alt`, `Max Alt`, meters)**: Computed over $\mathcal{S}_k^{\text{all}}$ so summary min/max altitude matches the drawn elevation profile curve identically.
+
+---
+
+### 11.3 Lap Polyline Coloring Semantics (Clean Highlight, Grade/Slope, Pace)
+
+All 3 coloring modes wrap the foreground `4.5–5.0 px` colored polyline inside a `7.5–8.0 px` high-contrast dark casing (`#0B0F19`, `~88%` opacity) so every band remains crisply readable on both **CartoDB Dark Matter** (default) and **Light OSM / OpenTopoMap** basemap tiles.
+
+#### 11.3.1 Mode 1 — Clean Highlight (Default)
+
+- **Phase-Aware Foreground Color** (100% consistent with §10.1.1 canonical phase palette):
+  - `Active`: Emerald (`#10B981`) • `Warm-Up`: Amber (`#F59E0B`) • `Rest`: Indigo (`#6366F1`) • `Cool-Down`: Purple (`#8B5CF6`) • `Unstructured`: Primary Cyan (`#0EA5E9`).
+- **Start (`A`) & End (`B`) Markers**:
+  - `A` (Lap Start): `22–24 px` circular badge, `#10B981` fill, bold white `"A"`, `2 px` `#0B0F19` outer border.
+  - `B` (Lap End): `22–24 px` circular badge, `#EF4444` fill, bold white `"B"`, `2 px` `#0B0F19` outer border.
+  - *Closed-Loop / Track Overlap Guard*: If $d_{\text{hav}}(A, B) < 15.0\text{ m}$ (e.g., an exact `1600 m` 4×400 m track lap), slightly offset `B` by `12–16 px` along the terminal backward tangent (or render a paired `A / B` anchor) so neither marker occludes the other.
+- **Distance-Spaced Directional Chevron Arrows (`➤`)**:
+  - Place forward-pointing white chevrons (with dark `#0B0F19` stroke) along the selected lap polyline at deterministic geodesic spacing:
+    $$\Delta s_{\text{arrow}} = \text{clamp}\!\left(\frac{D_{\text{lap}}}{6.0},\; 120.0\text{ m},\; 350.0\text{ m}\right)$$
+    skipping within `40.0 m` of `A` and `B`, rotated to local forward bearing $\theta = \operatorname{atan2}((\lambda_{j+1}-\lambda_j)\cos\phi_j,\; \phi_{j+1}-\phi_j)$. Guarantees unambiguous directionality on out-and-back roads and multi-pass track ovals.
+
+#### 11.3.2 Mode 2 — Grade / Slope Coloring
+
+Color each consecutive segment $(p_{j-1}, p_j)$ by midpoint Stage 3 smoothed grade $\tilde{g}_j = \frac{1}{2}(g_{j-1} + g_j)$ across **5 Minetti-anchored physiological slope bands** (accompanied by an inline 5-swatch map legend):
+
+| Slope Band | Grade Range ($\tilde{g}_j$) | Biomechanical & Metabolic Meaning | Hex Color |
+| :--- | :---: | :--- | :---: |
+| **Steep Downhill** | $< -4.0\%$ | High eccentric quadriceps braking load & impact shock | `#3B82F6` (Vivid Blue) |
+| **Moderate Downhill** | $[-4.0\%,\; -1.5\%)$ | Gravity-assisted stride; near metabolic optimum | `#06B6D4` (Bright Cyan) |
+| **Flat** | $[-1.5\%,\; +1.5\%]$ | Quasi-level terrain; neutral Minetti cost ($GCF \approx 0.92\text{–}1.08$) | `#10B981` (Emerald Green) |
+| **Moderate Uphill** | $(+1.5\%,\; +4.0\%]$ | Elevated concentric propulsion; step length shortens | `#F59E0B` (Vivid Amber) |
+| **Steep Uphill** | $> +4.0\%$ | High gravitational work ($GCF > 1.24$); steep metabolic surge | `#EF4444` (Vivid Red) |
+
+#### 11.3.3 Mode 3 — Pace Coloring (Profile- & Run-Type-Calibrated Dynamic Intensity Scale)
+
+Color each consecutive segment $(p_{j-1}, p_j)$ using the **5-second lap-clamped smoothed local speed** $\tilde{v}_j$ (§11.4.2) anchored dynamically to the active `RunnerProfile` ($v_{\text{LT}} = 1000 / \text{thresholdPaceSecPerKm}$) and active `SessionRunType.coefficients` (`ifMin`, `ifMax`, `deltaIfWarn`):
+
+$$IF_j = \frac{\tilde{v}_j}{v_{\text{LT}}}$$
+
+| Pace / Effort Band | Exact Condition | Coaching Interpretation | Hex Color |
+| :--- | :---: | :--- | :---: |
+| **Stop / Walk / Bottleneck** | $\tilde{v}_j < 1.80\text{ m/s}$ **or** $IF_j < IF_{\min} - 2 \cdot \Delta_{\text{warn}}$ | Traffic light, water stop, sharp U-turn, or walk break | `#94A3B8` (Muted Slate) |
+| **Slower Than Target** | $\tilde{v}_j \ge 1.80\text{ m/s} \;\land\; IF_j < IF_{\min}$ | Uphill slowdown, late-lap fade, or conservative start | `#38BDF8` (Sky Blue) |
+| **On Target (Optimal Zone)** | $IF_j \in [IF_{\min},\; IF_{\max}]$ | Steady pacing locked inside active `SessionRunType` zone | `#10B981` (Emerald Green) |
+| **Brisk / Above Target** | $IF_j \in (IF_{\max},\; IF_{\max} + \Delta_{\text{warn}}]$ | Downhill rollout, strong push, or mild over-pacing | `#F59E0B` (Vivid Amber) |
+| **Fast Surge** | $IF_j > IF_{\max} + \Delta_{\text{warn}}$ | Finishing kick, surge, or suprathreshold spike | `#F43F5E` (Vivid Rose/Red) |
+
+- *Scientific Rationale*: Anchoring to $(v_{\text{LT}}, \texttt{SessionRunType})$ avoids the classic min–max relative distortion where a rock-steady metronomic `1600 m` threshold repeat (`4:25–4:28 /km`) gets falsely painted half blue and half red. Instead, on-target threshold work glows **Emerald**, while genuine bottlenecks (Slate/Blue) and surges (Amber/Rose) stand out immediately.
+- **Dynamic Legend Readout**: Display the active target pace bracket directly in the map legend in `mm:ss /km` (e.g., `Target (CV): 4:24 – 4:46 /km`; `Target (LL): 5:02 – 5:44 /km`), updating reactively whenever `RunnerProfile` or `SessionRunType` changes.
+
+---
+
+### 11.4 Lap Elevation Profile & Multi-Metric Overlay Scientific Specification
+
+#### 11.4.1 Local Elevation Framing (Y-Axis Auto-Scale with `12.0 m` Minimum Span Floor)
+
+Plot all lap records $\mathcal{S}_k^{\text{all}}$ against **lap-local distance** $d_{\text{local},i} = d_{\text{raw},i} - d_{\text{start},k} \in [0.0,\; D_{\text{lap}}]$ on the X-axis, and elevation $z_i$ (shaded gradient area polygon `#64748B` at `~24%` opacity + `1.5 px` `#94A3B8` ridge stroke) anchored to the **Left Y-Axis** (`m`).
+
+Let $z_{\min} = \min_{\mathcal{S}_k^{\text{all}}} z_i$, $z_{\max} = \max_{\mathcal{S}_k^{\text{all}}} z_i$, $\Delta z_{\text{raw}} = z_{\max} - z_{\min}$, and $z_{\text{mid}} = \frac{1}{2}(z_{\min} + z_{\max})$. Enforce a mandatory **`12.0 m` minimum vertical span floor** with `30%` breathing headroom:
+
+$$\Delta z_{\text{plot}} = \max\!\big(12.0\text{ m},\; 1.30 \cdot \Delta z_{\text{raw}}\big), \qquad z_{\text{axis,min}} = z_{\text{mid}} - \frac{\Delta z_{\text{plot}}}{2}, \qquad z_{\text{axis,max}} = z_{\text{mid}} + \frac{\Delta z_{\text{plot}}}{2}$$
+
+- **Flat Track Protection (`25271317917.zip`, $\Delta z_{\text{raw}} \approx 0.4\text{–}1.2\text{ m}$)**: $\Delta z_{\text{plot}} = 12.0\text{ m} \implies \pm 0.5\text{ m}$ barometric flutter spans $< 9\%$ of plot height (clean horizontal flat profile — zero fake mountain artifact).
+- **Bridge / Overpass Sensitivity ($\Delta z_{\text{raw}} = 8.0\text{–}10.0\text{ m}$)**: Occupies `67–77%` of vertical plot height with crisp legibility.
+- **Steep Climb Sensitivity (`24915433799.zip`, e.g. $\Delta z_{\text{raw}} = 35\text{ m}$)**: $\Delta z_{\text{plot}} = 45.5\text{ m}$, occupying `77%` of chart height with clean top/bottom clearance.
+
+#### 11.4.2 Lap-Local Light Smoothing & Selectable Metric Overlays (7 Streams)
+
+Because Chart 1's `15 s` rolling average blurs intra-lap corner accelerations and short bridge climbs on a `1.0–1.6 km` lap, compute a **5-second centered moving average** ($[j - 2,\; j + 2]$, strictly clamped to `[0, N_lap - 1]`, averaging non-null values) inside the Inspector for kinematic/mechanical streams (`Pace`, `GAP`, `Power`, `Cadence`, `GCT`, `k_leg`), a **3-second centered moving average** (`[j - 1, j + 1]`) for `Heart Rate`, and **Stage 3 smoothed `gradePercent` directly** (no double-smoothing) for `Grade`:
+
+| Overlay Key | Display Label (`EN` / `IT`) | Stream & Smoothing | Unit | Y-Axis Orientation & Min Span | Stroke Color | Sensor-Availability Fallback |
+| :--- | :--- | :--- | :---: | :--- | :---: | :--- |
+| `grade` | `Grade / Slope` / `Pendenza` | Stage 3 `gradePercent` ($g_i$) | `%` | Standard (up = steeper uphill); dashed `0.0%` reference line; span $\ge [-3\%, +3\%]$ | `#F59E0B` (Amber) | Always enabled when elevation exists; muted/disabled if `0` valid altitude records |
+| `paceGap` *(Default)* | `Pace & GAP` / `Passo e GAP` | 5 s smoothed `paceSecPerKm` (solid) + `gapPaceSecPerKm` (dashed) on active samples ($v \ge 1.80\text{ m/s}$, clamped $[150, 600]\text{ s/km}$) | `min/km` | **INVERTED** (faster pace = smaller `sec/km` at **TOP**, slower at **BOTTOM** — 100% consistent with Chart 1 §9.2); min span $\ge 30\text{ s/km}$ | `#0EA5E9` (Cyan solid Pace) + `#38BDF8` (Sky dashed GAP) | Always enabled when `speedMs > 0.1` exists; break stroke across paused stops ($v < 1.80\text{ m/s}$) |
+| `heartRate` | `Heart Rate` / `Freq. Cardiaca` | 3 s smoothed `heartRateBpm` | `bpm` | Standard (higher = higher); min span $\ge 10\text{ bpm}$ | `#EF4444` (Crimson Red) | Disabled/hidden with tooltip `"No HR Sensor Data"` if lap has `0` non-null HR samples |
+| `power` | `Power` / `Potenza` | 5 s smoothed `powerWatts` | `W` | Standard (higher = higher); min span $\ge 30\text{ W}$ | `#A855F7` (Purple) | Disabled/hidden with tooltip `"No Power Data"` if lap has `0` power samples |
+| `cadence` | `Cadence` / `Cadenza` | 5 s smoothed `cadenceSpm` | `spm` | Standard (higher = higher); min span $\ge 10\text{ spm}$ | `#10B981` (Emerald) | Disabled/hidden if lap has `0` cadence samples |
+| `gct` | `GCT` / `TCS` | 5 s smoothed `stanceTimeMs` | `ms` | **STANDARD** (higher `ms` = higher, matching Chart 1 `gctFlight` §9.2 so prolonged uphill/fatigued stance rises upward consistently across the dashboard); min span $\ge 20\text{ ms}$ | `#EC4899` (Magenta) | Disabled/hidden with tooltip `"Requires Running Dynamics Sensor"` if lap has `0` GCT samples |
+| `kLeg` | `Leg Stiffness (k_leg)` / `Rigidezza Gamba (k_leg)` | 5 s smoothed `legStiffnessKNm` (Morin 2005) | `kN/m` | Standard (higher = stiffer); min span $\ge 2.0\text{ kN/m}$ | `#14B8A6` (Teal) | Disabled/hidden with tooltip `"Requires Running Dynamics Sensor"` if lap has `0` valid `k_leg` samples |
+
+#### 11.4.3 Multi-Overlay Concurrency Rule (Max 2 Simultaneous Overlays)
+
+To prevent unreadable spaghetti inside a compact drawer/sheet chart:
+- **Default State on Open**: `Pace & GAP` active (single composite overlay sharing one inverted `min/km` Right Y-Axis).
+- **Hard Cap = `2` Simultaneous Overlays** (layered atop the always-present Left-Axis Elevation backdrop):
+  - **1 Overlay Active**: Elevation on Left Y-Axis (`m`); Overlay #1 on **Right Y-Axis** (solid `2.0 px` stroke, exact top/bottom unit labels in Overlay #1's color).
+  - **2 Overlays Active**: Overlay #1 (Primary) owns the **Right Y-Axis** (solid `2.0 px`); Overlay #2 (Secondary) plots on its **own independent auto-scaled vertical range** (dashed `[5, 3]` `1.8 px` stroke) with its min/max physical bounds displayed cleanly in its active legend pill (e.g., `HR: 154–166 bpm`) so incompatible units never share a distorted scale.
+  - **3rd Overlay Toggle (FIFO Ergonomics)**: Tapping a 3rd metric chip automatically drops the oldest active overlay, promotes Overlay #2 to Primary, and activates the newly tapped metric as Overlay #2 (zero extra uncheck tap needed), displaying a subtle `"Up to 2 overlays"` / `"Max 2 metriche"` cue.
+
+#### 11.4.4 Live Chart-to-Map Scrub Synchronization Contract
+
+1. **Deterministic Distance Lookup ($O(\log N_k)$)**: Hovering (desktop) or tapping/horizontally dragging (mobile touch, preserving vertical scroll) at normalized horizontal position $u \in [0.0,\; 1.0]$ computes:
+   $$d_{\text{target,local}} = u \cdot D_{\text{lap}}, \qquad d_{\text{target,raw}} = d_{\text{start},k} + d_{\text{target,local}}$$
+   Binary-search $\mathcal{S}_k^{\text{all}}$ on `rawDistanceM` to find bounding samples $(s_j, s_{j+1})$ and nearest sample $j^* = \arg\min_{r \in \{j, j+1\}} |d_{\text{raw},r} - d_{\text{target,raw}}|$.
+2. **Map Beacon Coordinates & Dropout Fallback**:
+   - **Smooth Sub-Second Interpolation**: If both $s_j$ and $s_{j+1}$ have `isGpsValid == true`, `!s_{j+1}.isGpsTrackBreak`, $\Delta t \le 4.0\text{ s}$, and $d_{\text{raw},j+1} > d_{\text{raw},j}$, linearly interpolate $(\phi_{\text{scrub}}, \lambda_{\text{scrub}})$ with $\alpha = \text{clamp}\big((d_{\text{target,raw}} - d_{\text{raw},j}) / (d_{\text{raw},j+1} - d_{\text{raw},j}),\; 0.0,\; 1.0\big)$.
+   - **Nearest-Valid Fallback**: Else if $s_{j^*}.\text{isGpsValid}$, use $(\phi_{j^*}, \lambda_{j^*})$; else scan outward within the lap for the nearest `isGpsValid == true` sample within $\pm 15.0\text{ s}$ (or $\pm 75.0\text{ m}$); if none exists, hide the map beacon while continuing to update the chart crosshair & readout.
+3. **Synchronized Visuals & Mandatory Readout Strip**:
+   - Map renders a high-contrast glowing concentric beacon (`6 px` white core, `12 px` active accent ring, `15 px` `#0B0F19` outer halo) moving in zero-latency lockstep with the vertical crosshair on the elevation profile.
+   - Compact non-overflowing readout strip above/below the profile displays: **Lap Distance** (`0.62 km` or `620 m`), **Raw Run Distance** (`Raw 2.53 km`), **Altitude** (`128.4 m`), **Smoothed Grade** (`+3.2%`), and **every active overlay metric** at $j^*$ with units (e.g., `Pace 4:25 /km • GAP 4:14 /km • HR 162 bpm`).
+
+---
+
+### 11.5 Pre-Demo Validation Criteria (`DREV-08`)
+
+Before signing off `APPROVED_FOR_DEMO` for Sprint 8, the Domain Expert will audit `diagnostic-report.{md,json}`, automated counter-tests, and Golden PNG screenshots across the following mandatory checks:
+
+1. **Zero Sprint 1–7 Regression Invariance**:
+   - `24915433799.zip` (Unfiltered `29/29`): `Overall 84 / 100` (`81/85/84/86`), `28.90 km`, `Avg Pace 5:13 /km`, `GAP 5:09 /km`, `Pa:Hr 4.20%`, `BFDI 0.9 / 100`.
+   - `25271317917.zip` (Default `Active`-Only `L2, L4, L6, L8`): `Overall 71 / 100`, `6.38 km`, `Avg Pace / GAP 4:26 /km`, `Avg HR 160.7 bpm`, `Work-Bout Pa:Hr 0.80%`, `Tempo / Lactate Threshold (CV)`.
+2. **`test/fixtures/24915433799.zip` (`28.90 km` Hilly Long Run, `29` Laps)**:
+   - `hasValidGpsTrack == true`, zero Null-Island `(0, 0)` or non-finite coordinates, valid RDP background compression logged in diagnostic report.
+   - Exact mathematical identity across all 29 laps: `Inspector.elevationGainM == SplitSummary.elevationGainM` (`±0.01 m`), `Inspector.elevationLossM == SplitSummary.elevationLossM` (`±0.01 m`), `Inspector.avgGradePercent == SplitSummary.avgGradePercent` (`±0.01%`), and `g_down <= avgGrade <= g_up` inside `[-30%, +30%]`.
+   - Visual inspection of a hilly lap in **Grade** coloring (vivid Amber/Red climbs, Emerald flats, Cyan/Blue descents) and **Pace** coloring (dynamically anchored to `Long Endurance Run (LL)` `5:02–5:44 /km` at default `4:35 /km` LT).
+3. **`test/fixtures/25271317917.zip` (`4x1600m` Structured Track Workout, `10` Laps)**:
+   - `hasValidGpsTrack == true`; 3-layer map hierarchy visibly separates Excluded (`L1, L3, L5, L7, L9, L10` dimmed dashed), Included Non-Selected (`L4, L6, L8` medium solid), and Selected (`L2` foreground + `A`/`B` + directional chevrons on the 400 m oval).
+   - **Flat-Track Floor Audit**: On `Lap 2`, verify `z_axis_max - z_axis_min >= 12.0 m` in diagnostic JSON/MD and visually flat elevation line in Golden PNG (zero fake-mountain barometric amplification).
+   - **Pace Coloring Audit**: Target legend displays `4:24 – 4:46 /km` (`Tempo / Lactate Threshold (CV)` at `4:35 /km` LT) and paints steady `4:26–4:29 /km` laps Emerald.
+   - **Overlay & Scrub Audit**: Verify inverted `Pace & GAP` (faster = higher) + secondary `Heart Rate` (or `k_leg`) dual overlay, FIFO 3rd-toggle replacement, and synchronized live scrub beacon + readout (`Lap Dist`, `Raw Dist`, `Alt`, `Grade`, overlays).
+4. **Synthetic Indoor / Corrupt-GPS / Missing-Sensor Counter-Tests**:
+   - GPS-less treadmill fixture (`null` coords) $\implies$ `hasValidGpsTrack == false`, clean bilingual `"Indoor / No GPS Track"` fallback, profile inspector remains interactive.
+   - Stationary indoor GPS fixture (`d_bbox < 25 m`) $\implies$ `hasValidGpsTrack == false`.
+   - Injected `(0.0, 0.0)` Null-Island & `500 m / 1 s` teleport spikes $\implies$ rejected cleanly without distorting bounds or scrub beacon.
+   - Missing Power / Running Dynamics fixture $\implies$ unavailable overlay chips cleanly disabled with zero NaNs or exceptions.
+5. **Responsive (`1440 px` Desktop & `375 px` Mobile Portrait) & Bilingual (`EN` / `IT`) Audit**:
+   - Zero layout shift when Inspector is closed; crisp dark/light tile readability; zero overflow on `375 px` mobile sheet; authentic Italian (`IT`) localization across all §11.6 keys.
+
+---
+
+### 11.6 Canonical Bilingual (`en` / `it`) Sprint 8 Lap GPS Map & Elevation Inspector Glossary
+
+| Localization Key | English (`en`) | Italian (`it`) |
+| :--- | :--- | :--- |
+| `lap_inspector_title` | `Lap {LapIndex} — GPS & Elevation Inspector` | `Lap {LapIndex} — Mappa GPS e Altimetria` |
+| `lap_inspector_open_tooltip` | `Inspect Lap GPS Map & Elevation Profile` | `Ispeziona Mappa GPS e Profilo Altimetrico del Lap` |
+| `lap_inspector_prev_lap` | `Previous Lap` | `Lap Precedente` |
+| `lap_inspector_next_lap` | `Next Lap` | `Lap Successivo` |
+| `lap_inspector_fit_lap` | `Fit Lap` | `Centra Lap` |
+| `lap_inspector_fit_run` | `Fit Full Run` | `Centra Corsa` |
+| `lap_inspector_map_dark` | `Dark Map` | `Mappa Scura` |
+| `lap_inspector_map_light` | `Light Map` | `Mappa Chiara` |
+| `lap_inspector_color_highlight` | `Clean Highlight` | `Evidenziazione` |
+| `lap_inspector_color_grade` | `Grade / Slope` | `Pendenza` |
+| `lap_inspector_color_pace` | `Pace` | `Passo` |
+| `lap_inspector_elev_gain` | `Elev Gain (+D)` | `Dislivello + (+D)` |
+| `lap_inspector_elev_loss` | `Elev Loss (-D)` | `Dislivello - (-D)` |
+| `lap_inspector_avg_grade` | `Avg Grade` | `Pendenza Media` |
+| `lap_inspector_max_uphill` | `Peak Uphill` | `Salita Max` |
+| `lap_inspector_max_downhill` | `Peak Downhill` | `Discesa Max` |
+| `lap_inspector_profile_title` | `Elevation Profile & Telemetry Overlays` | `Profilo Altimetrico e Metriche Sovrapposte` |
+| `lap_inspector_overlay_limit_hint` | `Up to 2 overlays` | `Max 2 metriche` |
+| `lap_inspector_overlay_grade` | `Grade` | `Pendenza` |
+| `lap_inspector_overlay_pace_gap` | `Pace & GAP` | `Passo e GAP` |
+| `lap_inspector_overlay_hr` | `Heart Rate` | `Freq. Cardiaca` |
+| `lap_inspector_overlay_power` | `Power` | `Potenza` |
+| `lap_inspector_overlay_cadence` | `Cadence` | `Cadenza` |
+| `lap_inspector_overlay_gct` | `GCT` | `TCS` |
+| `lap_inspector_overlay_kleg` | `Leg Stiffness (k_leg)` | `Rigidezza (k_leg)` |
+| `lap_inspector_indoor_badge` | `Indoor / No GPS Track` | `Indoor / Nessuna Traccia GPS` |
+| `lap_inspector_indoor_subtitle` | `No valid outdoor GPS coordinates found — elevation & telemetry profile remains available below.` | `Nessuna coordinata GPS outdoor valida — il profilo altimetrico e telemetrico resta disponibile qui sotto.` |
+| `lap_inspector_grade_steep_down` | `Steep Down (< -4%)` | `Discesa Ripida (< -4%)` |
+| `lap_inspector_grade_mod_down` | `Down (-4% to -1.5%)` | `Discesa (-4% / -1.5%)` |
+| `lap_inspector_grade_flat` | `Flat (-1.5% to +1.5%)` | `Pianura (-1.5% / +1.5%)` |
+| `lap_inspector_grade_mod_up` | `Up (+1.5% to +4%)` | `Salita (+1.5% / +4%)` |
+| `lap_inspector_grade_steep_up` | `Steep Up (> +4%)` | `Salita Ripida (> +4%)` |
+| `lap_inspector_pace_stop` | `Stop / Slow` | `Fermo / Lento` |
+| `lap_inspector_pace_below` | `Slower` | `Più Lento` |
+| `lap_inspector_pace_target` | `Target ({RunTypeShort}: {Fast}–{Slow} /km)` | `Target ({RunTypeShort}: {Fast}–{Slow} /km)` |
+| `lap_inspector_pace_brisk` | `Brisk` | `Brillante` |
+| `lap_inspector_pace_surge` | `Surge` | `Allungo` |
+| `lap_inspector_scrub_hint` | `Hover or drag profile to scrub GPS position` | `Passa o trascina sul profilo per scorrere la posizione GPS` |
+| `lap_inspector_sensor_unavailable` | `Sensor data unavailable for this lap` | `Dati sensore non disponibili per questo lap` |

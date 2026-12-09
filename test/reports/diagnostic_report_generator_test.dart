@@ -29,7 +29,8 @@ void main() {
 
     // Baseline (Long Run Unfiltered)
     final longRunRaw = ingestor.ingestBytes(longRunBytes, fileName: '24915433799.zip');
-    final longRunBaseline = analyzer.analyze(longRunRaw, profile);
+    final longRunPrepared = analyzer.prepare(longRunRaw);
+    final longRunBaseline = analyzer.analyzePrepared(longRunPrepared, profile);
 
     // Scenario 1: 25271317917.zip Default (Active Only: L2, L4, L6, L8)
     final threshCtrl = AppController(storage: InMemoryStorageAdapter());
@@ -40,6 +41,7 @@ void main() {
       sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
     );
     final s1ActiveOnly = threshCtrl.analyzedActivity!;
+    final threshPrepared = threshCtrl.preparedActivity!;
 
     // Scenario 2: 25271317917.zip Active + Rest (L2-L8 Core)
     threshCtrl.togglePhaseFilter(PhaseFilterGroup.rest);
@@ -74,6 +76,7 @@ void main() {
         subtitle:
             'Default Rule D1 excludes WU (L1), Rest (L3, L5, L7) & CD (L9-L10); 4/10 laps, 3 non-contiguous gaps, G_eff = 0 s, Work-Bout Pa:Hr.',
         activity: s1ActiveOnly,
+        prepared: threshPrepared,
       ),
       DiagnosticScenarioReport(
         key: '25271317917_activePlusRestCore',
@@ -81,6 +84,7 @@ void main() {
         subtitle:
             'Toggling Rest ON restores contiguous L2-L8 core (7/10 laps, 0 gaps, 7.91 km) with Work-Bout Pa:Hr parity.',
         activity: s2ActivePlusRest,
+        prepared: threshPrepared,
       ),
       DiagnosticScenarioReport(
         key: '25271317917_allPhasesUnfiltered',
@@ -88,6 +92,7 @@ void main() {
         subtitle:
             'All Laps preset restores full 12.10 km session (10/10 laps, 0 gaps, scaled warm-up gate).',
         activity: s3AllPhases,
+        prepared: threshPrepared,
       ),
       DiagnosticScenarioReport(
         key: '24915433799_defaultUnfiltered',
@@ -95,6 +100,7 @@ void main() {
         subtitle:
             'Rule D3 preserves full 28.90 km Long Run (29/29 Unstructured laps, G_eff = 10 min, Sprint 1-3 exact parity).',
         activity: s4DefaultUnfiltered,
+        prepared: longCtrl.preparedActivity,
       ),
       DiagnosticScenarioReport(
         key: '24915433799_heuristicWarmupExcluded',
@@ -102,6 +108,7 @@ void main() {
         subtitle:
             'Create & Exclude Phase Laps consolidates Lap 1 Warm-Up (~0-1.69 km excluded), preserves Unstructured core (~27.21 km) & sets G_eff = 0 s.',
         activity: s5HeuristicWarmupExcluded,
+        prepared: longCtrl.preparedActivity,
       ),
       DiagnosticScenarioReport(
         key: '25271317917_perLapOverrideExclLap2',
@@ -109,11 +116,20 @@ void main() {
         subtitle:
             'Hybrid filter combines Active phase + manual exclusion of Lap 2 (3/10 laps, 2 gaps, 4.78 km).',
         activity: s6PerLapExclLap2,
+        prepared: threshPrepared,
       ),
     ];
 
-    final jsonStr = exporter.toDualFixtureJson(longRunBaseline, scenarios);
-    final mdStr = exporter.toDualFixtureMarkdown(longRunBaseline, scenarios);
+    final jsonStr = exporter.toDualFixtureJson(
+      longRunBaseline,
+      scenarios,
+      baselinePrepared: longRunPrepared,
+    );
+    final mdStr = exporter.toDualFixtureMarkdown(
+      longRunBaseline,
+      scenarios,
+      baselinePrepared: longRunPrepared,
+    );
 
     final outputDir = Directory('docs/04-reviews/screenshots');
     if (!outputDir.existsSync()) {
@@ -207,5 +223,59 @@ void main() {
     expect(s6PerLapExclLap2.totalDistanceM, closeTo(4785.0, 40.0));
     expect(s6PerLapExclLap2.avgPaceSecPerKm, closeTo(266.0, 2.0));
     expect(s6PerLapExclLap2.avgGapPaceSecPerKm, closeTo(266.0, 2.0));
+
+    // Sprint 8 Geospatial & Lap Inspector audit assertions
+    expect(mdStr, contains('Sprint 8 Geospatial Hygiene'));
+    final sprint8 = decoded['sprint8LapInspector'] as Map<String, dynamic>;
+    final fixtures = sprint8['fixtures'] as Map<String, dynamic>;
+    expect(
+      fixtures.keys,
+      containsAll([
+        '24915433799_baseline29',
+        '25271317917_activeOnly4',
+        '25271317917_all10',
+      ]),
+    );
+
+    final longAudit = fixtures['24915433799_baseline29'] as Map<String, dynamic>;
+    expect(
+      (longAudit['gpsTrackQuality'] as Map<String, dynamic>)['hasValidGpsTrack'],
+      isTrue,
+    );
+    expect(longAudit['maxGainDiffM'] as double, lessThanOrEqualTo(0.01));
+    expect(longAudit['maxLossDiffM'] as double, lessThanOrEqualTo(0.01));
+    expect(longAudit['maxGradeDiffPercent'] as double, lessThanOrEqualTo(0.01));
+    expect(longAudit['minElevationPlotSpanM'] as double, greaterThanOrEqualTo(12.0));
+    expect((longAudit['laps'] as List).length, equals(29));
+    final longBracket = longAudit['paceTargetBracket'] as Map<String, dynamic>;
+    expect(longBracket['fastTargetPace'], equals('5:02 /km'));
+    expect(longBracket['slowTargetPace'], equals('5:44 /km'));
+
+    final threshAllAudit = fixtures['25271317917_all10'] as Map<String, dynamic>;
+    expect(
+      (threshAllAudit['gpsTrackQuality'] as Map<String, dynamic>)['hasValidGpsTrack'],
+      isTrue,
+    );
+    expect(threshAllAudit['maxGainDiffM'] as double, lessThanOrEqualTo(0.01));
+    expect(threshAllAudit['maxLossDiffM'] as double, lessThanOrEqualTo(0.01));
+    expect(threshAllAudit['maxGradeDiffPercent'] as double, lessThanOrEqualTo(0.01));
+    expect(threshAllAudit['minElevationPlotSpanM'] as double, greaterThanOrEqualTo(12.0));
+    expect((threshAllAudit['laps'] as List).length, equals(10));
+
+    final threshActiveAudit =
+        fixtures['25271317917_activeOnly4'] as Map<String, dynamic>;
+    final cvBracket = threshActiveAudit['paceTargetBracket'] as Map<String, dynamic>;
+    expect(cvBracket['fastTargetPace'], equals('4:24 /km'));
+    expect(cvBracket['slowTargetPace'], equals('4:46 /km'));
+
+    final synthetic = sprint8['syntheticCounterTests'] as Map<String, dynamic>;
+    expect(
+      (synthetic['nullGpsIndoor'] as Map<String, dynamic>)['hasValidGpsTrack'],
+      isFalse,
+    );
+    expect(
+      (synthetic['stationaryIndoorDrift'] as Map<String, dynamic>)['hasValidGpsTrack'],
+      isFalse,
+    );
   });
 }

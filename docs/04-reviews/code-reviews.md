@@ -263,3 +263,33 @@
 - **Static Analysis (`./scripts/analyze.sh` in Docker)**: `0 errors, 0 warnings`.
 - **Automated Test Suite (`./scripts/test.sh` in Docker)**: `143 / 143` tests passing (`100%` pass rate — includes new `US-43` interpolation/clock counter-tests, multi-mutation scroll-preservation & hover-safety widget test, and `375×812` mobile touch-sheet + pin-drag clamp test).
 - **Diagnostic & Visual Evidence (`./scripts/generate-reports.sh` in Docker)**: `30 / 30` Golden PNGs regenerated cleanly.
+
+
+---
+
+## `CREV-09` — Sprint 8 (`v1.7 Evolution`: On-Demand Lap GPS Map & Elevation Inspector, `TASK-38`–`TASK-43`)
+- **Date**: 2026-12-09
+- **Reviewer**: `tech-lead`
+- **Scope**: `US-44`–`US-49` (`TASK-38`–`TASK-43`) — Stage 1B GPS Hygiene (`SignalCleaner`), Pure-Dart `WebMercatorProjection` & `LapInspectorService`, Memoized `AppController` Inspector State, Purpose-Built Pure-Flutter `SlippyMapViewport` + `LapMapTileProviderScope` (`Dark Matter`/`OSM`/`Topo` + Offline Procedural Tiles), `LapElevationOverlayChart`, Tier 4 Clickable Rows, Responsive Desktop Drawer / Mobile Sheet (`US-43` scroll-safe), Dual-Fixture Diagnostic Audit & Golden PNGs `31`–`36`
+- **Verdict**: `CHANGES_REQUESTED`
+
+### 1. Strengths & Verified Passing Gates
+- **Architecture & Zero Bloat (`pubspec.yaml`, `lib/domain/`)**: **PASS**. Zero new runtime dependencies; `0` Flutter imports in `lib/domain/`; `WebMercatorProjection` + `SlippyMapViewport` implement clean fractional zoom and `maxNativeZoom = 17` over-zoom scaling for `OpenTopoMap` (`z = 17` scaled smoothly up to `z = 19`).
+- **Stage 1B GPS Hygiene & Geospatial Fidelity**: **PASS**. Null-Island `(0, 0)`, non-finite/out-of-bounds, start cold-lock glitches, and `500 m / 1 s` teleport spikes are rejected cleanly; tunnel/pause re-anchors emit `isGpsTrackBreak = true`; $\le 3\text{ s}$ micro-gaps interpolate cleanly; outdoor vs. indoor detection (`hasValidGpsTrack`) passes all real & synthetic counter-tests; `±0.01` `SplitSummary` mathematical identity holds across all `29 + 10` laps while preserving exact Sprint 1–7 baseline scores (`84 / 100` & `71 / 100`).
+- **Reactivity, Performance & `US-43` Scroll Preservation**: **PASS**. Opening/stepping/closing the Inspector never increments `analysisRevision` and preserves exact `dashboard_main_scroll_view` scroll offset; live scrubbing is isolated to a local `ValueNotifier<double?>` with `RepaintBoundary`-wrapped chart and beacon `CustomPainter`s.
+- **Docker Verification & Visual Evidence (`31`–`36`)**: `./scripts/analyze.sh` (`0` issues), `./scripts/test.sh` (`159 / 159` passing across 4 viewports in `EN` & `IT` with zero network I/O), and `./scripts/generate-reports.sh` (`36 / 36` Golden PNGs) all execute cleanly inside Docker.
+
+### 2. Actionable Items Required Before Approval
+1. **Claim Modifier-Gated Wheel Zoom (`lib/ui/tier4_splits/lap_inspector/slippy_map_viewport.dart:236-280`)**: Inside `if (isModifierHeld)` (`Ctrl`/`Cmd` + wheel), register the zoom handler with `GestureBinding.instance.pointerSignalResolver.register(event, ...)` so modifier-zooming over the map does not simultaneously scroll the parent drawer (keep `!isModifierHeld` returning early with zero registration to preserve `US-13` raw-scroll safety). Also guard `math.max(0.01, details.scale)` on line `195`.
+2. **Fix Masked Secondary Overlay Dashed Swatch (`lib/ui/tier4_splits/lap_elevation_overlay_chart.dart:234-255`)**: Remove the solid bottom `BoxDecoration` border that currently paints over the 2-dash `Row` (visible in Golden PNGs `31`, `34`, `35`, `36`), rendering a crisp dashed `- -` indicator matching the dashed secondary curve.
+3. **Localize `'Pace / GAP'` and `'HR'` Readout Tokens (`lib/ui/tier4_splits/lap_elevation_overlay_chart.dart:361-375`)**: Replace hardcoded `'Pace / GAP'` and `'HR'` in `_buildOverlayReadoutToken` with localized `AppStrings` labels so Italian (`IT`) scrub readouts display `Passo / GAP` (or `Passo e GAP`) and `FC` cleanly (caught in Golden PNG `34`).
+4. **Remove `dynamic` Parameter in Domain Service (`lib/domain/services/lap_inspector_service.dart:911`)**: Strongly type `_buildRoutePolylines`'s `filterState` parameter as `LapFilterState` instead of `dynamic`.
+
+
+### 3. Round 2 Re-Verification & Final Verdict (`2026-12-09`)
+- **Fix 1 — Modifier-Gated Wheel Zoom (`slippy_map_viewport.dart`, `lap_inspector_widget_test.dart`)**: **VERIFIED**. `GestureBinding.instance.pointerSignalResolver.register` cleanly claims `Ctrl`/`Cmd` + wheel zoom without scrolling the parent drawer (`!mounted` guarded; `math.max(0.01, details.scale)` pinch guard), while raw wheel/trackpad scrolling remains unclaimed (`US-13`). Verified by dual raw-scroll + `Ctrl+wheel` counter-test.
+- **Fix 2 — Secondary Overlay Dashed Chip Indicator (`lap_elevation_overlay_chart.dart`)**: **VERIFIED**. Removed the solid bottom border; Golden PNGs `31`, `34`, `35`, and `36` confirm a crisp dashed `- -` indicator matching the dashed secondary trace.
+- **Fix 3 — Localized Readout Tokens (`app_strings.dart`, `lap_elevation_overlay_chart.dart`)**: **VERIFIED**. Added `lapInspectorReadoutPaceGap` (`Pace / GAP` / `Passo / GAP`) and `lapInspectorReadoutHr` (`HR` / `FC`); refreshed Golden PNG `34` confirms 100% authentic Italian live scrub readout.
+- **Fix 4 — Strict Typing in Domain Service (`lap_inspector_service.dart`)**: **VERIFIED**. Replaced `dynamic` with `LapFilterState`.
+- **Docker Quality Gates**: `./scripts/analyze.sh` (`0` errors, `0` warnings), `./scripts/test.sh` (`159 / 159` passing), `./scripts/generate-reports.sh` (`36 / 36` Golden PNGs + updated `diagnostic-report.{json,md}`).
+- **Final Verdict (`CREV-09`)**: **`APPROVED`** — Ready for Pre-Demo Domain Validation (`DREV-08`).

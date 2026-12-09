@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -6,7 +7,9 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:run_analyzer/data/fit/activity_ingestor.dart';
 import 'package:run_analyzer/domain/models/app_locale.dart';
+import 'package:run_analyzer/domain/models/lap_inspector_data.dart';
 import 'package:run_analyzer/domain/models/raw_fit_activity.dart';
 import 'package:run_analyzer/domain/services/split_tooltip_builder.dart';
 import 'package:run_analyzer/platform/storage_adapter_stub.dart';
@@ -29,7 +32,59 @@ import 'package:run_analyzer/ui/tier3_correlations/gait_duty_ribbon_chart.dart';
 import 'package:run_analyzer/ui/tier3_correlations/gct_asymmetry_chart.dart';
 import 'package:run_analyzer/ui/tier3_correlations/pace_bucket_profile_chart.dart';
 import 'package:run_analyzer/ui/tier3_correlations/stiffness_scatter_chart.dart';
+import 'package:run_analyzer/ui/tier4_splits/lap_inspector/lap_inspector_content.dart';
+import 'package:run_analyzer/ui/tier4_splits/lap_inspector/map_tile_provider.dart';
 import 'package:run_analyzer/ui/tier4_splits/splits_heatmap_table.dart';
+
+class _FakeIndoorIngestor extends ActivityIngestor {
+  final RawFitActivity raw;
+  const _FakeIndoorIngestor(this.raw);
+
+  @override
+  RawFitActivity ingestBytes(Uint8List bytes, {String fileName = 'indoor.fit'}) =>
+      raw;
+}
+
+RawFitActivity _buildGoldenIndoorTreadmillActivity() {
+  final start = DateTime.utc(2026, 12, 9, 7, 30, 0);
+  final records = <RawRecord>[];
+  double dist = 0.0;
+  for (int i = 0; i < 320; i++) {
+    const v = 3.4;
+    if (i > 0) dist += v;
+    records.add(RawRecord(
+      timestamp: start.add(Duration(seconds: i)),
+      latitudeDeg: null,
+      longitudeDeg: null,
+      distanceM: dist,
+      speedMs: v + math.sin(i * 0.08) * 0.12,
+      altitudeM: 112.0,
+      heartRateBpm: 146.0 + (i * 12 / 320),
+      cadenceSpm: 176.0,
+      powerWatts: 275.0,
+      stanceTimeMs: 242.0,
+      verticalOscillationMm: 80.0,
+      stepLengthMm: 1150.0,
+    ));
+  }
+  return RawFitActivity(
+    fileName: 'treadmill_steady_5k.fit',
+    fileSizeBytes: 1024,
+    parsedAt: start,
+    records: records,
+    laps: [
+      RawLap(
+        lapIndex: 1,
+        startTime: start,
+        endTime: start.add(const Duration(seconds: 319)),
+        totalElapsedTimeSec: 319.0,
+        totalTimerTimeSec: 319.0,
+        totalDistanceM: dist,
+        intensity: 0,
+      ),
+    ],
+  );
+}
 
 void main() {
   setUpAll(() async {
@@ -96,22 +151,25 @@ void main() {
 
       final key = GlobalKey();
 
-      final appWidget = MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: LabTheme.darkTheme,
-        home: Scaffold(
-          backgroundColor: LabTheme.background,
-          body: Center(
-            child: beforeCapture != null
-                ? SizedBox(width: size.width, height: size.height, child: widget)
-                : RepaintBoundary(
-                    key: key,
-                    child: SizedBox(
-                      width: size.width,
-                      height: size.height,
-                      child: widget,
+      final appWidget = LapMapTileProviderScope(
+        tileBuilder: offlineProceduralMapTileBuilder,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: LabTheme.darkTheme,
+          home: Scaffold(
+            backgroundColor: LabTheme.background,
+            body: Center(
+              child: beforeCapture != null
+                  ? SizedBox(width: size.width, height: size.height, child: widget)
+                  : RepaintBoundary(
+                      key: key,
+                      child: SizedBox(
+                        width: size.width,
+                        height: size.height,
+                        child: widget,
+                      ),
                     ),
-                  ),
+            ),
           ),
         ),
       );
@@ -1044,6 +1102,344 @@ void main() {
         outputPath:
             'docs/04-reviews/screenshots/30-sprint7-mobile-phase-filter-and-edit-laps.png',
         size: const Size(816, 868),
+      );
+    });
+
+    testWidgets('31: Sprint 8 Desktop Lap Inspector — Hilly Long Run Grade Coloring & Dual Overlay Scrub', (tester) async {
+      final splits = controller.analyzedActivity!.includedLapSummaries;
+      var hillySplit = splits.first;
+      double bestElevDelta = -1.0;
+      for (final sp in splits) {
+        final delta = sp.elevationGainM + sp.elevationLossM;
+        if (delta > bestElevDelta) {
+          bestElevDelta = delta;
+          hillySplit = sp;
+        }
+      }
+      final hillyLapIdx = hillySplit.originalLapIndex ?? hillySplit.splitIndex;
+
+      await captureWidget(
+        tester: tester,
+        widget: DashboardScreen(controller: controller),
+        outputPath:
+            'docs/04-reviews/screenshots/31-sprint8-desktop-lap-inspector-hilly-grade.png',
+        size: const Size(1440, 900),
+        beforeCapture: () async {
+          await tester.ensureVisible(
+            find.byKey(ValueKey('tier4_lap_row_frozen_$hillyLapIdx')),
+          );
+          await tester.pumpAndSettle();
+
+          controller.openLapInspector(hillyLapIdx);
+          controller.setMapTileStyle(MapTileStyle.darkMatter);
+          controller.setMapColorMode(MapRouteColorMode.grade);
+          controller.toggleLapOverlay(LapOverlayMetric.heartRate);
+          await tester.pumpAndSettle();
+
+          final chartFinder =
+              find.byKey(const ValueKey('lap_inspector_elevation_chart'));
+          final paintFinder = find.descendant(
+            of: chartFinder,
+            matching: find.byType(CustomPaint),
+          ).last;
+          final rect = tester.getRect(paintFinder);
+          await tester.tapAt(
+            Offset(rect.left + rect.width * 0.44, rect.center.dy),
+          );
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('32: Sprint 8 Desktop Track 4x1600m Pace Coloring, 3-Layer Hierarchy & 12m Floor', (tester) async {
+      final bytes = File('test/fixtures/25271317917.zip').readAsBytesSync();
+      controller.ingestAndAnalyzeBytes(
+        bytes,
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+
+      await captureWidget(
+        tester: tester,
+        widget: DashboardScreen(controller: controller),
+        outputPath:
+            'docs/04-reviews/screenshots/32-sprint8-desktop-track-4x1600m-pace-layers.png',
+        size: const Size(1440, 900),
+        beforeCapture: () async {
+          await tester.ensureVisible(
+            find.byKey(const ValueKey('tier4_lap_row_frozen_2')),
+          );
+          await tester.pumpAndSettle();
+
+          controller.openLapInspector(2);
+          controller.setMapTileStyle(MapTileStyle.darkMatter);
+          controller.setMapColorMode(MapRouteColorMode.pace);
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('33: Sprint 8 Map Styles Comparison — OpenTopoMap (Fit Full Run) & OpenStreetMap (Fit Lap)', (tester) async {
+      final bytes = File('test/fixtures/24915433799.zip').readAsBytesSync();
+
+      final topoCtrl = AppController(storage: InMemoryStorageAdapter());
+      await topoCtrl.profileRepo.initialize();
+      topoCtrl.ingestAndAnalyzeBytes(
+        bytes,
+        '24915433799.zip',
+        sampleFixture: SampleFixtureId.longRun24915433799,
+      );
+      topoCtrl.openLapInspector(10);
+      topoCtrl.setMapTileStyle(MapTileStyle.topo);
+      topoCtrl.setMapColorMode(MapRouteColorMode.highlight);
+
+      final osmCtrl = AppController(storage: InMemoryStorageAdapter());
+      await osmCtrl.profileRepo.initialize();
+      osmCtrl.ingestAndAnalyzeBytes(
+        bytes,
+        '24915433799.zip',
+        sampleFixture: SampleFixtureId.longRun24915433799,
+      );
+      osmCtrl.openLapInspector(10);
+      osmCtrl.setMapTileStyle(MapTileStyle.osm);
+      osmCtrl.setMapColorMode(MapRouteColorMode.highlight);
+
+      await captureWidget(
+        tester: tester,
+        widget: Container(
+          color: LabTheme.background,
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: Container(
+                  key: const ValueKey('golden33_topo_panel'),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0F172A),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: LabTheme.primaryCyan.withOpacity(0.45),
+                    ),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: LapInspectorContent(
+                    controller: topoCtrl,
+                    data: topoCtrl.inspectedLapData!,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Container(
+                  key: const ValueKey('golden33_osm_panel'),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0F172A),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: LabTheme.primaryCyan.withOpacity(0.45),
+                    ),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: LapInspectorContent(
+                    controller: osmCtrl,
+                    data: osmCtrl.inspectedLapData!,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/33-sprint8-map-styles-topo-and-osm.png',
+        size: const Size(1440, 900),
+        beforeCapture: () async {
+          final fitRunFinder = find.descendant(
+            of: find.byKey(const ValueKey('golden33_topo_panel')),
+            matching: find.byKey(const ValueKey('lap_inspector_fit_run_btn')),
+          );
+          await tester.tap(fitRunFinder);
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('34: Sprint 8 Italian Localization, FIFO k_leg Overlays & Live Scrub Readout', (tester) async {
+      final bytes = File('test/fixtures/25271317917.zip').readAsBytesSync();
+      controller.ingestAndAnalyzeBytes(
+        bytes,
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+      await controller.setLocale(AppLocale.it);
+
+      await captureWidget(
+        tester: tester,
+        widget: DashboardScreen(controller: controller),
+        outputPath:
+            'docs/04-reviews/screenshots/34-sprint8-italian-inspector-overlays-and-scrub.png',
+        size: const Size(1440, 900),
+        beforeCapture: () async {
+          await tester.ensureVisible(
+            find.byKey(const ValueKey('tier4_lap_row_frozen_4')),
+          );
+          await tester.pumpAndSettle();
+
+          controller.openLapInspector(4);
+          controller.setMapTileStyle(MapTileStyle.darkMatter);
+          controller.setMapColorMode(MapRouteColorMode.highlight);
+          controller.toggleLapOverlay(LapOverlayMetric.kLeg);
+          await tester.pumpAndSettle();
+
+          final chartFinder =
+              find.byKey(const ValueKey('lap_inspector_elevation_chart'));
+          final paintFinder = find.descendant(
+            of: chartFinder,
+            matching: find.byType(CustomPaint),
+          ).last;
+          final rect = tester.getRect(paintFinder);
+          await tester.tapAt(
+            Offset(rect.left + rect.width * 0.56, rect.center.dy),
+          );
+          await tester.pumpAndSettle();
+        },
+      );
+      await controller.setLocale(AppLocale.en);
+    });
+
+    testWidgets('35: Sprint 8 Mobile Portrait (390x844) Tier 4 Frozen Cue & Inspector Bottom Sheet', (tester) async {
+      final bytes = File('test/fixtures/24915433799.zip').readAsBytesSync();
+
+      final tableCtrl = AppController(storage: InMemoryStorageAdapter());
+      await tableCtrl.profileRepo.initialize();
+      tableCtrl.ingestAndAnalyzeBytes(
+        bytes,
+        '24915433799.zip',
+        sampleFixture: SampleFixtureId.longRun24915433799,
+      );
+
+      final sheetCtrl = AppController(storage: InMemoryStorageAdapter());
+      await sheetCtrl.profileRepo.initialize();
+      sheetCtrl.ingestAndAnalyzeBytes(
+        bytes,
+        '24915433799.zip',
+        sampleFixture: SampleFixtureId.longRun24915433799,
+      );
+      sheetCtrl.openLapInspector(14);
+      sheetCtrl.setMapColorMode(MapRouteColorMode.grade);
+      sheetCtrl.toggleLapOverlay(LapOverlayMetric.heartRate);
+
+      await captureWidget(
+        tester: tester,
+        widget: Container(
+          color: LabTheme.background,
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Left 390x844 frame: Tier 4 frozen SPLIT map cues
+              SizedBox(
+                width: 390,
+                height: 844,
+                child: MediaQuery(
+                  data: const MediaQueryData(size: Size(390, 844)),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: LabTheme.background,
+                      border: Border.all(color: LabTheme.border),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(10),
+                      child: SplitsHeatmapTable(
+                        activity: tableCtrl.analyzedActivity!,
+                        controller: tableCtrl,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              // Right 390x844 frame: Draggable Bottom Sheet open on 390x844
+              SizedBox(
+                width: 390,
+                height: 844,
+                child: MediaQuery(
+                  data: const MediaQueryData(size: Size(390, 844)),
+                  child: Container(
+                    key: const ValueKey('golden35_sheet_frame'),
+                    decoration: BoxDecoration(
+                      border: Border.all(
+                        color: LabTheme.primaryCyan.withOpacity(0.5),
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: DashboardScreen(controller: sheetCtrl),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/35-sprint8-mobile-portrait-inspector-sheet.png',
+        size: const Size(816, 868),
+        beforeCapture: () async {
+          final sheetFrame = find.byKey(const ValueKey('golden35_sheet_frame'));
+          final chartFinder = find.descendant(
+            of: sheetFrame,
+            matching: find.byKey(const ValueKey('lap_inspector_elevation_chart')),
+          );
+          await tester.ensureVisible(chartFinder);
+          await tester.pumpAndSettle();
+          final paintFinder = find.descendant(
+            of: chartFinder,
+            matching: find.byType(CustomPaint),
+          ).last;
+          final rect = tester.getRect(paintFinder);
+          await tester.tapAt(
+            Offset(rect.left + rect.width * 0.48, rect.center.dy),
+          );
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('36: Sprint 8 Indoor / No-GPS Fallback with Interactive Elevation & Overlays', (tester) async {
+      final indoorRaw = _buildGoldenIndoorTreadmillActivity();
+      final indoorCtrl = AppController(
+        storage: InMemoryStorageAdapter(),
+        activityIngestor: _FakeIndoorIngestor(indoorRaw),
+      );
+      await indoorCtrl.profileRepo.initialize();
+      indoorCtrl.ingestAndAnalyzeBytes(
+        Uint8List(4),
+        'treadmill_steady_5k.fit',
+      );
+      indoorCtrl.openLapInspector(1);
+      indoorCtrl.toggleLapOverlay(LapOverlayMetric.heartRate);
+
+      await captureWidget(
+        tester: tester,
+        widget: DashboardScreen(controller: indoorCtrl),
+        outputPath:
+            'docs/04-reviews/screenshots/36-sprint8-indoor-no-gps-fallback.png',
+        size: const Size(1440, 900),
+        beforeCapture: () async {
+          final chartFinder =
+              find.byKey(const ValueKey('lap_inspector_elevation_chart'));
+          final paintFinder = find.descendant(
+            of: chartFinder,
+            matching: find.byType(CustomPaint),
+          ).last;
+          final rect = tester.getRect(paintFinder);
+          await tester.tapAt(
+            Offset(rect.left + rect.width * 0.50, rect.center.dy),
+          );
+          await tester.pumpAndSettle();
+        },
       );
     });
   });

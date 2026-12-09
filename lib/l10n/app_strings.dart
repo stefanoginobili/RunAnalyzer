@@ -2,6 +2,7 @@ import '../domain/models/app_locale.dart';
 import '../domain/models/editable_lap.dart';
 import '../domain/models/heuristic_phase_detection.dart';
 import '../domain/models/lap_filter_state.dart';
+import '../domain/models/lap_inspector_data.dart';
 import '../domain/models/raw_fit_activity.dart';
 
 class AppStrings {
@@ -611,4 +612,229 @@ class AppStrings {
   String get mobileMergeNextBtn => isIt ? 'Unisci' : 'Merge';
 
   String get mobileSheetCloseBtn => isIt ? 'Chiudi' : 'Close';
+
+  // Sprint 8 On-Demand Lap GPS Map & Elevation Inspector (§11.6 & PRD §12.4)
+  String lapInspectorTitle(int lapIndex) => isIt
+      ? 'Lap $lapIndex — Mappa GPS e Altimetria'
+      : 'Lap $lapIndex — GPS & Elevation Inspector';
+
+  String get lapInspectorOpenTooltip => isIt
+      ? 'Ispeziona Mappa GPS e Profilo Altimetrico del Lap'
+      : 'Inspect Lap GPS Map & Elevation Profile';
+
+  String get lapInspectorPrevLap =>
+      isIt ? 'Lap Precedente' : 'Previous Lap';
+
+  String get lapInspectorNextLap =>
+      isIt ? 'Lap Successivo' : 'Next Lap';
+
+  String get lapInspectorFitLap => isIt ? 'Centra Lap' : 'Fit Lap';
+
+  String get lapInspectorFitRun => isIt ? 'Centra Corsa' : 'Fit Full Run';
+
+  String get lapInspectorMapDark => isIt ? 'Mappa Scura' : 'Dark Map';
+
+  String get lapInspectorMapLight => isIt ? 'Mappa Chiara' : 'Light Map';
+
+  String get lapInspectorColorHighlight =>
+      isIt ? 'Evidenziazione' : 'Clean Highlight';
+
+  String get lapInspectorColorGrade => isIt ? 'Pendenza' : 'Grade / Slope';
+
+  String get lapInspectorColorPace => isIt ? 'Passo' : 'Pace';
+
+  String get lapInspectorElevGain =>
+      isIt ? 'Dislivello + (+D)' : 'Elev Gain (+D)';
+
+  String get lapInspectorElevLoss =>
+      isIt ? 'Dislivello - (-D)' : 'Elev Loss (-D)';
+
+  String get lapInspectorAvgGrade => isIt ? 'Pendenza Media' : 'Avg Grade';
+
+  String get lapInspectorMaxUphill => isIt ? 'Salita Max' : 'Peak Uphill';
+
+  String get lapInspectorMaxDownhill =>
+      isIt ? 'Discesa Max' : 'Peak Downhill';
+
+  String get lapInspectorProfileTitle => isIt
+      ? 'Profilo Altimetrico e Metriche Sovrapposte'
+      : 'Elevation Profile & Telemetry Overlays';
+
+  String get lapInspectorOverlayLimitHint =>
+      isIt ? 'Max 2 metriche' : 'Up to 2 overlays';
+
+  String get lapInspectorOverlayGrade => isIt ? 'Pendenza' : 'Grade';
+
+  String get lapInspectorOverlayPaceGap =>
+      isIt ? 'Passo e GAP' : 'Pace & GAP';
+
+  String get lapInspectorOverlayHr =>
+      isIt ? 'Freq. Cardiaca' : 'Heart Rate';
+
+  String get lapInspectorOverlayPower => isIt ? 'Potenza' : 'Power';
+
+  String get lapInspectorOverlayCadence => isIt ? 'Cadenza' : 'Cadence';
+
+  String get lapInspectorOverlayGct => isIt ? 'TCS' : 'GCT';
+
+  String get lapInspectorOverlayKleg =>
+      isIt ? 'Rigidezza (k_leg)' : 'Leg Stiffness (k_leg)';
+
+  String get lapInspectorIndoorBadge =>
+      isIt ? 'Indoor / Nessuna Traccia GPS' : 'Indoor / No GPS Track';
+
+  String get lapInspectorIndoorSubtitle => isIt
+      ? 'Nessuna coordinata GPS outdoor valida — il profilo altimetrico e telemetrico resta disponibile qui sotto.'
+      : 'No valid outdoor GPS coordinates found — elevation & telemetry profile remains available below.';
+
+  String get lapInspectorGradeSteepDown =>
+      isIt ? 'Discesa Ripida (< -4%)' : 'Steep Down (< -4%)';
+
+  String get lapInspectorGradeModDown =>
+      isIt ? 'Discesa (-4% / -1.5%)' : 'Down (-4% to -1.5%)';
+
+  String get lapInspectorGradeFlat =>
+      isIt ? 'Pianura (-1.5% / +1.5%)' : 'Flat (-1.5% to +1.5%)';
+
+  String get lapInspectorGradeModUp =>
+      isIt ? 'Salita (+1.5% / +4%)' : 'Up (+1.5% to +4%)';
+
+  String get lapInspectorGradeSteepUp =>
+      isIt ? 'Salita Ripida (> +4%)' : 'Steep Up (> +4%)';
+
+  String get lapInspectorPaceStop => isIt ? 'Fermo / Lento' : 'Stop / Slow';
+
+  String get lapInspectorPaceBelow => isIt ? 'Più Lento' : 'Slower';
+
+  String lapInspectorPaceTarget(
+    String runTypeShort,
+    String fast,
+    String slow,
+  ) =>
+      'Target ($runTypeShort: $fast–$slow /km)';
+
+  String get lapInspectorPaceBrisk => isIt ? 'Brillante' : 'Brisk';
+
+  String get lapInspectorPaceSurge => isIt ? 'Allungo' : 'Surge';
+
+  String get lapInspectorScrubHint => isIt
+      ? 'Passa o trascina sul profilo per scorrere la posizione GPS'
+      : 'Hover or drag profile to scrub GPS position';
+
+  String get lapInspectorSensorUnavailable => isIt
+      ? 'Dati sensore non disponibili per questo lap'
+      : 'Sensor data unavailable for this lap';
+
+  String get lapInspectorTileDarkLabel => isIt ? 'Scura' : 'Dark';
+
+  String get lapInspectorTileDarkTooltip => isIt
+      ? 'OpenStreetMap Scuro (Tema Scuro)'
+      : 'OpenStreetMap Dark (Dark Theme)';
+
+  String get lapInspectorTileOsmLabel => 'OSM';
+
+  String get lapInspectorTileOsmTooltip => isIt
+      ? 'OpenStreetMap Standard (Strade e Punti di Riferimento)'
+      : 'OpenStreetMap Standard (Streets & Landmarks)';
+
+  String get lapInspectorTileTopoLabel => 'Topo';
+
+  String get lapInspectorTileTopoTooltip => isIt
+      ? 'OpenTopoMap (Curve di Livello, Rilievi e Sentieri)'
+      : 'OpenTopoMap (Contours, Hills & Trails)';
+
+  String get lapInspectorMapStyleAriaLabel =>
+      isIt ? 'Stile Mappa' : 'Map Style';
+
+  String get lapInspectorColorModeAriaLabel =>
+      isIt ? 'Colorazione Traccia' : 'Route Coloring';
+
+  String get lapInspectorZoomInTooltip => isIt ? 'Ingrandisci' : 'Zoom In';
+
+  String get lapInspectorZoomOutTooltip => isIt ? 'Riduci' : 'Zoom Out';
+
+  String get lapInspectorCloseTooltip =>
+      isIt ? 'Chiudi Ispettore' : 'Close Inspector';
+
+  String get lapInspectorLocalPrivacyNote => isIt
+      ? 'File FIT elaborato in locale • Mappe caricate su richiesta'
+      : 'FIT parsed locally • Map tiles loaded on demand';
+
+  String get lapInspectorReadoutLapDist => 'Lap';
+
+  String get lapInspectorReadoutAlt => 'Alt';
+
+  String get lapInspectorReadoutGrade => isIt ? 'Pend.' : 'Grade';
+
+  String get lapInspectorReadoutPaceGap =>
+      isIt ? 'Passo / GAP' : 'Pace / GAP';
+
+  String get lapInspectorReadoutHr => isIt ? 'FC' : 'HR';
+
+  String lapInspectorTileLabel(MapTileStyle style) {
+    switch (style) {
+      case MapTileStyle.darkMatter:
+        return lapInspectorTileDarkLabel;
+      case MapTileStyle.osm:
+        return lapInspectorTileOsmLabel;
+      case MapTileStyle.topo:
+        return lapInspectorTileTopoLabel;
+    }
+  }
+
+  String lapInspectorTileTooltip(MapTileStyle style) {
+    switch (style) {
+      case MapTileStyle.darkMatter:
+        return lapInspectorTileDarkTooltip;
+      case MapTileStyle.osm:
+        return lapInspectorTileOsmTooltip;
+      case MapTileStyle.topo:
+        return lapInspectorTileTopoTooltip;
+    }
+  }
+
+  String lapInspectorColorModeLabel(MapRouteColorMode mode) {
+    switch (mode) {
+      case MapRouteColorMode.highlight:
+        return lapInspectorColorHighlight;
+      case MapRouteColorMode.grade:
+        return lapInspectorColorGrade;
+      case MapRouteColorMode.pace:
+        return lapInspectorColorPace;
+    }
+  }
+
+  String lapInspectorOverlayLabel(LapOverlayMetric metric) {
+    switch (metric) {
+      case LapOverlayMetric.grade:
+        return lapInspectorOverlayGrade;
+      case LapOverlayMetric.paceGap:
+        return lapInspectorOverlayPaceGap;
+      case LapOverlayMetric.heartRate:
+        return lapInspectorOverlayHr;
+      case LapOverlayMetric.power:
+        return lapInspectorOverlayPower;
+      case LapOverlayMetric.cadence:
+        return lapInspectorOverlayCadence;
+      case LapOverlayMetric.gct:
+        return lapInspectorOverlayGct;
+      case LapOverlayMetric.kLeg:
+        return lapInspectorOverlayKleg;
+    }
+  }
+
+  String lapInspectorGradeBandLabel(GradeColorBand band) {
+    switch (band) {
+      case GradeColorBand.steepDownhill:
+        return lapInspectorGradeSteepDown;
+      case GradeColorBand.moderateDownhill:
+        return lapInspectorGradeModDown;
+      case GradeColorBand.flat:
+        return lapInspectorGradeFlat;
+      case GradeColorBand.moderateUphill:
+        return lapInspectorGradeModUp;
+      case GradeColorBand.steepUphill:
+        return lapInspectorGradeSteepUp;
+    }
+  }
 }

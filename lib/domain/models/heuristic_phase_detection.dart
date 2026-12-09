@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import '../services/lap_editor_service.dart';
 import '../services/signal_cleaner.dart';
+import 'lap_inspector_data.dart';
 import 'raw_fit_activity.dart';
 
 enum HeuristicConfidence {
@@ -113,6 +114,7 @@ class PreparedRawActivity {
   final double rawTotalDistanceM;
   final double rawTotalElapsedSec;
   final double rawTotalActiveSec;
+  final GpsTrackQuality gpsTrackQuality;
 
   const PreparedRawActivity({
     required this.rawActivity,
@@ -122,6 +124,7 @@ class PreparedRawActivity {
     required this.rawTotalDistanceM,
     required this.rawTotalElapsedSec,
     required this.rawTotalActiveSec,
+    this.gpsTrackQuality = const GpsTrackQuality.empty(),
   });
 
   List<ResolvedRawLap> get resolvedRawLaps => heuristicSuggestion.resolvedRawLaps;

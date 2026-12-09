@@ -332,3 +332,54 @@ This document tracks all alignment, discovery, and milestone validation sessions
     - Extended pin-drag tooltip displaying cumulative distance, cumulative elapsed time, and resulting durations of both adjacent laps (e.g., `Lap 2 / Lap 3: 3.51 km • 17:15 (L2: 07:15 | L3: 03:00)`).
     - Also display cumulative elapsed time alongside distance in the Desktop right-click context menu and Mobile touch bottom action sheet `"Add Lap Marker Here"` item (e.g., `Add Lap Marker Here (3.51 km • 17:15)` / `Aggiungi Marcatore Lap Qui (3,51 km • 17:15)`).
 - **Status**: `COMPLETED_V1_6_1` (Implemented in `lib/`, verified with `143 / 143` passing Docker tests, `0` warnings, `30 / 30` regenerated PNGs, and `CREV-08: APPROVED`).
+
+
+---
+
+### 2026-12-09 — Sprint 8 (v1.7 Evolution) Incoming Client Feedback — On-Demand Lap GPS Map & Elevation Inspector
+
+- **Initiated By**: `user` (via Physical Human; UX direction already approved with `user`)
+- **Core Problem**:
+  - When inspecting the Tier 4 Splits & Lap Heatmap Table (`Chart 7B`), the runner wants to mentally re-associate each lap with its exact physical location on the route (hills, descents, tight corners, crowds, bridges, park loops, etc.).
+- **Requested Feature & UX Requirements**:
+  1. **Selected UX Pattern — On-Demand Lap Inspector Drawer / Bottom Sheet**:
+     - Clicking any lap row in Tier 4 (`SplitsHeatmapTable`) — indicated by a subtle map/pin cue in the frozen `SPLIT` column — opens an on-demand **Lap GPS Map & Elevation Inspector** panel:
+       - **Desktop (`>= 1024 px`)**: Non-blocking right-side Drawer (or dedicated side panel) so the runner stays anchored in Tier 4 without losing scroll position.
+       - **Mobile / Tablet (`< 1024 px`)**: Draggable Bottom Sheet consistent with Sprint 6 touch sheets.
+     - **Panel Header**: Lap title/number, phase badge (`Warm-Up`, `Active`, `Rest`, `Cool-Down`), raw distance span, key summary KPIs (Pace, GAP, Avg HR, elevation gain/loss `+D / -D`, avg & max grade), plus quick **`Previous Lap` / `Next Lap`** navigation buttons to step through laps without closing the panel.
+  2. **Interactive GPS Route Map (Upper Section)**:
+     - Displays the full activity route as subdued background context (with laps excluded by Sprint 7's Lap & Phase Filter rendered as dashed/dimmed tracks so spatial context of start/finish is never lost).
+     - Highlights the selected lap prominently in the foreground with automatic fit-to-bounds zoom, Start (`A`) and End (`B`) lap pins, directional arrows along the route (crucial for out-and-back and repeated loop workouts such as `25271317917.zip` 4x1600m), and a quick **`Fit Full Route`** toggle button.
+     - **Map Tile Style Selector**: **CartoDB Dark Matter** (default dark theme matching `LabTheme`), **OpenStreetMap Standard**, and **OpenTopoMap** (contour lines, hills, trails).
+     - **Lap Polyline Coloring Toggle**: **Clean Highlight** (default) + optional **Grade/Slope** coloring (uphill/flat/downhill) and **Pace** coloring.
+     - **Graceful GPS-less / Indoor Fallback**: Clear `"No GPS track"` badge/fallback for indoor/treadmill or GPS-less `.fit` activities while still rendering the elevation/metric chart if available (or a clean message).
+     - **Scroll-Safe & Privacy-Preserving**: Strictly scroll-safe (never traps vertical page trackpad/wheel scrolling per `US-13`), and all `.fit` parsing and track computation remains 100% local in the browser (only map tiles are loaded on demand when the panel is opened).
+  3. **Lap Elevation Profile & Multi-Metric Overlay Chart (Lower Section)**:
+     - Dedicated elevation profile chart (altitude in meters, shaded area, Y-axis auto-scaled to the selected lap's local elevation range so even small 8–10 m overpasses/climbs stand out clearly) along the lap's distance.
+     - **Interactive Metric Overlay Chip Selector**: Allows overlaying one or more telemetry parameters (respecting available sensors in the `.fit` file): **Slope / Grade (%)**, **Pace & GAP**, **Heart Rate (bpm)**, **Power (W)**, **Cadence (SPM)**, **GCT (ms)**, and **Leg Stiffness ($k_{\text{leg}}$)**.
+     - **Live Chart-to-Map Scrub Synchronization**: Hovering (desktop) or dragging (mobile) across the lap elevation/overlay chart moves a synchronized position marker live along the road on the GPS map while showing an instant readout of distance, altitude, slope, and active overlay metrics.
+  4. **Bilingual Support (`EN` / `IT`) & Responsive Verification**:
+     - 100% localized in English and Italian, verified across all 4 viewports (`375×812`, `812×375`, `768×1024`, `1440×900`) and both reference fixtures (`24915433799.zip` and `25271317917.zip`).
+- **Status**: `NEW_REQUEST_FOR_ANALYST`
+
+
+---
+
+### 2026-12-09 — Sprint 8 (RunAnalyzer v1.7 — On-Demand Lap GPS Map & Elevation Inspector) Client Demo & Validation
+
+- **Demo Presenter**: `analyst` (following `CREV-09: APPROVED` & `DREV-08: APPROVED_FOR_DEMO`)
+- **Evaluator**: `user`
+- **Artifacts Reviewed**:
+  - `docs/04-reviews/screenshots/31-sprint8-desktop-lap-inspector-hilly-grade.png`
+  - `docs/04-reviews/screenshots/32-sprint8-desktop-track-4x1600m-pace-layers.png`
+  - `docs/04-reviews/screenshots/33-sprint8-map-styles-topo-and-osm.png`
+  - `docs/04-reviews/screenshots/34-sprint8-italian-inspector-overlays-and-scrub.png`
+  - `docs/04-reviews/screenshots/35-sprint8-mobile-portrait-inspector-sheet.png`
+  - `docs/04-reviews/screenshots/36-sprint8-indoor-no-gps-fallback.png`
+- **Client Feedback**:
+  1. **Desktop Non-Blocking Drawer & Hilly Grade Analysis (`31`)**: Keeping Tier 4 anchored on the left with the frozen `SPLIT` map cue and non-blocking right-side drawer preserves place across 29-lap runs; `Previous Lap` / `Next Lap` stepping, compact 6-KPI header, 5-band `Grade / Slope` coloring, `A`/`B` markers, directional chevrons, and synchronized Elevation + `Pace & GAP` + `Heart Rate` scrub beacon directly solve the mental route re-association goal.
+  2. **Track Repeat Layering & Dynamic Pace Coloring (`32`)**: On `25271317917.zip` (`4x1600m`), the 3-layer route hierarchy (dimmed dashed excluded laps, solid included reps, foreground `Lap 2`), profile-calibrated `Target (CV: 4:24–4:46 /km)` legend, and `12.0 m` flat-track elevation floor keep both the 400 m oval and elevation profile crisp and intuitive.
+  3. **Topo & OSM Basemaps + Local Privacy (`33`)**: Switching between `Dark Matter`, `OSM`, and `Topo` with `Fit Lap` / `Fit Full Run`, dark halo contrast, and the `FIT parsed locally • Map tiles loaded on demand` note covers road, park, and hill runs with clear privacy assurance.
+  4. **Native Italian Localization & Biomechanical Overlays (`34`)**: Full Italian copy (`Lap 4 — Mappa GPS e Altimetria`, `Lap Precedente` / `Lap Successivo`, `Scura` / `OSM` / `Topo`, `Passo e GAP` + `Rigidezza (k_leg)`, localized live scrub readout) feels completely natural and actionable.
+  5. **Mobile Portrait Sheet & Indoor Fallback (`35`–`36`)**: Zero-overflow draggable bottom sheet on `390×844` and clean `"Indoor / No GPS Track"` fallback card keeping telemetry overlays usable on treadmill runs.
+- **Status**: `SPRINT_8_VALIDATED` (`VALIDATED`)

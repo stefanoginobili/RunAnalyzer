@@ -4,6 +4,7 @@ import 'coaching_insight.dart';
 import 'editable_lap.dart';
 import 'heuristic_phase_detection.dart';
 import 'lap_filter_state.dart';
+import 'lap_inspector_data.dart';
 import 'raw_fit_activity.dart';
 import 'runner_profile.dart';
 import 'sample_point.dart';
@@ -149,6 +150,7 @@ class AnalyzedActivity {
   final double t1EndFrac;
   final double t3StartFrac;
   final double t3EndFrac;
+  final GpsTrackQuality gpsTrackQuality;
 
   const AnalyzedActivity({
     required this.rawActivity,
@@ -242,6 +244,7 @@ class AnalyzedActivity {
     this.t1EndFrac = 0.35,
     this.t3StartFrac = 0.70,
     this.t3EndFrac = 0.95,
+    this.gpsTrackQuality = const GpsTrackQuality.empty(),
   })  : includedLapSummaries = includedLapSummaries ?? garminLaps,
         rawTotalDistanceM = rawTotalDistanceM ?? totalDistanceM,
         rawTotalElapsedSec = rawTotalElapsedSec ?? totalElapsedSec,
@@ -261,6 +264,8 @@ class AnalyzedActivity {
       : 1.0;
 
   bool get hasDiscontinuities => discontinuities.isNotEmpty;
+
+  bool get hasValidGpsTrack => gpsTrackQuality.hasValidGpsTrack;
 
   bool get hasInsufficientDecouplingData =>
       decouplingSteadySamples.length < 60 ||

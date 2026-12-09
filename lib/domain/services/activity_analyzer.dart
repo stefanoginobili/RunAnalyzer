@@ -61,6 +61,8 @@ class ActivityAnalyzer {
 
   PreparedRawActivity prepare(RawFitActivity rawActivity) {
     final fullCleaned = _signalCleaner.cleanRecords(rawActivity.records);
+    final gpsTrackQuality =
+        _signalCleaner.evaluateGpsTrackQuality(fullCleaned);
     final suggestion = _heuristicDetector.detect(
       raw: rawActivity,
       fullCleaned: fullCleaned,
@@ -76,6 +78,7 @@ class ActivityAnalyzer {
       rawTotalDistanceM: totals.distanceM,
       rawTotalElapsedSec: totals.elapsedSec,
       rawTotalActiveSec: totals.activeSec,
+      gpsTrackQuality: gpsTrackQuality,
     );
   }
 
@@ -183,6 +186,10 @@ class ActivityAnalyzer {
         paceSecPerKm: r.paceSecPerKm,
         altitudeM: r.altitudeM,
         gradePercent: r.gradePercent,
+        latitudeDeg: r.latitudeDeg,
+        longitudeDeg: r.longitudeDeg,
+        isGpsValid: r.isGpsValid,
+        isGpsTrackBreak: r.isGpsTrackBreak,
         heartRateBpm: r.heartRateBpm,
         cadenceSpm: r.cadenceSpm,
         powerWatts: r.powerWatts,
@@ -585,6 +592,7 @@ class ActivityAnalyzer {
       t1EndFrac: t1EndFrac,
       t3StartFrac: t3StartFrac,
       t3EndFrac: t3EndFrac,
+      gpsTrackQuality: prepared.gpsTrackQuality,
     );
   }
 
@@ -784,6 +792,10 @@ class ActivityAnalyzer {
         paceSecPerKm: s.paceSecPerKm,
         altitudeM: s.altitudeM,
         gradePercent: s.gradePercent,
+        latitudeDeg: s.latitudeDeg,
+        longitudeDeg: s.longitudeDeg,
+        isGpsValid: s.isGpsValid,
+        isGpsTrackBreak: s.isGpsTrackBreak,
         heartRateBpm: s.heartRateBpm,
         cadenceSpm: s.cadenceSpm,
         powerWatts: s.powerWatts,

@@ -18,6 +18,7 @@ import 'tier3_correlations/gait_duty_ribbon_chart.dart';
 import 'tier3_correlations/gct_asymmetry_chart.dart';
 import 'tier3_correlations/pace_bucket_profile_chart.dart';
 import 'tier3_correlations/stiffness_scatter_chart.dart';
+import 'tier4_splits/lap_inspector/lap_inspector_host.dart';
 import 'tier4_splits/splits_heatmap_table.dart';
 
 class DashboardScreen extends StatelessWidget {
@@ -35,126 +36,182 @@ class DashboardScreen extends StatelessWidget {
         final s = AppStrings.of(locale);
         final isDesktop = Responsive.isDesktop(context);
 
+        final inspectedData =
+            controller.isLapInspectorOpen ? controller.inspectedLapData : null;
+
         return Scaffold(
           body: SafeArea(
-            child: Column(
+            child: Stack(
               children: [
-                // Persistent Top Control Bar
-                TopControlBar(controller: controller),
+                Column(
+                  children: [
+                    // Persistent Top Control Bar
+                    TopControlBar(controller: controller),
 
-                // Pinned Activity Banner on Desktop (>= 1024 px)
-                if (act != null && isDesktop)
-                  ActivityBanner(activity: act, locale: locale),
+                    // Pinned Activity Banner on Desktop (>= 1024 px)
+                    if (act != null && isDesktop)
+                      ActivityBanner(activity: act, locale: locale),
 
-                // Main Dashboard Scrollable Area
-                Expanded(
-                  child: controller.isLoading
-                      ? Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const CircularProgressIndicator(color: LabTheme.primaryCyan),
-                              const SizedBox(height: 16),
-                              Text(
-                                s.loadingTitle,
-                                style: const TextStyle(color: LabTheme.primaryCyan, fontSize: 13),
-                              ),
-                            ],
-                          ),
-                        )
-                      : (act == null
-                          ? _buildEmptyState(context, s)
-                          : SingleChildScrollView(
-                              key: const ValueKey('dashboard_main_scroll_view'),
+                    // Main Dashboard Scrollable Area
+                    Expanded(
+                      child: controller.isLoading
+                          ? Center(
                               child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  if (!isDesktop)
-                                    ActivityBanner(activity: act, locale: locale),
-                                  Padding(
-                                    padding: Responsive.pagePadding(context),
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                                      children: [
-                                        if (controller.errorMessage != null)
-                                          _buildErrorBanner(controller.errorMessage!),
-
-                                        // Sprint 7: Collapsible Lap & Phase Filter Editor directly above TIER 1
-                                        ActivityPhaseFilterPanel(controller: controller),
-
-                                        // TIER 1: Executive & Virtual Coach
-                                        TierSectionHeader(
-                                          tierNumber: 'TIER 1',
-                                          title: s.tier1HeaderTitle,
-                                          subtitle: s.tier1HeaderSubtitle,
-                                        ),
-                                        const SizedBox(height: 12),
-                                        HealthScorePanel(
-                                          scores: act.healthScores,
-                                          locale: locale,
-                                          profile: act.profile,
-                                          runType: act.sessionRunType,
-                                          isHillyCourse: act.isHillyCourse,
-                                        ),
-                                        const SizedBox(height: 16),
-                                        KpiCardsGrid(activity: act, locale: locale),
-                                        const SizedBox(height: 16),
-                                        VirtualCoachPanel(
-                                          strengths: act.coachingStrengths,
-                                          prescriptions: act.coachingPrescriptions,
-                                          locale: locale,
-                                          profile: act.profile,
-                                          runType: act.sessionRunType,
-                                          isHillyCourse: act.isHillyCourse,
-                                        ),
-                                        const SizedBox(height: 24),
-
-                                        // TIER 2: Time-Series Explorer (Chart 1)
-                                        TierSectionHeader(
-                                          tierNumber: 'TIER 2',
-                                          title: s.tier2HeaderTitle,
-                                          subtitle: s.tier2HeaderSubtitle,
-                                        ),
-                                        const SizedBox(height: 12),
-                                        SynchronizedExplorerChart(activity: act, controller: controller),
-                                        const SizedBox(height: 24),
-
-                                        // TIER 3: Biomechanical Correlations & Durability Suite
-                                        TierSectionHeader(
-                                          tierNumber: 'TIER 3',
-                                          title: s.tier3HeaderTitle,
-                                          subtitle: s.tier3HeaderSubtitle,
-                                        ),
-                                        const SizedBox(height: 12),
-                                        StiffnessScatterChart(activity: act, locale: locale),
-                                        const SizedBox(height: 16),
-                                        GaitDutyRibbonChart(activity: act, locale: locale),
-                                        const SizedBox(height: 16),
-                                        GctAsymmetryChart(activity: act, locale: locale),
-                                        const SizedBox(height: 16),
-                                        AerobicDecouplingChart(activity: act, locale: locale),
-                                        const SizedBox(height: 16),
-                                        PaceBucketProfileChart(activity: act, locale: locale),
-                                        const SizedBox(height: 16),
-                                        FatigueDriftRadarChart(activity: act, locale: locale),
-                                        const SizedBox(height: 24),
-
-                                        // TIER 4: Splits & Lap Heatmap Table (Chart 7b)
-                                        TierSectionHeader(
-                                          tierNumber: 'TIER 4',
-                                          title: s.tier4HeaderTitle,
-                                          subtitle: s.tier4HeaderSubtitle,
-                                        ),
-                                        const SizedBox(height: 12),
-                                        SplitsHeatmapTable(activity: act, controller: controller),
-                                        const SizedBox(height: 32),
-                                      ],
+                                  const CircularProgressIndicator(
+                                    color: LabTheme.primaryCyan,
+                                  ),
+                                  const SizedBox(height: 16),
+                                  Text(
+                                    s.loadingTitle,
+                                    style: const TextStyle(
+                                      color: LabTheme.primaryCyan,
+                                      fontSize: 13,
                                     ),
                                   ),
                                 ],
                               ),
-                            )),
+                            )
+                          : (act == null
+                              ? _buildEmptyState(context, s)
+                              : SingleChildScrollView(
+                                  key: const ValueKey(
+                                    'dashboard_main_scroll_view',
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      if (!isDesktop)
+                                        ActivityBanner(
+                                          activity: act,
+                                          locale: locale,
+                                        ),
+                                      Padding(
+                                        padding: Responsive.pagePadding(context),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            if (controller.errorMessage != null)
+                                              _buildErrorBanner(
+                                                controller.errorMessage!,
+                                              ),
+
+                                            // Sprint 7: Collapsible Lap & Phase Filter Editor directly above TIER 1
+                                            ActivityPhaseFilterPanel(
+                                              controller: controller,
+                                            ),
+
+                                            // TIER 1: Executive & Virtual Coach
+                                            TierSectionHeader(
+                                              tierNumber: 'TIER 1',
+                                              title: s.tier1HeaderTitle,
+                                              subtitle: s.tier1HeaderSubtitle,
+                                            ),
+                                            const SizedBox(height: 12),
+                                            HealthScorePanel(
+                                              scores: act.healthScores,
+                                              locale: locale,
+                                              profile: act.profile,
+                                              runType: act.sessionRunType,
+                                              isHillyCourse: act.isHillyCourse,
+                                            ),
+                                            const SizedBox(height: 16),
+                                            KpiCardsGrid(
+                                              activity: act,
+                                              locale: locale,
+                                            ),
+                                            const SizedBox(height: 16),
+                                            VirtualCoachPanel(
+                                              strengths: act.coachingStrengths,
+                                              prescriptions:
+                                                  act.coachingPrescriptions,
+                                              locale: locale,
+                                              profile: act.profile,
+                                              runType: act.sessionRunType,
+                                              isHillyCourse: act.isHillyCourse,
+                                            ),
+                                            const SizedBox(height: 24),
+
+                                            // TIER 2: Time-Series Explorer (Chart 1)
+                                            TierSectionHeader(
+                                              tierNumber: 'TIER 2',
+                                              title: s.tier2HeaderTitle,
+                                              subtitle: s.tier2HeaderSubtitle,
+                                            ),
+                                            const SizedBox(height: 12),
+                                            SynchronizedExplorerChart(
+                                              activity: act,
+                                              controller: controller,
+                                            ),
+                                            const SizedBox(height: 24),
+
+                                            // TIER 3: Biomechanical Correlations & Durability Suite
+                                            TierSectionHeader(
+                                              tierNumber: 'TIER 3',
+                                              title: s.tier3HeaderTitle,
+                                              subtitle: s.tier3HeaderSubtitle,
+                                            ),
+                                            const SizedBox(height: 12),
+                                            StiffnessScatterChart(
+                                              activity: act,
+                                              locale: locale,
+                                            ),
+                                            const SizedBox(height: 16),
+                                            GaitDutyRibbonChart(
+                                              activity: act,
+                                              locale: locale,
+                                            ),
+                                            const SizedBox(height: 16),
+                                            GctAsymmetryChart(
+                                              activity: act,
+                                              locale: locale,
+                                            ),
+                                            const SizedBox(height: 16),
+                                            AerobicDecouplingChart(
+                                              activity: act,
+                                              locale: locale,
+                                            ),
+                                            const SizedBox(height: 16),
+                                            PaceBucketProfileChart(
+                                              activity: act,
+                                              locale: locale,
+                                            ),
+                                            const SizedBox(height: 16),
+                                            FatigueDriftRadarChart(
+                                              activity: act,
+                                              locale: locale,
+                                            ),
+                                            const SizedBox(height: 24),
+
+                                            // TIER 4: Splits & Lap Heatmap Table (Chart 7b)
+                                            TierSectionHeader(
+                                              tierNumber: 'TIER 4',
+                                              title: s.tier4HeaderTitle,
+                                              subtitle: s.tier4HeaderSubtitle,
+                                            ),
+                                            const SizedBox(height: 12),
+                                            SplitsHeatmapTable(
+                                              activity: act,
+                                              controller: controller,
+                                            ),
+                                            const SizedBox(height: 32),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                )),
+                    ),
+                  ],
                 ),
+                if (inspectedData != null)
+                  LapInspectorHost(
+                    controller: controller,
+                    data: inspectedData,
+                  ),
               ],
             ),
           ),
