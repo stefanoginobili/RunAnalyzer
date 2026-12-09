@@ -634,6 +634,7 @@ class LapInspectorService {
     int pwrRawCount = 0;
     int cadRawCount = 0;
     int gctRawCount = 0;
+    int gctBalRawCount = 0;
     int kLegRawCount = 0;
     int activeSpeedCount = 0;
 
@@ -643,6 +644,7 @@ class LapInspectorService {
     final pwrVals = <double>[];
     final cadVals = <double>[];
     final gctVals = <double>[];
+    final gctBalVals = <double>[];
     final kLegVals = <double>[];
 
     for (int j = 0; j < n; j++) {
@@ -651,6 +653,7 @@ class LapInspectorService {
       if (s.powerWatts != null) pwrRawCount++;
       if (s.cadenceSpm != null) cadRawCount++;
       if (s.stanceTimeMs != null) gctRawCount++;
+      if (s.stanceTimeBalancePercent != null) gctBalRawCount++;
       if (s.legStiffnessKNm != null) kLegRawCount++;
       if (s.speedMs > 0.1) activeSpeedCount++;
 
@@ -668,6 +671,8 @@ class LapInspectorService {
       int cadCount = 0;
       double gctSum = 0.0;
       int gctCount = 0;
+      double gctBalSum = 0.0;
+      int gctBalCount = 0;
       double kLegSum = 0.0;
       int kLegCount = 0;
 
@@ -696,6 +701,10 @@ class LapInspectorService {
         if (w.stanceTimeMs != null) {
           gctSum += w.stanceTimeMs!;
           gctCount++;
+        }
+        if (w.stanceTimeBalancePercent != null) {
+          gctBalSum += w.stanceTimeBalancePercent!;
+          gctBalCount++;
         }
         if (w.legStiffnessKNm != null) {
           kLegSum += w.legStiffnessKNm!;
@@ -726,6 +735,7 @@ class LapInspectorService {
       final double? smPwr = pwrCount > 0 ? pwrSum / pwrCount : null;
       final double? smCad = cadCount > 0 ? cadSum / cadCount : null;
       final double? smGct = gctCount > 0 ? gctSum / gctCount : null;
+      final double? smGctBal = gctBalCount > 0 ? gctBalSum / gctBalCount : null;
       final double? smKLeg = kLegCount > 0 ? kLegSum / kLegCount : null;
 
       gradeVals.add(s.gradePercent);
@@ -735,6 +745,7 @@ class LapInspectorService {
       if (smPwr != null) pwrVals.add(smPwr);
       if (smCad != null) cadVals.add(smCad);
       if (smGct != null) gctVals.add(smGct);
+      if (smGctBal != null) gctBalVals.add(smGctBal);
       if (smKLeg != null) kLegVals.add(smKLeg);
 
       profileSamples.add(LapProfileSample(
@@ -756,6 +767,7 @@ class LapInspectorService {
         smoothed5sPowerWatts: smPwr,
         smoothed5sCadenceSpm: smCad,
         smoothed5sStanceTimeMs: smGct,
+        smoothed5sStanceTimeBalancePercent: smGctBal,
         smoothed5sLegStiffnessKNm: smKLeg,
       ));
     }
@@ -811,6 +823,11 @@ class LapInspectorService {
         minSpan: 20.0,
         clampNonNegative: true,
       ),
+      LapOverlayMetric.gctBalance: _buildGctBalanceStats(
+        isAvailable: gctBalRawCount > 0,
+        rawCount: gctBalRawCount,
+        values: gctBalVals,
+      ),
       LapOverlayMetric.kLeg: _buildBoundedStats(
         metric: LapOverlayMetric.kLeg,
         isAvailable: kLegRawCount > 0,
@@ -852,6 +869,38 @@ class LapInspectorService {
       dataMax: dMax,
       axisMin: math.min(-3.0, dMin - pad),
       axisMax: math.max(3.0, dMax + pad),
+    );
+  }
+
+  static LapOverlayStreamStats _buildGctBalanceStats({
+    required bool isAvailable,
+    required int rawCount,
+    required List<double> values,
+  }) {
+    if (!isAvailable || values.isEmpty) {
+      return const LapOverlayStreamStats(
+        metric: LapOverlayMetric.gctBalance,
+        isAvailable: false,
+        validCount: 0,
+        isInvertedAxis: false,
+        dataMin: 50.0,
+        dataMax: 50.0,
+        axisMin: 49.5,
+        axisMax: 50.5,
+      );
+    }
+    final dMin = values.reduce(math.min);
+    final dMax = values.reduce(math.max);
+    final pad = math.max(0.15, (dMax - dMin) * 0.12);
+    return LapOverlayStreamStats(
+      metric: LapOverlayMetric.gctBalance,
+      isAvailable: true,
+      validCount: rawCount,
+      isInvertedAxis: false,
+      dataMin: dMin,
+      dataMax: dMax,
+      axisMin: math.min(49.5, dMin - pad),
+      axisMax: math.max(50.5, dMax + pad),
     );
   }
 

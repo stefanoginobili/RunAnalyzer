@@ -269,6 +269,13 @@ void main() {
         equals([LapOverlayMetric.heartRate, LapOverlayMetric.kLeg]),
       );
 
+      await tester.tap(find.byKey(const ValueKey('lap_inspector_overlay_chip_gctBalance')));
+      await tester.pumpAndSettle();
+      expect(
+        ctrl.activeLapOverlays,
+        equals([LapOverlayMetric.kLeg, LapOverlayMetric.gctBalance]),
+      );
+
       // Live scrub via chart tap/drag updates readout strip
       final chartFinder = find.byKey(const ValueKey('lap_inspector_elevation_chart'));
       final chartPaintFinder = find.descendant(
@@ -280,6 +287,7 @@ void main() {
       await tester.pump();
       expect(find.textContaining('Raw '), findsWidgets);
       expect(find.textContaining('k_leg '), findsWidgets);
+      expect(find.textContaining('L/R '), findsWidgets);
 
       // Esc key closes drawer with US-43 exact scroll preservation
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -425,10 +433,13 @@ void main() {
       expect(find.text('Indoor / Nessuna Traccia GPS'), findsOneWidget);
       expect(find.byType(SlippyMapViewport), findsNothing);
 
-      // Missing sensor chips (power, gct, kLeg) are cleanly disabled (tapping is a no-op)
+      // Missing sensor chips (power, gct, gctBalance, kLeg) are cleanly disabled (tapping is a no-op)
       await tester.tap(find.byKey(const ValueKey('lap_inspector_overlay_chip_power')));
       await tester.pump();
       expect(ctrl.activeLapOverlays.contains(LapOverlayMetric.power), isFalse);
+      await tester.tap(find.byKey(const ValueKey('lap_inspector_overlay_chip_gctBalance')));
+      await tester.pump();
+      expect(ctrl.activeLapOverlays.contains(LapOverlayMetric.gctBalance), isFalse);
       await tester.tap(find.byKey(const ValueKey('lap_inspector_overlay_chip_kLeg')));
       await tester.pump();
       expect(ctrl.activeLapOverlays.contains(LapOverlayMetric.kLeg), isFalse);

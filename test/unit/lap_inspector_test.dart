@@ -371,6 +371,17 @@ void main() {
         expect(insp.terrain.elevationLossM, closeTo(split.elevationLossM, 0.01));
         expect(insp.terrain.avgGradePercent, closeTo(split.avgGradePercent, 0.01));
       }
+      // Verify L/R GCT Balance overlay framing on real 4x1600m track fixture (25271317917.zip)
+      final trackLap2 = inspectorService.buildLapInspectorData(
+        prepared: threshPrep,
+        activity: threshAll,
+        lapIndex: 2,
+      )!;
+      final gctBalStats = trackLap2.overlayStats[LapOverlayMetric.gctBalance]!;
+      expect(gctBalStats.isAvailable, isTrue);
+      expect(gctBalStats.isInvertedAxis, isFalse);
+      expect(gctBalStats.axisMin, lessThanOrEqualTo(49.5));
+      expect(gctBalStats.axisMax, greaterThanOrEqualTo(50.5));
     });
 
     test('Coloring Bands, Dynamic Pace Brackets, Axis Orientations, FIFO Reducer, Sensor Flags & Scrub Resolver', () {
@@ -445,6 +456,7 @@ void main() {
       expect(data.overlayStats[LapOverlayMetric.heartRate]!.isAvailable, isFalse);
       expect(data.overlayStats[LapOverlayMetric.power]!.isAvailable, isFalse);
       expect(data.overlayStats[LapOverlayMetric.gct]!.isAvailable, isFalse);
+      expect(data.overlayStats[LapOverlayMetric.gctBalance]!.isAvailable, isFalse);
       expect(data.overlayStats[LapOverlayMetric.kLeg]!.isAvailable, isFalse);
       expect(data.overlayStats[LapOverlayMetric.cadence]!.isAvailable, isTrue);
       expect(data.overlayStats[LapOverlayMetric.grade]!.isAvailable, isTrue);

@@ -677,6 +677,9 @@ class AppStrings {
 
   String get lapInspectorOverlayGct => isIt ? 'TCS' : 'GCT';
 
+  String get lapInspectorOverlayGctBalance =>
+      isIt ? 'Bilanc. S/D' : 'L/R Balance';
+
   String get lapInspectorOverlayKleg =>
       isIt ? 'Rigidezza (k_leg)' : 'Leg Stiffness (k_leg)';
 
@@ -771,6 +774,8 @@ class AppStrings {
 
   String get lapInspectorReadoutHr => isIt ? 'FC' : 'HR';
 
+  String get lapInspectorReadoutGctBalance => isIt ? 'S/D' : 'L/R';
+
   String lapInspectorTileLabel(MapTileStyle style) {
     switch (style) {
       case MapTileStyle.darkMatter:
@@ -818,6 +823,8 @@ class AppStrings {
         return lapInspectorOverlayCadence;
       case LapOverlayMetric.gct:
         return lapInspectorOverlayGct;
+      case LapOverlayMetric.gctBalance:
+        return lapInspectorOverlayGctBalance;
       case LapOverlayMetric.kLeg:
         return lapInspectorOverlayKleg;
     }

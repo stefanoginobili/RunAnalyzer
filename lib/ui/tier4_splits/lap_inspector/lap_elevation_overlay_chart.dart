@@ -385,6 +385,16 @@ class LapElevationOverlayChart extends StatelessWidget {
           v != null ? '${v.round()} ms' : '—',
           color,
         );
+      case LapOverlayMetric.gctBalance:
+        final left = sample.smoothed5sStanceTimeBalancePercent;
+        final text = left != null
+            ? '${left.toStringAsFixed(1)}% / ${(100.0 - left).toStringAsFixed(1)}%'
+            : '—';
+        return _readoutToken(
+          s.lapInspectorReadoutGctBalance,
+          text,
+          color,
+        );
       case LapOverlayMetric.kLeg:
         final v = sample.smoothed5sLegStiffnessKNm;
         return _readoutToken(
@@ -434,6 +444,8 @@ class LapElevationOverlayChart extends StatelessWidget {
         return const Color(0xFF10B981);
       case LapOverlayMetric.gct:
         return const Color(0xFFEC4899);
+      case LapOverlayMetric.gctBalance:
+        return const Color(0xFF818CF8);
       case LapOverlayMetric.kLeg:
         return const Color(0xFF14B8A6);
     }
@@ -456,6 +468,8 @@ class LapElevationOverlayChart extends StatelessWidget {
         return '${stats.dataMin.round()}–${stats.dataMax.round()} spm';
       case LapOverlayMetric.gct:
         return '${stats.dataMin.round()}–${stats.dataMax.round()} ms';
+      case LapOverlayMetric.gctBalance:
+        return '${stats.dataMin.toStringAsFixed(1)}–${stats.dataMax.toStringAsFixed(1)}%';
       case LapOverlayMetric.kLeg:
         return '${stats.dataMin.toStringAsFixed(1)}–${stats.dataMax.toStringAsFixed(1)}';
     }
@@ -613,14 +627,16 @@ class _LapElevationOverlayPainter extends CustomPainter {
       final stats = data.overlayStats[primary];
       if (stats != null && stats.isAvailable) {
         final primaryColor = LapElevationOverlayChart._metricColor(primary);
-        if (primary == LapOverlayMetric.grade) {
-          final zeroY = _yForOverlayValue(0.0, stats, plotTop, plotH);
-          if (zeroY >= plotTop && zeroY <= plotBottom) {
+        if (primary == LapOverlayMetric.grade ||
+            primary == LapOverlayMetric.gctBalance) {
+          final refVal = primary == LapOverlayMetric.grade ? 0.0 : 50.0;
+          final refY = _yForOverlayValue(refVal, stats, plotTop, plotH);
+          if (refY >= plotTop && refY <= plotBottom) {
             _drawHorizontalDashedLine(
               canvas,
               plotLeft,
               plotRight,
-              zeroY,
+              refY,
               Paint()
                 ..color = primaryColor.withOpacity(0.45)
                 ..strokeWidth = 1.0,
@@ -919,6 +935,8 @@ class _LapElevationOverlayPainter extends CustomPainter {
         return '${value.round()}';
       case LapOverlayMetric.gct:
         return '${value.round()}ms';
+      case LapOverlayMetric.gctBalance:
+        return '${value.toStringAsFixed(1)}%';
       case LapOverlayMetric.kLeg:
         return value.toStringAsFixed(1);
     }

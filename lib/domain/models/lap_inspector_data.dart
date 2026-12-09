@@ -104,6 +104,7 @@ enum LapOverlayMetric {
   power,
   cadence,
   gct,
+  gctBalance,
   kLeg;
 
   bool get isInvertedAxis => this == LapOverlayMetric.paceGap;
@@ -316,6 +317,7 @@ class LapProfileSample {
   final double? smoothed5sPowerWatts;
   final double? smoothed5sCadenceSpm;
   final double? smoothed5sStanceTimeMs;
+  final double? smoothed5sStanceTimeBalancePercent; // % Left
   final double? smoothed5sLegStiffnessKNm;
 
   const LapProfileSample({
@@ -337,6 +339,7 @@ class LapProfileSample {
     this.smoothed5sPowerWatts,
     this.smoothed5sCadenceSpm,
     this.smoothed5sStanceTimeMs,
+    this.smoothed5sStanceTimeBalancePercent,
     this.smoothed5sLegStiffnessKNm,
   });
 
@@ -354,6 +357,8 @@ class LapProfileSample {
         return smoothed5sCadenceSpm;
       case LapOverlayMetric.gct:
         return smoothed5sStanceTimeMs;
+      case LapOverlayMetric.gctBalance:
+        return smoothed5sStanceTimeBalancePercent;
       case LapOverlayMetric.kLeg:
         return smoothed5sLegStiffnessKNm;
     }
