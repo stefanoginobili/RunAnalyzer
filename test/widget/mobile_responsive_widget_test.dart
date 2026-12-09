@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -609,6 +610,23 @@ void main() {
         expect(frozenDxAfter, closeTo(frozenDxBefore, 0.01));
         expect(oriHeaderDxAfter, lessThan(oriHeaderDxBefore - 150.0));
         expect(tester.takeException(), isNull);
+      },
+    );
+
+    test(
+      'PWA manifest.json omits orientation lock so installed mobile PWAs respect portrait/landscape and OS rotation lock',
+      () {
+        final raw = File('web/manifest.json').readAsStringSync();
+        final manifest = jsonDecode(raw) as Map<String, dynamic>;
+
+        expect(manifest['display'], equals('standalone'));
+        expect(manifest['start_url'], equals('.'));
+        expect(
+          manifest.containsKey('orientation'),
+          isFalse,
+          reason:
+              'Omitting orientation keeps Android WebAPK at SCREEN_ORIENTATION_UNSPECIFIED so both portrait and landscape work and OS rotation lock is respected.',
+        );
       },
     );
   });

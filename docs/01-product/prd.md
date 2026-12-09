@@ -555,8 +555,9 @@ Following public deployment (`v1.4.2`), client smartphone testing (`docs/01-prod
 - **I want** the top navigation bar, empty state landing screen, and activity summary banner to fit cleanly with zero horizontal overflow while keeping maximum screen space for my scores and charts,
 - **So that** the app looks native and polished from the first frame on any screen size without changing the desktop experience.
 - **Acceptance Criteria**:
-  1. **Mobile Web Viewport & Safe Areas (`web/index.html`, `DashboardScreen`)**:
+  1. **Mobile Web Viewport, Safe Areas & PWA Orientation Hygiene (`web/index.html`, `web/manifest.json`, `DashboardScreen`)**:
      - `web/index.html` adds `viewport-fit=cover`, `<meta name="theme-color" content="#0b0f19">`, and updates `#loading-indicator` to `height: 100dvh` (with `100vh` fallback).
+     - `web/manifest.json` omits the `"orientation"` member so installed mobile PWAs (e.g., Android Chrome WebAPKs) never force landscape lock and always allow natural portrait/landscape rotation while respecting the OS rotation lock.
      - `DashboardScreen` wraps its root layout in `SafeArea` so iOS notches, Dynamic Islands, and bottom home indicators never obscure controls.
   2. **Adaptive `TopControlBar` (`Zero Overflow` at `375 px`, `768 px`, `812 px`, `1440 px`)**:
      - On `Desktop (>= 1024 px)`: preserves the exact single-row layout.
