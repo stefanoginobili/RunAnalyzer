@@ -1,7 +1,7 @@
 # User Demo & Feedback Log — RunAnalyzer
 
 > **Managed by**: `analyst` and `user`  
-> **Status**: `SPRINT_7_VALIDATED`
+> **Status**: `SPRINT_9_VALIDATED`
 
 This document tracks all alignment, discovery, and milestone validation sessions where the **Analyst** presents software progress to the **User** and collects their feedback.
 
@@ -383,3 +383,44 @@ This document tracks all alignment, discovery, and milestone validation sessions
   4. **Native Italian Localization & Biomechanical Overlays (`34`)**: Full Italian copy (`Lap 4 — Mappa GPS e Altimetria`, `Lap Precedente` / `Lap Successivo`, `Scura` / `OSM` / `Topo`, `Passo e GAP` + `Rigidezza (k_leg)`, localized live scrub readout) feels completely natural and actionable.
   5. **Mobile Portrait Sheet & Indoor Fallback (`35`–`36`)**: Zero-overflow draggable bottom sheet on `390×844` and clean `"Indoor / No GPS Track"` fallback card keeping telemetry overlays usable on treadmill runs.
 - **Status**: `SPRINT_8_VALIDATED` (`VALIDATED`)
+
+---
+
+### 2026-12-10 — Sprint 9 (v1.8 Evolution) Incoming Client Feedback — Automatic Hardware & Sensor Placement Detection + TCX / Degraded-Telemetry Support
+
+- **Initiated By**: `user` (via Physical Human, after upgrading watch hardware and testing smartphone TCX exports)
+- **Reported Bug**:
+  - After upgrading from **Garmin Epix 2 Pro** to **Garmin fēnix 8** (`product = 4536`, already present in `test/fixtures/25271317917.zip`), RunAnalyzer continued displaying `"Garmin Epix 2 Pro"` on every uploaded activity because `ActivityBanner` rendered static `RunnerProfile` fields (`watchModel`, `hrSensorModel`, `sensorTier`) and `ActivityIngestor._parseDeviceInfo` hardcoded `devIdx == 0 → 'Garmin Epix 2 Pro'`.
+- **Confirmed Client Scope Decisions**:
+  1. **Ignore Bluetooth Audio / Headphones Completely**: Paired headphones (such as `OpenRun by Shokz` recorded in Garmin `mesg 147`) have zero running-biomechanics relevance and must be completely excluded from UI display and sensor inference.
+  2. **Omit Shoes / Footwear / Gear Completely**: Do not display, track, or prompt for footwear/gear metadata.
+  3. **Athlete-Only `RunnerProfile` Cleanup**: Permanently remove static hardware and sensor-placement settings (`watchModel`, `hrSensorModel`, `dynamicsSensorModel`, `sensorTier`) from `RunnerProfile` and `ProfileManagerModal`, keeping `RunnerProfile` focused exclusively on athlete-intrinsic anthropometrics and physiology (with silent backward-compatible JSON loading for previously saved browser profiles and device-agnostic `'Default Runner'` naming).
+  4. **File-Driven Hardware & Sensor Placement Auto-Detection + Unknown-Placement Warning**:
+     - Automatically detect the primary recording device, external running sensors (HR chest strap / armband, Running Dynamics Pod, footpod / Stryd), HR source provenance (`External Strap`, `Optical Wrist HR`, `Heart Rate (Source Unspecified)`, or `No HR Telemetry`), and Running Dynamics placement tier (`Tier 1–4` or `No Running Dynamics`) strictly from each uploaded file.
+     - Whenever Running Dynamics telemetry is present in a file **without** verifiable sensor placement metadata, apply the conservative fallback (**`Tier 4 — Estimated`**) and display an explicit **amber Placement Unknown Warning** explaining the fallback and impacted biomechanical metrics.
+  5. **New 3rd Real Fixture & `.tcx` / Degraded-Telemetry Support**:
+     - Client added [`test/fixtures/25136401457.zip`](../../test/fixtures/25136401457.zip) (`25136401457_ACTIVITY.tcx` — Garmin Training Center XML v2 recorded on smartphone **`RunnerUp Pixel 11 Pro with barometer`** + external HR strap, `27` manual `~380 m` track laps, `10.08 km`, GPS + barometric altitude + HR + cadence, **zero Running Dynamics**, **zero Power**).
+     - RunAnalyzer must seamlessly ingest uncompressed `.tcx` and `.zip`-wrapped `.tcx` files and present truthful **Degraded-Telemetry UX** across all 4 dashboard tiers and the Sprint 8 GPS Map Inspector (weight-renormalized nullable 4-pillar Health Scores with `Partial Telemetry (N/4 Pillars)` badge, muted `N/A` KPIs/table cells, scoped Virtual Coach, and clean `Requires Running Dynamics Sensor` chart cards — zero fabricated `80/100` placeholders, `0.0` bars, or false-alarm red warnings).
+- **Status**: `CONFIRMED_FOR_SPRINT_9` (Formalized in [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md) §12 and [`docs/01-product/prd.md`](./prd.md) §13; ready for `tech-lead` Phase 2).
+
+---
+
+### 2026-12-10 — Sprint 9 (`RunAnalyzer v1.8` — Automatic Hardware & Sensor Placement Detection + TCX / Degraded-Telemetry Support) Client Demo & Validation (`US-51` through `US-56`)
+
+- **Demo Presenter**: `analyst` (following `CREV-10: APPROVED` & `DREV-09: APPROVED_FOR_DEMO`)
+- **Evaluator**: `user`
+- **Artifacts Reviewed**:
+  - [`docs/04-reviews/screenshots/diagnostic-report.md`](../04-reviews/screenshots/diagnostic-report.md) & [`docs/04-reviews/screenshots/diagnostic-report.json`](../04-reviews/screenshots/diagnostic-report.json) (§8 Scenario 7 & §10 Tri-Fixture Audit)
+  - `docs/04-reviews/screenshots/37-sprint9-fenix8-autodetect-and-hardware-popover.png`
+  - `docs/04-reviews/screenshots/38-sprint9-unknown-placement-warning-fallback.png`
+  - `docs/04-reviews/screenshots/39-sprint9-tcx-degraded-tier1-and-coach.png`
+  - `docs/04-reviews/screenshots/40-sprint9-tcx-charts-table-and-gps-inspector.png`
+  - `docs/04-reviews/screenshots/41-sprint9-italian-hardware-profile-and-tcx.png`
+  - `docs/04-reviews/screenshots/42-sprint9-mobile-portrait-hardware-and-tcx.png`
+- **Client Feedback**:
+  1. **Watch & Sensor Auto-Detection Fixed (`37`, `42`)**: `25271317917.zip` (`4x1600m Threshold`) accurately displays **`Garmin fēnix 8 AMOLED (47/51mm)`**, `Garmin HRM 200` (`BLE`, `Battery: 50% • OK`), and `Garmin Running Dynamics Pod` (`ANT+`), while `24915433799.zip` displays `Garmin Epix Pro (Gen 2) 47mm`. Bluetooth headphones (`OpenRun by Shokz`) and shoes/gear are completely excluded, and the **Detected Hardware & Telemetry** dialog (`37`) / bottom sheet (`42`) presents firmware, protocol, battery, placement verification (`Tier 1 CoM (Verified)`), and available streams clearly.
+  2. **Athlete-Only Profile & Unknown Placement Fallback (`38`, `41`, `42`)**: All watch, HR strap, RD Pod, and placement tier settings are cleanly removed from `Gestione Profili Atleta` (`41`). When Running Dynamics placement cannot be verified (`38`, `42`), RunAnalyzer applies the conservative `Tier 4 (Estimated)` fallback and displays the clear amber `Sensor Placement Unknown (Estimated Fallback)` banner and badge.
+  3. **`.tcx` Support & Truthful Degraded-Telemetry Mode (`39`, `40`, `41`, `42`)**: `25136401457.zip` (`RunnerUp Pixel 11 Pro with barometer`, `27/27` laps, `10.08 km`, `5:12 /km`, `175 spm`, `Pa:Hr 2.92%`) imports via the 3rd sample button (`10.1 km Track Run (TCX • No RD)`), showing `Heart Rate (Source Unspecified)`, `No Running Dynamics`, renormalized **`83 / 100`** (`Partial Telemetry 2/4 Pillars`: Economy `81%`, Durability `85%`, Spring & Symmetry `N/A`), muted `N/A` KPIs and `—` Tier 4 cells, compact `Telemetry Unavailable for This File` cards on RD-only charts, scoped Virtual Coach, and full Sprint 8 GPS Map Inspector across all 27 track loops.
+  4. **Italian Localization & Mobile Usability (`41`, `42`)**: Confirmed authentic Italian translations and zero-overflow `390×844` mobile portrait layout. *(Minor non-blocking polish note for future: shorten Italian `Passo Soglia (mm:ss o s/k...` label in profile modal to avoid ellipsis.)*
+- **Validation Outcome**: **`VALIDATED`** (`SPRINT_9_VALIDATED`)
+- **Next Actions**: Sprint 9 (`RunAnalyzer v1.8`) is 100% complete and validated across all 5 agents (`181 / 181` passing Docker tests, `0` `dart analyze` warnings, `42 / 42` Golden PNGs). Ready to test live via `./scripts/build-and-serve.sh` or sync via `git-sync` upon human request.

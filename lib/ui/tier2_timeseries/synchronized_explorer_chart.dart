@@ -126,6 +126,9 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
   void didUpdateWidget(covariant SynchronizedExplorerChart oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.activity != oldWidget.activity) {
+      if (!_isTrackAvailable(_selectedTrack, widget.activity)) {
+        _selectedTrack = ExplorerTrackType.paceGap;
+      }
       final hovered = widget.controller.hoveredSampleIndex;
       final newLen = widget.activity.activeSamples.length;
       if (hovered != null && (newLen == 0 || hovered >= newLen)) {
@@ -135,6 +138,28 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
           }
         });
       }
+    }
+  }
+
+  bool _isTrackAvailable(ExplorerTrackType t, AnalyzedActivity act) {
+    final streams = act.detectedHardware.streams;
+    switch (t) {
+      case ExplorerTrackType.paceGap:
+        return true;
+      case ExplorerTrackType.heartRate:
+        return streams.hasHeartRate || act.avgHeartRateBpm != null;
+      case ExplorerTrackType.powerRe:
+        return streams.hasPower || act.avgPowerWatts != null;
+      case ExplorerTrackType.cadenceStep:
+        return streams.hasCadence || act.avgCadenceSpm != null;
+      case ExplorerTrackType.gctFlight:
+        return streams.hasStanceTime || act.avgStanceTimeMs != null;
+      case ExplorerTrackType.stiffnessVo:
+        return streams.hasVerticalOscillation ||
+            act.legStiffnessKNm != null ||
+            act.avgVerticalOscillationCm != null;
+      case ExplorerTrackType.gctBalance:
+        return streams.hasGctBalance || act.avgStanceTimeBalancePercent != null;
     }
   }
 
@@ -191,9 +216,18 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
       isHillyCourse: act.isHillyCourse,
     );
 
-    final (primName, secName) = _trackNames(_selectedTrack);
-    final primColor = _colorForTrack(_selectedTrack);
-    final secColor = _colorForSecondary(_selectedTrack);
+    final effectiveTrack = _isTrackAvailable(_selectedTrack, act)
+        ? _selectedTrack
+        : ExplorerTrackType.paceGap;
+    final hasPower =
+        act.detectedHardware.streams.hasPower || act.avgPowerWatts != null;
+    final (primName, rawSecName) = _trackNames(effectiveTrack);
+    final secName =
+        (effectiveTrack == ExplorerTrackType.heartRate && !hasPower)
+            ? ''
+            : rawSecName;
+    final primColor = _colorForTrack(effectiveTrack);
+    final secColor = _colorForSecondary(effectiveTrack);
 
     return SectionCard(
       title: s.chart1Title,
@@ -207,30 +241,63 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           // Track selector dropdown
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(
-              color: LabTheme.cardSurfaceLight,
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: LabTheme.border),
-            ),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<ExplorerTrackType>(
-                value: _selectedTrack,
-                isDense: true,
-                dropdownColor: LabTheme.cardSurfaceLight,
-                items: ExplorerTrackType.values.map((t) {
-                  return DropdownMenuItem(
-                    value: t,
-                    child: Text(
-                      t.localizedLabel(isIt),
-                      style: const TextStyle(fontSize: 11.5),
-                    ),
-                  );
-                }).toList(),
-                onChanged: (val) {
-                  if (val != null) setState(() => _selectedTrack = val);
-                },
+          SizedBox(
+            width: isMobile ? 195 : 235,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: LabTheme.cardSurfaceLight,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: LabTheme.border),
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<ExplorerTrackType>(
+                  value: effectiveTrack,
+                  isDense: true,
+                  isExpanded: true,
+                  dropdownColor: LabTheme.cardSurfaceLight,
+                  selectedItemBuilder: (context) {
+                    return ExplorerTrackType.values.map((t) {
+                      return Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          t.localizedLabel(isIt),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: LabTheme.textPrimary,
+                          ),
+                        ),
+                      );
+                    }).toList();
+                  },
+                  items: ExplorerTrackType.values.map((t) {
+                    final avail = _isTrackAvailable(t, act);
+                    return DropdownMenuItem(
+                      value: t,
+                      enabled: avail,
+                      child: Text(
+                        avail
+                            ? t.localizedLabel(isIt)
+                            : '${t.localizedLabel(isIt)} (${isIt ? 'N/D' : 'N/A'})',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: avail
+                              ? LabTheme.textPrimary
+                              : LabTheme.textMuted,
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                  onChanged: (val) {
+                    if (val != null && _isTrackAvailable(val, act)) {
+                      setState(() => _selectedTrack = val);
+                    }
+                  },
+                ),
               ),
             ),
           ),

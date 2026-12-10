@@ -222,12 +222,14 @@ class DurabilityEngine {
 
       final label = '${_secToMmSs(minPaceSec)} - ${_secToMmSs(maxPaceSec)}';
       final avgSpeed = list.map((s) => s.speedMs).reduce((a, b) => a + b) / list.length;
-      final avgCad = _mean(list.map((s) => s.cadenceSpm)) ?? 0.0;
-      final avgGct = _mean(list.map((s) => s.stanceTimeMs)) ?? 0.0;
-      final avgStepM = (_mean(list.map((s) => s.stepLengthMm)) ?? 0.0) / 1000.0;
-      final avgVoCm = (_mean(list.map((s) => s.verticalOscillationMm)) ?? 0.0) / 10.0;
-      final avgVr = _mean(list.map((s) => s.verticalRatioPercent)) ?? 0.0;
-      final avgKLeg = _mean(list.map((s) => s.legStiffnessKNm)) ?? 0.0;
+      final avgCad = _mean(list.map((s) => s.cadenceSpm));
+      final avgGct = _mean(list.map((s) => s.stanceTimeMs));
+      final meanStepMm = _mean(list.map((s) => s.stepLengthMm));
+      final avgStepM = meanStepMm != null ? meanStepMm / 1000.0 : null;
+      final meanVoMm = _mean(list.map((s) => s.verticalOscillationMm));
+      final avgVoCm = meanVoMm != null ? meanVoMm / 10.0 : null;
+      final avgVr = _mean(list.map((s) => s.verticalRatioPercent));
+      final avgKLeg = _mean(list.map((s) => s.legStiffnessKNm));
 
       final theoCad = 152.0 + (6.5 * avgSpeed);
       final theoGct = 325.0 - (24.0 * avgSpeed);

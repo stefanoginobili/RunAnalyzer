@@ -9,7 +9,7 @@ class WebFilePickerAdapter implements FilePickerAdapter {
   Future<PickedActivityFile?> pickActivityFile() {
     final completer = Completer<PickedActivityFile?>();
     final uploadInput = html.FileUploadInputElement();
-    uploadInput.accept = '.fit,.zip';
+    uploadInput.accept = '.fit,.tcx,.zip';
     uploadInput.style.display = 'none';
     html.document.body?.append(uploadInput);
 

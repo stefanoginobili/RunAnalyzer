@@ -5,6 +5,7 @@ import 'package:run_analyzer/data/fit/activity_ingestor.dart';
 import 'package:run_analyzer/domain/models/app_locale.dart';
 import 'package:run_analyzer/domain/models/editable_lap.dart';
 import 'package:run_analyzer/domain/models/lap_filter_state.dart';
+import 'package:run_analyzer/domain/models/raw_fit_activity.dart';
 import 'package:run_analyzer/domain/models/runner_profile.dart';
 import 'package:run_analyzer/domain/models/session_run_type.dart';
 import 'package:run_analyzer/domain/services/activity_analyzer.dart';
@@ -319,13 +320,30 @@ void main() {
       const analyzer = ActivityAnalyzer();
       const builder = SplitTooltipBuilder();
 
-      final garminProfile = RunnerProfile.defaultReferenceProfile(); // Tier 1 CoM
-      final strydProfile = RunnerProfile.defaultReferenceProfile().copyWith(
-        sensorTier: SensorPlacementTier.tier3Footpod,
-      );
-
+      final garminProfile = RunnerProfile.defaultReferenceProfile();
       final raw = ingestor.ingestBytes(bytes, fileName: '24915433799.zip');
       final analyzed = analyzer.analyze(raw, garminProfile);
+      final strydRaw = RawFitActivity(
+        fileName: raw.fileName,
+        fileSizeBytes: raw.fileSizeBytes,
+        parsedAt: raw.parsedAt,
+        sourceFormat: raw.sourceFormat,
+        fileId: raw.fileId,
+        session: raw.session,
+        laps: raw.laps,
+        records: raw.records,
+        devices: [
+          ...raw.devices.where((d) => d.productId != 2593 && d.deviceType != 30),
+          const RawDeviceInfo(
+            deviceIndex: 9,
+            manufacturerId: 265,
+            productId: 1,
+            sourceType: 1,
+            deviceType: 124,
+          ),
+        ],
+      );
+      final strydAnalyzed = analyzer.analyze(strydRaw, garminProfile);
 
       final garminSpecs = builder.buildAllTooltips(
         activity: analyzed,
@@ -334,8 +352,8 @@ void main() {
         locale: AppLocale.en,
       );
       final strydSpecs = builder.buildAllTooltips(
-        activity: analyzed,
-        profile: strydProfile,
+        activity: strydAnalyzed,
+        profile: garminProfile,
         runType: SessionRunType.longRun,
         locale: AppLocale.en,
       );

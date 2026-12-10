@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import '../models/analyzed_activity.dart';
 import '../models/app_locale.dart';
+import '../models/detected_hardware.dart';
 import '../models/runner_profile.dart';
 import '../models/session_run_type.dart';
 import 'threshold_evaluator.dart';
@@ -48,7 +49,9 @@ class SplitTooltipBuilder {
   }) {
     final isIt = locale == AppLocale.it;
     final coef = runType.coefficients;
-    final isStryd = profile.sensorTier == SensorPlacementTier.tier3Footpod;
+    final hardware = activity.detectedHardware;
+    final isStryd = hardware.isStrydPower;
+    final placementLabel = _placementLabel(hardware, isIt);
 
     final n = showGarminLaps ? activity.garminLaps.length : activity.autoKmSplits.length;
     final t1End = math.max(1, (n * 0.35).round());
@@ -393,8 +396,8 @@ class SplitTooltipBuilder {
         monitorRange: '$voOptMax – $voWarnMax cm',
         actionNeededRange: '> $voWarnMax cm',
         calibrationDrivers: isIt
-            ? 'Lunghezza Gamba L0=$l0Cm cm, Tipo Corsa=$runTypeLabel, Sensore (${profile.sensorTier.shortBadge})'
-            : 'Leg Length L0=$l0Cm cm, Run Type=$runTypeLabel, Sensor Tier (${profile.sensorTier.shortBadge})',
+            ? 'Lunghezza Gamba L0=$l0Cm cm, Tipo Corsa=$runTypeLabel, Posizionamento ($placementLabel)'
+            : 'Leg Length L0=$l0Cm cm, Run Type=$runTypeLabel, Sensor Placement ($placementLabel)',
       ),
 
       // 15. V.RATIO
@@ -431,8 +434,8 @@ class SplitTooltipBuilder {
         monitorRange: '48.2%–49.2% o 50.8%–51.8% L (Δtc: 4.5–9.0 ms)',
         actionNeededRange: '< 48.2% o > 51.8% L (Δtc > 9.0 ms)',
         calibrationDrivers: isIt
-            ? 'Sensore (${profile.sensorTier.shortBadge}), Bilanciamento Tempo Contatto Bilaterale'
-            : 'Sensor Tier (${profile.sensorTier.shortBadge}), Bilateral Stance Time Balance',
+            ? 'Posizionamento ($placementLabel), Bilanciamento Tempo Contatto Bilaterale'
+            : 'Sensor Placement ($placementLabel), Bilateral Stance Time Balance',
       ),
 
       // 17. k_leg
@@ -473,6 +476,27 @@ class SplitTooltipBuilder {
             : 'Leg Length L0=$l0Cm cm, Cadence Ref ($cadRefStr spm), Duty Factor Max ($dfOptMax%)',
       ),
     ];
+  }
+
+  static String _placementLabel(DetectedHardwareProfile hardware, bool isIt) {
+    final tier = hardware.inferredPlacementTier;
+    if (tier == null) {
+      return isIt ? 'Senza Running Dynamics' : 'No Running Dynamics';
+    }
+    if (hardware.placementConfidence ==
+        DetectedPlacementConfidence.assumedUnknownFallback) {
+      return isIt ? 'Tier 4 Stimato (Fallback)' : 'Tier 4 Estimated (Fallback)';
+    }
+    switch (tier) {
+      case SensorPlacementTier.tier1PelvicCoM:
+        return isIt ? 'Tier 1 CoM (Verificato)' : 'Tier 1 CoM (Verified)';
+      case SensorPlacementTier.tier2ThoracicStrap:
+        return isIt ? 'Tier 2 Torace (Verificato)' : 'Tier 2 Chest (Verified)';
+      case SensorPlacementTier.tier3Footpod:
+        return isIt ? 'Tier 3 Footpod (Verificato)' : 'Tier 3 Footpod (Verified)';
+      case SensorPlacementTier.tier4WristOnly:
+        return isIt ? 'Tier 4 Polso (Verificato)' : 'Tier 4 Wrist (Verified)';
+    }
   }
 
   static String _formatPace(double secPerKm) {

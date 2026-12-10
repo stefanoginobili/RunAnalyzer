@@ -138,7 +138,7 @@ class _SplitsHeatmapTableState extends State<SplitsHeatmapTable> {
     final entries = _buildEntries(activity);
     final profile = controller.activeProfile;
     final runType = controller.activeRunType;
-    final isStryd = profile.sensorTier == SensorPlacementTier.tier3Footpod;
+    final isStryd = activity.detectedHardware.isStrydPower;
     final useTouch = Responsive.useTouchSheets(context);
 
     final tooltips = widget.tooltipBuilder.buildAllTooltips(
@@ -194,12 +194,17 @@ class _SplitsHeatmapTableState extends State<SplitsHeatmapTable> {
                 Flexible(
                   child: Text(
                     activity.isFiltered
-                        ? s.lapSourceFilteredBadge(
+                        ? s.lapSourceFilteredBadgeFor(
                             activity.lapSource,
                             activity.includedLaps.length,
                             activity.editableLaps.length,
+                            format: activity.rawActivity.sourceFormat,
                           )
-                        : s.lapSourceBadge(activity.lapSource, splits.length),
+                        : s.lapSourceBadgeFor(
+                            activity.lapSource,
+                            splits.length,
+                            format: activity.rawActivity.sourceFormat,
+                          ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -623,69 +628,84 @@ class _SplitsHeatmapTableState extends State<SplitsHeatmapTable> {
         '${sp.avgGradePercent >= 0 ? '+' : ''}${sp.avgGradePercent.toStringAsFixed(1)}%',
         style: _cellStyle,
       ),
-      _tintedCell(
-        sp.avgHeartRateBpm != null
-            ? '${sp.avgHeartRateBpm!.toStringAsFixed(0)} bpm'
-            : '-',
-        hrZone,
-      ),
-      _tintedCell(
-        sp.avgPowerWatts != null
-            ? '${sp.avgPowerWatts!.toStringAsFixed(0)} W'
-            : '-',
-        pwrZone,
-      ),
-      _tintedCell(
-        sp.avgRunningEffectiveness != null
-            ? sp.avgRunningEffectiveness!.toStringAsFixed(2)
-            : '-',
-        reZone,
-      ),
-      _tintedCell('${sp.avgCadenceSpm?.toStringAsFixed(0) ?? '-'} spm', cadZone),
-      _tintedCell(
-        sp.avgStepLengthM != null
-            ? '${sp.avgStepLengthM!.toStringAsFixed(2)} m'
-            : '-',
-        stepZone,
-      ),
-      _tintedCell(
-        '${sp.avgStanceTimeMs?.toStringAsFixed(0) ?? '-'} ms',
-        gctZone,
-      ),
-      _tintedCell(
-        '${sp.avgFlightTimeMs?.toStringAsFixed(0) ?? '-'} ms',
-        flightZone,
-      ),
-      _tintedCell(
-        '${sp.avgStepDutyFactorPercent?.toStringAsFixed(1) ?? '-'}%',
-        dfZone,
-      ),
-      _tintedCell(
-        sp.avgVerticalOscillationCm != null
-            ? '${sp.avgVerticalOscillationCm!.toStringAsFixed(1)} cm'
-            : '-',
-        voZone,
-      ),
-      _tintedCell(
-        '${sp.avgVerticalRatioPercent?.toStringAsFixed(1) ?? '-'}%',
-        vrZone,
-      ),
-      _tintedCell(
-        '${sp.avgStanceTimeBalancePercent?.toStringAsFixed(1) ?? '-'}% L',
-        balZone,
-      ),
-      _tintedCell(
-        sp.avgLegStiffnessKNm != null
-            ? sp.avgLegStiffnessKNm!.toStringAsFixed(2)
-            : '-',
-        klegZone,
-      ),
-      _tintedCell(
-        sp.avgOverstridingRiskIndex != null
-            ? sp.avgOverstridingRiskIndex!.toStringAsFixed(0)
-            : '-',
-        oriZone,
-      ),
+      sp.avgHeartRateBpm != null
+          ? _tintedCell(
+              '${sp.avgHeartRateBpm!.toStringAsFixed(0)} bpm',
+              hrZone,
+            )
+          : _mutedDashCell(),
+      sp.avgPowerWatts != null
+          ? _tintedCell(
+              '${sp.avgPowerWatts!.toStringAsFixed(0)} W',
+              pwrZone,
+            )
+          : _mutedDashCell(),
+      sp.avgRunningEffectiveness != null
+          ? _tintedCell(
+              sp.avgRunningEffectiveness!.toStringAsFixed(2),
+              reZone,
+            )
+          : _mutedDashCell(),
+      sp.avgCadenceSpm != null
+          ? _tintedCell(
+              '${sp.avgCadenceSpm!.toStringAsFixed(0)} spm',
+              cadZone,
+            )
+          : _mutedDashCell(),
+      sp.avgStepLengthM != null
+          ? _tintedCell(
+              '${sp.avgStepLengthM!.toStringAsFixed(2)} m',
+              stepZone,
+            )
+          : _mutedDashCell(),
+      sp.avgStanceTimeMs != null
+          ? _tintedCell(
+              '${sp.avgStanceTimeMs!.toStringAsFixed(0)} ms',
+              gctZone,
+            )
+          : _mutedDashCell(),
+      sp.avgFlightTimeMs != null
+          ? _tintedCell(
+              '${sp.avgFlightTimeMs!.toStringAsFixed(0)} ms',
+              flightZone,
+            )
+          : _mutedDashCell(),
+      sp.avgStepDutyFactorPercent != null
+          ? _tintedCell(
+              '${sp.avgStepDutyFactorPercent!.toStringAsFixed(1)}%',
+              dfZone,
+            )
+          : _mutedDashCell(),
+      sp.avgVerticalOscillationCm != null
+          ? _tintedCell(
+              '${sp.avgVerticalOscillationCm!.toStringAsFixed(1)} cm',
+              voZone,
+            )
+          : _mutedDashCell(),
+      sp.avgVerticalRatioPercent != null
+          ? _tintedCell(
+              '${sp.avgVerticalRatioPercent!.toStringAsFixed(1)}%',
+              vrZone,
+            )
+          : _mutedDashCell(),
+      sp.avgStanceTimeBalancePercent != null
+          ? _tintedCell(
+              '${sp.avgStanceTimeBalancePercent!.toStringAsFixed(1)}% L',
+              balZone,
+            )
+          : _mutedDashCell(),
+      sp.avgLegStiffnessKNm != null
+          ? _tintedCell(
+              sp.avgLegStiffnessKNm!.toStringAsFixed(2),
+              klegZone,
+            )
+          : _mutedDashCell(),
+      sp.avgOverstridingRiskIndex != null
+          ? _tintedCell(
+              sp.avgOverstridingRiskIndex!.toStringAsFixed(0),
+              oriZone,
+            )
+          : _mutedDashCell(),
     ];
 
     final Color rowBg;
@@ -866,6 +886,20 @@ class _SplitsHeatmapTableState extends State<SplitsHeatmapTable> {
       case LapPhase.unknown:
         return LabTheme.textSecondary;
     }
+  }
+
+  Widget _mutedDashCell() {
+    return const Padding(
+      padding: EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+      child: Text(
+        '—',
+        style: TextStyle(
+          color: LabTheme.textMuted,
+          fontSize: 10.5,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+    );
   }
 
   Widget _tintedCell(String text, MetricStatusZone zone) {

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
+import '../../domain/models/detected_hardware.dart';
 import '../../domain/models/runner_profile.dart';
 import '../../l10n/app_strings.dart';
 import '../../state/app_controller.dart';
@@ -29,7 +30,6 @@ class _ProfileManagerModalState extends State<ProfileManagerModal> {
   late TextEditingController _lthrCtrl;
   late TextEditingController _paceCtrl;
   late TextEditingController _rftpCtrl;
-  late SensorPlacementTier _tier;
 
   @override
   void initState() {
@@ -57,7 +57,6 @@ class _ProfileManagerModalState extends State<ProfileManagerModal> {
     _lthrCtrl.text = p.lthr.toString();
     _paceCtrl.text = _formatPace(p.thresholdPaceSecPerKm);
     _rftpCtrl.text = p.rFtpWatts != null ? p.rFtpWatts!.toStringAsFixed(0) : '';
-    _tier = p.sensorTier;
   }
 
   @override
@@ -176,7 +175,9 @@ class _ProfileManagerModalState extends State<ProfileManagerModal> {
               ),
             ),
             const Spacer(),
-            if (widget.controller.rawActivity != null) _buildImportFitButton(s),
+            if (widget.controller.rawActivity?.sourceFormat ==
+                ActivitySourceFormat.fit)
+              _buildImportFitButton(s),
             const SizedBox(width: 10),
             IconButton(
               icon: const Icon(Icons.close, color: LabTheme.textSecondary),
@@ -269,7 +270,7 @@ class _ProfileManagerModalState extends State<ProfileManagerModal> {
                                         ),
                                         const SizedBox(height: 2),
                                         Text(
-                                          '${p.weightKg.toStringAsFixed(0)}kg • ${p.heightCm.toStringAsFixed(0)}cm • ${p.sensorTier.shortBadge}',
+                                          '${p.weightKg.toStringAsFixed(0)}kg • ${p.heightCm.toStringAsFixed(0)}cm • LT ${_formatPace(p.thresholdPaceSecPerKm)}/km',
                                           style: const TextStyle(
                                             color: LabTheme.textMuted,
                                             fontSize: 10,
@@ -332,7 +333,8 @@ class _ProfileManagerModalState extends State<ProfileManagerModal> {
     required double screenWidth,
     required bool isMobile,
   }) {
-    final hasActivity = widget.controller.rawActivity != null;
+    final hasActivity =
+        widget.controller.rawActivity?.sourceFormat == ActivitySourceFormat.fit;
     final showInlineImport = hasActivity && screenWidth >= 520;
     final showToolbarImport = hasActivity && screenWidth < 520;
 
@@ -585,46 +587,6 @@ class _ProfileManagerModalState extends State<ProfileManagerModal> {
             ),
             keyboardType: TextInputType.number,
           ),
-          SizedBox(height: isCompact ? 14 : 18),
-
-          // Hardware Sensor Tier Dropdown
-          Text(
-            s.sensorTierLabel,
-            style: const TextStyle(
-              color: LabTheme.textMuted,
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              color: LabTheme.cardSurfaceLight,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: LabTheme.border),
-            ),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<SensorPlacementTier>(
-                value: _tier,
-                isExpanded: true,
-                dropdownColor: LabTheme.cardSurfaceLight,
-                items: SensorPlacementTier.values.map((t) {
-                  return DropdownMenuItem(
-                    value: t,
-                    child: Text(
-                      t.displayName,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12.5),
-                    ),
-                  );
-                }).toList(),
-                onChanged: (val) {
-                  if (val != null) setState(() => _tier = val);
-                },
-              ),
-            ),
-          ),
           SizedBox(height: isCompact ? 18 : 24),
 
           // Wrapped Action Bar
@@ -746,10 +708,6 @@ class _ProfileManagerModalState extends State<ProfileManagerModal> {
       maxHr: 185,
       lthr: 168,
       thresholdPaceSecPerKm: 270.0,
-      watchModel: 'Garmin Epix 2 Pro',
-      hrSensorModel: 'Garmin HRM-200 Chest Strap',
-      dynamicsSensorModel: 'Garmin Running Dynamics Pod',
-      sensorTier: SensorPlacementTier.tier1PelvicCoM,
     );
     await widget.controller.createProfile(newProfile);
     if (!mounted) return;
@@ -793,7 +751,6 @@ class _ProfileManagerModalState extends State<ProfileManagerModal> {
       thresholdPaceSecPerKm: pace,
       rFtpWatts: (rftp != null && rftp > 0.0) ? rftp : null,
       clearRFtpWatts: rftp == null || rftp <= 0.0,
-      sensorTier: _tier,
     );
 
     await widget.controller.saveAndActivateProfile(updated);

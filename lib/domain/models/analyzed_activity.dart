@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'coaching_insight.dart';
+import 'detected_hardware.dart';
 import 'editable_lap.dart';
 import 'heuristic_phase_detection.dart';
 import 'lap_filter_state.dart';
@@ -17,14 +18,14 @@ class PaceBucketSummary {
   final double maxPaceSecPerKm;
   final int sampleCount;
   final double avgSpeedMs;
-  final double avgCadenceSpm;
+  final double? avgCadenceSpm;
   final double theoreticalCadenceSpm; // SPM_ref(v)
-  final double avgStanceTimeMs;
+  final double? avgStanceTimeMs;
   final double theoreticalStanceTimeMs; // tc,ref(v)
-  final double avgStepLengthM;
-  final double avgVerticalOscillationCm;
-  final double avgVerticalRatioPercent;
-  final double avgLegStiffnessKNm;
+  final double? avgStepLengthM;
+  final double? avgVerticalOscillationCm;
+  final double? avgVerticalRatioPercent;
+  final double? avgLegStiffnessKNm;
 
   const PaceBucketSummary({
     required this.label,
@@ -32,14 +33,14 @@ class PaceBucketSummary {
     required this.maxPaceSecPerKm,
     required this.sampleCount,
     required this.avgSpeedMs,
-    required this.avgCadenceSpm,
+    this.avgCadenceSpm,
     required this.theoreticalCadenceSpm,
-    required this.avgStanceTimeMs,
+    this.avgStanceTimeMs,
     required this.theoreticalStanceTimeMs,
-    required this.avgStepLengthM,
-    required this.avgVerticalOscillationCm,
-    required this.avgVerticalRatioPercent,
-    required this.avgLegStiffnessKNm,
+    this.avgStepLengthM,
+    this.avgVerticalOscillationCm,
+    this.avgVerticalRatioPercent,
+    this.avgLegStiffnessKNm,
   });
 }
 
@@ -151,6 +152,7 @@ class AnalyzedActivity {
   final double t3StartFrac;
   final double t3EndFrac;
   final GpsTrackQuality gpsTrackQuality;
+  final DetectedHardwareProfile detectedHardware;
 
   const AnalyzedActivity({
     required this.rawActivity,
@@ -245,6 +247,7 @@ class AnalyzedActivity {
     this.t3StartFrac = 0.70,
     this.t3EndFrac = 0.95,
     this.gpsTrackQuality = const GpsTrackQuality.empty(),
+    this.detectedHardware = const DetectedHardwareProfile.empty(),
   })  : includedLapSummaries = includedLapSummaries ?? garminLaps,
         rawTotalDistanceM = rawTotalDistanceM ?? totalDistanceM,
         rawTotalElapsedSec = rawTotalElapsedSec ?? totalElapsedSec,

@@ -26,6 +26,10 @@ enum SampleFixtureId {
   threshold4x1600m25271317917(
     assetPath: 'test/fixtures/25271317917.zip',
     fileName: '25271317917.zip',
+  ),
+  tcxTrackRun25136401457(
+    assetPath: 'test/fixtures/25136401457.zip',
+    fileName: '25136401457.zip',
   );
 
   final String assetPath;
@@ -63,6 +67,7 @@ class AppController extends ChangeNotifier {
   LapSource _lapSource = LapSource.fitOriginal;
   LapFilterState _filterState = const LapFilterState();
   bool _isHeuristicSuggestionDismissed = false;
+  bool _isPlacementWarningDismissed = false;
   bool _isFilterPanelExpanded = false;
   FilterGuardrailReason? _filterFeedbackReason;
   SampleFixtureId? _activeSampleFixture;
@@ -110,6 +115,7 @@ class AppController extends ChangeNotifier {
   LapSource get lapSource => _lapSource;
   LapFilterState get filterState => _filterState;
   bool get isHeuristicSuggestionDismissed => _isHeuristicSuggestionDismissed;
+  bool get isPlacementWarningDismissed => _isPlacementWarningDismissed;
   bool get isFilterPanelExpanded => _isFilterPanelExpanded;
   FilterGuardrailReason? get filterFeedbackReason => _filterFeedbackReason;
   HeuristicPhaseSuggestion? get heuristicSuggestion =>
@@ -281,6 +287,7 @@ class AppController extends ChangeNotifier {
       _activeSampleFixture = sampleFixture;
       _isRunTypeManualOverride = false;
       _isHeuristicSuggestionDismissed = false;
+      _isPlacementWarningDismissed = false;
       _filterFeedbackReason = null;
       _hoveredSampleIndex = null;
       _inspectedLapIndex = null;
@@ -450,6 +457,11 @@ class AppController extends ChangeNotifier {
 
   void dismissHeuristicSuggestion() {
     _isHeuristicSuggestionDismissed = true;
+    notifyListeners();
+  }
+
+  void dismissPlacementWarning() {
+    _isPlacementWarningDismissed = true;
     notifyListeners();
   }
 

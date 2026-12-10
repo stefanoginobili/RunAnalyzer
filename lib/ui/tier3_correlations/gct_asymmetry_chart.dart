@@ -13,6 +13,7 @@ import '../common/discontinuity_painter.dart';
 import '../common/responsive.dart';
 import '../common/section_card.dart';
 import '../common/status_badge.dart';
+import '../common/telemetry_unavailable_card.dart';
 import '../theme/lab_theme.dart';
 
 class GctAsymmetryChart extends StatelessWidget {
@@ -32,13 +33,6 @@ class GctAsymmetryChart extends StatelessWidget {
     final s = AppStrings.of(locale);
     final isIt = s.isIt;
     final isMobile = Responsive.isMobile(context);
-    final bL = activity.avgStanceTimeBalancePercent ?? 50.0;
-    final bR = 100.0 - bL;
-    final deltaMs = activity.avgContactTimeAsymmetryMs ?? 0.0;
-    final zone = evaluator.evaluateGctBalance(bL);
-    final splits = activity.includedLapSummaries;
-    final bool hasDiscontinuities = _hasDiscontinuities(splits);
-
     final guide = const ChartReadingGuideBuilder().buildGuide(
       chartId: 'chart4_asymmetry',
       profile: activity.profile,
@@ -46,6 +40,29 @@ class GctAsymmetryChart extends StatelessWidget {
       locale: locale,
       isHillyCourse: activity.isHillyCourse,
     );
+
+    if (!activity.detectedHardware.streams.hasGctBalance &&
+        activity.avgStanceTimeBalancePercent == null) {
+      return SectionCard(
+        title: s.chart4Title,
+        subtitle: s.chart4Subtitle,
+        tierBadge: 'TIER 3 • CHART 4',
+        readingGuide: guide,
+        locale: locale,
+        child: TelemetryUnavailableCard(
+          chartId: 'chart4_asymmetry',
+          locale: locale,
+          missingStreams: const ['L/R Balance'],
+        ),
+      );
+    }
+
+    final bL = activity.avgStanceTimeBalancePercent ?? 50.0;
+    final bR = 100.0 - bL;
+    final deltaMs = activity.avgContactTimeAsymmetryMs ?? 0.0;
+    final zone = evaluator.evaluateGctBalance(bL);
+    final splits = activity.includedLapSummaries;
+    final bool hasDiscontinuities = _hasDiscontinuities(splits);
 
     final leftLabel = isIt
         ? 'PIEDE SINISTRO: ${bL.toStringAsFixed(1)}%'

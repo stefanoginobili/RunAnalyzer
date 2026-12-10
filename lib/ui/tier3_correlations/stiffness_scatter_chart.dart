@@ -6,6 +6,7 @@ import '../../domain/models/app_locale.dart';
 import '../../domain/services/chart_reading_guide_builder.dart';
 import '../../l10n/app_strings.dart';
 import '../common/section_card.dart';
+import '../common/telemetry_unavailable_card.dart';
 import '../theme/lab_theme.dart';
 
 class StiffnessScatterChart extends StatefulWidget {
@@ -37,6 +38,21 @@ class _StiffnessScatterChartState extends State<StiffnessScatterChart> {
       locale: widget.locale,
       isHillyCourse: act.isHillyCourse,
     );
+
+    if (!act.detectedHardware.hasRunningDynamics) {
+      return SectionCard(
+        title: s.chart2Title,
+        subtitle: s.chart2Subtitle,
+        tierBadge: 'TIER 3 • CHART 2',
+        readingGuide: guide,
+        locale: widget.locale,
+        child: TelemetryUnavailableCard(
+          chartId: 'chart2_stiffness',
+          locale: widget.locale,
+          missingStreams: const ['GCT', 'k_leg', 'Vert. Ratio'],
+        ),
+      );
+    }
 
     return SectionCard(
       title: s.chart2Title,

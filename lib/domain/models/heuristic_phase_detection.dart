@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import '../services/lap_editor_service.dart';
 import '../services/signal_cleaner.dart';
+import 'detected_hardware.dart';
 import 'lap_inspector_data.dart';
 import 'raw_fit_activity.dart';
 
@@ -115,6 +116,7 @@ class PreparedRawActivity {
   final double rawTotalElapsedSec;
   final double rawTotalActiveSec;
   final GpsTrackQuality gpsTrackQuality;
+  final DetectedHardwareProfile detectedHardware;
 
   const PreparedRawActivity({
     required this.rawActivity,
@@ -125,6 +127,7 @@ class PreparedRawActivity {
     required this.rawTotalElapsedSec,
     required this.rawTotalActiveSec,
     this.gpsTrackQuality = const GpsTrackQuality.empty(),
+    this.detectedHardware = const DetectedHardwareProfile.empty(),
   });
 
   List<ResolvedRawLap> get resolvedRawLaps => heuristicSuggestion.resolvedRawLaps;

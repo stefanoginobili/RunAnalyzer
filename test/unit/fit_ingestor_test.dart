@@ -70,14 +70,15 @@ void main() {
       }
     });
 
-    test('Discovers hardware sensors: Epix 2 Pro, HRM-200, and Running Dynamics Pod', () {
+    test('Discovers hardware sensors: Epix Pro Gen 2 47mm, HRM 200, and Running Dynamics Pod', () {
       const ingestor = ActivityIngestor();
       final activity = ingestor.ingestBytes(realFixtureBytes, fileName: '24915433799.zip');
 
       final displayNames = activity.devices.map((d) => d.displayName).toList();
-      expect(displayNames, contains('Garmin Epix 2 Pro'));
-      expect(displayNames, contains('Garmin HRM-200 Chest Strap'));
-      expect(displayNames, contains('Garmin Running Dynamics Pod (Waist CoM Tier 1)'));
+      expect(displayNames, contains('Garmin Epix Pro (Gen 2) 47mm'));
+      expect(displayNames, contains('Garmin HRM 200'));
+      expect(displayNames, contains('Garmin Running Dynamics Pod'));
+      expect(displayNames.any((n) => n.toLowerCase().contains('openrun')), isFalse);
     });
 
     // COUNTER-TESTS

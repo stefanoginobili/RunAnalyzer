@@ -4,12 +4,13 @@ import 'dart:math' as math;
 import '../models/analyzed_activity.dart';
 import '../models/app_locale.dart';
 import '../models/coaching_insight.dart';
+import '../models/detected_hardware.dart';
 import '../models/heuristic_phase_detection.dart';
 import '../models/lap_inspector_data.dart';
 import '../models/raw_fit_activity.dart';
-import '../models/runner_profile.dart';
 import '../models/split_summary.dart';
 import 'activity_analyzer.dart';
+import 'hardware_detection_service.dart';
 import 'lap_inspector_service.dart';
 import 'signal_cleaner.dart';
 import 'threshold_evaluator.dart';
@@ -53,6 +54,10 @@ class DiagnosticExporter {
       baselinePrepared: baselinePrepared,
       scenarios: scenarios,
     );
+    map['sprint9HardwareAndTcxAudit'] = _buildSprint9AuditJson(
+      baseline: baseline,
+      scenarios: scenarios,
+    );
     return encoder.convert(map);
   }
 
@@ -80,9 +85,13 @@ class DiagnosticExporter {
                 'productId': d.productId,
                 'serialNumber': d.serialNumber,
                 'softwareVersion': d.softwareVersion,
+                'batteryLevelPercent': d.batteryLevelPercent,
+                'batteryStatus': d.batteryStatus,
+                'macAddressHex': d.macAddressHex,
                 'displayName': d.displayName,
               })
           .toList(),
+      'detectedHardware': _hardwareToJson(a.detectedHardware),
       'runnerProfile': {
         'id': p.id,
         'name': p.name,
@@ -95,10 +104,6 @@ class DiagnosticExporter {
         'lthr': p.lthr,
         'thresholdPaceSecPerKm': p.thresholdPaceSecPerKm,
         'rFtpWatts': p.rFtpWatts,
-        'watchModel': p.watchModel,
-        'hrSensorModel': p.hrSensorModel,
-        'dynamicsSensorModel': p.dynamicsSensorModel,
-        'sensorTier': p.sensorTier.displayName,
       },
       'healthScores': {
         'overall': a.healthScores.overallScore,
@@ -107,6 +112,14 @@ class DiagnosticExporter {
         'bilateralSymmetry': a.healthScores.bilateralSymmetry,
         'cardiovascularNeuromuscularDurability':
             a.healthScores.cardiovascularNeuromuscularDurability,
+        'availablePillarCount': a.healthScores.availablePillarCount,
+        'isPartialTelemetry': a.healthScores.isPartialTelemetry,
+        'pillarScopes': {
+          'spring': a.healthScores.springDetail.scope.name,
+          'economy': a.healthScores.economyDetail.scope.name,
+          'symmetry': a.healthScores.symmetryDetail.scope.name,
+          'durability': a.healthScores.durabilityDetail.scope.name,
+        },
       },
       'runWideSummary': {
         'totalDistanceM': a.totalDistanceM,
@@ -169,97 +182,127 @@ class DiagnosticExporter {
         'isManualOverride': a.isRunTypeManualOverride,
       },
       'metricStatusZones': {
-        'power': const ThresholdEvaluator()
-            .evaluatePower(
-              a.avgPowerWatts ?? 250.0,
-              p,
-              a.sessionRunType,
-              isStrydPower: p.sensorTier == SensorPlacementTier.tier3Footpod,
-            )
-            .displayName,
-        'cadence': const ThresholdEvaluator()
-            .evaluateCadence(
-              a.avgCadenceSpm ?? 175.0,
-              a.avgSpeedMs,
-              p,
-              a.sessionRunType,
-            )
-            .displayName,
-        'groundContactTime': const ThresholdEvaluator()
-            .evaluateGct(
-              a.avgStanceTimeMs ?? 250.0,
-              a.avgSpeedMs,
-              p,
-              a.sessionRunType,
-            )
-            .displayName,
-        'flightTime': const ThresholdEvaluator()
-            .evaluateFlightTime(a.avgFlightTimeMs ?? 80.0, a.sessionRunType)
-            .displayName,
-        'stepDutyFactor': const ThresholdEvaluator()
-            .evaluateDutyFactor(
-              a.avgStepDutyFactorPercent ?? 75.0,
-              a.sessionRunType,
-            )
-            .displayName,
-        'verticalRatio': const ThresholdEvaluator()
-            .evaluateVerticalRatio(
-              a.avgVerticalRatioPercent ?? 7.0,
-              a.sessionRunType,
-            )
-            .displayName,
-        'verticalOscillation': const ThresholdEvaluator()
-            .evaluateVerticalOscillation(
-              a.avgVerticalOscillationCm ?? 7.5,
-              p,
-              a.sessionRunType,
-            )
-            .displayName,
-        'legStiffness': const ThresholdEvaluator()
-            .evaluateLegStiffness(
-              a.legStiffnessKNm ?? 10.0,
-              p,
-              a.sessionRunType,
-            )
-            .displayName,
-        'normalizedLegStiffness': const ThresholdEvaluator()
-            .evaluateNormalizedLegStiffness(
-              a.massNormalizedLegStiffness ?? 0.12,
-              a.sessionRunType,
-            )
-            .displayName,
-        'normalizedVerticalStiffness': const ThresholdEvaluator()
-            .evaluateNormalizedVerticalStiffness(
-              a.massNormalizedVerticalStiffness ?? 0.35,
-              a.sessionRunType,
-            )
-            .displayName,
-        'gctBalance': const ThresholdEvaluator()
-            .evaluateGctBalance(a.avgStanceTimeBalancePercent ?? 50.0)
-            .displayName,
-        'runningEffectiveness': const ThresholdEvaluator()
-            .evaluateRunningEffectiveness(
-              a.runningEffectivenessGap ?? 0.75,
-              a.sessionRunType,
-              isStrydPower: p.sensorTier == SensorPlacementTier.tier3Footpod,
-            )
-            .displayName,
-        'overstridingRiskIndex': const ThresholdEvaluator()
-            .evaluateOri(a.overstridingRiskIndex ?? 25.0)
-            .displayName,
-        'aerobicDecoupling': const ThresholdEvaluator()
-            .evaluateAerobicDecoupling(
-              a.aerobicDecouplingPaHrPercent ?? 0.0,
-              a.sessionRunType,
-              isHillyCourse: a.isHillyCourse,
-            )
-            .displayName,
-        'bfdi': const ThresholdEvaluator()
-            .evaluateBfdi(
-              a.biomechanicalFatigueDriftIndex ?? 0.0,
-              a.sessionRunType,
-            )
-            .displayName,
+        'power': a.avgPowerWatts != null
+            ? const ThresholdEvaluator()
+                .evaluatePower(
+                  a.avgPowerWatts!,
+                  p,
+                  a.sessionRunType,
+                  isStrydPower: a.detectedHardware.isStrydPower,
+                )
+                .displayName
+            : 'N/A',
+        'cadence': a.avgCadenceSpm != null
+            ? const ThresholdEvaluator()
+                .evaluateCadence(
+                  a.avgCadenceSpm!,
+                  a.avgSpeedMs,
+                  p,
+                  a.sessionRunType,
+                )
+                .displayName
+            : 'N/A',
+        'groundContactTime': a.avgStanceTimeMs != null
+            ? const ThresholdEvaluator()
+                .evaluateGct(
+                  a.avgStanceTimeMs!,
+                  a.avgSpeedMs,
+                  p,
+                  a.sessionRunType,
+                )
+                .displayName
+            : 'N/A',
+        'flightTime': a.avgFlightTimeMs != null
+            ? const ThresholdEvaluator()
+                .evaluateFlightTime(a.avgFlightTimeMs!, a.sessionRunType)
+                .displayName
+            : 'N/A',
+        'stepDutyFactor': a.avgStepDutyFactorPercent != null
+            ? const ThresholdEvaluator()
+                .evaluateDutyFactor(
+                  a.avgStepDutyFactorPercent!,
+                  a.sessionRunType,
+                )
+                .displayName
+            : 'N/A',
+        'verticalRatio': a.avgVerticalRatioPercent != null
+            ? const ThresholdEvaluator()
+                .evaluateVerticalRatio(
+                  a.avgVerticalRatioPercent!,
+                  a.sessionRunType,
+                )
+                .displayName
+            : 'N/A',
+        'verticalOscillation': a.avgVerticalOscillationCm != null
+            ? const ThresholdEvaluator()
+                .evaluateVerticalOscillation(
+                  a.avgVerticalOscillationCm!,
+                  p,
+                  a.sessionRunType,
+                )
+                .displayName
+            : 'N/A',
+        'legStiffness': a.legStiffnessKNm != null
+            ? const ThresholdEvaluator()
+                .evaluateLegStiffness(
+                  a.legStiffnessKNm!,
+                  p,
+                  a.sessionRunType,
+                )
+                .displayName
+            : 'N/A',
+        'normalizedLegStiffness': a.massNormalizedLegStiffness != null
+            ? const ThresholdEvaluator()
+                .evaluateNormalizedLegStiffness(
+                  a.massNormalizedLegStiffness!,
+                  a.sessionRunType,
+                )
+                .displayName
+            : 'N/A',
+        'normalizedVerticalStiffness': a.massNormalizedVerticalStiffness != null
+            ? const ThresholdEvaluator()
+                .evaluateNormalizedVerticalStiffness(
+                  a.massNormalizedVerticalStiffness!,
+                  a.sessionRunType,
+                )
+                .displayName
+            : 'N/A',
+        'gctBalance': a.avgStanceTimeBalancePercent != null
+            ? const ThresholdEvaluator()
+                .evaluateGctBalance(a.avgStanceTimeBalancePercent!)
+                .displayName
+            : 'N/A',
+        'runningEffectiveness': a.runningEffectivenessGap != null
+            ? const ThresholdEvaluator()
+                .evaluateRunningEffectiveness(
+                  a.runningEffectivenessGap!,
+                  a.sessionRunType,
+                  isStrydPower: a.detectedHardware.isStrydPower,
+                )
+                .displayName
+            : 'N/A',
+        'overstridingRiskIndex': a.overstridingRiskIndex != null
+            ? const ThresholdEvaluator()
+                .evaluateOri(a.overstridingRiskIndex!)
+                .displayName
+            : 'N/A',
+        'aerobicDecoupling': a.aerobicDecouplingPaHrPercent != null
+            ? const ThresholdEvaluator()
+                .evaluateAerobicDecoupling(
+                  a.aerobicDecouplingPaHrPercent!,
+                  a.sessionRunType,
+                  isHillyCourse: a.isHillyCourse,
+                )
+                .displayName
+            : 'N/A',
+        'bfdi': a.biomechanicalFatigueDriftIndex != null
+            ? const ThresholdEvaluator()
+                .evaluateBfdi(
+                  a.biomechanicalFatigueDriftIndex!,
+                  a.sessionRunType,
+                )
+                .displayName
+            : 'N/A',
       },
       'durabilityAndFatigue': {
         'aerobicDecouplingPaHrPercent': a.aerobicDecouplingPaHrPercent,
@@ -400,19 +443,19 @@ class DiagnosticExporter {
     buf.writeln('| Health Pillar | Score (0-100) | Status |');
     buf.writeln('| :--- | :---: | :--- |');
     buf.writeln(
-      '| **Overall Biomechanical Health** | **${a.healthScores.overallScore} / 100** | ${_statusForScore(a.healthScores.overallScore)} |',
+      '| **Overall Biomechanical Health** | **${_fmtScore(a.healthScores.overallScore)}** | ${_statusForScore(a.healthScores.overallScore)} |',
     );
     buf.writeln(
-      '| Spring-Mass Elasticity | ${a.healthScores.springMassElasticity} / 100 | ${_statusForScore(a.healthScores.springMassElasticity)} |',
+      '| Spring-Mass Elasticity | ${_fmtScore(a.healthScores.springMassElasticity)} | ${_statusForScore(a.healthScores.springMassElasticity)} |',
     );
     buf.writeln(
-      '| Gait & Propulsion Economy | ${a.healthScores.gaitPropulsionEconomy} / 100 | ${_statusForScore(a.healthScores.gaitPropulsionEconomy)} |',
+      '| Gait & Propulsion Economy | ${_fmtScore(a.healthScores.gaitPropulsionEconomy)} | ${_statusForScore(a.healthScores.gaitPropulsionEconomy)} |',
     );
     buf.writeln(
-      '| Bilateral Symmetry | ${a.healthScores.bilateralSymmetry} / 100 | ${_statusForScore(a.healthScores.bilateralSymmetry)} |',
+      '| Bilateral Symmetry | ${_fmtScore(a.healthScores.bilateralSymmetry)} | ${_statusForScore(a.healthScores.bilateralSymmetry)} |',
     );
     buf.writeln(
-      '| Cardiovascular & Neuromuscular Durability | ${a.healthScores.cardiovascularNeuromuscularDurability} / 100 | ${_statusForScore(a.healthScores.cardiovascularNeuromuscularDurability)} |',
+      '| Cardiovascular & Neuromuscular Durability | ${_fmtScore(a.healthScores.cardiovascularNeuromuscularDurability)} | ${_statusForScore(a.healthScores.cardiovascularNeuromuscularDurability)} |',
     );
     buf.writeln();
 
@@ -436,13 +479,24 @@ class DiagnosticExporter {
       '- **Elevation Gain / Loss**: +${a.elevationGainM.toStringAsFixed(0)} m / -${a.elevationLossM.toStringAsFixed(0)} m',
     );
     buf.writeln();
-    buf.writeln('### Discovered Hardware Sensors:');
-    if (raw.devices.isEmpty) {
-      buf.writeln('*No device_info records discovered (degraded mode).*');
+    buf.writeln('### Discovered Hardware Sensors & Auto-Inferred Placement:');
+    final hw = a.detectedHardware;
+    buf.writeln(
+      '- **Source Format**: `${hw.sourceFormat.name.toUpperCase()}` | **Primary Recorder**: `${hw.primaryRecorder.displayName}`'
+      '${hw.primaryRecorder.softwareVersion != null ? ' (SW ${hw.primaryRecorder.softwareVersion!.toStringAsFixed(2)})' : ''}',
+    );
+    buf.writeln(
+      '- **HR Provenance**: `${hw.hrSourceType.name}`${hw.primaryHrSensor != null ? ' (`${hw.primaryHrSensor!.displayName}`)' : ''}',
+    );
+    buf.writeln(
+      '- **Placement Tier**: `${hw.inferredPlacementTier?.name ?? 'none (No Running Dynamics)'}` (`${hw.placementConfidence.name}`, reason=`${hw.placementReason.name}`, isStrydPower=${hw.isStrydPower})',
+    );
+    if (hw.externalSensors.isEmpty) {
+      buf.writeln('- **External Running Sensors**: *None*');
     } else {
-      for (final d in raw.devices) {
+      for (final s in hw.externalSensors) {
         buf.writeln(
-          '- **${d.displayName}**: DevType ${d.deviceType}, Mfg ${d.manufacturerId}, Prod ${d.productId}, SN ${d.serialNumber ?? 'N/A'}, SW ${d.softwareVersion ?? 'N/A'}',
+          '- **${s.displayName}** (${s.role.name}, ${s.protocol.name}): Mfg ${s.manufacturerId ?? 'N/A'}, Prod ${s.productId ?? 'N/A'}, SW ${s.softwareVersion?.toStringAsFixed(2) ?? 'N/A'}, Batt ${s.batteryLevelPercent != null ? '${s.batteryLevelPercent}%' : (s.batteryStatus != null ? 'status=${s.batteryStatus}' : 'N/A')}',
         );
       }
     }
@@ -495,7 +549,7 @@ class DiagnosticExporter {
             a.avgPowerWatts ?? 250.0,
             p,
             a.sessionRunType,
-            isStrydPower: p.sensorTier == SensorPlacementTier.tier3Footpod,
+            isStrydPower: a.detectedHardware.isStrydPower,
           )
           .displayName,
     );
@@ -508,7 +562,7 @@ class DiagnosticExporter {
           .evaluateRunningEffectiveness(
             a.runningEffectivenessGap ?? 0.75,
             a.sessionRunType,
-            isStrydPower: p.sensorTier == SensorPlacementTier.tier3Footpod,
+            isStrydPower: a.detectedHardware.isStrydPower,
           )
           .displayName,
     );
@@ -706,7 +760,7 @@ class DiagnosticExporter {
     );
     for (final b in a.paceBuckets) {
       buf.writeln(
-        '| ${b.label} | ${b.sampleCount} | ${b.avgSpeedMs.toStringAsFixed(2)} m/s | ${b.avgCadenceSpm.toStringAsFixed(1)} | ${b.theoreticalCadenceSpm.toStringAsFixed(1)} | ${b.avgStanceTimeMs.toStringAsFixed(1)} | ${b.theoreticalStanceTimeMs.toStringAsFixed(1)} | ${b.avgStepLengthM.toStringAsFixed(2)} m | ${b.avgVerticalOscillationCm.toStringAsFixed(1)} cm | ${b.avgLegStiffnessKNm.toStringAsFixed(2)} kN/m |',
+        '| ${b.label} | ${b.sampleCount} | ${b.avgSpeedMs.toStringAsFixed(2)} m/s | ${b.avgCadenceSpm?.toStringAsFixed(1) ?? 'N/A'} | ${b.theoreticalCadenceSpm.toStringAsFixed(1)} | ${b.avgStanceTimeMs?.toStringAsFixed(1) ?? 'N/A'} | ${b.theoreticalStanceTimeMs.toStringAsFixed(1)} | ${b.avgStepLengthM != null ? '${b.avgStepLengthM!.toStringAsFixed(2)} m' : 'N/A'} | ${b.avgVerticalOscillationCm != null ? '${b.avgVerticalOscillationCm!.toStringAsFixed(1)} cm' : 'N/A'} | ${b.avgLegStiffnessKNm != null ? '${b.avgLegStiffnessKNm!.toStringAsFixed(2)} kN/m' : 'N/A'} |',
       );
     }
     buf.writeln();
@@ -801,7 +855,7 @@ class DiagnosticExporter {
           ? '${a.avgHeartRateBpm!.toStringAsFixed(1)} bpm'
           : 'N/A';
       buf.writeln(
-        '| ${s.title} | `${a.rawActivity.fileName}` | ${a.includedLaps.length}/${a.editableLaps.length} | ${a.discontinuities.length} | $distKm km | ${_formatPace(a.avgPaceSecPerKm)} / ${_formatPace(a.avgGapPaceSecPerKm)} | $hrStr | $gateMin min | `${a.sessionRunType.displayName}` | $pahr | $bfdi | ${a.healthScores.overallScore}/100 |',
+        '| ${s.title} | `${a.rawActivity.fileName}` | ${a.includedLaps.length}/${a.editableLaps.length} | ${a.discontinuities.length} | $distKm km | ${_formatPace(a.avgPaceSecPerKm)} / ${_formatPace(a.avgGapPaceSecPerKm)} | $hrStr | $gateMin min | `${a.sessionRunType.displayName}` | $pahr | $bfdi | ${_fmtScore(a.healthScores.overallScore)} |',
       );
     }
     buf.writeln();
@@ -818,7 +872,7 @@ class DiagnosticExporter {
         );
       }
       buf.writeln(
-        '- **Macro Aggregates**: Included=${a.includedLaps.length}/${a.editableLaps.length}, Distance=${(a.totalDistanceM / 1000.0).toStringAsFixed(2)} km (Raw ${(a.rawTotalDistanceM / 1000.0).toStringAsFixed(2)} km), AvgPace=${_formatPace(a.avgPaceSecPerKm)}, AvgGAP=${_formatPace(a.avgGapPaceSecPerKm)}, AvgHR=${a.avgHeartRateBpm?.toStringAsFixed(1) ?? 'N/A'} bpm, k_leg=${a.legStiffnessKNm?.toStringAsFixed(2) ?? 'N/A'} kN/m, GCT=${a.avgStanceTimeMs?.toStringAsFixed(0) ?? 'N/A'} ms, ORI=${a.overstridingRiskIndex?.toStringAsFixed(1) ?? 'N/A'}, OverallScore=${a.healthScores.overallScore}/100',
+        '- **Macro Aggregates**: Included=${a.includedLaps.length}/${a.editableLaps.length}, Distance=${(a.totalDistanceM / 1000.0).toStringAsFixed(2)} km (Raw ${(a.rawTotalDistanceM / 1000.0).toStringAsFixed(2)} km), AvgPace=${_formatPace(a.avgPaceSecPerKm)}, AvgGAP=${_formatPace(a.avgGapPaceSecPerKm)}, AvgHR=${a.avgHeartRateBpm?.toStringAsFixed(1) ?? 'N/A'} bpm, k_leg=${a.legStiffnessKNm?.toStringAsFixed(2) ?? 'N/A'} kN/m, GCT=${a.avgStanceTimeMs?.toStringAsFixed(0) ?? 'N/A'} ms, ORI=${a.overstridingRiskIndex?.toStringAsFixed(1) ?? 'N/A'}, OverallScore=${_fmtScore(a.healthScores.overallScore)}',
       );
       if (a.discontinuities.isNotEmpty) {
         final gapsDesc = a.discontinuities
@@ -843,6 +897,12 @@ class DiagnosticExporter {
       buf,
       baseline: baseline,
       baselinePrepared: baselinePrepared,
+      scenarios: scenarios,
+    );
+
+    _appendSprint9MarkdownSection(
+      buf,
+      baseline: baseline,
       scenarios: scenarios,
     );
 
@@ -1005,6 +1065,13 @@ class DiagnosticExporter {
         targets.add((
           '25271317917_all10',
           '25271317917.zip (All 10/10 Laps)',
+          s.activity,
+          s.prepared,
+        ));
+      } else if (s.key == '25136401457_tcxTrackRun') {
+        targets.add((
+          '25136401457_tcx27',
+          '25136401457.zip (TCX 27/27 Laps)',
           s.activity,
           s.prepared,
         ));
@@ -1247,10 +1314,267 @@ class DiagnosticExporter {
     );
   }
 
-  static String _statusForScore(int score) {
+  static String _fmtScore(int? score) => score != null ? '$score / 100' : 'N/A';
+
+  static String _statusForScore(int? score) {
+    if (score == null) return 'Unavailable (Requires RD)';
     if (score >= 80) return 'Optimal (Green)';
     if (score >= 60) return 'Monitor (Amber)';
     return 'Action Needed (Red)';
+  }
+
+  Map<String, dynamic> _deviceToJson(DetectedDevice d) {
+    return {
+      'displayName': d.displayName,
+      'role': d.role.name,
+      'protocol': d.protocol.name,
+      'manufacturerId': d.manufacturerId,
+      'manufacturerName': d.manufacturerName,
+      'productId': d.productId,
+      'serialNumber': d.serialNumber,
+      'softwareVersion': d.softwareVersion,
+      'batteryLevelPercent': d.batteryLevelPercent,
+      'batteryStatus': d.batteryStatus,
+      'macAddressHex': d.macAddressHex,
+      'antDeviceNumber': d.antDeviceNumber,
+      'isSmartphone': d.isSmartphone,
+    };
+  }
+
+  Map<String, dynamic> _hardwareToJson(DetectedHardwareProfile hw) {
+    return {
+      'sourceFormat': hw.sourceFormat.name,
+      'primaryRecorder': _deviceToJson(hw.primaryRecorder),
+      'externalSensors': hw.externalSensors.map(_deviceToJson).toList(),
+      'hrSourceType': hw.hrSourceType.name,
+      'primaryHrSensor':
+          hw.primaryHrSensor != null ? _deviceToJson(hw.primaryHrSensor!) : null,
+      'inferredPlacementTier': hw.inferredPlacementTier?.name,
+      'placementConfidence': hw.placementConfidence.name,
+      'placementReason': hw.placementReason.name,
+      'isStrydPower': hw.isStrydPower,
+      'showPlacementUnknownWarning': hw.showPlacementUnknownWarning,
+      'streams': {
+        'hasGps': hw.streams.hasGps,
+        'hasAltitude': hw.streams.hasAltitude,
+        'hasHeartRate': hw.streams.hasHeartRate,
+        'hasCadence': hw.streams.hasCadence,
+        'hasPower': hw.streams.hasPower,
+        'hasStanceTime': hw.streams.hasStanceTime,
+        'hasVerticalOscillation': hw.streams.hasVerticalOscillation,
+        'hasVerticalRatio': hw.streams.hasVerticalRatio,
+        'hasGctBalance': hw.streams.hasGctBalance,
+        'hasRunningDynamics': hw.streams.hasRunningDynamics,
+      },
+    };
+  }
+
+  Map<String, dynamic> _buildSprint9AuditJson({
+    required AnalyzedActivity baseline,
+    required List<DiagnosticScenarioReport> scenarios,
+  }) {
+    final realFixtures = <String, dynamic>{
+      '24915433799_zip': _fixtureHardwareSummaryJson(baseline),
+    };
+    for (final s in scenarios) {
+      if (s.key == '25271317917_defaultActiveOnly') {
+        realFixtures['25271317917_zip'] = _fixtureHardwareSummaryJson(s.activity);
+      } else if (s.key == '25136401457_tcxTrackRun') {
+        realFixtures['25136401457_zip'] = _fixtureHardwareSummaryJson(s.activity);
+      }
+    }
+
+    return {
+      'realFixtures': realFixtures,
+      'syntheticPlacementCounterTests': _runSprint9SyntheticCounterTests(),
+    };
+  }
+
+  Map<String, dynamic> _fixtureHardwareSummaryJson(AnalyzedActivity a) {
+    final hw = a.detectedHardware;
+    return {
+      'fileName': a.rawActivity.fileName,
+      'sourceFormat': hw.sourceFormat.name,
+      'primaryRecorder': hw.primaryRecorder.displayName,
+      'externalSensors': hw.externalSensors.map((s) => s.displayName).toList(),
+      'audioHeadphonesExcluded': !hw.externalSensors
+          .any((s) => s.displayName.toLowerCase().contains('shokz')),
+      'hrSourceType': hw.hrSourceType.name,
+      'inferredPlacementTier': hw.inferredPlacementTier?.name,
+      'placementConfidence': hw.placementConfidence.name,
+      'isStrydPower': hw.isStrydPower,
+      'showPlacementUnknownWarning': hw.showPlacementUnknownWarning,
+      'overallScore': a.healthScores.overallScore,
+      'springMassElasticity': a.healthScores.springMassElasticity,
+      'gaitPropulsionEconomy': a.healthScores.gaitPropulsionEconomy,
+      'bilateralSymmetry': a.healthScores.bilateralSymmetry,
+      'cardiovascularNeuromuscularDurability':
+          a.healthScores.cardiovascularNeuromuscularDurability,
+      'availablePillarCount': a.healthScores.availablePillarCount,
+      'lapsCount': a.editableLaps.length,
+      'totalDistanceM': a.totalDistanceM,
+      'hasValidGpsTrack': a.hasValidGpsTrack,
+    };
+  }
+
+  Map<String, dynamic> _runSprint9SyntheticCounterTests() {
+    const detector = HardwareDetectionService();
+    final t0 = DateTime.utc(2026, 12, 10, 8, 0, 0);
+    final rdRecords = [
+      for (int i = 0; i < 30; i++)
+        RawRecord(
+          timestamp: t0.add(Duration(seconds: i)),
+          distanceM: i * 3.5,
+          speedMs: 3.5,
+          heartRateBpm: 152.0,
+          cadenceSpm: 176.0,
+          powerWatts: 280.0,
+          stanceTimeMs: 242.0,
+          verticalOscillationMm: 82.0,
+          verticalRatioPercent: 7.4,
+          stanceTimeBalancePercent: 50.1,
+        ),
+    ];
+
+    final fenix8WithHrm200 = detector.detect(RawFitActivity(
+      fileName: 'synthetic_fenix8_hrm200.fit',
+      fileSizeBytes: 512,
+      parsedAt: t0,
+      devices: const [
+        RawDeviceInfo(deviceIndex: 0, manufacturerId: 1, productId: 4536, sourceType: 5),
+        RawDeviceInfo(deviceIndex: 3, deviceType: 1, manufacturerId: 1, productId: 4606, sourceType: 3),
+      ],
+      records: rdRecords,
+    ));
+
+    final fenix8WithHrmProPlus = detector.detect(RawFitActivity(
+      fileName: 'synthetic_fenix8_hrmproplus.fit',
+      fileSizeBytes: 512,
+      parsedAt: t0,
+      devices: const [
+        RawDeviceInfo(deviceIndex: 0, manufacturerId: 1, productId: 4536, sourceType: 5),
+        RawDeviceInfo(deviceIndex: 3, deviceType: 120, manufacturerId: 1, productId: 4130, sourceType: 1),
+      ],
+      records: rdRecords,
+    ));
+
+    final strydFootpod = detector.detect(RawFitActivity(
+      fileName: 'synthetic_stryd.fit',
+      fileSizeBytes: 512,
+      parsedAt: t0,
+      devices: const [
+        RawDeviceInfo(deviceIndex: 0, manufacturerId: 1, productId: 4536, sourceType: 5),
+        RawDeviceInfo(deviceIndex: 4, deviceType: 124, manufacturerId: 265, sourceType: 1),
+      ],
+      records: rdRecords,
+    ));
+
+    final strippedUnknownRd = detector.detect(RawFitActivity(
+      fileName: 'synthetic_stripped_rd.fit',
+      fileSizeBytes: 512,
+      parsedAt: t0,
+      records: rdRecords,
+    ));
+
+    final cadenceLessCleaned = const SignalCleaner().cleanRecords([
+      for (int i = 0; i < 40; i++)
+        RawRecord(
+          timestamp: t0.add(Duration(seconds: i)),
+          distanceM: i * 3.4,
+          speedMs: 3.4,
+          heartRateBpm: 145.0,
+          cadenceSpm: null,
+        ),
+    ]);
+
+    return {
+      'fenix8PlusHrm200NoPod': {
+        'inferredPlacementTier': fenix8WithHrm200.inferredPlacementTier?.name,
+        'placementConfidence': fenix8WithHrm200.placementConfidence.name,
+        'isStrydPower': fenix8WithHrm200.isStrydPower,
+      },
+      'fenix8PlusHrmProPlus': {
+        'inferredPlacementTier': fenix8WithHrmProPlus.inferredPlacementTier?.name,
+        'placementConfidence': fenix8WithHrmProPlus.placementConfidence.name,
+        'isStrydPower': fenix8WithHrmProPlus.isStrydPower,
+      },
+      'strydFootpod': {
+        'inferredPlacementTier': strydFootpod.inferredPlacementTier?.name,
+        'placementConfidence': strydFootpod.placementConfidence.name,
+        'isStrydPower': strydFootpod.isStrydPower,
+      },
+      'strippedDeviceInfoWithRd': {
+        'inferredPlacementTier': strippedUnknownRd.inferredPlacementTier?.name,
+        'placementConfidence': strippedUnknownRd.placementConfidence.name,
+        'isStrydPower': strippedUnknownRd.isStrydPower,
+        'showPlacementUnknownWarning': strippedUnknownRd.showPlacementUnknownWarning,
+      },
+      'cadenceLessActiveGate': {
+        'totalRecords': cadenceLessCleaned.length,
+        'activeRecordsRetained':
+            cadenceLessCleaned.where((c) => c.isRunningActive).length,
+      },
+    };
+  }
+
+  void _appendSprint9MarkdownSection(
+    StringBuffer buf, {
+    required AnalyzedActivity baseline,
+    required List<DiagnosticScenarioReport> scenarios,
+  }) {
+    final audit = _buildSprint9AuditJson(
+      baseline: baseline,
+      scenarios: scenarios,
+    );
+    final realFixtures = audit['realFixtures'] as Map<String, dynamic>;
+    final synthetic =
+        audit['syntheticPlacementCounterTests'] as Map<String, dynamic>;
+
+    buf.writeln();
+    buf.writeln('---');
+    buf.writeln(
+      '## 10. Sprint 9 Hardware Auto-Detection, Sensor Placement Inference & TCX Degraded-Telemetry Audit',
+    );
+    buf.writeln();
+    buf.writeln(
+      '| Fixture | Primary Recorder | External Running Sensors | HR Source | Placement Tier | Confidence | Stryd Power | Overall Score |',
+    );
+    buf.writeln(
+      '| :--- | :--- | :--- | :--- | :--- | :--- | :---: | :---: |',
+    );
+    for (final entry in realFixtures.values) {
+      final m = entry as Map<String, dynamic>;
+      final extList = (m['externalSensors'] as List).join(', ');
+      final scoreStr = m['overallScore'] != null
+          ? '${m['overallScore']}/100 (${m['availablePillarCount']}/4)'
+          : 'N/A';
+      buf.writeln(
+        '| `${m['fileName']}` | `${m['primaryRecorder']}` | ${extList.isEmpty ? '*None*' : extList} | `${m['hrSourceType']}` | `${m['inferredPlacementTier'] ?? 'null (No RD)'}` | `${m['placementConfidence']}` | ${m['isStrydPower']} | $scoreStr |',
+      );
+    }
+    buf.writeln();
+    buf.writeln('### Sprint 9 Synthetic Placement & Active-Gate Counter-Tests:');
+    final hrm200 = synthetic['fenix8PlusHrm200NoPod'] as Map<String, dynamic>;
+    final hrmPro = synthetic['fenix8PlusHrmProPlus'] as Map<String, dynamic>;
+    final stryd = synthetic['strydFootpod'] as Map<String, dynamic>;
+    final stripped =
+        synthetic['strippedDeviceInfoWithRd'] as Map<String, dynamic>;
+    final cadLess = synthetic['cadenceLessActiveGate'] as Map<String, dynamic>;
+    buf.writeln(
+      '- **fēnix 8 + HRM 200 (No RD Pod) + RD**: `${hrm200['inferredPlacementTier']}` (`${hrm200['placementConfidence']}`, Stryd=${hrm200['isStrydPower']})',
+    );
+    buf.writeln(
+      '- **fēnix 8 + HRM-Pro Plus + RD**: `${hrmPro['inferredPlacementTier']}` (`${hrmPro['placementConfidence']}`, Stryd=${hrmPro['isStrydPower']})',
+    );
+    buf.writeln(
+      '- **Stryd Footpod + RD/Power**: `${stryd['inferredPlacementTier']}` (`${stryd['placementConfidence']}`, Stryd=${stryd['isStrydPower']})',
+    );
+    buf.writeln(
+      '- **Stripped `device_info` + RD**: `${stripped['inferredPlacementTier']}` (`${stripped['placementConfidence']}`, warning=${stripped['showPlacementUnknownWarning']})',
+    );
+    buf.writeln(
+      '- **Cadence-Less TCX/FIT Active Gate**: retained=${cadLess['activeRecordsRetained']}/${cadLess['totalRecords']} active samples',
+    );
   }
 
   static Map<String, dynamic> _stats(

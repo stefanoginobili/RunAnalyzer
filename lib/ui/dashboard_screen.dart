@@ -6,6 +6,8 @@ import 'common/responsive.dart';
 import 'common/section_card.dart';
 import 'header/activity_banner.dart';
 import 'header/activity_phase_filter_panel.dart';
+import 'header/hardware_details_sheet.dart';
+import 'header/placement_warning_banner.dart';
 import 'header/top_control_bar.dart';
 import 'theme/lab_theme.dart';
 import 'tier1_executive/health_score_panel.dart';
@@ -83,6 +85,32 @@ class DashboardScreen extends StatelessWidget {
                                         activity: act,
                                         locale: locale,
                                       ),
+                                      if (act.detectedHardware
+                                              .showPlacementUnknownWarning &&
+                                          !controller
+                                              .isPlacementWarningDismissed)
+                                        Padding(
+                                          padding: EdgeInsets.fromLTRB(
+                                            Responsive.pagePadding(context)
+                                                .left,
+                                            10,
+                                            Responsive.pagePadding(context)
+                                                .right,
+                                            0,
+                                          ),
+                                          child: PlacementWarningBanner(
+                                            hardware: act.detectedHardware,
+                                            locale: locale,
+                                            onOpenDetails: () =>
+                                                showHardwareDetailsDialogOrSheet(
+                                              context,
+                                              hardware: act.detectedHardware,
+                                              locale: locale,
+                                            ),
+                                            onDismiss: () => controller
+                                                .dismissPlacementWarning(),
+                                          ),
+                                        ),
                                       Padding(
                                         padding: Responsive.pagePadding(context),
                                         child: Column(
@@ -110,6 +138,7 @@ class DashboardScreen extends StatelessWidget {
                                               scores: act.healthScores,
                                               locale: locale,
                                               profile: act.profile,
+                                              hardware: act.detectedHardware,
                                               runType: act.sessionRunType,
                                               isHillyCourse: act.isHillyCourse,
                                             ),
@@ -127,6 +156,9 @@ class DashboardScreen extends StatelessWidget {
                                               profile: act.profile,
                                               runType: act.sessionRunType,
                                               isHillyCourse: act.isHillyCourse,
+                                              hasRunningDynamics: act
+                                                  .detectedHardware
+                                                  .hasRunningDynamics,
                                             ),
                                             const SizedBox(height: 24),
 
@@ -304,13 +336,17 @@ class DashboardScreen extends StatelessWidget {
                 ),
                 SizedBox(height: isMobile ? 22 : 28),
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    const Expanded(flex: 1, child: Divider(color: LabTheme.border, thickness: 1)),
-                    Flexible(
-                      flex: 5,
-                      fit: FlexFit.loose,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                    const Expanded(
+                      child: Divider(color: LabTheme.border, thickness: 1),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: isMobile ? 220 : 340,
+                        ),
                         child: Text(
                           s.emptyStateSamplesDivider,
                           textAlign: TextAlign.center,
@@ -323,70 +359,52 @@ class DashboardScreen extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const Expanded(flex: 1, child: Divider(color: LabTheme.border, thickness: 1)),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Wrap(
-                  alignment: WrapAlignment.center,
-                  spacing: 12,
-                  runSpacing: 10,
-                  children: [
-                    OutlinedButton.icon(
-                      key: const ValueKey('empty_state_sample_long_run'),
-                      icon: const Icon(Icons.flash_on, size: 17, color: LabTheme.primaryCyan),
-                      label: Text(
-                        s.sampleLongRunTitle,
-                        style: TextStyle(
-                          color: LabTheme.textPrimary,
-                          fontSize: isMobile ? 12 : 12.5,
-                        ),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        backgroundColor: LabTheme.cardSurfaceLight.withOpacity(0.5),
-                        side: const BorderSide(color: LabTheme.borderLight),
-                        minimumSize: const Size(0, 44),
-                        padding: EdgeInsets.symmetric(
-                          horizontal: isMobile ? 12 : 16,
-                          vertical: 12,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                      onPressed: () => controller.loadSampleActivity(
-                        SampleFixtureId.longRun24915433799,
-                      ),
-                    ),
-                    OutlinedButton.icon(
-                      key: const ValueKey('empty_state_sample_threshold'),
-                      icon: const Icon(Icons.timer, size: 17, color: LabTheme.primaryCyan),
-                      label: Text(
-                        s.sampleThresholdTitle,
-                        style: TextStyle(
-                          color: LabTheme.textPrimary,
-                          fontSize: isMobile ? 12 : 12.5,
-                        ),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        backgroundColor: LabTheme.cardSurfaceLight.withOpacity(0.5),
-                        side: const BorderSide(color: LabTheme.borderLight),
-                        minimumSize: const Size(0, 44),
-                        padding: EdgeInsets.symmetric(
-                          horizontal: isMobile ? 12 : 16,
-                          vertical: 12,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                      onPressed: () => controller.loadSampleActivity(
-                        SampleFixtureId.threshold4x1600m25271317917,
-                      ),
+                    const Expanded(
+                      child: Divider(color: LabTheme.border, thickness: 1),
                     ),
                   ],
                 ),
-                SizedBox(height: isMobile ? 20 : 28),
+                const SizedBox(height: 10),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 380),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildEmptyStateSampleLink(
+                        key: const ValueKey('empty_state_sample_long_run'),
+                        icon: Icons.flash_on_outlined,
+                        title: s.sampleLongRunTitle,
+                        formatTag: s.sampleFormatFit,
+                        isMobile: isMobile,
+                        onPressed: () => controller.loadSampleActivity(
+                          SampleFixtureId.longRun24915433799,
+                        ),
+                      ),
+                      _buildEmptyStateSampleLink(
+                        key: const ValueKey('empty_state_sample_threshold'),
+                        icon: Icons.timer_outlined,
+                        title: s.sampleThresholdTitle,
+                        formatTag: s.sampleFormatFit,
+                        isMobile: isMobile,
+                        onPressed: () => controller.loadSampleActivity(
+                          SampleFixtureId.threshold4x1600m25271317917,
+                        ),
+                      ),
+                      _buildEmptyStateSampleLink(
+                        key: const ValueKey('empty_state_sample_tcx_track'),
+                        icon: Icons.route_outlined,
+                        title: s.sampleTcxTrackTitle,
+                        formatTag: s.sampleFormatTcxNoRd,
+                        isMobile: isMobile,
+                        onPressed: () => controller.loadSampleActivity(
+                          SampleFixtureId.tcxTrackRun25136401457,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(height: isMobile ? 18 : 24),
                 Container(
                   key: const ValueKey('empty_state_privacy_notice'),
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -425,6 +443,87 @@ class DashboardScreen extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildEmptyStateSampleLink({
+    required Key key,
+    required IconData icon,
+    required String title,
+    required String formatTag,
+    required bool isMobile,
+    required VoidCallback onPressed,
+  }) {
+    return TextButton(
+      key: key,
+      onPressed: onPressed,
+      style: ButtonStyle(
+        minimumSize: const MaterialStatePropertyAll(Size(0, 44)),
+        padding: MaterialStatePropertyAll(
+          EdgeInsets.symmetric(
+            horizontal: isMobile ? 10 : 12,
+            vertical: 8,
+          ),
+        ),
+        shape: MaterialStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        ),
+        backgroundColor: const MaterialStatePropertyAll(Colors.transparent),
+        overlayColor: MaterialStateProperty.resolveWith((states) {
+          if (states.contains(MaterialState.pressed)) {
+            return LabTheme.primaryCyan.withOpacity(0.14);
+          }
+          if (states.contains(MaterialState.hovered) ||
+              states.contains(MaterialState.focused)) {
+            return LabTheme.primaryCyan.withOpacity(0.08);
+          }
+          return Colors.transparent;
+        }),
+        foregroundColor: MaterialStateProperty.resolveWith((states) {
+          if (states.contains(MaterialState.hovered) ||
+              states.contains(MaterialState.focused)) {
+            return LabTheme.primaryCyan;
+          }
+          return LabTheme.textSecondary;
+        }),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            icon,
+            size: 15,
+            color: LabTheme.textMuted,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              title,
+              overflow: TextOverflow.ellipsis,
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: isMobile ? 12.5 : 13,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Text(
+            formatTag,
+            style: const TextStyle(
+              color: LabTheme.textMuted,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.4,
+            ),
+          ),
+          const SizedBox(width: 4),
+          Icon(
+            Icons.chevron_right,
+            size: 15,
+            color: LabTheme.textMuted.withOpacity(0.65),
+          ),
+        ],
       ),
     );
   }

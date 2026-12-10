@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../domain/models/app_locale.dart';
 import '../../domain/models/coaching_insight.dart';
+import '../../domain/models/detected_hardware.dart';
 import '../../domain/models/runner_profile.dart';
 import '../../domain/models/session_run_type.dart';
 import '../../domain/services/chart_reading_guide_builder.dart';
@@ -16,6 +17,7 @@ import '../theme/lab_theme.dart';
 class HealthScorePanel extends StatelessWidget {
   final HealthPillarScores scores;
   final RunnerProfile profile;
+  final DetectedHardwareProfile? hardware;
   final SessionRunType runType;
   final bool isHillyCourse;
   final AppLocale locale;
@@ -24,6 +26,7 @@ class HealthScorePanel extends StatelessWidget {
     super.key,
     required this.scores,
     RunnerProfile? profile,
+    this.hardware,
     this.runType = SessionRunType.longRun,
     this.isHillyCourse = false,
     this.locale = AppLocale.en,
@@ -93,9 +96,9 @@ class HealthScorePanel extends StatelessWidget {
   }
 
   Widget _buildOverallGauge(AppStrings s, {required bool showTouchCue}) {
-    final score = scores.overallScore;
-    final zone = _zoneForScore(score);
-    final color = _colorForScore(score);
+    final int? score = scores.overallScore;
+    final Color color =
+        score != null ? _colorForScore(score) : LabTheme.textMuted;
     const kpiBuilder = KpiTooltipBuilder();
     final overallSpec = kpiBuilder.buildOverallHealthScore(
       profile: profile,
@@ -116,7 +119,7 @@ class HealthScorePanel extends StatelessWidget {
                 width: 90,
                 height: 90,
                 child: CircularProgressIndicator(
-                  value: score / 100.0,
+                  value: score != null ? score / 100.0 : 0.0,
                   strokeWidth: 8,
                   backgroundColor: LabTheme.border,
                   valueColor: AlwaysStoppedAnimation<Color>(color),
@@ -126,22 +129,23 @@ class HealthScorePanel extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    '$score',
+                    score != null ? '$score' : 'N/A',
                     style: TextStyle(
                       color: color,
-                      fontSize: 28,
+                      fontSize: score != null ? 28 : 22,
                       fontWeight: FontWeight.w900,
                       letterSpacing: -1,
                     ),
                   ),
-                  const Text(
-                    '/ 100',
-                    style: TextStyle(
-                      color: LabTheme.textMuted,
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
+                  if (score != null)
+                    const Text(
+                      '/ 100',
+                      style: TextStyle(
+                        color: LabTheme.textMuted,
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
-                  ),
                 ],
               ),
             ],
@@ -151,12 +155,27 @@ class HealthScorePanel extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Flexible(
-                child: StatusBadge(
-                  zone: zone,
-                  customLabel:
-                      '${s.overallForm}: ${zone == MetricStatusZone.optimal ? s.statusOptimal : (zone == MetricStatusZone.monitor ? s.statusMonitor : s.statusActionNeeded)}',
-                  locale: locale,
-                ),
+                child: score != null
+                    ? _overallStatusBadge(s, score)
+                    : Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: LabTheme.cardSurfaceLight,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: LabTheme.borderLight),
+                        ),
+                        child: Text(
+                          s.telemetryRequiresRd,
+                          style: const TextStyle(
+                            color: LabTheme.textMuted,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
               ),
               if (showTouchCue) ...[
                 const SizedBox(width: 5),
@@ -168,8 +187,41 @@ class HealthScorePanel extends StatelessWidget {
               ],
             ],
           ),
+          if (scores.isPartialTelemetry && score != null) ...[
+            const SizedBox(height: 6),
+            Container(
+              key: const ValueKey('health_partial_telemetry_badge'),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: LabTheme.primaryCyan.withOpacity(0.12),
+                borderRadius: BorderRadius.circular(5),
+                border: Border.all(
+                  color: LabTheme.primaryCyan.withOpacity(0.45),
+                  width: 0.8,
+                ),
+              ),
+              child: Text(
+                s.telemetryPartialPillarsBadge(scores.availablePillarCount),
+                style: const TextStyle(
+                  color: LabTheme.primaryCyan,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
         ],
       ),
+    );
+  }
+
+  Widget _overallStatusBadge(AppStrings s, int score) {
+    final zone = _zoneForScore(score);
+    return StatusBadge(
+      zone: zone,
+      customLabel:
+          '${s.overallForm}: ${zone == MetricStatusZone.optimal ? s.statusOptimal : (zone == MetricStatusZone.monitor ? s.statusMonitor : s.statusActionNeeded)}',
+      locale: locale,
     );
   }
 
@@ -193,11 +245,13 @@ class HealthScorePanel extends StatelessWidget {
       profile: profile,
       runType: runType,
       locale: locale,
+      hardware: hardware,
     );
     final symSpec = kpiBuilder.buildSymmetryPillar(
       profile: profile,
       runType: runType,
       locale: locale,
+      hardware: hardware,
     );
     final durSpec = kpiBuilder.buildDurabilityPillar(
       profile: profile,
@@ -207,33 +261,37 @@ class HealthScorePanel extends StatelessWidget {
     );
 
     final springItem = _pillarItem(
+      s,
       springParts.first,
       springParts.length > 1 ? springParts.sublist(1).join(' ') : '',
-      scores.springMassElasticity,
+      scores.springDetail,
       Icons.line_axis,
       springSpec,
       showTouchCue: showTouchCue,
     );
     final econItem = _pillarItem(
+      s,
       econParts.first,
       econParts.length > 1 ? econParts.sublist(1).join(' ') : '',
-      scores.gaitPropulsionEconomy,
+      scores.economyDetail,
       Icons.directions_run,
       econSpec,
       showTouchCue: showTouchCue,
     );
     final symItem = _pillarItem(
+      s,
       symParts.first,
       symParts.length > 1 ? symParts.sublist(1).join(' ') : '',
-      scores.bilateralSymmetry,
+      scores.symmetryDetail,
       Icons.balance,
       symSpec,
       showTouchCue: showTouchCue,
     );
     final durItem = _pillarItem(
+      s,
       durParts.first,
       durParts.length > 1 ? durParts.sublist(1).join(' ') : '',
-      scores.cardiovascularNeuromuscularDurability,
+      scores.durabilityDetail,
       Icons.battery_charging_full,
       durSpec,
       showTouchCue: showTouchCue,
@@ -278,14 +336,29 @@ class HealthScorePanel extends StatelessWidget {
   }
 
   Widget _pillarItem(
+    AppStrings s,
     String line1,
     String line2,
-    int score,
+    PillarScoreDetail detail,
     IconData icon,
     MetricTooltipSpec spec, {
     required bool showTouchCue,
   }) {
-    final color = _colorForScore(score);
+    final int? score = detail.score;
+    final color = score != null ? _colorForScore(score) : LabTheme.textMuted;
+    final String? scopeNote;
+    switch (detail.scope) {
+      case PillarTelemetryScope.full:
+        scopeNote = null;
+      case PillarTelemetryScope.partialCadenceOnly:
+        scopeNote = s.telemetryPillarCadenceOnly;
+      case PillarTelemetryScope.partialCardioOnly:
+        scopeNote = s.telemetryPillarCardioOnly;
+      case PillarTelemetryScope.partialGeneric:
+        scopeNote = s.telemetryPillarGeneric;
+      case PillarTelemetryScope.unavailable:
+        scopeNote = s.telemetryRequiresRd;
+    }
 
     return MetricTooltip(
       spec: spec,
@@ -299,7 +372,7 @@ class HealthScorePanel extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                '$score%',
+                score != null ? '$score%' : 'N/A',
                 style: TextStyle(
                   color: color,
                   fontSize: 16,
@@ -322,7 +395,7 @@ class HealthScorePanel extends StatelessWidget {
             child: ClipRRect(
               borderRadius: BorderRadius.circular(3),
               child: LinearProgressIndicator(
-                value: score / 100.0,
+                value: score != null ? score / 100.0 : 0.0,
                 minHeight: 4,
                 backgroundColor: LabTheme.border,
                 valueColor: AlwaysStoppedAnimation<Color>(color),
@@ -344,6 +417,37 @@ class HealthScorePanel extends StatelessWidget {
             style: const TextStyle(color: LabTheme.textMuted, fontSize: 9.5),
             textAlign: TextAlign.center,
           ),
+          if (scopeNote != null) ...[
+            const SizedBox(height: 4),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: score == null
+                    ? LabTheme.cardSurfaceLight
+                    : LabTheme.primaryCyan.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(
+                  color: score == null
+                      ? LabTheme.border
+                      : LabTheme.primaryCyan.withOpacity(0.35),
+                  width: 0.7,
+                ),
+              ),
+              child: Text(
+                scopeNote,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: score == null
+                      ? LabTheme.textMuted
+                      : LabTheme.primaryCyan,
+                  fontSize: 8.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

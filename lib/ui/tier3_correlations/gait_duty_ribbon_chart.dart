@@ -11,6 +11,7 @@ import '../common/chart_layout.dart';
 import '../common/discontinuity_painter.dart';
 import '../common/responsive.dart';
 import '../common/section_card.dart';
+import '../common/telemetry_unavailable_card.dart';
 import '../theme/lab_theme.dart';
 
 class GaitDutyRibbonChart extends StatelessWidget {
@@ -40,6 +41,21 @@ class GaitDutyRibbonChart extends StatelessWidget {
       locale: locale,
       isHillyCourse: activity.isHillyCourse,
     );
+
+    if (!activity.detectedHardware.hasRunningDynamics) {
+      return SectionCard(
+        title: s.chart3Title,
+        subtitle: s.chart3Subtitle,
+        tierBadge: 'TIER 3 • CHART 3',
+        readingGuide: guide,
+        locale: locale,
+        child: TelemetryUnavailableCard(
+          chartId: 'chart3_gait_duty',
+          locale: locale,
+          missingStreams: const ['GCT', 'Flight Time', 'ORI'],
+        ),
+      );
+    }
 
     return SectionCard(
       title: s.chart3Title,

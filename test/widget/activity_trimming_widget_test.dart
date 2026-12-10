@@ -166,8 +166,8 @@ void main() {
 
       expect(find.byKey(const ValueKey('samples_menu_button')), findsNothing);
 
-      final longRunItem = find.text('Long Run — 28.9 km (24915433799.zip)');
-      final thresholdItem = find.text('4x1600m Threshold — 12.1 km (25271317917.zip)');
+      final longRunItem = find.text('Long Run — 28.9 km');
+      final thresholdItem = find.text('4x1600m Threshold — 12.1 km');
       expect(longRunItem, findsOneWidget);
       expect(thresholdItem, findsOneWidget);
 

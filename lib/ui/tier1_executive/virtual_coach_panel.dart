@@ -17,6 +17,7 @@ class VirtualCoachPanel extends StatelessWidget {
   final SessionRunType runType;
   final bool isHillyCourse;
   final AppLocale locale;
+  final bool hasRunningDynamics;
 
   VirtualCoachPanel({
     super.key,
@@ -26,6 +27,7 @@ class VirtualCoachPanel extends StatelessWidget {
     this.runType = SessionRunType.longRun,
     this.isHillyCourse = false,
     this.locale = AppLocale.en,
+    this.hasRunningDynamics = true,
   }) : profile = profile ?? RunnerProfile.defaultReferenceProfile();
 
   @override
@@ -49,6 +51,45 @@ class VirtualCoachPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (!hasRunningDynamics) ...[
+            Container(
+              key: const ValueKey('coach_partial_scope_note'),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: LabTheme.primaryCyan.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: LabTheme.primaryCyan.withOpacity(0.45),
+                  width: 0.9,
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.only(top: 1),
+                    child: Icon(
+                      Icons.info_outline,
+                      size: 16,
+                      color: LabTheme.primaryCyan,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      s.coachPartialScopeNote,
+                      style: const TextStyle(
+                        color: LabTheme.textSecondary,
+                        fontSize: 11.5,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
           // Strengths Section
           if (strengths.isNotEmpty) ...[
             Text(

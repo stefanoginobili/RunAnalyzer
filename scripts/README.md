@@ -1,6 +1,6 @@
 # Developer Automation Scripts (`scripts/`)
 
-This directory contains executable `sh`/`bash` scripts created and maintained by the **Developer** (`developer`) to encapsulate all recurring Dockerized operations (e.g., `test.sh`, `analyze.sh`, `build-and-serve.sh`, `generate-reports.sh`, `docker-shell.sh`, and `cache-bust-web.sh` for post-build static asset cache-busting inside the `web-builder` Docker stage).
+This directory contains executable `sh`/`bash` scripts created and maintained by the **Developer** (`developer`) to encapsulate all recurring Dockerized operations (e.g., `test.sh`, `analyze.sh`, `build-and-serve.sh`, `generate-reports.sh`, `docker-shell.sh`, `cache-bust-web.sh` for post-build static asset cache-busting inside the `web-builder` Docker stage, and `update-fit-devices.sh` to refresh `lib/domain/services/fit_device_catalog.g.dart` from the official Garmin FIT SDK profile).
 
 ## Guidelines for Scripts
 1. **100% Docker-Backed**: Every script executes toolchains inside Docker containers without installing anything on the host.

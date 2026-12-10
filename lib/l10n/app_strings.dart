@@ -1,9 +1,11 @@
 import '../domain/models/app_locale.dart';
+import '../domain/models/detected_hardware.dart';
 import '../domain/models/editable_lap.dart';
 import '../domain/models/heuristic_phase_detection.dart';
 import '../domain/models/lap_filter_state.dart';
 import '../domain/models/lap_inspector_data.dart';
 import '../domain/models/raw_fit_activity.dart';
+import '../domain/models/runner_profile.dart';
 
 class AppStrings {
   final AppLocale locale;
@@ -21,10 +23,10 @@ class AppStrings {
   String get loadSample => isIt
       ? 'Carica Esempio (24915433799.zip)'
       : 'Load Sample Run (24915433799.zip)';
-  String get uploadFile => isIt ? 'Carica .FIT / .ZIP' : 'Upload .FIT / .ZIP';
-  String get profileTooltip => isIt
-      ? 'Gestione Profilo Atleta & Sensori'
-      : 'Runner & Hardware Profile Manager';
+  String get uploadFile =>
+      isIt ? 'Carica .FIT / .TCX / .ZIP' : 'Upload .FIT / .TCX / .ZIP';
+  String get profileTooltip =>
+      isIt ? 'Gestione Profilo Atleta' : 'Runner Profile Manager';
   String get sessionRunType =>
       isIt ? 'Tipologia Allenamento' : 'Session Run Type';
   String get autoDetectedBadge =>
@@ -199,9 +201,8 @@ class AppStrings {
       isIt ? '3. IL TUO TARGET DINAMICO' : '3. YOUR DYNAMIC TARGET';
 
   // Profile Manager Modal
-  String get profileModalTitle => isIt
-      ? 'GESTIONE PROFILI ATLETA & HARDWARE'
-      : 'RUNNER & HARDWARE PROFILE MANAGER';
+  String get profileModalTitle =>
+      isIt ? 'GESTIONE PROFILI ATLETA' : 'RUNNER PROFILE MANAGER';
   String get importFromFitBtn =>
       isIt ? 'Importa da FIT Caricato' : 'Import from Loaded FIT';
   String get profileNameLabel => isIt ? 'Nome Profilo' : 'Profile Name';
@@ -238,10 +239,10 @@ class AppStrings {
   String get noActivityTitle =>
       isIt ? 'NESSUNA ATTIVITÀ CARICATA' : 'NO ACTIVITY LOADED';
   String get noActivitySubtitle => isIt
-      ? 'Carica un tuo file attività .FIT o .ZIP per avviare l\'analisi biomeccanica, oppure scegli uno degli allenamenti di esempio.'
-      : 'Upload your .FIT or .ZIP activity file to start biomechanical analysis, or choose one of the built-in sample workouts.';
+      ? 'Carica un tuo file attività .FIT, .TCX o .ZIP per avviare l\'analisi biomeccanica, oppure scegli uno degli allenamenti di esempio.'
+      : 'Upload your .FIT, .TCX, or .ZIP activity file to start biomechanical analysis, or choose one of the built-in sample workouts.';
   String get emptyStateUploadCta =>
-      isIt ? 'Carica file .FIT / .ZIP' : 'Upload .FIT / .ZIP File';
+      isIt ? 'Carica file .FIT / .TCX / .ZIP' : 'Upload .FIT / .TCX / .ZIP File';
   String get emptyStateSamplesDivider => isIt
       ? 'OPPURE SCEGLI UN ALLENAMENTO DI ESEMPIO'
       : 'OR CHOOSE A SAMPLE WORKOUT';
@@ -304,14 +305,19 @@ class AppStrings {
   String get kpiBfdi =>
       isIt ? 'Deriva Biomeccanica da Fatica (BFDI)' : 'Biomechanical Fatigue Drift (BFDI)';
 
-  // Dual Samples Menu & Labels
+  // Sample Activity Labels (filename-free, clean compact list)
   String get samplesMenuBtn => isIt ? 'Esempi' : 'Samples';
   String get sampleLongRunTitle => isIt
-      ? 'Lungo — 28,9 km (24915433799.zip)'
-      : 'Long Run — 28.9 km (24915433799.zip)';
+      ? 'Lungo — 28,9 km'
+      : 'Long Run — 28.9 km';
   String get sampleThresholdTitle => isIt
-      ? '4x1600m Soglia — 12,1 km (25271317917.zip)'
-      : '4x1600m Threshold — 12.1 km (25271317917.zip)';
+      ? '4x1600m Soglia — 12,1 km'
+      : '4x1600m Threshold — 12.1 km';
+  String get sampleTcxTrackTitle => isIt
+      ? 'Corsa in Pista — 10,1 km'
+      : 'Track Run — 10.1 km';
+  String get sampleFormatFit => 'FIT';
+  String get sampleFormatTcxNoRd => isIt ? 'TCX • Senza RD' : 'TCX • No RD';
 
   // Workout Modality Labels
   String get trimWorkoutTargetPace => isIt ? 'Target Passo' : 'Pace Target';
@@ -407,7 +413,15 @@ class AppStrings {
       : '$skippedCount excluded ${skippedCount == 1 ? 'lap' : 'laps'} • $skippedKm km skipped';
 
   String lapSourceFilteredBadge(LapSource source, int included, int total) =>
-      '${_lapSourceBaseLabel(source)} ($included/$total)';
+      lapSourceFilteredBadgeFor(source, included, total);
+
+  String lapSourceFilteredBadgeFor(
+    LapSource source,
+    int included,
+    int total, {
+    ActivitySourceFormat format = ActivitySourceFormat.fit,
+  }) =>
+      '${_lapSourceBaseLabel(source, format: format)} ($included/$total)';
 
   String get gateWarmupExcludedBadge => isIt
       ? 'Soglia Riscaldamento: 0 min (Lap Riscaldamento Escluso)'
@@ -537,12 +551,18 @@ class AppStrings {
       : 'Late-run drift preserved (Anti-Fatigue Guard active)';
 
   String get lapSourceFitBtn => isIt ? 'Lap FIT' : 'FIT Laps';
+  String get tcxLapsBtn => isIt ? 'Lap TCX' : 'TCX Laps';
+  String lapSourceFitBtnFor(ActivitySourceFormat format) =>
+      format == ActivitySourceFormat.tcx ? tcxLapsBtn : lapSourceFitBtn;
   String get lapSourceAuto1KmBtn => 'Auto 1 km';
 
-  String _lapSourceBaseLabel(LapSource source) {
+  String _lapSourceBaseLabel(
+    LapSource source, {
+    ActivitySourceFormat format = ActivitySourceFormat.fit,
+  }) {
     switch (source) {
       case LapSource.fitOriginal:
-        return isIt ? 'Lap FIT' : 'FIT Laps';
+        return format == ActivitySourceFormat.tcx ? tcxLapsBtn : lapSourceFitBtn;
       case LapSource.auto1Km:
         return 'Auto 1 km';
       case LapSource.custom:
@@ -551,7 +571,14 @@ class AppStrings {
   }
 
   String lapSourceBadge(LapSource source, int count) =>
-      '${_lapSourceBaseLabel(source)} ($count)';
+      lapSourceBadgeFor(source, count);
+
+  String lapSourceBadgeFor(
+    LapSource source,
+    int count, {
+    ActivitySourceFormat format = ActivitySourceFormat.fit,
+  }) =>
+      '${_lapSourceBaseLabel(source, format: format)} ($count)';
 
   String lapCtxAddMarker(String km, String elapsed) => isIt
       ? 'Aggiungi Marcatore Lap Qui ($km km • $elapsed)'
@@ -760,8 +787,8 @@ class AppStrings {
       isIt ? 'Chiudi Ispettore' : 'Close Inspector';
 
   String get lapInspectorLocalPrivacyNote => isIt
-      ? 'File FIT elaborato in locale • Mappe caricate su richiesta'
-      : 'FIT parsed locally • Map tiles loaded on demand';
+      ? 'Attività elaborata in locale • Mappe caricate su richiesta'
+      : 'Activity parsed locally • Map tiles loaded on demand';
 
   String get lapInspectorReadoutLapDist => 'Lap';
 
@@ -842,6 +869,231 @@ class AppStrings {
         return lapInspectorGradeModUp;
       case GradeColorBand.steepUphill:
         return lapInspectorGradeSteepUp;
+    }
+  }
+
+  // Sprint 9: Hardware Auto-Detection, Sensor Placement & Graceful TCX Degradation
+  String get hwRecorderLabel => isIt ? 'Dispositivo' : 'Recorder';
+
+  String hwHrOpticalWrist(String recorder) =>
+      isIt ? 'FC Ottica da Polso ($recorder)' : 'Optical Wrist HR ($recorder)';
+
+  String get hwHrUnspecified => isIt
+      ? 'Frequenza Cardiaca (Sensore Non Specificato)'
+      : 'Heart Rate (Source Unspecified)';
+
+  String get hwHrNone => isIt ? 'Nessun Dato FC' : 'No HR Telemetry';
+
+  String get hwPlacementVerified =>
+      isIt ? 'Posizione Sensore Verificata' : 'Verified Sensor Placement';
+
+  String get hwPlacementUnknownBadge => isIt
+      ? 'Posizione Sensore Sconosciuta (Stima Conservativa)'
+      : 'Sensor Placement Unknown (Estimated Fallback)';
+
+  String get hwPlacementUnknownWarning => isIt
+      ? 'Impossibile verificare la posizione del sensore Running Dynamics da questo file. Applicato fallback conservativo Tier 4 (Stimato) — interpreta con cautela Δy/VR/SEF, TCS e k_leg (bias ±5–15 ms varia k_leg ~6–9%), offset statico Bilanciamento S/D e soglie Potenza/RE_GAP.'
+      : 'Running Dynamics sensor placement could not be verified from this file. Applying conservative Tier 4 (Estimated) fallback — interpret Δy/VR/SEF, GCT & k_leg (±5–15 ms bias shifts k_leg ~6–9%), static L/R Balance offset, and Power/RE_GAP thresholds with caution.';
+
+  String get telemetryNoRdBadge =>
+      isIt ? 'Senza Running Dynamics' : 'No Running Dynamics';
+
+  String telemetryPartialPillarsBadge(int available) => isIt
+      ? 'Telemetria Parziale ($available/4 Pilastri)'
+      : 'Partial Telemetry ($available/4 Pillars)';
+
+  String get telemetryPillarCadenceOnly =>
+      isIt ? 'Parziale (Solo Cadenza)' : 'Partial (Cadence Only)';
+
+  String get telemetryPillarCardioOnly =>
+      isIt ? 'Parziale (Solo Cardio Pa:Hr)' : 'Partial (Cardio Pa:Hr Only)';
+
+  String get telemetryPillarGeneric => isIt ? 'Parziale' : 'Partial';
+
+  String get telemetryRequiresRd => isIt
+      ? 'Richiede Sensore Running Dynamics'
+      : 'Requires Running Dynamics Sensor';
+
+  String get telemetryRequiresPower =>
+      isIt ? 'Richiede Sensore Potenza' : 'Requires Power Sensor';
+
+  String get coachPartialScopeNote => isIt
+      ? 'Le regole biomeccaniche (Rigidezza, Rimbalzo Verticale, Simmetria S/D) richiedono un sensore Running Dynamics. Valutazione attiva su Cadenza e Tenuta Cardiovascolare (Pa:Hr).'
+      : 'Biomechanical rules (Stiffness, Vertical Bounce, L/R Symmetry) require a Running Dynamics sensor. Evaluating Cadence & Cardiovascular Durability (Pa:Hr).';
+
+  String get hwDetailsTitle => isIt
+      ? 'Hardware e Telemetria Rilevati'
+      : 'Detected Hardware & Telemetry';
+
+  String get hwDetailsOpenTooltip => isIt
+      ? 'Ispeziona dispositivo, sensori, protocollo e batteria rilevati'
+      : 'Inspect detected device, sensors, protocol & battery details';
+
+  String get hwDetailsFormatLabel => isIt ? 'Formato File' : 'Source Format';
+
+  String get hwDetailsExternalSensorsTitle =>
+      isIt ? 'Sensori di Corsa Esterni' : 'External Running Sensors';
+
+  String get hwDetailsNoExternalSensors => isIt
+      ? 'Nessun sensore di corsa esterno registrato nel file'
+      : 'No external running sensors recorded in file';
+
+  String get hwDetailsHrSourceTitle =>
+      isIt ? 'Sorgente Frequenza Cardiaca' : 'Heart Rate Source';
+
+  String get hwDetailsPlacementTitle =>
+      isIt ? 'Posizionamento Running Dynamics' : 'Running Dynamics Placement';
+
+  String get hwDetailsStreamsTitle =>
+      isIt ? 'Tracce Telemetriche Disponibili' : 'Available Telemetry Streams';
+
+  String get hwDetailsProtocolLabel => isIt ? 'Protocollo' : 'Protocol';
+
+  String get hwDetailsFirmwareLabel => 'Firmware';
+
+  String get hwDetailsBatteryLabel => isIt ? 'Batteria' : 'Battery';
+
+  String get hwPlacementWarningDismiss => isIt ? 'Chiudi' : 'Dismiss';
+
+  String get hwPlacementWarningDetailsBtn =>
+      isIt ? 'Dettagli Hardware' : 'Details';
+
+  String get chartUnavailableTitle => isIt
+      ? 'Telemetria Non Disponibile per Questo File'
+      : 'Telemetry Unavailable for This File';
+
+  String get chartUnavailableRdBody => isIt
+      ? 'Questo grafico richiede telemetria Running Dynamics (Tempo di Contatto, Oscillazione Verticale o Bilanciamento S/D) da un pod, fascia o orologio compatibile.'
+      : 'This chart requires Running Dynamics telemetry (Ground Contact Time, Vertical Oscillation, or L/R Balance) from a compatible pod, chest strap, or watch.';
+
+  String sourceFormatLabel(ActivitySourceFormat format) =>
+      format == ActivitySourceFormat.fit
+          ? 'Garmin / ANT+ .FIT'
+          : 'Training Center XML (.TCX)';
+
+  String hrSourceBannerLabel(DetectedHardwareProfile hw) {
+    switch (hw.hrSourceType) {
+      case HrSourceType.externalStrap:
+        return hw.primaryHrSensor?.displayName ??
+            (isIt ? 'Fascia Cardio Esterna' : 'External Chest Strap');
+      case HrSourceType.opticalWrist:
+        return hwHrOpticalWrist(hw.primaryRecorder.displayName);
+      case HrSourceType.unspecified:
+        return hwHrUnspecified;
+      case HrSourceType.none:
+        return hwHrNone;
+    }
+  }
+
+  String placementTierShortLabel(SensorPlacementTier tier) {
+    switch (tier) {
+      case SensorPlacementTier.tier1PelvicCoM:
+        return 'Tier 1 CoM';
+      case SensorPlacementTier.tier2ThoracicStrap:
+        return isIt ? 'Tier 2 Fascia' : 'Tier 2 Strap';
+      case SensorPlacementTier.tier3Footpod:
+        return 'Tier 3 Footpod';
+      case SensorPlacementTier.tier4WristOnly:
+        return isIt ? 'Tier 4 Polso' : 'Tier 4 Wrist';
+    }
+  }
+
+  String placementBannerPill(DetectedHardwareProfile hw) {
+    switch (hw.placementConfidence) {
+      case DetectedPlacementConfidence.noRunningDynamics:
+        return telemetryNoRdBadge;
+      case DetectedPlacementConfidence.assumedUnknownFallback:
+        return hwPlacementUnknownBadge;
+      case DetectedPlacementConfidence.verified:
+        final tier = hw.inferredPlacementTier;
+        if (tier == null) return hwPlacementVerified;
+        return '${placementTierShortLabel(tier)} (${isIt ? 'Verificato' : 'Verified'})';
+    }
+  }
+
+  String placementReasonDescription(PlacementInferenceReason reason) {
+    switch (reason) {
+      case PlacementInferenceReason.noRunningDynamics:
+        return isIt
+            ? 'Nessun canale Running Dynamics (TCS, Oscillazione Verticale o Bilanciamento S/D) rilevato nel file.'
+            : 'No Running Dynamics telemetry channels (GCT, Vertical Oscillation, or L/R Balance) present in file.';
+      case PlacementInferenceReason.pelvicRdPod:
+        return isIt
+            ? 'Rilevato pod pelvico al baricentro (Garmin Running Dynamics Pod) — soglie biomeccaniche Tier 1 CoM verificate.'
+            : 'Waist/pelvic CoM pod detected (Garmin Running Dynamics Pod) — Tier 1 CoM thresholds verified.';
+      case PlacementInferenceReason.thoracicRdStrap:
+        return isIt
+            ? 'Rilevata fascia toracica con Running Dynamics integrato — soglie biomeccaniche Tier 2 verificate.'
+            : 'Running Dynamics chest strap detected — Tier 2 thoracic thresholds verified.';
+      case PlacementInferenceReason.footpodStryd:
+        return isIt
+            ? 'Rilevato footpod Stryd su scarpa — attive soglie di stiffness e potenza Stryd (Tier 3 Footpod).'
+            : 'Shoe-mounted Stryd footpod detected — Tier 3 Footpod & calibrated Stryd Power thresholds active.';
+      case PlacementInferenceReason.footpodOther:
+        return isIt
+            ? 'Rilevato footpod dinamico da scarpa (ANT+ SDM / RunScribe) — soglie Tier 3 verificate.'
+            : 'Shoe-mounted dynamics footpod detected (ANT+ SDM / RunScribe) — Tier 3 Footpod thresholds verified.';
+      case PlacementInferenceReason.wristRdCapableWatch:
+        return isIt
+            ? 'Nessun pod o fascia RD esterno: dinamiche di corsa misurate al polso dall\'orologio — soglie Tier 4 verificate.'
+            : 'No external RD pod or RD strap present: wrist-derived Running Dynamics inferred from compatible watch (Tier 4 Verified).';
+      case PlacementInferenceReason.unknownFallbackUnverified:
+        return hwPlacementUnknownWarning;
+    }
+  }
+
+  String sensorProtocolLabel(SensorProtocol protocol) {
+    switch (protocol) {
+      case SensorProtocol.antPlus:
+        return 'ANT+';
+      case SensorProtocol.ble:
+        return 'BLE';
+      case SensorProtocol.internal:
+        return isIt ? 'Integrato' : 'Built-in';
+      case SensorProtocol.unknown:
+        return isIt ? 'Sconosciuto' : 'Unknown';
+    }
+  }
+
+  String fitBatteryStatusLabel(int? status) {
+    switch (status) {
+      case 1:
+        return isIt ? 'Nuova' : 'New';
+      case 2:
+        return isIt ? 'Buona' : 'Good';
+      case 3:
+        return 'OK';
+      case 4:
+        return isIt ? 'Bassa' : 'Low';
+      case 5:
+        return isIt ? 'Critica' : 'Critical';
+      case 6:
+        return isIt ? 'In carica' : 'Charging';
+      default:
+        return isIt ? 'Stato n/d' : 'Status n/a';
+    }
+  }
+
+  String telemetryStreamLabel(String streamKey) {
+    switch (streamKey) {
+      case 'gps':
+        return 'GPS';
+      case 'altitude':
+        return isIt ? 'Altitudine' : 'Altitude';
+      case 'hr':
+        return isIt ? 'FC' : 'HR';
+      case 'cadence':
+        return isIt ? 'Cadenza' : 'Cadence';
+      case 'power':
+        return isIt ? 'Potenza' : 'Power';
+      case 'gct':
+        return isIt ? 'TCS' : 'GCT';
+      case 'vo':
+        return isIt ? 'Osc. Vert.' : 'Vert. Osc.';
+      case 'lr':
+        return isIt ? 'Bilanc. S/D' : 'L/R Balance';
+      default:
+        return streamKey;
     }
   }
 }

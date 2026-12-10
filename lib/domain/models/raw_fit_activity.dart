@@ -1,3 +1,6 @@
+import '../services/fit_device_registry.dart';
+import 'detected_hardware.dart';
+
 enum WorkoutTargetModality {
   pace,
   heartRate,
@@ -257,6 +260,60 @@ class RawSession {
   });
 }
 
+class RawFileId {
+  final int? type;
+  final int? manufacturerId;
+  final int? productId;
+  final int? serialNumber;
+  final String? productName;
+
+  const RawFileId({
+    this.type,
+    this.manufacturerId,
+    this.productId,
+    this.serialNumber,
+    this.productName,
+  });
+}
+
+class RawPairedSensorInfo {
+  final int? antSensorId;
+  final String? friendlyName;
+  final int? productId;
+  final int? manufacturerId;
+  final double? softwareVersion;
+  final String? macAddressHex;
+  final int? sensorTypeCode;
+  final int? connectionType;
+  final int? serialNumber;
+
+  const RawPairedSensorInfo({
+    this.antSensorId,
+    this.friendlyName,
+    this.productId,
+    this.manufacturerId,
+    this.softwareVersion,
+    this.macAddressHex,
+    this.sensorTypeCode,
+    this.connectionType,
+    this.serialNumber,
+  });
+}
+
+class RawDeveloperDataInfo {
+  final int developerDataIndex;
+  final int? manufacturerId;
+  final List<int>? applicationIdBytes;
+  final List<String> fieldNames;
+
+  const RawDeveloperDataInfo({
+    required this.developerDataIndex,
+    this.manufacturerId,
+    this.applicationIdBytes,
+    this.fieldNames = const [],
+  });
+}
+
 class RawDeviceInfo {
   final int? deviceIndex;
   final int? deviceType;
@@ -265,8 +322,14 @@ class RawDeviceInfo {
   final int? serialNumber;
   final double? softwareVersion;
   final int? batteryStatus;
+  final int? batteryLevelPercent;
+  final double? batteryVoltage;
   final int? sourceType;
+  final int? antDeviceNumber;
+  final String? macAddressHex;
+  final String? productName;
   final String? sensorRoleName;
+  final bool isSmartphoneApp;
 
   const RawDeviceInfo({
     this.deviceIndex,
@@ -276,18 +339,27 @@ class RawDeviceInfo {
     this.serialNumber,
     this.softwareVersion,
     this.batteryStatus,
+    this.batteryLevelPercent,
+    this.batteryVoltage,
     this.sourceType,
+    this.antDeviceNumber,
+    this.macAddressHex,
+    this.productName,
     this.sensorRoleName,
+    this.isSmartphoneApp = false,
   });
 
   String get displayName {
     if (sensorRoleName != null && sensorRoleName!.isNotEmpty) {
       return sensorRoleName!;
     }
-    if (deviceType == 120) return 'Heart Rate Strap (ANT+)';
-    if (deviceType == 124) return 'Running Dynamics Pod / Footpod';
-    if (manufacturerId == 1) return 'Garmin Device (Product $productId)';
-    return 'Sensor #${deviceIndex ?? 0} (Type $deviceType)';
+    return FitDeviceRegistry.resolveDeviceDisplayName(
+      manufacturerId: manufacturerId,
+      productId: productId,
+      deviceType: deviceType,
+      sourceType: sourceType,
+      productName: productName,
+    );
   }
 }
 
@@ -323,10 +395,14 @@ class RawFitActivity {
   final String fileName;
   final int fileSizeBytes;
   final DateTime parsedAt;
+  final ActivitySourceFormat sourceFormat;
+  final RawFileId? fileId;
   final RawSession? session;
   final List<RawLap> laps;
   final List<RawRecord> records;
   final List<RawDeviceInfo> devices;
+  final List<RawPairedSensorInfo> pairedSensors;
+  final List<RawDeveloperDataInfo> developerDataIds;
   final RawUserProfile? userProfile;
   final RawZonesTarget? zonesTarget;
   final List<double> rrIntervalsMs;
@@ -337,10 +413,14 @@ class RawFitActivity {
     required this.fileName,
     required this.fileSizeBytes,
     required this.parsedAt,
+    this.sourceFormat = ActivitySourceFormat.fit,
+    this.fileId,
     this.session,
     this.laps = const [],
     this.records = const [],
     this.devices = const [],
+    this.pairedSensors = const [],
+    this.developerDataIds = const [],
     this.userProfile,
     this.zonesTarget,
     this.rrIntervalsMs = const [],

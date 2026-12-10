@@ -2259,3 +2259,173 @@ Before signing off `APPROVED_FOR_DEMO` for Sprint 8, the Domain Expert will audi
 | `lap_inspector_pace_surge` | `Surge` | `Allungo` |
 | `lap_inspector_scrub_hint` | `Hover or drag profile to scrub GPS position` | `Passa o trascina sul profilo per scorrere la posizione GPS` |
 | `lap_inspector_sensor_unavailable` | `Sensor data unavailable for this lap` | `Dati sensore non disponibili per questo lap` |
+
+---
+
+## 12. Sprint 9 (v1.8) — Automatic Hardware & Sensor Placement Detection + TCX / Degraded-Telemetry Support
+
+Prior to Sprint 9, RunAnalyzer relied on static hardware fields inside `RunnerProfile` (`watchModel`, `hrSensorModel`, `dynamicsSensorModel`, `sensorTier`) and a hardcoded `devIdx == 0` watch fallback, causing misidentification whenever the runner changed watches (e.g., switching from **Garmin Epix Pro Gen 2** to **Garmin fēnix 8**) or imported third-party/smartphone **TCX** activities lacking Running Dynamics and Power telemetry.
+
+Section 12 establishes the authoritative sports-science rules for **file-driven hardware discovery**, **deterministic sensor placement auto-inference**, **HR source truthfulness**, **TCX telemetry cleaning**, and **graceful degraded-telemetry scoring and visualization**.
+
+---
+
+### 12.1 Hardware Identity, Peripheral Filtering & HR Source Truthfulness
+
+#### 12.1.1 Removal of Static Hardware Fields from `RunnerProfile`
+
+`RunnerProfile` MUST store **only runner-intrinsic anthropometric and physiological parameters**: `id`, `name`, `weightKg`, `heightCm`, `explicitLegLengthCm`, `restingHr`, `maxHr`, `lthr`, `thresholdPaceSecPerKm`, and optional `rFtpWatts`.
+
+- **Removed Fields**: `watchModel`, `hrSensorModel`, `dynamicsSensorModel`, and `sensorTier` are removed permanently from `RunnerProfile` and the Profile Drawer UI (`fromJson` must silently ignore legacy keys for backward compatibility with persisted browser profiles).
+- **Device-Agnostic Default Profile Name**: Rename default reference profile from `'Default Runner (Epix 2 Pro + HRM-200 + RD Pod)'` to `'Default Runner'` (keeping exact reference anthropometrics/physiology: `91.0 kg`, `172 cm`, `L0 = 80.0 cm`, `HR_rest = 40`, `LTHR = 165`, `HR_max = 180`, `LT = 4:35 /km`).
+- **Per-Activity Ownership**: All hardware identities, HR source classification, `SensorPlacementTier`, `DetectedPlacementConfidence`, and `isStrydPower` belong strictly to the **ingested activity** (`DetectedHardwareProfile`), never to `RunnerProfile`.
+
+#### 12.1.2 Recording Device & External Sensor Truthfulness Rules
+
+1. **Primary Recorder Identity**:
+   - **`.fit` files**: Resolve `(manufacturer, product)` from `file_id` (`mesg 0`) and `device_info` (`mesg 23`, `device_index == 0`) via an explicit manufacturer/product registry (including Garmin `4312`/`4313`/`4314` = `Garmin Epix Pro (Gen 2) 42/47/51mm`, `4532`/`4533`/`4534`/`4536` = `Garmin fēnix 8 Solar / AMOLED`, Forerunner 255/265/955/965/570/970, fēnix 7/7 Pro, Enduro 2/3, plus Polar, COROS, Suunto, Wahoo, Apple). If a product ID is unrecognized, report `"{Manufacturer} Device (ID {productId})"` (or `"Unknown Recording Device"`) — **never** hardcode a watch model for `device_index == 0`.
+   - **`.tcx` files**: Extract `<Activity><Creator><Name>` verbatim (e.g., `RunnerUp Pixel 11 Pro with barometer`) and optional `<Version>` (`Major.Minor`).
+2. **Strict Non-Running Peripheral Exclusion**:
+   - **Ignore Bluetooth audio/headphones completely**: Any paired audio device (e.g., `OpenRun by Shokz` appearing in Garmin proprietary `mesg 147` or BLE audio/headset descriptors) has zero biomechanical relevance and MUST be filtered out prior to display and inference.
+   - **Omit shoes / footwear / gear completely**: Do not display or prompt for footwear metadata.
+   - **Filter internal bus components**: Exclude internal GNSS, barometer, radio, and sensor-hub `device_info` entries from the user-facing external sensor list (retaining `local_device_type == 8` strictly for internal HR-source inference).
+3. **Heart Rate Source Classification Hierarchy**:
+   Evaluate HR provenance strictly in descending order of physiological validity:
+   - **Level 1 — External HR Strap / Armband (`externalStrap`)**: Present in `.fit` `device_info` with ANT+ HR (`source_type == 1 && device_type == 120`), BLE HR (`source_type == 3 && device_type == 1`), or known Garmin HRM product ID (`4606` = `Garmin HRM 200`, `4130` = `HRM-Pro Plus`, `3300` = `HRM-Pro`, `4440` = `HRM-Fit`, `3299` = `HRM-Dual`, `1752`/`2327` = `HRM-Run`, `1743` = `HRM-Tri`, `4607` = `HRM 600`), enriched with paired sensor name from `mesg 147` when present. Always overrides `local_device_type == 8` (watches still log the local OHR chip even when an external strap supplies HR).
+   - **Level 2 — Optical Wrist HR (`opticalWrist`)**: `hasHeartRate == true`, **no** external HR strap detected in `device_info`, and `local_device_type == 8` (or a known OHR-equipped watch is the primary recorder). Label: `Optical Wrist HR ({RecorderName})` / `FC Ottica da Polso ({RecorderName})`.
+   - **Level 3 — Unspecified HR Source (`unspecified`)**: `hasHeartRate == true`, but the file carries no HR sensor hardware metadata (standard for `.tcx` files such as `25136401457_ACTIVITY.tcx`, or stripped `.fit` exports). Label: **`Heart Rate (Source Unspecified)`** / **`Frequenza Cardiaca (Sensore Non Specificato)`**. **Hard Rule**: Never fabricate a chest strap model or assume optical wrist HR when sensor provenance is absent.
+   - **Level 4 — No HR Telemetry (`none`)**: `hasHeartRate == false`. Label: `No HR Telemetry` / `Nessun Dato FC`.
+
+---
+
+### 12.2 Deterministic Sensor Placement Tier Auto-Inference Hierarchy
+
+Define the telemetry-backed placement state on every analyzed activity:
+- `SensorPlacementTier? inferredPlacementTier` (`tier1PelvicCoM`, `tier2ThoracicStrap`, `tier3Footpod`, `tier4WristOnly`, or **`null`** when no Running Dynamics exist)
+- `DetectedPlacementConfidence placementConfidence`:
+  - `verified` — Running Dynamics telemetry is present AND hardware metadata unambiguously identifies sensor placement.
+  - `assumedUnknownFallback` — Running Dynamics telemetry is present, BUT hardware metadata cannot confirm sensor placement (triggers mandatory Placement Unknown Warning).
+  - `noRunningDynamics` — Activity contains zero Running Dynamics streams (`inferredPlacementTier == null`; no placement warning; triggers Degraded-Telemetry Mode §12.4).
+
+#### 12.2.1 Telemetry Gate & Strict 5-Level Priority Hierarchy
+
+Define `hasRunningDynamicsStreams` = at least one cleaned/raw record contains non-null `stance_time`, `vertical_oscillation`, `stance_time_balance`, or `vertical_ratio`. *(Single-channel `cadence` and speed/cadence-derived `step_length` do NOT constitute Running Dynamics.)*
+
+| Priority | Condition (Hardware + Telemetry Evidence) | `inferredPlacementTier` | `placementConfidence` | `isStrydPower` |
+| :---: | :--- | :--- | :--- | :---: |
+| **Gate 0** | `!hasRunningDynamicsStreams` (e.g., `25136401457.zip` TCX or GPS+HR+Cadence watch) | `null` | `noRunningDynamics` | `false` *(unless Stryd dev fields present)* |
+| **1** | `hasRunningDynamicsStreams` **AND** Waist/Pelvic RD Pod in `device_info`: Garmin RD Pod (`mfg == 1 && prod == 2593`), OR ANT+ RD Pod (`source_type == 1 && device_type == 30`), OR known pelvic pod name (`"RD Pod"`, `"Running Dynamics Pod"`, `"Lumo Run"`) | `tier1PelvicCoM` | `verified` | `false` |
+| **2** | Priority 1 unmatched **AND** confirmed **RD-capable thoracic chest strap** in `device_info`: Garmin `HRM-Run` (`1752`/`2327`), `HRM-Tri` (`1743`), `HRM-Pro` (`3300`), `HRM-Pro Plus` (`4130`), `HRM-Fit` (`4440`), `HRM 600` (`4607`), or `TICKR X`. *(**MUST exclude** HR-only straps such as `HRM-200` [`4606`], `HRM-Dual` [`3299`], Polar H10, standard TICKR!)* | `tier2ThoracicStrap` | `verified` | `false` |
+| **3** | Priorities 1–2 unmatched **AND** shoe-mounted footpod in `device_info`/`developer_data_id`: Stryd (`mfg == 265` / `"Stryd"`), RunScribe (`mfg == 113`), or ANT+ SDM (`source_type == 1 && device_type == 124`) | `tier3Footpod` | `verified` | `true` **iff** Stryd confirmed (`mfg == 265` or Stryd dev fields) |
+| **4** | Priorities 1–3 unmatched **AND** primary recorder (`devIdx == 0`) is a **confirmed Wrist-RD-capable watch** (e.g., Garmin Epix Pro Gen 2, fēnix 7 Pro / 8 / E, FR 265/955/965/570/970, Enduro 2/3, Tactix 7 Pro/8, Marq Gen 2, Instinct 3, Venu 3/4; Polar Vantage V3/Grit X2 Pro; Apple Watch Series 8+/Ultra) **AND** no unrecognized external RD/SDM sensor is present | `tier4WristOnly` | `verified` | `false` |
+| **5** | `hasRunningDynamicsStreams` **AND** Priorities 1–4 all unmatched (stripped `device_info`, unrecognized 3rd-party pod, ambiguous multi-mount pod such as COROS POD 2, or unknown recorder exporting RD) | **`tier4WristOnly`** *(Conservative Fallback)* | **`assumedUnknownFallback`** | `true` **iff** Stryd dev fields explicitly present, else `false` |
+
+- **Critical HRM-200 Rule**: `Garmin HRM 200` (`prod=4606`) is an ECG Heart-Rate-only strap with **no** Running Dynamics accelerometer. When paired with a `fēnix 8` (`prod=4536`) **and** an `RD Pod` (`prod=2593`) — as in `25271317917.zip` — Priority 1 matches `tier1PelvicCoM` (`verified`). When paired with a `fēnix 8` **without** an RD Pod, Priority 1–3 do not match and Priority 4 accurately resolves `tier4WristOnly` (`verified`), because the watch wrist accelerometer generated the RD telemetry.
+
+#### 12.2.2 Unknown Placement Fallback Scientific Rationale & Mandatory Warning
+
+- **Why `tier4WristOnly` is the Optimal Conservative Fallback**: When Running Dynamics streams exist without verifiable placement provenance, assuming `Tier 1 (Gold Standard CoM)` or `Tier 2 (Thoracic)` would falsely inflate clinical precision if the streams actually originated from a wrist IMU or misaligned third-party sensor, and assuming `Tier 3 (Stryd)` would silently corrupt Running Power (`c = 1.04` vs `1.32`) and `RE_GAP` thresholds. Defaulting to `tier4WristOnly` (`Estimated` confidence, `isStrydPower = false` unless Stryd developer fields exist) protects against over-confident clinical claims while keeping all Morin (2005) and kinematic calculations active. *(Even if `stance_time_balance` is present — implying a non-wrist sensor — placement between waistband, chest, or dual-footpod remains unverifiable, so `assumedUnknownFallback` and the warning MUST still be shown.)*
+- **Mandatory Placement Unknown Warning**: Whenever `placementConfidence == assumedUnknownFallback`, display a prominent amber warning banner/popover (accessible from the Activity Hardware Banner and Sensor Confidence badge) stating:
+  - **English (`en`)**: *"Running Dynamics sensor placement could not be verified from this file. RunAnalyzer is applying a conservative fallback (**Tier 4 — Estimated confidence**, standard mechanical power scaling). Interpret **Vertical Oscillation (Δy) / Vertical Ratio / SEF**, **GCT & Leg Stiffness (k_leg)** (±5–15 ms timing bias shifts k_leg by ~6–9%), **L/R Balance baseline offset** (rely on intra-run fatigue drift instead), and **Power / RE_GAP** thresholds with caution."*
+  - **Italian (`it`)**: *"Impossibile verificare la posizione del sensore Running Dynamics da questo file. RunAnalyzer applica un fallback conservativo (**Tier 4 — Confidenza Stimata**, scala potenza meccanica standard). Interpreta con cautela **Oscillazione Verticale (Δy) / Rapporto Verticale / SEF**, **TCS e Rigidezza Gamba (k_leg)** (un bias di ±5–15 ms varia k_leg del ~6–9%), **offset statico Bilanciamento S/D** (affidati alla deriva da fatica) e soglie **Potenza / RE_GAP**."*
+
+---
+
+### 12.3 TCX Ingestion & Signal Hygiene (`25136401457.zip` Support)
+
+RunAnalyzer must seamlessly ingest uncompressed `.tcx` and `.zip` archives containing `.tcx` (Garmin Training Center XML v2, e.g., `25136401457_ACTIVITY.tcx`) into the exact same `RawFitActivity` domain model with zero downstream parser branching:
+
+1. **Archive Dispatch**: Inside `ActivityIngestor`, inspect ZIP entries for `.fit` first; if no `.fit` exists, accept `.tcx` (case-insensitive). For raw byte uploads, detect XML/TCX header (`<?xml` or `<TrainingCenterDatabase`) alongside FIT `.FIT` magic.
+2. **Trackpoint Extraction**:
+   - Timestamp (`<Time>` ISO-8601 UTC), GPS (`<Position><LatitudeDegrees>`, `<LongitudeDegrees>`), Altitude (`<AltitudeMeters>`), Cumulative Distance (`<DistanceMeters>`), Heart Rate (`<HeartRateBpm><Value>`), Power (`<ns3:Watts>` / `<Watts>` if present), Explicit Speed (`<ns3:Speed>` / `<Speed>` if present).
+   - **Single-Leg `RunCadence` Normalization**: TCX v2 `<RunCadence>` reports single-leg strides/min (rpm). Convert deterministically to total steps/min:
+     $$\text{SPM} = \begin{cases} 2 \cdot c_{\text{raw}} & \text{if } c_{\text{raw}} \in (40,\; 125] \\ c_{\text{raw}} & \text{if } c_{\text{raw}} \in (125,\; 240] \\ \text{null} & \text{otherwise} \end{cases}$$
+3. **TCX Derived Speed (`ΔDistance / ΔTime`) with Smartphone-GPS Spike & Stall Hygiene**:
+   - When `<Speed>` is absent on trackpoints (standard in `RunnerUp` and many TCX exports):
+     - If `<DistanceMeters>` is also absent, synthesize cumulative distance via Haversine surface increments between consecutive sane GPS fixes (§11.1.1).
+     - Partition records into contiguous temporal runs broken wherever $\Delta t_i = t_i - t_{i-1} > 3.0\text{ s}$ (timer pause/dropout) or $\Delta t_i \le 0$.
+     - Compute a **5-point centered finite-difference speed** ($[i - 2,\; i + 2]$, clamped within the contiguous temporal run; falling back to $[i - 1,\; i + 1]$ or one-sided difference at block boundaries):
+       $$v_i = \frac{\max\big(0.0,\; d_{\text{right}} - d_{\text{left}}\big)}{t_{\text{right}} - t_{\text{left}}}$$
+     - **Spike & Pause Protection**: Reject single-interval GPS jumps where raw $\Delta d / \Delta t > 12.0\text{ m/s}$ (masked to `null` for Stage 1 interpolation); mark gap boundary samples ($\Delta t_i > 3.0\text{ s}$) with `v = 0.0` so Stage 2's $\pm 3\text{ s}$ pause-trimming operates identically to `.fit`.
+     - *Scientific Rationale*: A 5-point ($\sim 4\text{ s}$) centered distance window eliminates 1-second smartphone GNSS stall/catch-up oscillations (`0.0 m/s` followed by `6.5 m/s` on flat loops like `25136401457_ACTIVITY.tcx`) that would otherwise falsely trip Stage 2's `v < 0.5 m/s` pause gate mid-stride, while keeping lap transitions crisp and preserving exact distance-weighted `avgSpeed = movingDistM / movingSec`.
+4. **Telemetry-Adaptive Stage 2 Active Running Gate (`SignalCleaner`)**:
+   - When `cadenceSpm` is present (`maskedCad[i] != null`): enforce the exact canonical Sprint 1–8 gate ($v_i \ge 1.80\text{ m/s} \land \text{SPM}_i \ge 135.0 \land \text{activity\_type}_i \ne 6$).
+   - When `cadenceSpm` is absent (`maskedCad[i] == null`, e.g., cadence-less TCX or $> 3\text{ s}$ cadence dropout): gate strictly on $v_i \ge 1.80\text{ m/s} \land \text{activity\_type}_i \ne 6$ (retaining $\pm 3\text{ s}$ pause trimming) so valid GPS running segments are never falsely dropped.
+5. **TCX Lap Import**: Map each `<Lap>` element into `RawLap` (`startTime`, `totalElapsedTimeSec`, `totalDistanceM`, `avgHeartRateBpm`, `maxHeartRateBpm`, `avgSpeedMs`, `avgCadenceSpm`). Map `<Intensity>Active</Intensity>` $\to$ `LapPhase.active` and `<Intensity>Resting</Intensity>` $\to$ `LapPhase.rest`. When all laps share `Active` with zero `Rest`/`Warm-Up`/`Cool-Down` (as in `25136401457_ACTIVITY.tcx`'s 27 manual ~380 m track loops), all laps are included by default as a single contiguous block (`hasInterleavedRestInFullSession = false`) and `RunTypeDetector` evaluates continuous Rules 1–6 accurately.
+
+---
+
+### 12.4 Degraded-Telemetry / No-Running-Dynamics Mode Behavior
+
+When an activity lacks Running Dynamics (`placementConfidence == noRunningDynamics`) and/or Power (`hasPower == false`) — such as `25136401457.zip` (GPS + Barometer Altitude + HR + Cadence only) — RunAnalyzer MUST NEVER fabricate placeholder `80/100` scores, `0.0` chart bars, `NaN`s, or red false-alarm badges.
+
+#### 12.4.1 Weight-Renormalized, Nullable 4-Pillar Health Scoring (`ThresholdEvaluator`)
+
+Replace fixed `null -> 80.0` defaults and `bLPct == null -> devBal = 0.0` with **strict available-weight renormalization**:
+
+1. **Per-Pillar Weighted Mean**: For each pillar $p \in \{\text{spring}, \text{economy}, \text{symmetry}, \text{durability}\}$ with canonical sub-metrics $\{(m_j, w_{p,j})\}$ ($\sum_j w_{p,j} = 1.00$):
+   - Let $\mathcal{A}_p = \{ j : m_j \ne \text{null} \}$ and $W_p = \sum_{j \in \mathcal{A}_p} w_{p,j}$ (`availableWeightFraction` $\in [0.0, 1.0]$).
+   - If $\mathcal{A}_p = \emptyset$ ($W_p = 0$): **Pillar Score $S_p = \texttt{null}$** (`N/A` — displayed cleanly as unavailable, NOT `80/100` or `90/100`).
+   - Otherwise:
+     $$S_p = \text{clamp}\!\left(\text{round}\!\left(\frac{\sum_{j \in \mathcal{A}_p} w_{p,j} \cdot S(m_j)}{W_p}\right),\; 20,\; 100\right)$$
+   - Flag `isPartial = (W_p > 0.0 && W_p < 0.999)` so partial pillars display a transparent telemetry scope label (e.g., on `25136401457.zip`: Economy = `Cadence Only` [$W = 0.20$]; Durability = `Cardio Only (Pa:Hr)` [$W = 0.40$]; Spring = `N/A`; Symmetry = `N/A`).
+2. **Overall Health Score Renormalization**: Let $\mathcal{P}_{\text{avail}} = \{ p : S_p \ne \text{null} \}$ with canonical pillar weights $w_{\text{spring}} = 0.28$, $w_{\text{economy}} = 0.27$, $w_{\text{symmetry}} = 0.20$, $w_{\text{durability}} = 0.25$:
+   - If $\mathcal{P}_{\text{avail}} = \emptyset$: `overallScore = null` (`N/A`).
+   - Otherwise:
+     $$S_{\text{overall}} = \text{clamp}\!\left(\text{round}\!\left(\frac{\sum_{p \in \mathcal{P}_{\text{avail}}} w_p \cdot S_p}{\sum_{p \in \mathcal{P}_{\text{avail}}} w_p}\right),\; 0,\; 100\right)$$
+   - Expose `availablePillarCount = |\mathcal{P}_{\text{avail}}|` (`0..4`). When `< 4`, display a calm badge: `Partial Telemetry ({N}/4 Pillars)` / `Telemetria Parziale ({N}/4 Pilastri)`.
+3. **Exact Sprint 1–8 Full-Telemetry Invariance Proof**: When all 15 sub-metrics are non-null (as on `24915433799.zip` and `25271317917.zip`), $W_p \equiv 1.00$ for all 4 pillars and $\sum w_p \equiv 1.00$, guaranteeing **bit-for-bit identical scores** (`84/100` and `71/100`).
+
+#### 12.4.2 Tier-by-Tier Graceful Degradation Matrix (TCX / No-RD Mode)
+
+| Dashboard Layer | Available Telemetry (Active on `25136401457.zip`) | Missing Telemetry Behavior (Zero `NaN` / Zero False Warnings) |
+| :--- | :--- | :--- |
+| **Activity Hardware Banner** | Recorder (`RunnerUp Pixel 11 Pro with barometer`), HR (`Heart Rate (Source Unspecified)`), neutral badge `No Running Dynamics` | Zero hardcoded watch/strap models; zero Placement Unknown Warning |
+| **Tier 1 — Health Gauges** | Overall (renormalized over available pillars), Economy (`Cadence Only`), Durability (`Cardio Only Pa:Hr`) | Spring-Mass Elasticity & Bilateral Symmetry show muted `N/A` + `Requires RD Sensor` |
+| **Tier 1 — 16 KPI Cards** | `Cadence (SPM)`, `Derived Step Length (L_step = 60v/SPM)`, `Aerobic Decoupling (Pa:Hr)` with dynamic 3-zone badges | RD & Power cards (`k_leg`, `k_vert`, `F_max`, `SEF`, `GCT`, `Flight`, `DF`, `VR`, `ORI`, `RE_GAP`, `L/R Bal`, `BFDI`, `ΔAsym`) render neutral muted `N/A` + `Requires RD` / `Requires Power` (never `0.0` or red badges) |
+| **Tier 1 — Virtual Coach** | **Rule 1** (Cadence-only trigger `spm < refSpm - 6.0` with cadence-appropriate phrasing when `ORI == null`), **Rule 5** (`Pa:Hr` Cardiac Drift), **Strengths** (`Solid Aerobic Durability` + `Optimal Cadence Economy` when optimal) | **Rules 2, 3, 4** silently skipped; displays informational scope note explaining RD-dependent coaching rules are paused |
+| **Chart 1 (Time-Series)** | `Pace`, `GAP`, `HR`, `Cadence`, `Elevation`, derived `Step Length` | Unavailable stream chips (`Power`, `k_leg`, `GCT`, `VO`, `L/R Bal`) cleanly hidden/disabled |
+| **Charts 2, 3, 4, 7A** | N/A (require `GCT`, `k_leg`, `DF`, `L/R Bal`) | Render compact, clean **Telemetry Unavailable Card** (`Requires Running Dynamics Sensor`) — never empty axes or zero bars |
+| **Chart 5 (Aerobic Decoupling)** | **100% Active**: `EF_GAP` (`m/beat`), `H1/H2` means, OLS trendline, `Pa:Hr %` | `EF_Power` / `Pw:Hr` toggle cleanly hidden when `hasPower == false` |
+| **Chart 6 (Pace Buckets)** | **Active (Cadence & Step Length)**: `0:15/km` buckets plotting observed vs. theoretical cadence and derived step length | Nullable bucket RD fields (`avgStanceTimeMs`, `avgLegStiffnessKNm`, `avgVerticalRatioPercent`) — never plot `0.0 ms` GCT |
+| **Tier 4 — Heatmap Table (`7B`)** | All laps (`27` × `~380 m` on `25136401457.zip`): `SPLIT`, `DIST`, `PACE`, `GAP`, `GRADE`, `HR`, `CADENCE`, `STEP L` (derived) | Unavailable RD & Power columns display clean muted `—` cells (zero `0.0`, zero red shading) |
+| **Sprint 8 GPS & Elevation Inspector** | **100% Active**: 27 track loops, barometric elevation profile, `Grade`, `Pace & GAP`, `HR`, `Cadence` overlays + scrub beacon | `Power`, `GCT`, `L/R Bal`, `k_leg` overlay chips cleanly disabled |
+
+---
+
+### 12.5 Pre-Demo Validation Criteria (`DREV-09`) & Bilingual Glossary
+
+#### 12.5.1 Mandatory Quantitative & Forensic Validation Targets
+
+1. **Zero Regression Invariance on `.fit` Fixtures (Profile Hardware Fields Removed)**:
+   - **`24915433799.zip`**: Auto-detects `Garmin Epix Pro (Gen 2) 47mm` (`prod=4313`), `Garmin HRM 200` (`prod=4606`), `Garmin Running Dynamics Pod` (`prod=2593`) $\implies$ `tier1PelvicCoM` (`verified`), `isStrydPower = false`, **exact `84 / 100`** (`81/85/84/86`), `28.90 km`, `Pa:Hr 4.20%`, `BFDI 0.9 / 100`.
+   - **`25271317917.zip` (`Active`-Only `L2, L4, L6, L8`)**: Auto-detects **`Garmin fēnix 8 AMOLED (47/51mm)`** (`prod=4536` — fixing the reported Epix bug!), `Garmin HRM 200` (`prod=4606`), `Garmin Running Dynamics Pod` (`prod=2593`), **ignores `OpenRun by Shokz`** $\implies$ `tier1PelvicCoM` (`verified`), `isStrydPower = false`, **exact `71 / 100`**, `6.38 km`, `Avg Pace / GAP 4:26 /km`, `Avg HR 160.7 bpm`, `Work-Bout Pa:Hr 0.80%`.
+2. **Real TCX Fixture (`test/fixtures/25136401457.zip` — `25136401457_ACTIVITY.tcx`)**:
+   - Recorder = `RunnerUp Pixel 11 Pro with barometer`; HR Source = `Heart Rate (Source Unspecified)`; `inferredPlacementTier == null`; `placementConfidence == noRunningDynamics`; zero placement-unknown warning.
+   - `27` laps imported (`~10.08 km`), plausible derived pace & GAP (`5-pt` centered speed with zero phantom stop gaps), double-leg `Cadence` (`~160–185 spm`), derived `Step Length`, live `Pa:Hr`, `hasValidGpsTrack == true`.
+   - Health Scores: Spring = `null` (`N/A`), Symmetry = `null` (`N/A`), Economy = live (`Cadence Only`), Durability = live (`Cardio Only Pa:Hr`), Overall = weight-renormalized (`Partial Telemetry 2/4 Pillars`). Zero `NaN`s, zero `80/100` placeholders, zero red alerts on missing RD/Power KPIs/table cells.
+3. **Synthetic Sensor-Inference Counter-Tests**:
+   - `fēnix 8` + `HRM 200` (no RD Pod) with RD streams $\implies$ `tier4WristOnly` (`verified`) (proves HR-only `HRM 200` does NOT falsely trigger `tier2ThoracicStrap`).
+   - `fēnix 8` + `HRM-Pro Plus` (`prod=4130`) with RD streams $\implies$ `tier2ThoracicStrap` (`verified`).
+   - Stryd (`mfg=265`) with RD/Power streams $\implies$ `tier3Footpod` (`verified`, `isStrydPower = true`).
+   - Stripped `device_info` + RD streams $\implies$ `tier4WristOnly` (`assumedUnknownFallback`, `isStrydPower = false`) + visible **Placement Unknown Warning**.
+   - Cadence-less TCX/FIT ($v \ge 1.80\text{ m/s}$, `cadenceSpm == null`) $\implies$ active running samples retained cleanly without empty-activity collapse.
+
+#### 12.5.2 Canonical Bilingual (`en` / `it`) Sprint 9 Hardware & Degraded-Telemetry Glossary
+
+| Localization Key | English (`en`) | Italian (`it`) |
+| :--- | :--- | :--- |
+| `hw_recorder_label` | `Recorder` | `Dispositivo` |
+| `hw_hr_optical_wrist` | `Optical Wrist HR ({Recorder})` | `FC Ottica da Polso ({Recorder})` |
+| `hw_hr_unspecified` | `Heart Rate (Source Unspecified)` | `Frequenza Cardiaca (Sensore Non Specificato)` |
+| `hw_hr_none` | `No HR Telemetry` | `Nessun Dato FC` |
+| `hw_placement_verified` | `Verified Sensor Placement` | `Posizione Sensore Verificata` |
+| `hw_placement_unknown_badge` | `Sensor Placement Unknown (Estimated Fallback)` | `Posizione Sensore Sconosciuta (Stima Conservativa)` |
+| `hw_placement_unknown_warning` | `Running Dynamics sensor placement could not be verified from this file. Applying conservative Tier 4 (Estimated) fallback — interpret Δy/VR/SEF, GCT & k_leg (±5–15 ms bias shifts k_leg ~6–9%), static L/R Balance offset, and Power/RE_GAP thresholds with caution.` | `Impossibile verificare la posizione del sensore Running Dynamics da questo file. Applicato fallback conservativo Tier 4 (Stimato) — interpreta con cautela Δy/VR/SEF, TCS e k_leg (bias ±5–15 ms varia k_leg ~6–9%), offset statico Bilanciamento S/D e soglie Potenza/RE_GAP.` |
+| `telemetry_no_rd_badge` | `No Running Dynamics` | `Senza Running Dynamics` |
+| `telemetry_partial_pillars_badge` | `Partial Telemetry ({Available}/4 Pillars)` | `Telemetria Parziale ({Available}/4 Pilastri)` |
+| `telemetry_pillar_cadence_only` | `Partial (Cadence Only)` | `Parziale (Solo Cadenza)` |
+| `telemetry_pillar_cardio_only` | `Partial (Cardio Pa:Hr Only)` | `Parziale (Solo Cardio Pa:Hr)` |
+| `telemetry_requires_rd` | `Requires Running Dynamics Sensor` | `Richiede Sensore Running Dynamics` |
+| `telemetry_requires_power` | `Requires Power Sensor` | `Richiede Sensore Potenza` |
+| `coach_partial_scope_note` | `Biomechanical rules (Stiffness, Vertical Bounce, L/R Symmetry) require a Running Dynamics sensor. Evaluating Cadence & Cardiovascular Durability (Pa:Hr).` | `Le regole biomeccaniche (Rigidezza, Rimbalzo Verticale, Simmetria S/D) richiedono un sensore Running Dynamics. Valutazione attiva su Cadenza e Tenuta Cardiovascolare (Pa:Hr).` |

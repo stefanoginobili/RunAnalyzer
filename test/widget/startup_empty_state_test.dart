@@ -66,6 +66,7 @@ void main() {
       expect(find.text(en.emptyStateUploadCta), findsOneWidget);
       expect(find.byKey(const ValueKey('empty_state_sample_long_run')), findsOneWidget);
       expect(find.byKey(const ValueKey('empty_state_sample_threshold')), findsOneWidget);
+      expect(find.byKey(const ValueKey('empty_state_sample_tcx_track')), findsOneWidget);
       expect(find.byKey(const ValueKey('empty_state_privacy_notice')), findsOneWidget);
       expect(find.text(en.emptyStatePrivacyNotice), findsOneWidget);
 

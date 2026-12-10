@@ -36,11 +36,12 @@ class ActivityPhaseFilterPanel extends StatelessWidget {
         prepared.resolvedRawLaps.any((l) => l.rawDistanceM > 1e-6);
     final isMobile = Responsive.isMobile(context);
 
+    final sourceFormat = activity.rawActivity.sourceFormat;
     final actionButtons = <Widget>[
       if (hasFitLaps)
         _buildSourceResetButton(
           buttonKey: const ValueKey('lap_source_fit_btn'),
-          label: s.lapSourceFitBtn,
+          label: s.lapSourceFitBtnFor(sourceFormat),
           isSelected: controller.lapSource == LapSource.fitOriginal,
           onPressed: () => controller.resetToFitLaps(),
         ),
@@ -132,14 +133,16 @@ class ActivityPhaseFilterPanel extends StatelessWidget {
         _pillBadge(
           key: const ValueKey('lap_source_badge'),
           label: activity.isFiltered
-              ? s.lapSourceFilteredBadge(
+              ? s.lapSourceFilteredBadgeFor(
                   controller.lapSource,
                   activity.includedLaps.length,
                   activity.editableLaps.length,
+                  format: sourceFormat,
                 )
-              : s.lapSourceBadge(
+              : s.lapSourceBadgeFor(
                   controller.lapSource,
                   controller.editableLaps.length,
+                  format: sourceFormat,
                 ),
           color: sourceColor,
         ),

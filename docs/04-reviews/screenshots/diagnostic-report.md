@@ -1,8 +1,8 @@
 # RunAnalyzer Biomechanical & Physiological Diagnostic Report
 
-> **Generated**: 2026-12-09T14:27:44.514940Z  
+> **Generated**: 2026-12-10T09:10:08.506468Z  
 > **Activity File**: `24915433799_ACTIVITY.fit` (419.9 KB)  
-> **Active Runner Profile**: `Default Runner (Epix 2 Pro + HRM-200 + RD Pod)` (mass=91.0 kg, height=172.0 cm, L0=0.80 m)  
+> **Active Runner Profile**: `Default Runner` (mass=91.0 kg, height=172.0 cm, L0=0.80 m)  
 > **Session Run Type**: `Long Endurance Run (LL)` (Auto-detected: `Long Endurance Run (LL)`, Manual Override: false)  
 > **Lap & Phase Filter**: `29/29` laps (28.90 of 28.90 km, 0 gap(s), Warm-Up Gate: 10 min)
 
@@ -27,10 +27,12 @@
 - **Phase Filter State**: phases=[unstructured], discontinuities=0, workBoutDecoupling=false, shortWindow=false
 - **Elevation Gain / Loss**: +297 m / -295 m
 
-### Discovered Hardware Sensors:
-- **Garmin Epix 2 Pro**: DevType 5, Mfg 1, Prod 4313, SN 3467387796, SW 27.18
-- **Garmin HRM-200 Chest Strap**: DevType 1, Mfg 1, Prod 4606, SN 3630688735, SW 5.1
-- **Garmin Running Dynamics Pod (Waist CoM Tier 1)**: DevType 30, Mfg 1, Prod 2593, SN 3391373735, SW 2.4
+### Discovered Hardware Sensors & Auto-Inferred Placement:
+- **Source Format**: `FIT` | **Primary Recorder**: `Garmin Epix Pro (Gen 2) 47mm` (SW 27.18)
+- **HR Provenance**: `externalStrap` (`Garmin HRM 200`)
+- **Placement Tier**: `tier1PelvicCoM` (`verified`, reason=`pelvicRdPod`, isStrydPower=false)
+- **Garmin HRM 200** (externalHrStrap, ble): Mfg 1, Prod 4606, SW 5.10, Batt 50%
+- **Garmin Running Dynamics Pod** (runningDynamicsPod, antPlus): Mfg 1, Prod 2593, SW 2.40, Batt status=3
 
 ---
 ## 3. Biomechanical & Physiological Metric Diagnostics
@@ -182,18 +184,19 @@
 
 | Scenario | File | Included Laps | Gaps | D_filt | Avg Pace / GAP | Avg HR | G_eff | Auto RunType | Pa:Hr (Work-Bout) | BFDI | Overall Score |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- | :---: | :---: | :---: |
-| Scenario 1: 25271317917.zip — Default Active Only (L2, L4, L6, L8) | `25271317917_ACTIVITY.fit` | 4/10 | 3 | 6.38 km | 4:26 /km / 4:26 /km | 160.7 bpm | 0 min | `Tempo / Lactate Threshold (CV)` | 0.80% (true) | 26.2/100 | 71/100 |
-| Scenario 2: 25271317917.zip — Active + Rest Core (L2–L8) | `25271317917_ACTIVITY.fit` | 7/10 | 0 | 7.91 km | 4:43 /km / 4:43 /km | 156.7 bpm | 0 min | `Tempo / Lactate Threshold (CV)` | 0.80% (true) | 28.0/100 | 71/100 |
-| Scenario 3: 25271317917.zip — All Phases Unfiltered (L1–L10) | `25271317917_ACTIVITY.fit` | 10/10 | 0 | 12.10 km | 4:53 /km / 4:53 /km | 152.5 bpm | 9 min | `Tempo / Lactate Threshold (CV)` | 0.80% (true) | 35.2/100 | 68/100 |
-| Scenario 4: 24915433799.zip — Default Unfiltered Baseline (L1–L29) | `24915433799_ACTIVITY.fit` | 29/29 | 0 | 28.90 km | 5:13 /km / 5:09 /km | 153.6 bpm | 10 min | `Long Endurance Run (LL)` | 4.20% (false) | 0.9/100 | 84/100 |
-| Scenario 5: 24915433799.zip — Heuristic Warm-Up Created & Excluded | `24915433799_ACTIVITY.fit` | 28/29 | 0 | 27.21 km | 5:13 /km / 5:07 /km | 154.7 bpm | 0 min | `Long Endurance Run (LL)` | 4.13% (false) | 0.6/100 | 84/100 |
-| Scenario 6: 25271317917.zip — Per-Lap Override Excluding Lap 2 (L4, L6, L8) | `25271317917_ACTIVITY.fit` | 3/10 | 2 | 4.79 km | 4:25 /km / 4:25 /km | 161.3 bpm | 0 min | `Tempo / Lactate Threshold (CV)` | 1.20% (true) | 18.2/100 | 70/100 |
+| Scenario 1: 25271317917.zip — Default Active Only (L2, L4, L6, L8) | `25271317917_ACTIVITY.fit` | 4/10 | 3 | 6.38 km | 4:26 /km / 4:26 /km | 160.7 bpm | 0 min | `Tempo / Lactate Threshold (CV)` | 0.80% (true) | 26.2/100 | 71 / 100 |
+| Scenario 2: 25271317917.zip — Active + Rest Core (L2–L8) | `25271317917_ACTIVITY.fit` | 7/10 | 0 | 7.91 km | 4:43 /km / 4:43 /km | 156.7 bpm | 0 min | `Tempo / Lactate Threshold (CV)` | 0.80% (true) | 28.0/100 | 71 / 100 |
+| Scenario 3: 25271317917.zip — All Phases Unfiltered (L1–L10) | `25271317917_ACTIVITY.fit` | 10/10 | 0 | 12.10 km | 4:53 /km / 4:53 /km | 152.5 bpm | 9 min | `Tempo / Lactate Threshold (CV)` | 0.80% (true) | 35.2/100 | 68 / 100 |
+| Scenario 4: 24915433799.zip — Default Unfiltered Baseline (L1–L29) | `24915433799_ACTIVITY.fit` | 29/29 | 0 | 28.90 km | 5:13 /km / 5:09 /km | 153.6 bpm | 10 min | `Long Endurance Run (LL)` | 4.20% (false) | 0.9/100 | 84 / 100 |
+| Scenario 5: 24915433799.zip — Heuristic Warm-Up Created & Excluded | `24915433799_ACTIVITY.fit` | 28/29 | 0 | 27.21 km | 5:13 /km / 5:07 /km | 154.7 bpm | 0 min | `Long Endurance Run (LL)` | 4.13% (false) | 0.6/100 | 84 / 100 |
+| Scenario 6: 25271317917.zip — Per-Lap Override Excluding Lap 2 (L4, L6, L8) | `25271317917_ACTIVITY.fit` | 3/10 | 2 | 4.79 km | 4:25 /km / 4:25 /km | 161.3 bpm | 0 min | `Tempo / Lactate Threshold (CV)` | 1.20% (true) | 18.2/100 | 70 / 100 |
+| Scenario 7: 25136401457.zip — TCX Smartphone Track Run (No RD, 27 Laps) | `25136401457_ACTIVITY.tcx` | 27/27 | 0 | 10.08 km | 5:12 /km / 5:12 /km | 141.2 bpm | 8 min | `Steady / Marathon Pace (RM)` | 2.92% (false) | N/A | 83 / 100 |
 
 ### Scenario 1: 25271317917.zip — Default Active Only (L2, L4, L6, L8)
 *Default Rule D1 excludes WU (L1), Rest (L3, L5, L7) & CD (L9-L10); 4/10 laps, 3 non-contiguous gaps, G_eff = 0 s, Work-Bout Pa:Hr.*
 
 - **Heuristic & Metadata**: workout=`4x1600m Threshold`, targetModality=`pace`, confidence=`high`, antiFatigueGuardTriggered=true
-- **Macro Aggregates**: Included=4/10, Distance=6.38 km (Raw 12.10 km), AvgPace=4:26 /km, AvgGAP=4:26 /km, AvgHR=160.7 bpm, k_leg=9.29 kN/m, GCT=244 ms, ORI=43.2, OverallScore=71/100
+- **Macro Aggregates**: Included=4/10, Distance=6.38 km (Raw 12.10 km), AvgPace=4:26 /km, AvgGAP=4:26 /km, AvgHR=160.7 bpm, k_leg=9.29 kN/m, GCT=244 ms, ORI=43.2, OverallScore=71 / 100
 - **Discontinuities**: L2->L4 (skipped 1, 0.53 km); L4->L6 (skipped 1, 0.50 km); L6->L8 (skipped 1, 0.48 km)
 
 #### Included Laps (Raw Activity Spans)
@@ -209,7 +212,7 @@
 *Toggling Rest ON restores contiguous L2-L8 core (7/10 laps, 0 gaps, 7.91 km) with Work-Bout Pa:Hr parity.*
 
 - **Heuristic & Metadata**: workout=`4x1600m Threshold`, targetModality=`pace`, confidence=`high`, antiFatigueGuardTriggered=true
-- **Macro Aggregates**: Included=7/10, Distance=7.91 km (Raw 12.10 km), AvgPace=4:43 /km, AvgGAP=4:43 /km, AvgHR=156.7 bpm, k_leg=9.90 kN/m, GCT=248 ms, ORI=40.3, OverallScore=71/100
+- **Macro Aggregates**: Included=7/10, Distance=7.91 km (Raw 12.10 km), AvgPace=4:43 /km, AvgGAP=4:43 /km, AvgHR=156.7 bpm, k_leg=9.90 kN/m, GCT=248 ms, ORI=40.3, OverallScore=71 / 100
 
 #### Included Laps (Raw Activity Spans)
 
@@ -227,13 +230,13 @@
 *All Laps preset restores full 12.10 km session (10/10 laps, 0 gaps, scaled warm-up gate).*
 
 - **Heuristic & Metadata**: workout=`4x1600m Threshold`, targetModality=`pace`, confidence=`high`, antiFatigueGuardTriggered=true
-- **Macro Aggregates**: Included=10/10, Distance=12.10 km (Raw 12.10 km), AvgPace=4:53 /km, AvgGAP=4:53 /km, AvgHR=152.5 bpm, k_leg=10.35 kN/m, GCT=249 ms, ORI=35.5, OverallScore=68/100
+- **Macro Aggregates**: Included=10/10, Distance=12.10 km (Raw 12.10 km), AvgPace=4:53 /km, AvgGAP=4:53 /km, AvgHR=152.5 bpm, k_leg=10.35 kN/m, GCT=249 ms, ORI=35.5, OverallScore=68 / 100
 
 #### Included Laps (Raw Activity Spans)
 
 | Split | Orig | Phase | Raw Span | Distance | Pace | GAP | Grade | HR | Power | RE | Cadence | Step L | GCT | Flight | DF | Vert Osc | VR | Balance (L/R) | k_leg | ORI |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| Lap 1 | 1 | warmup | 0.00–1.91 km | 1.91 km | 5:13 /km | 5:12 /km | 0.1% | 138 | 432 | 0.69 | 177 | 1.11 | 253 | 85 | 75.0% | 9.1 | 8.0% | 48.9% | 10.97 | 29 |
+| Lap 1 | 1 | warmup | 0.00–1.91 km | 1.91 km | 5:13 /km | 5:12 /km | 0.1% | 138 | 429 | 0.69 | 177 | 1.11 | 253 | 85 | 75.0% | 9.1 | 8.0% | 48.9% | 10.97 | 29 |
 | Lap 2 | 2 | active | 1.91–3.51 km | 1.60 km | 4:29 /km | 4:29 /km | 0.0% | 159 | 506 | 0.69 | 181 | 1.27 | 241 | 90 | 72.9% | 9.3 | 7.1% | 49.0% | 9.60 | 36 |
 | Lap 3 | 3 | rest | 3.51–4.05 km | 0.53 km | 5:40 /km | 5:40 /km | 0.0% | 144 | 383 | 0.72 | 175 | 1.04 | 261 | 82 | 76.1% | 8.4 | 7.9% | 47.9% | 11.52 | 30 |
 | Lap 4 | 4 | active | 4.05–5.64 km | 1.60 km | 4:24 /km | 4:24 /km | 0.0% | 161 | 507 | 0.70 | 179 | 1.30 | 245 | 90 | 73.2% | 9.1 | 6.8% | 49.0% | 9.06 | 48 |
@@ -248,7 +251,7 @@
 *Rule D3 preserves full 28.90 km Long Run (29/29 Unstructured laps, G_eff = 10 min, Sprint 1-3 exact parity).*
 
 - **Heuristic & Metadata**: workout=`None`, targetModality=`none`, confidence=`high`, antiFatigueGuardTriggered=true
-- **Macro Aggregates**: Included=29/29, Distance=28.90 km (Raw 28.90 km), AvgPace=5:13 /km, AvgGAP=5:09 /km, AvgHR=153.6 bpm, k_leg=10.81 kN/m, GCT=260 ms, ORI=14.8, OverallScore=84/100
+- **Macro Aggregates**: Included=29/29, Distance=28.90 km (Raw 28.90 km), AvgPace=5:13 /km, AvgGAP=5:09 /km, AvgHR=153.6 bpm, k_leg=10.81 kN/m, GCT=260 ms, ORI=14.8, OverallScore=84 / 100
 
 #### Included Laps (Raw Activity Spans)
 
@@ -288,7 +291,7 @@
 *Create & Exclude Phase Laps consolidates Lap 1 Warm-Up (~0-1.69 km excluded), preserves Unstructured core (~27.21 km) & sets G_eff = 0 s.*
 
 - **Heuristic & Metadata**: workout=`None`, targetModality=`none`, confidence=`high`, antiFatigueGuardTriggered=true
-- **Macro Aggregates**: Included=28/29, Distance=27.21 km (Raw 28.90 km), AvgPace=5:13 /km, AvgGAP=5:07 /km, AvgHR=154.7 bpm, k_leg=10.84 kN/m, GCT=259 ms, ORI=13.9, OverallScore=84/100
+- **Macro Aggregates**: Included=28/29, Distance=27.21 km (Raw 28.90 km), AvgPace=5:13 /km, AvgGAP=5:07 /km, AvgHR=154.7 bpm, k_leg=10.84 kN/m, GCT=259 ms, ORI=13.9, OverallScore=84 / 100
 
 #### Included Laps (Raw Activity Spans)
 
@@ -327,7 +330,7 @@
 *Hybrid filter combines Active phase + manual exclusion of Lap 2 (3/10 laps, 2 gaps, 4.78 km).*
 
 - **Heuristic & Metadata**: workout=`4x1600m Threshold`, targetModality=`pace`, confidence=`high`, antiFatigueGuardTriggered=true
-- **Macro Aggregates**: Included=3/10, Distance=4.79 km (Raw 12.10 km), AvgPace=4:25 /km, AvgGAP=4:25 /km, AvgHR=161.3 bpm, k_leg=9.18 kN/m, GCT=245 ms, ORI=45.7, OverallScore=70/100
+- **Macro Aggregates**: Included=3/10, Distance=4.79 km (Raw 12.10 km), AvgPace=4:25 /km, AvgGAP=4:25 /km, AvgHR=161.3 bpm, k_leg=9.18 kN/m, GCT=245 ms, ORI=45.7, OverallScore=70 / 100
 - **Discontinuities**: L4->L6 (skipped 1, 0.50 km); L6->L8 (skipped 1, 0.48 km)
 
 #### Included Laps (Raw Activity Spans)
@@ -338,6 +341,44 @@
 | Lap 6 | 6 | active | 6.15–7.74 km | 1.59 km | 4:27 /km | 4:27 /km | 0.0% | 161 | 494 | 0.71 | 178 | 1.30 | 247 | 90 | 73.3% | 8.9 | 6.7% | 48.5% | 9.10 | 52 |
 | Lap 8 | 8 | active | 8.23–9.82 km | 1.59 km | 4:26 /km | 4:26 /km | 0.0% | 162 | 487 | 0.73 | 182 | 1.28 | 241 | 89 | 73.1% | 8.3 | 6.3% | 47.8% | 9.38 | 37 |
 
+### Scenario 7: 25136401457.zip — TCX Smartphone Track Run (No RD, 27 Laps)
+*RunnerUp Pixel 11 Pro TCX with 27 track laps (~10.08 km), 5-pt GPS speed derivation, doubled single-leg cadence, and weight-renormalized 2/4 partial health pillars.*
+
+- **Heuristic & Metadata**: workout=`None`, targetModality=`none`, confidence=`high`, antiFatigueGuardTriggered=true
+- **Macro Aggregates**: Included=27/27, Distance=10.08 km (Raw 10.08 km), AvgPace=5:12 /km, AvgGAP=5:12 /km, AvgHR=141.2 bpm, k_leg=N/A kN/m, GCT=N/A ms, ORI=N/A, OverallScore=83 / 100
+
+#### Included Laps (Raw Activity Spans)
+
+| Split | Orig | Phase | Raw Span | Distance | Pace | GAP | Grade | HR | Power | RE | Cadence | Step L | GCT | Flight | DF | Vert Osc | VR | Balance (L/R) | k_leg | ORI |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Lap 1 | 1 | active | 0.00–0.38 km | 0.38 km | 5:08 /km | 5:08 /km | 0.0% | 100 | - | - | 176 | 1.11 | - | - | -% | - | -% | -% | - | - |
+| Lap 2 | 2 | active | 0.38–0.76 km | 0.38 km | 5:09 /km | 5:09 /km | 0.0% | 121 | - | - | 176 | 1.10 | - | - | -% | - | -% | -% | - | - |
+| Lap 3 | 3 | active | 0.76–1.14 km | 0.38 km | 4:54 /km | 4:54 /km | 0.0% | 128 | - | - | 176 | 1.16 | - | - | -% | - | -% | -% | - | - |
+| Lap 4 | 4 | active | 1.14–1.52 km | 0.38 km | 5:02 /km | 5:02 /km | 0.0% | 144 | - | - | 176 | 1.13 | - | - | -% | - | -% | -% | - | - |
+| Lap 5 | 5 | active | 1.52–1.90 km | 0.38 km | 4:57 /km | 4:57 /km | 0.0% | 144 | - | - | 178 | 1.14 | - | - | -% | - | -% | -% | - | - |
+| Lap 6 | 6 | active | 1.90–2.29 km | 0.38 km | 4:55 /km | 4:55 /km | 0.0% | 146 | - | - | 179 | 1.13 | - | - | -% | - | -% | -% | - | - |
+| Lap 7 | 7 | active | 2.29–2.67 km | 0.39 km | 5:04 /km | 5:04 /km | 0.0% | 145 | - | - | 178 | 1.11 | - | - | -% | - | -% | -% | - | - |
+| Lap 8 | 8 | active | 2.67–3.05 km | 0.38 km | 5:11 /km | 5:11 /km | 0.0% | 143 | - | - | 177 | 1.09 | - | - | -% | - | -% | -% | - | - |
+| Lap 9 | 9 | active | 3.05–3.43 km | 0.38 km | 5:16 /km | 5:16 /km | 0.0% | 142 | - | - | 177 | 1.07 | - | - | -% | - | -% | -% | - | - |
+| Lap 10 | 10 | active | 3.43–3.81 km | 0.38 km | 5:22 /km | 5:22 /km | 0.0% | 141 | - | - | 175 | 1.07 | - | - | -% | - | -% | -% | - | - |
+| Lap 11 | 11 | active | 3.81–4.18 km | 0.37 km | 5:26 /km | 5:26 /km | 0.0% | 140 | - | - | 176 | 1.05 | - | - | -% | - | -% | -% | - | - |
+| Lap 12 | 12 | active | 4.18–4.56 km | 0.38 km | 5:15 /km | 5:15 /km | 0.0% | 142 | - | - | 173 | 1.10 | - | - | -% | - | -% | -% | - | - |
+| Lap 13 | 13 | active | 4.56–4.94 km | 0.38 km | 5:12 /km | 5:12 /km | 0.0% | 144 | - | - | 171 | 1.12 | - | - | -% | - | -% | -% | - | - |
+| Lap 14 | 14 | active | 4.94–5.33 km | 0.38 km | 5:22 /km | 5:22 /km | 0.0% | 142 | - | - | 173 | 1.08 | - | - | -% | - | -% | -% | - | - |
+| Lap 15 | 15 | active | 5.33–5.71 km | 0.39 km | 5:18 /km | 5:18 /km | 0.0% | 143 | - | - | 173 | 1.09 | - | - | -% | - | -% | -% | - | - |
+| Lap 16 | 16 | active | 5.71–6.10 km | 0.38 km | 5:21 /km | 5:21 /km | 0.0% | 142 | - | - | 172 | 1.09 | - | - | -% | - | -% | -% | - | - |
+| Lap 17 | 17 | active | 6.10–6.48 km | 0.39 km | 5:18 /km | 5:18 /km | 0.0% | 143 | - | - | 175 | 1.08 | - | - | -% | - | -% | -% | - | - |
+| Lap 18 | 18 | active | 6.48–6.86 km | 0.38 km | 5:23 /km | 5:23 /km | 0.0% | 142 | - | - | 175 | 1.06 | - | - | -% | - | -% | -% | - | - |
+| Lap 19 | 19 | active | 6.86–7.25 km | 0.39 km | 5:23 /km | 5:23 /km | 0.0% | 143 | - | - | 172 | 1.08 | - | - | -% | - | -% | -% | - | - |
+| Lap 20 | 20 | active | 7.25–7.63 km | 0.39 km | 5:24 /km | 5:24 /km | 0.0% | 145 | - | - | 170 | 1.09 | - | - | -% | - | -% | -% | - | - |
+| Lap 21 | 21 | active | 7.63–8.01 km | 0.38 km | 5:31 /km | 5:31 /km | 0.0% | 144 | - | - | 171 | 1.06 | - | - | -% | - | -% | -% | - | - |
+| Lap 22 | 22 | active | 8.01–8.38 km | 0.37 km | 5:28 /km | 5:28 /km | 0.0% | 142 | - | - | 173 | 1.06 | - | - | -% | - | -% | -% | - | - |
+| Lap 23 | 23 | active | 8.38–8.76 km | 0.38 km | 5:24 /km | 5:24 /km | 0.0% | 143 | - | - | 174 | 1.06 | - | - | -% | - | -% | -% | - | - |
+| Lap 24 | 24 | active | 8.76–9.14 km | 0.38 km | 5:25 /km | 5:25 /km | 0.0% | 145 | - | - | 174 | 1.06 | - | - | -% | - | -% | -% | - | - |
+| Lap 25 | 25 | active | 9.14–9.53 km | 0.38 km | 4:14 /km | 4:14 /km | 0.0% | 155 | - | - | 182 | 1.29 | - | - | -% | - | -% | -% | - | - |
+| Lap 26 | 26 | active | 9.53–9.91 km | 0.38 km | 4:55 /km | 4:55 /km | 0.0% | 161 | - | - | 178 | 1.14 | - | - | -% | - | -% | -% | - | - |
+| Lap 27 | 27 | active | 9.91–10.08 km | 0.17 km | 5:25 /km | 5:25 /km | 0.0% | 146 | - | - | 176 | 1.05 | - | - | -% | - | -% | -% | - | - |
+
 
 ---
 ## 9. Sprint 8 Geospatial Hygiene, Lap Inspector Terrain Identity & Elevation Framing Audit
@@ -347,6 +388,7 @@
 | 24915433799.zip (29/29 Laps) | `24915433799_ACTIVITY.fit` | true | 9068/9068 | 4850.2 m | 29.10 km | LL: 5:02 /km–5:44 /km | 0.0000m / 0.0000m / 0.0000% | 12.00 m | 8739 -> 448 |
 | 25271317917.zip (Active-Only 4/10 Laps) | `25271317917_ACTIVITY.fit` | true | 3547/3547 | 179.4 m | 12.08 km | CV: 4:24 /km–4:46 /km | 0.0000m / 0.0000m / 0.0000% | 12.00 m | 3117 -> 292 |
 | 25271317917.zip (All 10/10 Laps) | `25271317917_ACTIVITY.fit` | true | 3547/3547 | 179.4 m | 12.08 km | CV: 4:24 /km–4:46 /km | 0.0000m / 0.0000m / 0.0000% | 12.00 m | 2947 -> 281 |
+| 25136401457.zip (TCX 27/27 Laps) | `25136401457_ACTIVITY.tcx` | true | 3162/3162 | 179.0 m | 10.07 km | RM: 4:46 /km–5:13 /km | 0.0000m / 0.0000m / 0.0000% | 12.00 m | 3046 -> 322 |
 
 ### Synthetic Counter-Tests:
 - **Null-GPS Treadmill**: `hasValidGpsTrack=false`, validSamples=0/20
@@ -400,7 +442,7 @@
 
 | Lap | Phase | Distance | Inspector +D / -D | SplitSummary +D / -D | Avg Grade (Insp / Split) | Peak Up / Down | z_plot_span | Vertices (Raw -> Rendered) | Chevrons |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| L1 | warmup | 1.91 km | +1.2 / -0.0 m | +1.2 / -0.0 m | 0.06% / 0.06% | +3.9% / 0.0% | 12.00 m | 600 -> 600 | 5 |
+| L1 | warmup | 1.91 km | +1.2 / -0.0 m | +1.2 / -0.0 m | 0.07% / 0.07% | +3.9% / 0.0% | 12.00 m | 600 -> 600 | 5 |
 | L2 | active | 1.60 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 430 -> 430 | 5 |
 | L3 | rest | 0.53 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 181 -> 181 | 4 |
 | L4 | active | 1.60 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 422 -> 422 | 5 |
@@ -411,3 +453,51 @@
 | L9 | cooldown | 1.94 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 601 -> 601 | 5 |
 | L10 | cooldown | 0.34 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 103 -> 103 | 2 |
 
+### 25136401457.zip (TCX 27/27 Laps) — Per-Lap Terrain & Elevation Framing
+
+| Lap | Phase | Distance | Inspector +D / -D | SplitSummary +D / -D | Avg Grade (Insp / Split) | Peak Up / Down | z_plot_span | Vertices (Raw -> Rendered) | Chevrons |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| L1 | active | 0.38 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 116 -> 116 | 2 |
+| L2 | active | 0.38 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 119 -> 119 | 2 |
+| L3 | active | 0.38 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 111 -> 111 | 2 |
+| L4 | active | 0.38 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 116 -> 116 | 2 |
+| L5 | active | 0.38 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 113 -> 113 | 2 |
+| L6 | active | 0.38 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 113 -> 113 | 2 |
+| L7 | active | 0.39 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 117 -> 117 | 2 |
+| L8 | active | 0.38 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 119 -> 119 | 2 |
+| L9 | active | 0.38 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 120 -> 120 | 2 |
+| L10 | active | 0.38 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 122 -> 122 | 2 |
+| L11 | active | 0.37 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 124 -> 124 | 2 |
+| L12 | active | 0.38 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 120 -> 120 | 2 |
+| L13 | active | 0.38 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 120 -> 120 | 2 |
+| L14 | active | 0.38 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 123 -> 123 | 2 |
+| L15 | active | 0.39 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 123 -> 123 | 2 |
+| L16 | active | 0.38 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 123 -> 123 | 2 |
+| L17 | active | 0.39 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 123 -> 123 | 2 |
+| L18 | active | 0.38 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 122 -> 122 | 2 |
+| L19 | active | 0.39 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 125 -> 125 | 2 |
+| L20 | active | 0.39 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 125 -> 125 | 2 |
+| L21 | active | 0.38 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 126 -> 126 | 2 |
+| L22 | active | 0.37 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 124 -> 124 | 2 |
+| L23 | active | 0.38 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 124 -> 124 | 2 |
+| L24 | active | 0.38 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 124 -> 124 | 2 |
+| L25 | active | 0.38 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 97 -> 97 | 2 |
+| L26 | active | 0.38 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 113 -> 113 | 2 |
+| L27 | active | 0.17 km | +0.0 / -0.0 m | +0.0 / -0.0 m | 0.00% / 0.00% | +0.0% / 0.0% | 12.00 m | 60 -> 60 | 1 |
+
+
+---
+## 10. Sprint 9 Hardware Auto-Detection, Sensor Placement Inference & TCX Degraded-Telemetry Audit
+
+| Fixture | Primary Recorder | External Running Sensors | HR Source | Placement Tier | Confidence | Stryd Power | Overall Score |
+| :--- | :--- | :--- | :--- | :--- | :--- | :---: | :---: |
+| `24915433799_ACTIVITY.fit` | `Garmin Epix Pro (Gen 2) 47mm` | Garmin HRM 200, Garmin Running Dynamics Pod | `externalStrap` | `tier1PelvicCoM` | `verified` | false | 84/100 (4/4) |
+| `25271317917_ACTIVITY.fit` | `Garmin fēnix 8 AMOLED (47/51mm)` | Garmin HRM 200, Garmin Running Dynamics Pod | `externalStrap` | `tier1PelvicCoM` | `verified` | false | 71/100 (4/4) |
+| `25136401457_ACTIVITY.tcx` | `RunnerUp Pixel 11 Pro with barometer` | *None* | `unspecified` | `null (No RD)` | `noRunningDynamics` | false | 83/100 (2/4) |
+
+### Sprint 9 Synthetic Placement & Active-Gate Counter-Tests:
+- **fēnix 8 + HRM 200 (No RD Pod) + RD**: `tier4WristOnly` (`verified`, Stryd=false)
+- **fēnix 8 + HRM-Pro Plus + RD**: `tier2ThoracicStrap` (`verified`, Stryd=false)
+- **Stryd Footpod + RD/Power**: `tier3Footpod` (`verified`, Stryd=true)
+- **Stripped `device_info` + RD**: `tier4WristOnly` (`assumedUnknownFallback`, warning=true)
+- **Cadence-Less TCX/FIT Active Gate**: retained=40/40 active samples

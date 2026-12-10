@@ -16,6 +16,8 @@ class VirtualCoach {
     double? ori,
     double? vrPct,
     double? reGap,
+    double? spm,
+    double? refSpm,
     bool isStrydPower = false,
   }) {
     final strengths = <CoachingStrength>[];
@@ -77,6 +79,21 @@ class VirtualCoach {
       ));
     }
 
+    // 6. Cadence-Only Strength (No-RD mode when ORI is unavailable)
+    if (ori == null &&
+        spm != null &&
+        refSpm != null &&
+        spm >= refSpm - 5.0 &&
+        spm <= refSpm + 12.0) {
+      strengths.add(CoachingStrength(
+        title: isIt ? 'Economia di Cadenza Ottimale' : 'Optimal Cadence Economy',
+        description: isIt
+            ? 'La tua frequenza dei passi rientra nella finestra antropometrica ottimale per la lunghezza dell\'arto e l\'andatura attuale, limitando l\'overstriding.'
+            : 'Your step turnover matches the optimal anthropometric target for your leg length and current pace, limiting anterior overstriding.',
+        metricHighlight: '${spm.toStringAsFixed(0)} spm',
+      ));
+    }
+
     return strengths;
   }
 
@@ -104,21 +121,30 @@ class VirtualCoach {
     final coef = runType.coefficients;
     final l0 = profile.effectiveLegLengthM > 0.1 ? profile.effectiveLegLengthM : 0.80;
 
-    // Rule 1: Overstriding & Braking Mechanics
+    // Rule 1: Overstriding & Braking Mechanics (with Cadence-Only wording when ORI == null)
     final isOriElevated = ori != null && ori > 25.0;
     final isCadenceLow = (spm != null && refSpm != null && spm < refSpm - 6.0);
     if (isOriElevated || isCadenceLow) {
       final severity = (ori != null && ori > 50.0) ? MetricStatusZone.actionNeeded : MetricStatusZone.monitor;
+      final bool isCadenceOnlyDiagnosis = isCadenceLow && ori == null;
       prescriptions.add(CoachingPrescription(
         ruleId: 'rule1_overstriding',
-        title: isIt ? 'Rilevato Overstriding e Meccanica Frenante' : 'Overstriding & Braking Mechanics Detected',
+        title: isCadenceOnlyDiagnosis
+            ? (isIt ? 'Cadenza Bassa Rilevata (Possibile Overstriding)' : 'Low Cadence Detected (Potential Overstriding)')
+            : (isIt ? 'Rilevato Overstriding e Meccanica Frenante' : 'Overstriding & Braking Mechanics Detected'),
         severity: severity,
-        diagnosis: isIt
-            ? 'La lunghezza del passo e eccessiva rispetto al ritmo attuale e alla lunghezza del tuo arto inferiore (${(l0 * 100).toStringAsFixed(0)} cm), mentre la cadenza e inferiore al target ottimale. '
-                'Il piede atterra troppo avanti rispetto al baricentro (bacino), generando ad ogni appoggio un impulso frenante che prolunga il Tempo di Contatto al Suolo e sovraccarica tibie, articolazione femoro-rotulea e ischiocrurali.'
-            : 'Your step length is disproportionately long for your current pace while your cadence is low. '
-                'This means your foot is touching down too far in front of your hips (Center of Mass), creating a mechanical '
-                'braking impulse on every step that lengthens Ground Contact Time and increases load on the shins, knees (patellofemoral joint), and hamstrings.',
+        diagnosis: isCadenceOnlyDiagnosis
+            ? (isIt
+                ? 'La tua cadenza media (${spm.toStringAsFixed(0)} spm) è inferiore al riferimento antropometrico (${refSpm.toStringAsFixed(0)} spm per L0=${(l0 * 100).toStringAsFixed(0)} cm). '
+                    'Una cadenza ridotta a parità di passo tende ad allungare la falcata oltre il baricentro, aumentando il rischio di overstriding e carico articolare.'
+                : 'Your average cadence (${spm.toStringAsFixed(0)} spm) is below the anthropometric reference (${refSpm.toStringAsFixed(0)} spm for L0=${(l0 * 100).toStringAsFixed(0)} cm). '
+                    'Lower step turnover at a given pace requires longer steps that tend to land ahead of your hips, increasing potential braking load on shins and knees.')
+            : (isIt
+                ? 'La lunghezza del passo e eccessiva rispetto al ritmo attuale e alla lunghezza del tuo arto inferiore (${(l0 * 100).toStringAsFixed(0)} cm), mentre la cadenza e inferiore al target ottimale. '
+                    'Il piede atterra troppo avanti rispetto al baricentro (bacino), generando ad ogni appoggio un impulso frenante che prolunga il Tempo di Contatto al Suolo e sovraccarica tibie, articolazione femoro-rotulea e ischiocrurali.'
+                : 'Your step length is disproportionately long for your current pace while your cadence is low. '
+                    'This means your foot is touching down too far in front of your hips (Center of Mass), creating a mechanical '
+                    'braking impulse on every step that lengthens Ground Contact Time and increases load on the shins, knees (patellofemoral joint), and hamstrings.'),
         mentalCues: isIt
             ? [
                 'Poggia i piedi sotto il bacino, non davanti al petto.',

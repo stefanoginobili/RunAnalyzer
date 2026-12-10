@@ -1553,3 +1553,270 @@ All checks execute strictly inside Docker (`./scripts/analyze.sh`, `./scripts/te
      - `34-sprint8-italian-inspector-overlays-and-scrub.png` (`1440×900`)
      - `35-sprint8-mobile-portrait-inspector-sheet.png` (`390×844`)
      - `36-sprint8-indoor-no-gps-fallback.png` (`1440×900`)
+
+---
+
+## 13. Sprint 9 (`v1.8 Evolution`) Architecture — Automatic Hardware & Sensor Placement Detection + TCX / Degraded-Telemetry Support (`US-51` – `US-56`)
+
+> **Author**: `tech-lead`  
+> **Status**: `APPROVED_FOR_DEVELOPMENT`  
+> **Scope**: `US-51` (Offline FIT Hardware Registry, `mesg 0`/`23`/`147`/`206`/`207` Extraction, Peripheral Filtering, HR Provenance & `HardwareDetailsSheet`), `US-52` (Gate 0 + 5-Level Deterministic Sensor Placement Auto-Inference & Mandatory `PlacementWarningBanner`), `US-53` (Athlete-Only `RunnerProfile` Cleanup & Backward-Compatible `ProfileManagerModal`), `US-54` (Zero-Dependency Pure-Dart `.tcx` / `.zip`-TCX Ingestion, 5-Point Smartphone-GPS Speed Hygiene, Adaptive Stage 2 Active Gate & 3-Sample Startup UX), `US-55` (Weight-Renormalized Nullable 4-Pillar Health Scoring, Nullable `PaceBucketSummary`, Scoped `VirtualCoach` & Degraded-Telemetry Tiers 1–4 UX), `US-56` (Sprint 9 `EN`/`IT` Localization, Tri-Fixture Diagnostic Report, 4-Viewport Docker Test Suite & Golden PNGs `37`–`42`).
+
+---
+
+### 13.1 Architectural Decisions & Zero-Dependency Principles
+
+1. **Zero New `pubspec.yaml` Dependencies**:
+   - `pubspec.yaml` retains strictly `flutter` and `archive: ^3.6.1`.
+   - **TCX XML v2 Parsing (`lib/data/tcx/tcx_parser.dart`)**: Implemented as a lightweight, zero-dependency, single-pass pure-Dart tag-scanning parser (handles UTF-8 BOM stripping, XML entity unescaping, namespace-agnostic `<*RunCadence>`/`<*Speed>`/`<*Watts>`, `<Creator>`, `<Lap>`, and `<Trackpoint>` in `< 15 ms` on Dart Web without external `xml` package bloat).
+   - **Bundled 3rd Sample Asset**: Add `- test/fixtures/25136401457.zip` to `flutter.assets:` in `pubspec.yaml`.
+2. **Strict Layer Purity (`lib/AGENTS.md`)**:
+   - `lib/domain/` maintains **zero** `package:flutter/` and **zero** `lib/data/` imports.
+   - `FitDeviceRegistry` and `HardwareDetectionService` live inside `lib/domain/services/` as 100% offline, stateless pure-Dart services operating strictly on `RawFitActivity` metadata (`fileId`, `devices`, `pairedSensors`, `developerDataIds`, `records`).
+3. **Single Source of Hardware Ownership**:
+   - All hardware identity, HR source provenance, `SensorPlacementTier`, `DetectedPlacementConfidence`, and `isStrydPower` are owned exclusively by per-activity `DetectedHardwareProfile` (computed once inside `ActivityAnalyzer.prepare(...)` and attached to both `PreparedRawActivity` and `AnalyzedActivity`).
+   - `RunnerProfile` becomes strictly athlete-intrinsic (anthropometrics & physiological anchors only); `fromJson` silently ignores legacy persisted hardware keys for 100% browser `localStorage` compatibility.
+4. **Bit-for-Bit Sprint 1–8 Invariance**:
+   - Full-telemetry `.fit` fixtures (`24915433799.zip` `84/100` and `25271317917.zip` `71/100`) remain numerically identical to Sprint 8 while fixing the reported `Garmin Epix 2 Pro` → **`Garmin fēnix 8 AMOLED (47/51mm)`** bug on `25271317917.zip` and excluding Bluetooth audio (`OpenRun by Shokz`).
+
+---
+
+### 13.2 Pure-Dart Hardware Models, FIT Metadata Extraction & Offline Registry (`US-51`, `US-52`)
+
+#### 13.2.1 File Layout & Migration Map
+
+| Action | File Path | Responsibility |
+| :--- | :--- | :--- |
+| **CREATE** | `lib/domain/models/detected_hardware.dart` | `ActivitySourceFormat`, `HrSourceType`, `DetectedPlacementConfidence`, `PlacementInferenceReason`, `SensorProtocol`, `DetectedDeviceRole`, `DetectedDevice`, `TelemetryStreamAvailability`, `DetectedHardwareProfile` |
+| **CREATE** | `lib/domain/services/fit_device_registry.dart` | 100% offline manufacturer/product/RD-capability/wrist-RD lookup tables & audio-peripheral blocklist |
+| **CREATE** | `lib/domain/services/hardware_detection_service.dart` | Stateless pure-Dart hardware resolver, 4-level HR provenance classifier, and Gate 0 + 5-level sensor placement auto-inference engine |
+| **CREATE** | `lib/data/tcx/tcx_parser.dart` | Zero-dependency pure-Dart TCX XML v2 parser + single-leg cadence doubling + 5-point centered smartphone-GPS speed derivation |
+| **MODIFY** | `lib/domain/models/raw_fit_activity.dart` | Add `ActivitySourceFormat sourceFormat`, `RawFileId? fileId`, `List<RawPairedSensorInfo> pairedSensors`, `List<RawDeveloperDataInfo> developerDataIds`; extend `RawDeviceInfo` (`batteryLevelPercent`, `batteryVoltage`, `antDeviceNumber`, `macAddressHex`, `productName`, `isSmartphoneApp`); remove hardcoded `'Garmin Epix 2 Pro'` assumptions |
+| **MODIFY** | `lib/data/fit/activity_ingestor.dart` | Dispatch `.fit` / `.tcx` / `.zip` (`.fit` first, then `.tcx`); decode `mesg 0` (`file_id`), fixed `mesg 23` (`device_info`: separate `f[1]` `device_type` from `f[25]` `source_type` + `f[10]`/`f[21]`/`f[24]`/`f[27]`/`f[29]`/`f[32]`), `mesg 147` (paired friendly names with audio exclusion `f[52]==22 \|\| f[73]==4`), `mesg 206`/`207` (`field_description`/`developer_data_id` for Stryd detection); merge start/end `device_info` snapshots cleanly |
+| **MODIFY** | `lib/domain/models/runner_profile.dart` | Remove `watchModel`, `hrSensorModel`, `dynamicsSensorModel`, `sensorTier`; rename default profile to `'Default Runner'`; keep `SensorPlacementTier` enum & backward-compatible `fromJson` |
+| **MODIFY** | `lib/domain/models/coaching_insight.dart` | Add `PillarTelemetryScope`, `PillarScoreDetail`; make `HealthPillarScores` scores nullable (`int?`) + add `availablePillarCount`, `isPartialTelemetry`, and 4 `PillarScoreDetail` fields |
+| **MODIFY** | `lib/domain/models/analyzed_activity.dart` | Attach `DetectedHardwareProfile detectedHardware`; make `PaceBucketSummary` RD/cadence/step fields nullable (`double?`) |
+| **MODIFY** | `lib/domain/models/heuristic_phase_detection.dart` | Attach `DetectedHardwareProfile detectedHardware` to `PreparedRawActivity` |
+
+#### 13.2.2 FIT Message Decoding Upgrades (`lib/data/fit/activity_ingestor.dart`)
+
+1. **`mesg 0` (`file_id`) → `RawFileId`**:
+   - Decodes `f[1]` (`manufacturerId`), `f[2]` (`productId`), `f[3]` (`serialNumber`), `f[8]` (`productName` if present). Provides authoritative primary-recorder fallback when `device_info` lacks `device_index == 0`.
+2. **`mesg 23` (`device_info`) → `RawDeviceInfo` (Bug Fix)**:
+   - **Fixes legacy bug** where `f[25]` (`source_type`) was coalesced into `deviceType`: parse `deviceType = f[1] as int?` and `sourceType = f[25] as int?` strictly separately.
+   - Extract `deviceIndex = f[0]`, `manufacturerId = f[2]`, `serialNumber = f[3]`, `productId = f[4]`, `softwareVersion = (f[5] is num) ? f[5] / 100.0 : null`, `batteryVoltage = (f[10] is num) ? f[10] / 256.0 : null`, `batteryStatus = f[11] as int?`, `antDeviceNumber = (f[21] ?? f[24]) as int?`, `productName = f[27] as String?`, `macAddressHex` from non-`0xFF` bytes of `f[29]`, and `batteryLevelPercent = (f[32] is int && f[32] <= 100) ? f[32] : null`.
+   - **Remove legacy hardcoded `'Garmin Epix 2 Pro'`** completely.
+   - **Rich Snapshot Merge**: Garmin watches emit `device_info` at activity start and end (battery % often appears in the later message). Deduplicate by key `(deviceIndex, sourceType, deviceType, manufacturerId, productId, serialNumber ?? antDeviceNumber)` while preserving the richest non-null `softwareVersion`, `batteryLevelPercent`, `batteryStatus`, `batteryVoltage`, `macAddressHex`, and `productName` across snapshots, and retaining `sourceType == 5 && deviceType == 8` (`local_device_type == 8` OHR) so `HardwareDetectionService` can verify optical wrist HR.
+3. **`mesg 147` (Garmin Paired Sensor Metadata) → `RawPairedSensorInfo`** *(binary-verified against real fixtures `24915433799.zip` and `25271317917.zip`)*:
+   - Decodes `antSensorId = f[0] as int?` (matches `device_info` `f[24]`), `friendlyName = f[2] as String?`, `productId = f[32] as int?`, `manufacturerId = f[33] as int?`, `softwareVersion = (f[34] is num) ? f[34] / 100.0 : null`, `macAddressHex` from non-`0xFF` bytes of `f[50]` (matches `device_info` `f[29]`), `sensorTypeCode = f[52] as int?`, `connectionType = f[73] as int?`, `serialNumber = f[97] as int?`.
+   - **Hard Audio Filter**: Immediately skip any `mesg 147` record where `sensorTypeCode == 22 || connectionType == 4` or `FitDeviceRegistry.isAudioPeripheralName(friendlyName)` is `true` (guarantees `OpenRun by Shokz` and all Bluetooth headphones are dropped at ingestion).
+4. **`mesg 207` (`developer_data_id`) & `mesg 206` (`field_description`) → `RawDeveloperDataInfo`**:
+   - Decodes `developerDataIndex = f[3]`, `manufacturerId = f[2]`, `applicationIdBytes = f[1]`, and attaches matching `field_description` field names (`f[3]`) so `HardwareDetectionService` can confirm Stryd developer fields (`manufacturerId == 265`, Stryd UUID prefix, or field name matching `stryd`/`leg spring stiffness`/`form power`) unambiguously.
+
+#### 13.2.3 Offline Registry (`lib/domain/services/fit_device_registry.dart`)
+
+1. **Manufacturers Map**: `1: 'Garmin'`, `15: 'Dynastream'`, `23: 'Suunto'`, `32: 'Wahoo Fitness'`, `113: 'RunScribe'`, `123: 'Polar'`, `255: 'Apple'`, `265: 'Stryd'`, `294: 'COROS'`, `312: 'Zwift'`.
+2. **Garmin Primary Recorders & Wrist-RD Capability Flag (`GarminProductSpec { name, isWristRdCapable, isRdCapableStrap, isWaistRdPod, isHrOnlyStrap }`)**:
+   - **Watches**:
+     - `4312`: `Garmin Epix Pro (Gen 2) 42mm` (`wristRd: true`)
+     - `4313`: `Garmin Epix Pro (Gen 2) 47mm` (`wristRd: true`) *(matches `24915433799.zip`)*
+     - `4314`: `Garmin Epix Pro (Gen 2) 51mm` (`wristRd: true`)
+     - `3943`: `Garmin Epix (Gen 2)` (`wristRd: true`)
+     - `4532`: `Garmin fēnix 8 Solar (47mm)` (`wristRd: true`)
+     - `4533`: `Garmin fēnix 8 Solar (51mm)` (`wristRd: true`)
+     - `4534`: `Garmin fēnix 8 AMOLED (43mm)` (`wristRd: true`)
+     - `4536`: `Garmin fēnix 8 AMOLED (47/51mm)` (`wristRd: true`) *(matches `25271317917.zip`)*
+     - `4666`: `Garmin fēnix E` (`wristRd: true`)
+     - `3905`/`3906`/`3907`: `Garmin fēnix 7S / 7 / 7X` (`wristRd: true`); `4374`/`4375`/`4376`: `Garmin fēnix 7S / 7 / 7X Pro` (`wristRd: true`)
+     - `3990`/`3991`/`3992`/`3993`: `Garmin Forerunner 255 / 255S / Music` (`wristRd: true`); `4257`/`4258`: `Garmin Forerunner 265 / 265S` (`wristRd: true`)
+     - `4024`: `Garmin Forerunner 955` (`wristRd: true`); `4315`: `Garmin Forerunner 965` (`wristRd: true`); `4570`/`4571`: `Garmin Forerunner 570 / 970` (`wristRd: true`)
+     - `4341`: `Garmin Enduro 2` (`wristRd: true`); `4575`: `Garmin Enduro 3` (`wristRd: true`)
+     - `4135`/`4535`: `Garmin tactix 7 Pro / 8` (`wristRd: true`); `4105`: `Garmin MARQ (Gen 2)` (`wristRd: true`); `4260`/`4600`: `Garmin Venu 3 / 4` (`wristRd: true`); `4585`: `Garmin Instinct 3` (`wristRd: true`)
+   - **External Running Sensors**:
+     - `2593`: `Garmin Running Dynamics Pod` (`isWaistRdPod: true`)
+     - `4606`: `Garmin HRM 200` (`isHrOnlyStrap: true`, **`isRdCapableStrap: false`** — critical HRM-200 guard!)
+     - `3299`: `Garmin HRM-Dual` (`isHrOnlyStrap: true`, `isRdCapableStrap: false`)
+     - `1752`, `2327`: `Garmin HRM-Run` (`isRdCapableStrap: true`)
+     - `1743`: `Garmin HRM-Tri` (`isRdCapableStrap: true`)
+     - `3300`: `Garmin HRM-Pro` (`isRdCapableStrap: true`)
+     - `4130`: `Garmin HRM-Pro Plus` (`isRdCapableStrap: true`)
+     - `4440`: `Garmin HRM-Fit` (`isRdCapableStrap: true`)
+     - `4607`: `Garmin HRM 600` (`isRdCapableStrap: true`)
+   - **Third-Party Recognition Helpers**:
+     - RD-capable thoracic chest straps by name/product: `TICKR X`.
+     - Wrist-RD-capable non-Garmin watches: Polar `Vantage V3`, `Grit X2 Pro`; Apple Watch `Series 8+`/`Ultra`.
+     - Unknown ID formatting: `'{Manufacturer} Device (ID $productId)'` (or `'Unknown Recording Device'` if both unknown) — **never** a hardcoded watch name.
+   - **Internal Bus Filter**: Exclude `sourceType == 5` (`local`) entries with `deviceIndex != 0` from user-facing `externalSensors` (GNSS, barometer, radio, sensor hub, optical HR), while reading `sourceType == 5 && deviceType == 8` internally for `HrSourceType.opticalWrist`.
+
+#### 13.2.4 `HardwareDetectionService.detect(RawFitActivity raw)` Contract
+
+1. **Stream Availability Scan** (single $O(N)$ pass over `raw.records`):
+   - Populates `TelemetryStreamAvailability` (`hasGps`, `hasAltitude`, `hasHeartRate`, `hasCadence`, `hasPower`, `hasStanceTime`, `hasVerticalOscillation`, `hasVerticalRatio`, `hasGctBalance`).
+   - `hasRunningDynamics = hasStanceTime || hasVerticalOscillation || hasVerticalRatio || hasGctBalance` *(strictly excludes cadence & derived step length)*.
+2. **Primary Recorder Resolution**:
+   - `.tcx`: Uses `raw.devices.firstWhere((d) => d.deviceIndex == 0)` (`productName` verbatim, e.g. `RunnerUp Pixel 11 Pro with barometer`, `isSmartphoneApp: true` when name matches smartphone/app patterns such as `RunnerUp`, `Pixel`, `iPhone`, `Android`, `Strava`, `Runkeeper`, `Samsung`, `Galaxy`).
+   - `.fit`: Resolves `device_info` `deviceIndex == 0` merged with `raw.fileId`, looked up via `FitDeviceRegistry`.
+3. **External Running Sensor Resolution & Friendly-Name Enrichment**:
+   - Matches external HR straps (`sourceType == 1 && deviceType == 120`, `sourceType == 3 && deviceType == 1`, or known HRM product ID) and external RD/footpods (`prod == 2593`, `sourceType == 1 && deviceType == 30`, `sourceType == 1 && deviceType == 124`, Stryd `mfg == 265`, RunScribe `mfg == 113`), enriching generic names with non-audio `raw.pairedSensors` entries (matching via `macAddressHex`, `serialNumber`, `antDeviceNumber`, or `productId`) while strictly rejecting headphones/shoes/internal bus chips.
+4. **4-Level HR Provenance Classification (§12.1.2)**:
+   - Level 1: External HR strap present $\implies$ `HrSourceType.externalStrap` (always overrides `local_device_type == 8`).
+   - Level 2: `hasHeartRate && (hasLocalOhr || recorderIsKnownOhrWatch)` $\implies$ `HrSourceType.opticalWrist`.
+   - Level 3: `hasHeartRate` (e.g., `.tcx` or stripped `.fit`) $\implies$ `HrSourceType.unspecified`.
+   - Level 4: `!hasHeartRate` $\implies$ `HrSourceType.none`.
+5. **Gate 0 + Strict 5-Level Placement Inference (§12.2.1)**:
+   - Compute `hasStrydDevFields` from `raw.developerDataIds` or Stryd `mfg == 265` device.
+   - **Gate 0**: If `!streams.hasRunningDynamics` $\implies$ `inferredPlacementTier: null`, `placementConfidence: noRunningDynamics`, `isStrydPower: hasStrydDevFields`, `reason: noRunningDynamics`.
+   - **Priority 1**: Waist/pelvic RD Pod (`mfg == 1 && prod == 2593`, or ANT+ `sourceType == 1 && deviceType == 30`, or pelvic pod name) $\implies$ `tier1PelvicCoM`, `verified`, `isStrydPower: false`, `reason: pelvicRdPod`.
+   - **Priority 2**: RD-capable chest strap (`isRdCapableStrap == true` or `TICKR X`; explicitly excluding `HRM 200` `4606`, `HRM-Dual` `3299`, Polar H10, standard TICKR) $\implies$ `tier2ThoracicStrap`, `verified`, `isStrydPower: false`, `reason: thoracicRdStrap`.
+   - **Priority 3**: Footpod (Stryd `mfg == 265`/dev fields, RunScribe `mfg == 113`, or ANT+ SDM `sourceType == 1 && deviceType == 124`) $\implies$ `tier3Footpod`, `verified`, `isStrydPower: isStrydConfirmed`, `reason: isStrydConfirmed ? footpodStryd : footpodOther`.
+   - **Priority 4**: Primary recorder is confirmed Wrist-RD-capable watch AND no unrecognized external RD/SDM sensor is present $\implies$ `tier4WristOnly`, `verified`, `isStrydPower: false`, `reason: wristRdCapableWatch`.
+   - **Priority 5**: All Priorities 1–4 unmatched $\implies$ `tier4WristOnly`, **`assumedUnknownFallback`**, `isStrydPower: hasStrydDevFields`, `reason: unknownFallbackUnverified`.
+
+---
+
+### 13.3 Pure-Dart TCX Ingestion, 5-Point Speed Hygiene & Adaptive Stage 2 Gate (`US-54`)
+
+#### 13.3.1 Unified Archive & Format Dispatch (`lib/data/fit/activity_ingestor.dart`)
+
+- `ingestBytes(Uint8List bytes, {String fileName = 'activity.fit'})`:
+  1. If ZIP magic (`0x50 0x4B 0x03 0x04`): search entries for `.fit` first (case-insensitive); if none, search for `.tcx` (case-insensitive). If neither found, throw `FitIngestionException('ZIP archive does not contain any .fit or .tcx activity files')`.
+  2. For uncompressed bytes:
+     - Check FIT signature (`(b[0] == 12 || b[0] == 14) && b[8..11] == ".FIT"`).
+     - Else check TCX/XML signature (strip optional UTF-8 BOM `EF BB BF`, trim leading ASCII whitespace, check prefix `<?xml` or `<TrainingCenterDatabase` case-insensitively).
+  3. Route `.tcx` payload to `const TcxParser().parse(tcxBytes, fileName: effectiveFileName, fileSizeBytes: bytes.length)`.
+- Update `lib/platform/file_picker_adapter_web.dart`: `uploadInput.accept = '.fit,.tcx,.zip';`.
+
+#### 13.3.2 Zero-Dependency `TcxParser` (`lib/data/tcx/tcx_parser.dart`)
+
+1. **Fast Tag-Scanning Extraction**:
+   - Decodes UTF-8 (`allowMalformed: true`), strips UTF-8 BOM, unescapes standard XML entities.
+   - Extracts `<Creator>` (`<Name>` verbatim, e.g., `RunnerUp Pixel 11 Pro with barometer`; `<VersionMajor>.<VersionMinor>` when present; falls back to `<Author><Name>` if `<Creator>` is absent).
+   - Iterates all `<Lap ...>` blocks in document order:
+     - Parses `StartTime` attribute, `<TotalTimeSeconds>`, `<DistanceMeters>`, `<AverageHeartRateBpm><Value>`, `<MaximumHeartRateBpm><Value>`, `<Intensity>` (`Active` $\to 0$, `Resting` $\to 1$), optional `<*AvgSpeed>`, optional `<*AvgRunCadence>`.
+     - Iterates all `<Trackpoint>` elements inside `<Track>`: parses `<Time>` (ISO-8601 UTC), `<Position><LatitudeDegrees>` / `<LongitudeDegrees>`, `<AltitudeMeters>`, `<DistanceMeters>`, `<HeartRateBpm><Value>`, namespace-agnostic `<*RunCadence>`, `<*Speed>`, `<*Watts>`.
+   - **Single-Leg `RunCadence` Normalization (§12.3.2)**:
+     - `double? normalizeTcxCadence(double? raw)`: if `raw > 40.0 && raw <= 125.0` return `raw * 2.0`; if `raw > 125.0 && raw <= 240.0` return `raw`; else `null`.
+2. **Haversine Distance Fallback & 5-Point Centered Smartphone-GPS Speed Derivation (§12.3.3)**:
+   - If trackpoints lack `<DistanceMeters>`, synthesize monotonic cumulative distance via `SignalCleaner.haversineDistanceM` between consecutive `SignalCleaner.isCoordSane` fixes.
+   - When `<Speed>` is absent:
+     - Partition trackpoints into contiguous temporal blocks broken wherever $\Delta t_i = t_i - t_{i-1} > 3.0\text{ s}$ or $\Delta t_i \le 0$.
+     - Detect single-interval GPS jumps where raw $\Delta d / \Delta t > 12.0\text{ m/s}$: mask `speedMs = null` at spike indices so Stage 1 micro-gap interpolation bridges cleanly.
+     - For each non-spike sample $i$ inside contiguous block $[B_{\text{lo}}, B_{\text{hi}}]$:
+       - If $i == B_{\text{lo}}$ and $i > 0$ (immediately after a $> 3.0\text{ s}$ pause/dropout): set `speedMs = 0.0` (preserves Stage 2 $\pm 3\text{ s}$ pause trimming).
+       - Else set `left = math.max(B_lo, i - 2)`, `right = math.min(B_hi, i + 2)` (clamped inside block; requires `t[right] > t[left]`):
+         $$v_i = \frac{\max(0.0,\; d_{\text{right}} - d_{\text{left}})}{t_{\text{right}} - t_{\text{left}}}$$
+         masking to `null` if $v_i > 12.0\text{ m/s}$.
+3. **Output Contract**: Emits standard `RawFitActivity` with `sourceFormat: ActivitySourceFormat.tcx`, populated `session`, `laps`, `records`, and primary recorder `RawDeviceInfo(deviceIndex: 0, productName: creatorName, softwareVersion: ver, isSmartphoneApp: ...)`.
+
+#### 13.3.3 Telemetry-Adaptive Stage 2 Active Gate (`lib/domain/services/signal_cleaner.dart`)
+
+- Update Stage 2 active gate in `SignalCleaner.cleanRecords`:
+  ```dart
+  final v = maskedSpeed[i] ?? 0.0;
+  final spm = maskedCad[i];
+  final actType = rawRecords[i].activityType;
+  final bool cadenceOk = (spm == null) || (spm >= 135.0);
+  if (v >= 1.80 && cadenceOk && actType != 6) {
+    isRunningActive[i] = true;
+  }
+  ```
+- Preserves exact Sprint 1–8 behavior on every record carrying cadence (`v >= 1.80 && spm >= 135.0 && actType != 6`), while allowing cadence-less TCX/FIT files (or `> 3 s` cadence dropouts) to retain valid running segments (`v >= 1.80 && actType != 6`) with $\pm 3\text{ s}$ pause trimming fully intact.
+
+---
+
+### 13.4 Weight-Renormalized Nullable Health Scoring, Nullable `PaceBucketSummary` & Scoped `VirtualCoach` (`US-52`, `US-55`)
+
+1. **Nullable `HealthPillarScores` (`lib/domain/models/coaching_insight.dart`)**:
+   - Define `enum PillarTelemetryScope { full, partialCadenceOnly, partialCardioOnly, partialGeneric, unavailable }` and immutable `PillarScoreDetail { final int? score; final double availableWeightFraction; final PillarTelemetryScope scope; bool get isAvailable; bool get isPartial; }`.
+   - `HealthPillarScores`: `overallScore` (`int?`), `springMassElasticity` (`int?`), `gaitPropulsionEconomy` (`int?`), `bilateralSymmetry` (`int?`), `cardiovascularNeuromuscularDurability` (`int?`), plus `springDetail`, `economyDetail`, `symmetryDetail`, `durabilityDetail`, `availablePillarCount` (`0..4`), and `bool get isPartialTelemetry => availablePillarCount < 4;`.
+2. **Strict Available-Weight Renormalization (`lib/domain/services/threshold_evaluator.dart`)**:
+   - Change `_scoreSubMetric(...)` return type from `double` to `double?` returning **`null`** when `value == null` (permanently removing the `80.0` placeholder).
+   - Change `devBal` to `final double? devBal = bLPct != null ? (bLPct - 50.0).abs() : null;` (permanently removing the `bLPct == null -> 0.0` placeholder).
+   - Implement `_aggregatePillar(List<(double?, double)> terms)`:
+     - Accumulates `wSum` and `weightedSum` strictly over non-null terms.
+     - If `wSum <= 0.0`: returns `(score: null, availableWeightFraction: 0.0)`.
+     - Else: returns `(score: (weightedSum / wSum).round().clamp(20, 100), availableWeightFraction: wSum.clamp(0.0, 1.0))`.
+   - Assign canonical `PillarTelemetryScope`:
+     - `economy`: `full` if `W >= 0.999`; `partialCadenceOnly` if only `spm != null`; `partialGeneric` if `0 < W < 0.999`; `unavailable` if `W == 0`.
+     - `durability`: `full` if `W >= 0.999`; `partialCardioOnly` if `decouplingPaHr != null && bfdi == null && decouplingPwHr == null`; `partialGeneric` if `0 < W < 0.999`; `unavailable` if `W == 0`.
+     - `spring` & `symmetry`: `full` / `partialGeneric` / `unavailable`.
+   - Overall score renormalizes strictly over non-null pillars using `[0.28, 0.27, 0.20, 0.25]` (`null` when `availablePillarCount == 0`).
+3. **Downstream `detectedHardware` Ownership**:
+   - `ActivityAnalyzer.analyzePrepared`: reads `final isStryd = prepared.detectedHardware.isStrydPower;` (zero reads of `profile.sensorTier`).
+   - `KpiTooltipBuilder`, `SplitTooltipBuilder`, `KpiCardsGrid`: accept `DetectedHardwareProfile? hardware` (or `isStrydPower` + `placementTier` + `placementConfidence`) instead of `profile.sensorTier`.
+4. **Nullable `PaceBucketSummary` (`lib/domain/models/analyzed_activity.dart` & `durability_engine.dart`)**:
+   - Change `avgCadenceSpm`, `avgStanceTimeMs`, `avgStepLengthM`, `avgVerticalOscillationCm`, `avgVerticalRatioPercent`, `avgLegStiffnessKNm` to `double?` (`null` when bucket has zero valid samples — never `0.0`).
+5. **Scoped `VirtualCoach` (`lib/domain/services/virtual_coach.dart`)**:
+   - `evaluateStrengths`: accepts optional `double? spm`, `double? refSpm`; when `ori == null && spm != null && refSpm != null && spm >= refSpm - 5.0 && spm <= refSpm + 12.0`, emits **`Optimal Cadence Economy`** / **`Economia di Cadenza Ottimale`** (`'${spm.toStringAsFixed(0)} spm'`). Leaves full-RD `.fit` strength badges 100% invariant.
+   - `evaluateRules`: in Rule 1, when `isCadenceLow && ori == null`, uses cadence-focused diagnosis text (without claiming measured GCT prolongation) while preserving exact Sprint 1–8 Rule 1 wording whenever `ori != null`. Rules 2, 3, and 4 remain cleanly skipped when RD metrics are `null`.
+
+---
+
+### 13.5 Athlete-Only `RunnerProfile`, `AppController` Extensions & Responsive UI Architecture (`US-51` – `US-55`)
+
+1. **Athlete-Only `RunnerProfile` & `ProfileManagerModal` (`US-53`)**:
+   - `lib/domain/models/runner_profile.dart`: remove `watchModel`, `hrSensorModel`, `dynamicsSensorModel`, `sensorTier` fields/params/`toJson` keys; default profile `name: 'Default Runner'`, `id: 'default-runner'` (preserving exact `91.0 kg`, `172 cm`, `L0 = 80.0 cm`, `40/165/180 bpm`, `275.0 s/km`); `fromJson` silently ignores unknown/legacy keys.
+   - `lib/ui/header/profile_manager_modal.dart`: remove `_tier` state and Sensor Placement Tier dropdown; update profile list subtitle to `'${p.weightKg.toStringAsFixed(0)}kg • ${p.heightCm.toStringAsFixed(0)}cm • LT ${_formatPace(p.thresholdPaceSecPerKm)}/km'`; display `Import from Loaded FIT` only when `widget.controller.rawActivity?.sourceFormat == ActivitySourceFormat.fit`.
+2. **`AppController` Extensions (`lib/state/app_controller.dart`)**:
+   - Add 3rd enum value to `SampleFixtureId`:
+     ```dart
+     tcxTrackRun25136401457(
+       assetPath: 'test/fixtures/25136401457.zip',
+       fileName: '25136401457.zip',
+     )
+     ```
+   - Add session-only `bool _isPlacementWarningDismissed = false;` (reset to `false` inside `ingestAndAnalyzeBytes`), getter `isPlacementWarningDismissed`, and `void dismissPlacementWarning()`.
+3. **New Header Widgets (`lib/ui/header/`)**:
+   - **`lib/ui/header/hardware_details_sheet.dart`** (`showHardwareDetailsDialogOrSheet`):
+     - Desktop (`>= 1024 px`): dark-lab centered `Dialog` (`maxWidth: 520`, `ValueKey('hardware_details_dialog')`).
+     - Mobile/Tablet (`< 1024 px`): `showModalBottomSheet` (`isScrollControlled: true`, `useSafeArea: true`, max height `85%`, `ValueKey('hardware_details_sheet')`).
+     - Displays 4 structured dark-lab sections: (1) Source Format & Primary Recorder (model, manufacturer, firmware, battery), (2) External Running Sensors (`ANT+`/`BLE` badge, firmware, battery %/status; zero audio/gear/internal bus), (3) HR Source & RD Placement Inference (confidence badge, localized `PlacementInferenceReason`, full amber caveat when `assumedUnknownFallback`), (4) 8-Stream Availability Matrix (`GPS`, `Altitude`, `HR`, `Cadence`, `Power`, `GCT`, `Vert. Osc.`, `L/R Balance`).
+   - **`lib/ui/header/placement_warning_banner.dart`** (`PlacementWarningBanner`, `ValueKey('placement_unknown_warning_banner')`):
+     - Mounted in `DashboardScreen` directly below `ActivityBanner` (inside `dashboard_main_scroll_view`) iff `act.detectedHardware.showPlacementUnknownWarning && !controller.isPlacementWarningDismissed`.
+     - Displays amber warning strip with full §12.2.2 localized text, `Details` action opening `showHardwareDetailsDialogOrSheet`, and `Dismiss` action.
+   - **`lib/ui/header/activity_banner.dart`**:
+     - Replaces static `profile.watchModel`/`hrSensorModel`/`sensorTier` badges with clickable `ValueKey('activity_banner_hardware_cluster')` sourced from `activity.detectedHardware` (watch vs. smartphone icon, HR source chip, conditional external RD/footpod chip, verified/amber-warning/no-RD confidence pill + subtle `ⓘ` affordance), preserving `US-50` wide-viewport full-width layout and mobile wrapping.
+4. **3-Sample Empty State & Format-Aware Lap Labels (`US-54`)**:
+   - `DashboardScreen._buildEmptyState`: adds `OutlinedButton.icon(key: const ValueKey('empty_state_sample_tcx_track'), ...)` loading `SampleFixtureId.tcxTrackRun25136401457` inside the responsive `Wrap` (`minimumSize: Size(0, 44)`).
+   - `ActivityPhaseFilterPanel`, `EditLapsSheet`, and `SplitsHeatmapTable`: pass `activity.rawActivity.sourceFormat` to `AppStrings` so `.tcx` activities display `TCX Laps` / `Lap TCX` (and `.fit` preserves `FIT Laps` / `Lap FIT`).
+5. **Degraded-Telemetry UI Components (`US-55`)**:
+   - **`lib/ui/common/telemetry_unavailable_card.dart`**: Reusable compact dark-lab callout (`ValueKey('telemetry_unavailable_card_$chartId')`) preserving `SectionCard` headers & `ⓘ How to read` guides across Charts 2, 3, 4, and 7A when Running Dynamics streams are absent.
+   - **`HealthScorePanel`**: Handles nullable `int?` overall & pillar scores; displays muted ring + `N/A` + `s.telemetryRequiresRd` for unavailable pillars; displays calm `s.telemetryPartialPillarsBadge(scores.availablePillarCount)` pill on Overall gauge when `isPartialTelemetry`; displays scope sub-label (`s.telemetryPillarCadenceOnly` / `s.telemetryPillarCardioOnly`) on partial pillars.
+   - **`KpiCardsGrid`**: Renders neutral muted `N/A` + slate pill (`s.telemetryRequiresRd` / `s.telemetryRequiresPower`) for any missing RD/Power KPI (eliminating KPI 4.4's legacy `'0.00%'` fallback and all green/red false badges on missing metrics).
+   - **`VirtualCoachPanel`**: Displays calm informational banner (`ValueKey('coach_partial_scope_note')`) with `s.coachPartialScopeNote` when `!hasRunningDynamics`.
+   - **`SynchronizedExplorerChart` (Chart 1)**: Disables unavailable `ExplorerTrackType` chips cleanly with localized tooltips and auto-resets `_selectedTrack` to `ExplorerTrackType.paceGap` if active activity lacks the previously selected track.
+   - **`AerobicDecouplingChart` (Chart 5)**: Remains 100% active on `EF_GAP` / `Pa:Hr` when `hasPower == false` (zero `Pw:Hr` UI noise).
+   - **`PaceBucketProfileChart` (Chart 6)**: Plots active Cadence bars + theoretical `SPM_ref(v)` line cleanly when RD fields are `null`; hides `Mean GCT (ms)` legend entry when `buckets.every((b) => b.avgStanceTimeMs == null)` and displays derived Step Length summary cleanly.
+   - **`SplitsHeatmapTable` (Chart 7B)**: Renders neutral muted `—` cells (zero `0.0`, zero red/green heatmap tint) for unavailable RD/Power columns while keeping all 27 TCX lap rows clickable into Sprint 8's GPS Map & Elevation Inspector.
+
+---
+
+### 13.6 Localization, Tri-Fixture Diagnostic Report, Docker Test Suite & Golden Visual Evidence (`37`–`42`) (`US-56`)
+
+1. **Bilingual Coverage (`lib/l10n/app_strings.dart`)**:
+   - Implement 100% of Domain Guidelines §12.5.2 (14 keys) + PRD §13.4 (22 keys) + localized `PlacementInferenceReason` messages in both `EN` and `IT`.
+2. **Pure-Dart Unit & Counter-Tests (`test/unit/hardware_and_tcx_test.dart`)**:
+   - FIT offline registry (`4313` Epix Pro Gen 2 47mm, `4536` fēnix 8 AMOLED, unknown ID fallback, `mesg 147` friendly-name enrichment, audio exclusion `f[52]==22`/`f[73]==4`/`OpenRun by Shokz`).
+   - All 4 HR provenance levels (`externalStrap` overriding `local_device_type == 8`, `opticalWrist`, `unspecified`, `none`).
+   - Gate 0 + all 5 placement-inference priorities including mandatory counter-tests: `fēnix 8 + HRM 200` without RD Pod $\implies$ `tier4WristOnly` `verified`; `fēnix 8 + HRM-Pro Plus` $\implies$ `tier2ThoracicStrap` `verified`; Stryd $\implies$ `tier3Footpod` `isStrydPower=true`; stripped `device_info` + RD $\implies$ `tier4WristOnly` `assumedUnknownFallback` (`showPlacementUnknownWarning == true`).
+   - Backward-compatible `RunnerProfile.fromJson` ignoring legacy hardware/tier JSON keys.
+   - TCX & ZIP-TCX ingestion on `test/fixtures/25136401457.zip` (`RunnerUp Pixel 11 Pro with barometer`, 27 laps, ~10.08 km, double-leg cadence, 5-pt speed hygiene rejecting `> 12 m/s` spike & preserving `> 3 s` pause zeros, `hasValidGpsTrack == true`, `inferredPlacementTier == null`).
+   - Cadence-less TCX/FIT active-gate counter-test ($v \ge 1.80\text{ m/s}$, `cadenceSpm == null` retains active samples).
+   - Weight-renormalized nullable 4-pillar health scoring: exact `84/100` (`24915433799.zip`) and `71/100` (`25271317917.zip`) invariance + `25136401457.zip` (`2/4` partial telemetry, `Spring == null`, `Symmetry == null`, zero `NaN`s).
+3. **4-Viewport Widget & Interaction Tests (`test/widget/hardware_and_tcx_widget_test.dart`)**:
+   - Zero `RenderFlex` overflows across **`375×812`**, **`812×375`**, **`768×1024`**, and **`1440×900`** in both **`EN`** and **`IT`** covering:
+     - `25271317917.zip` (`Garmin fēnix 8 AMOLED (47/51mm)`, zero `OpenRun by Shokz`, `HardwareDetailsSheet` open/close preserving `US-43` scroll offset).
+     - Synthetic stripped-`device_info` RD activity (`PlacementWarningBanner` visible, dismissible, re-inspectable via amber banner pill).
+     - Athlete-only `ProfileManagerModal` (zero sensor-tier dropdown; `Import from FIT` hidden on TCX).
+     - 3-sample Empty State (`empty_state_sample_tcx_track` loads `25136401457.zip`).
+     - `25136401457.zip` degraded dashboard (`Partial Telemetry (2/4 Pillars)`, muted `N/A` KPIs, scoped Coach, `TelemetryUnavailableCard` on Charts 2/3/4/7A, active Charts 1/5/6, `TCX Laps (27)` muted `—` cells, and Sprint 8 GPS Map Inspector active with disabled RD/Power chips).
+4. **Tri-Fixture Diagnostic Report (`lib/domain/services/diagnostic_exporter.dart` & `test/reports/diagnostic_report_generator_test.dart`)**:
+   - Extend `diagnostic-report.json` and `diagnostic-report.md` with full `detectedHardware` metadata across all 3 real fixtures (`24915433799.zip`, `25271317917.zip`, and **`25136401457.zip`**) plus synthetic placement-inference counter-test verdicts.
+5. **Sprint 9 Golden Visual Evidence (`docs/04-reviews/screenshots/37`–`42`)**:
+   - Append PNGs `37`–`42` to `test/goldens/dashboard_screenshots_test.dart` (using offline procedural tiles for GPS Inspector frames) emitted via `./scripts/generate-reports.sh` inside Docker:
+     - `37-sprint9-fenix8-autodetect-and-hardware-popover.png` (`1440×900`)
+     - `38-sprint9-unknown-placement-warning-fallback.png` (`1440×900`)
+     - `39-sprint9-tcx-degraded-tier1-and-coach.png` (`1440×900`)
+     - `40-sprint9-tcx-charts-table-and-gps-inspector.png` (`1440×900`)
+     - `41-sprint9-italian-hardware-profile-and-tcx.png` (`1440×900`)
+     - `42-sprint9-mobile-portrait-hardware-and-tcx.png` (`390×844`)

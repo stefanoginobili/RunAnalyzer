@@ -12,6 +12,7 @@ import 'package:run_analyzer/domain/models/app_locale.dart';
 import 'package:run_analyzer/domain/models/lap_inspector_data.dart';
 import 'package:run_analyzer/domain/models/raw_fit_activity.dart';
 import 'package:run_analyzer/domain/services/split_tooltip_builder.dart';
+import 'package:run_analyzer/l10n/app_strings.dart';
 import 'package:run_analyzer/platform/storage_adapter_stub.dart';
 import 'package:run_analyzer/state/app_controller.dart';
 import 'package:run_analyzer/ui/common/metric_tooltip.dart';
@@ -19,6 +20,8 @@ import 'package:run_analyzer/ui/dashboard_screen.dart';
 import 'package:run_analyzer/ui/header/activity_banner.dart';
 import 'package:run_analyzer/ui/header/activity_phase_filter_panel.dart';
 import 'package:run_analyzer/ui/header/edit_laps_sheet.dart';
+import 'package:run_analyzer/ui/header/hardware_details_sheet.dart';
+import 'package:run_analyzer/ui/header/placement_warning_banner.dart';
 import 'package:run_analyzer/ui/header/profile_manager_modal.dart';
 import 'package:run_analyzer/ui/header/top_control_bar.dart';
 import 'package:run_analyzer/ui/theme/lab_theme.dart';
@@ -1437,6 +1440,346 @@ void main() {
           final rect = tester.getRect(paintFinder);
           await tester.tapAt(
             Offset(rect.left + rect.width * 0.50, rect.center.dy),
+          );
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('37: Sprint 9 Fenix 8 Auto-Detection & Hardware Details Popover (Desktop)', (tester) async {
+      final bytes = File('test/fixtures/25271317917.zip').readAsBytesSync();
+      controller.ingestAndAnalyzeBytes(
+        bytes,
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+
+      await captureWidget(
+        tester: tester,
+        widget: DashboardScreen(controller: controller),
+        outputPath:
+            'docs/04-reviews/screenshots/37-sprint9-fenix8-autodetect-and-hardware-popover.png',
+        size: const Size(1440, 900),
+        beforeCapture: () async {
+          await tester.tap(
+            find.byKey(const ValueKey('activity_banner_hardware_cluster')),
+          );
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('38: Sprint 9 Stripped-Device Placement Unknown Warning Banner Fallback', (tester) async {
+      final bytes = File('test/fixtures/24915433799.zip').readAsBytesSync();
+      final raw = const ActivityIngestor().ingestBytes(
+        bytes,
+        fileName: '24915433799.zip',
+      );
+      final stripped = RawFitActivity(
+        fileName: 'stripped_device_info_rd_run.fit',
+        fileSizeBytes: raw.fileSizeBytes,
+        parsedAt: raw.parsedAt,
+        sourceFormat: raw.sourceFormat,
+        session: raw.session,
+        laps: raw.laps,
+        records: raw.records,
+        devices: const [],
+        pairedSensors: const [],
+        developerDataIds: const [],
+      );
+      final strippedCtrl = AppController(
+        storage: InMemoryStorageAdapter(),
+        activityIngestor: _FakeIndoorIngestor(stripped),
+      );
+      await strippedCtrl.profileRepo.initialize();
+      strippedCtrl.ingestAndAnalyzeBytes(
+        Uint8List(4),
+        'stripped_device_info_rd_run.fit',
+      );
+
+      await captureWidget(
+        tester: tester,
+        widget: DashboardScreen(controller: strippedCtrl),
+        outputPath:
+            'docs/04-reviews/screenshots/38-sprint9-unknown-placement-warning-fallback.png',
+        size: const Size(1440, 900),
+      );
+    });
+
+    testWidgets('39: Sprint 9 TCX Degraded Telemetry Tier 1 Health, KPIs & Scoped Coach', (tester) async {
+      final tcxBytes = File('test/fixtures/25136401457.zip').readAsBytesSync();
+      final tcxCtrl = AppController(storage: InMemoryStorageAdapter());
+      await tcxCtrl.profileRepo.initialize();
+      tcxCtrl.ingestAndAnalyzeBytes(
+        tcxBytes,
+        '25136401457.zip',
+        sampleFixture: SampleFixtureId.tcxTrackRun25136401457,
+      );
+
+      await captureWidget(
+        tester: tester,
+        widget: DashboardScreen(controller: tcxCtrl),
+        outputPath:
+            'docs/04-reviews/screenshots/39-sprint9-tcx-degraded-tier1-and-coach.png',
+        size: const Size(1440, 900),
+      );
+    });
+
+    testWidgets('40: Sprint 9 TCX Active Charts, Telemetry Unavailable Cards, Table & GPS Inspector', (tester) async {
+      final tcxBytes = File('test/fixtures/25136401457.zip').readAsBytesSync();
+      final tcxCtrl = AppController(storage: InMemoryStorageAdapter());
+      await tcxCtrl.profileRepo.initialize();
+      tcxCtrl.ingestAndAnalyzeBytes(
+        tcxBytes,
+        '25136401457.zip',
+        sampleFixture: SampleFixtureId.tcxTrackRun25136401457,
+      );
+      tcxCtrl.openLapInspector(1);
+      tcxCtrl.setMapColorMode(MapRouteColorMode.pace);
+      tcxCtrl.toggleLapOverlay(LapOverlayMetric.cadence);
+
+      await captureWidget(
+        tester: tester,
+        widget: DashboardScreen(controller: tcxCtrl),
+        outputPath:
+            'docs/04-reviews/screenshots/40-sprint9-tcx-charts-table-and-gps-inspector.png',
+        size: const Size(1440, 900),
+        beforeCapture: () async {
+          await tester.ensureVisible(
+            find.byKey(const ValueKey('telemetry_unavailable_card_chart2_stiffness')),
+          );
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('41: Sprint 9 Italian Hardware Profile Modal, 3-Sample Empty State & TCX Degraded View', (tester) async {
+      final tcxBytes = File('test/fixtures/25136401457.zip').readAsBytesSync();
+      final itTcxCtrl = AppController(storage: InMemoryStorageAdapter());
+      await itTcxCtrl.initialize(systemLanguageCode: 'it');
+      itTcxCtrl.ingestAndAnalyzeBytes(
+        tcxBytes,
+        '25136401457.zip',
+        sampleFixture: SampleFixtureId.tcxTrackRun25136401457,
+      );
+      final itAct = itTcxCtrl.analyzedActivity!;
+
+      await captureWidget(
+        tester: tester,
+        widget: Container(
+          color: LabTheme.background,
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Left half: Athlete-only Italian ProfileManagerModal (zero tier dropdown, no Import FIT)
+              Expanded(
+                flex: 11,
+                child: ProfileManagerModal(controller: itTcxCtrl),
+              ),
+              const SizedBox(width: 14),
+              // Right half: Top = Italian TCX Banner & Partial 2/4 Health + Bottom = 3-Sample Empty State hint
+              Expanded(
+                flex: 10,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ActivityBanner(activity: itAct, locale: AppLocale.it),
+                    const SizedBox(height: 10),
+                    HealthScorePanel(
+                      scores: itAct.healthScores,
+                      locale: AppLocale.it,
+                      profile: itAct.profile,
+                      hardware: itAct.detectedHardware,
+                      runType: itAct.sessionRunType,
+                      isHillyCourse: itAct.isHillyCourse,
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: LabTheme.cardSurface,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: LabTheme.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            AppStrings.of(AppLocale.it).emptyStateUploadCta,
+                            style: const TextStyle(
+                              color: LabTheme.primaryCyan,
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              Chip(label: Text(AppStrings.of(AppLocale.it).sampleLongRunTitle, style: const TextStyle(fontSize: 10.5))),
+                              Chip(label: Text(AppStrings.of(AppLocale.it).sampleThresholdTitle, style: const TextStyle(fontSize: 10.5))),
+                              Chip(label: Text(AppStrings.of(AppLocale.it).sampleTcxTrackTitle, style: const TextStyle(fontSize: 10.5))),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/41-sprint9-italian-hardware-profile-and-tcx.png',
+        size: const Size(1440, 900),
+      );
+    });
+
+    testWidgets('42: Sprint 9 Mobile Portrait (390x844) Wrapped Hardware Banner, Warning, Sheet & TCX', (tester) async {
+      final tcxBytes = File('test/fixtures/25136401457.zip').readAsBytesSync();
+      final tcxCtrl = AppController(storage: InMemoryStorageAdapter());
+      await tcxCtrl.profileRepo.initialize();
+      tcxCtrl.ingestAndAnalyzeBytes(
+        tcxBytes,
+        '25136401457.zip',
+        sampleFixture: SampleFixtureId.tcxTrackRun25136401457,
+      );
+
+      final fenixBytes = File('test/fixtures/25271317917.zip').readAsBytesSync();
+      final fenixCtrl = AppController(storage: InMemoryStorageAdapter());
+      await fenixCtrl.profileRepo.initialize();
+      fenixCtrl.ingestAndAnalyzeBytes(
+        fenixBytes,
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+
+      final rawLong = const ActivityIngestor().ingestBytes(
+        File('test/fixtures/24915433799.zip').readAsBytesSync(),
+        fileName: '24915433799.zip',
+      );
+      final stripped = RawFitActivity(
+        fileName: 'stripped_mobile_run.fit',
+        fileSizeBytes: rawLong.fileSizeBytes,
+        parsedAt: rawLong.parsedAt,
+        sourceFormat: rawLong.sourceFormat,
+        session: rawLong.session,
+        laps: rawLong.laps,
+        records: rawLong.records,
+        devices: const [],
+      );
+      final strippedCtrl = AppController(
+        storage: InMemoryStorageAdapter(),
+        activityIngestor: _FakeIndoorIngestor(stripped),
+      );
+      await strippedCtrl.profileRepo.initialize();
+      strippedCtrl.ingestAndAnalyzeBytes(Uint8List(4), 'stripped_mobile_run.fit');
+
+      await captureWidget(
+        tester: tester,
+        widget: Container(
+          color: LabTheme.background,
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Left 390x844 frame: Stripped amber Placement Warning + wrapped TCX Banner & Degraded Tier 1
+              SizedBox(
+                width: 390,
+                height: 844,
+                child: MediaQuery(
+                  data: const MediaQueryData(size: Size(390, 844)),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: LabTheme.background,
+                      border: Border.all(color: LabTheme.border),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: SingleChildScrollView(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          ActivityBanner(
+                            activity: strippedCtrl.analyzedActivity!,
+                            locale: AppLocale.en,
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: PlacementWarningBanner(
+                              hardware: strippedCtrl.analyzedActivity!.detectedHardware,
+                              locale: AppLocale.en,
+                              onOpenDetails: () {},
+                              onDismiss: () {},
+                            ),
+                          ),
+                          ActivityBanner(
+                            activity: tcxCtrl.analyzedActivity!,
+                            locale: AppLocale.en,
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: HealthScorePanel(
+                              scores: tcxCtrl.analyzedActivity!.healthScores,
+                              locale: AppLocale.en,
+                              profile: tcxCtrl.analyzedActivity!.profile,
+                              hardware: tcxCtrl.analyzedActivity!.detectedHardware,
+                              runType: tcxCtrl.analyzedActivity!.sessionRunType,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              // Right 390x844 frame: Fenix 8 Mobile Dashboard + Hardware Details Bottom Sheet open
+              SizedBox(
+                width: 390,
+                height: 844,
+                child: MediaQuery(
+                  data: const MediaQueryData(size: Size(390, 844)),
+                  child: Container(
+                    key: const ValueKey('golden42_sheet_frame'),
+                    decoration: BoxDecoration(
+                      border: Border.all(
+                        color: LabTheme.primaryCyan.withOpacity(0.5),
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Builder(
+                      builder: (frameCtx) => Navigator(
+                        onGenerateRoute: (_) => MaterialPageRoute<void>(
+                          builder: (_) => DashboardScreen(controller: fenixCtrl),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/42-sprint9-mobile-portrait-hardware-and-tcx.png',
+        size: const Size(816, 868),
+        beforeCapture: () async {
+          final sheetFrame = find.byKey(const ValueKey('golden42_sheet_frame'));
+          final clusterFinder = find.descendant(
+            of: sheetFrame,
+            matching: find.byKey(const ValueKey('activity_banner_hardware_cluster')),
+          );
+          final ctx = tester.element(clusterFinder);
+          // ignore: unawaited_futures
+          showHardwareDetailsDialogOrSheet(
+            ctx,
+            hardware: fenixCtrl.analyzedActivity!.detectedHardware,
+            locale: AppLocale.en,
           );
           await tester.pumpAndSettle();
         },

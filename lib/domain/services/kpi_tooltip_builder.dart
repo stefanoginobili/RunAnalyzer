@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../models/app_locale.dart';
+import '../models/detected_hardware.dart';
 import '../models/runner_profile.dart';
 import '../models/session_run_type.dart';
 import 'threshold_evaluator.dart';
@@ -95,8 +96,10 @@ class KpiTooltipBuilder {
     required RunnerProfile profile,
     required SessionRunType runType,
     required AppLocale locale,
+    DetectedHardwareProfile? hardware,
   }) {
     final isIt = locale == AppLocale.it;
+    final sensorBadge = _placementDriverLabel(hardware, isIt);
     return MetricTooltipSpec(
       title: isIt ? 'Pilastro 2: Economia di Corsa e Propulsione' : 'Pillar 2: Gait & Propulsion Economy',
       formula: 'S_economy = 0.25*S(VR) + 0.25*S(ORI) + 0.20*S(SPM) + 0.15*S(DF) + 0.15*S(RE_GAP)',
@@ -110,8 +113,8 @@ class KpiTooltipBuilder {
       monitorRange: '65 – 79 / 100',
       actionNeededRange: '< 65 / 100',
       calibrationDrivers: isIt
-          ? 'Lunghezza Gamba (${(profile.effectiveLegLengthM * 100).toStringAsFixed(0)} cm), Cadenza di Riferimento, Sensore Potenza (${profile.sensorTier.shortBadge}), Tipo Corsa (${runType.label(locale)})'
-          : 'Leg Length (${(profile.effectiveLegLengthM * 100).toStringAsFixed(0)} cm), Reference Cadence, Power Sensor (${profile.sensorTier.shortBadge}), Run Type (${runType.label(locale)})',
+          ? 'Lunghezza Gamba (${(profile.effectiveLegLengthM * 100).toStringAsFixed(0)} cm), Cadenza di Riferimento, Sensore ($sensorBadge), Tipo Corsa (${runType.label(locale)})'
+          : 'Leg Length (${(profile.effectiveLegLengthM * 100).toStringAsFixed(0)} cm), Reference Cadence, Sensor ($sensorBadge), Run Type (${runType.label(locale)})',
     );
   }
 
@@ -119,8 +122,10 @@ class KpiTooltipBuilder {
     required RunnerProfile profile,
     required SessionRunType runType,
     required AppLocale locale,
+    DetectedHardwareProfile? hardware,
   }) {
     final isIt = locale == AppLocale.it;
+    final sensorBadge = _placementDriverLabel(hardware, isIt);
     return MetricTooltipSpec(
       title: isIt ? 'Pilastro 3: Simmetria Bilaterale' : 'Pillar 3: Bilateral Symmetry',
       formula: 'S_symmetry = 0.50*S(B_L) + 0.25*S(Δt_c,LR) + 0.25*S(Δ|AI_GCT|)',
@@ -134,8 +139,8 @@ class KpiTooltipBuilder {
       monitorRange: '65 – 79 / 100',
       actionNeededRange: '< 65 / 100',
       calibrationDrivers: isIt
-          ? 'Sensore Pod (${profile.sensorTier.shortBadge}), Bilanciamento TCS Sin/Des, Deriva Fatica T1 vs T3'
-          : 'Sensor Tier (${profile.sensorTier.shortBadge}), Left/Right GCT Balance, T1 vs T3 Fatigue Shift',
+          ? 'Posizionamento Sensore ($sensorBadge), Bilanciamento TCS Sin/Des, Deriva Fatica T1 vs T3'
+          : 'Sensor Placement ($sensorBadge), Left/Right GCT Balance, T1 vs T3 Fatigue Shift',
     );
   }
 
@@ -268,6 +273,7 @@ class KpiTooltipBuilder {
     required RunnerProfile profile,
     required SessionRunType runType,
     required AppLocale locale,
+    DetectedHardwareProfile? hardware,
   }) {
     final isIt = locale == AppLocale.it;
     final band = evaluator.getSefBand(runType);
@@ -275,6 +281,7 @@ class KpiTooltipBuilder {
     final optMax = band.optimalMax!;
     final warnMin = band.monitorMin!;
     final warnMax = band.monitorMax!;
+    final sensorBadge = _placementDriverLabel(hardware, isIt);
 
     return MetricTooltipSpec(
       title: isIt ? 'Frazione Elastica in Appoggio (SEF)' : 'Stance Elastic Fraction (SEF)',
@@ -293,8 +300,8 @@ class KpiTooltipBuilder {
           ? '< ${warnMin.toStringAsFixed(1)}% o > ${warnMax.toStringAsFixed(1)}%'
           : '< ${warnMin.toStringAsFixed(1)}% or > ${warnMax.toStringAsFixed(1)}%',
       calibrationDrivers: isIt
-          ? 'Tipo Corsa (${runType.label(locale)}), Tempo di Volo (t_f), Sensore Pod (${profile.sensorTier.shortBadge})'
-          : 'Run Type (${runType.label(locale)}), Flight Time (t_f), Sensor Placement (${profile.sensorTier.shortBadge})',
+          ? 'Tipo Corsa (${runType.label(locale)}), Tempo di Volo (t_f), Posizionamento ($sensorBadge)'
+          : 'Run Type (${runType.label(locale)}), Flight Time (t_f), Sensor Placement ($sensorBadge)',
     );
   }
 
@@ -463,12 +470,14 @@ class KpiTooltipBuilder {
     required RunnerProfile profile,
     required SessionRunType runType,
     required AppLocale locale,
+    DetectedHardwareProfile? hardware,
   }) {
     final isIt = locale == AppLocale.it;
     final band = evaluator.getVerticalRatioBand(runType);
     final voBand = evaluator.getVerticalOscillationBand(profile, runType);
     final optMax = band.optimalMax!;
     final warnMax = band.monitorMax!;
+    final sensorBadge = _placementDriverLabel(hardware, isIt);
 
     return MetricTooltipSpec(
       title: isIt ? 'Rapporto Verticale (VR%)' : 'Vertical Ratio (VR%)',
@@ -483,8 +492,8 @@ class KpiTooltipBuilder {
       monitorRange: '${optMax.toStringAsFixed(1)}% – ${warnMax.toStringAsFixed(1)}% (Δy: ${voBand.optimalMax!.toStringAsFixed(1)}–${voBand.monitorMax!.toStringAsFixed(1)} cm)',
       actionNeededRange: '> ${warnMax.toStringAsFixed(1)}% (Δy > ${voBand.monitorMax!.toStringAsFixed(1)} cm)',
       calibrationDrivers: isIt
-          ? 'Lunghezza Gamba (${(profile.effectiveLegLengthM * 100).toStringAsFixed(0)} cm), Tipo Corsa (${runType.label(locale)}), Sensore (${profile.sensorTier.shortBadge})'
-          : 'Leg Length (${(profile.effectiveLegLengthM * 100).toStringAsFixed(0)} cm), Run Type (${runType.label(locale)}), Sensor Tier (${profile.sensorTier.shortBadge})',
+          ? 'Lunghezza Gamba (${(profile.effectiveLegLengthM * 100).toStringAsFixed(0)} cm), Tipo Corsa (${runType.label(locale)}), Sensore ($sensorBadge)'
+          : 'Leg Length (${(profile.effectiveLegLengthM * 100).toStringAsFixed(0)} cm), Run Type (${runType.label(locale)}), Sensor Placement ($sensorBadge)',
     );
   }
 
@@ -521,11 +530,16 @@ class KpiTooltipBuilder {
     required RunnerProfile profile,
     required SessionRunType runType,
     required AppLocale locale,
+    DetectedHardwareProfile? hardware,
   }) {
     final isIt = locale == AppLocale.it;
-    final isStryd = profile.sensorTier == SensorPlacementTier.tier3Footpod;
+    final isStryd = hardware?.isStrydPower ?? false;
+    final hasPower = hardware?.streams.hasPower ?? true;
     final band = evaluator.getReBand(runType, isStrydPower: isStryd);
     final cMechBand = evaluator.getSpecificMechanicalCostBand(runType, isStrydPower: isStryd);
+    final powerLabel = !hasPower
+        ? (isIt ? 'Sensore Potenza Richiesto' : 'Power Sensor Required')
+        : (isStryd ? 'Stryd Footpod' : 'Garmin Native Power');
 
     return MetricTooltipSpec(
       title: isIt ? 'Running Effectiveness (RE_GAP)' : 'Running Effectiveness (RE_GAP)',
@@ -540,8 +554,8 @@ class KpiTooltipBuilder {
       monitorRange: '${band.monitorMin!.toStringAsFixed(2)} – ${band.optimalMin!.toStringAsFixed(2)} kg/N (${cMechBand.optimalMax!.toStringAsFixed(2)}–${cMechBand.monitorMax!.toStringAsFixed(2)} J/kg/m)',
       actionNeededRange: '< ${band.monitorMin!.toStringAsFixed(2)} kg/N (> ${cMechBand.monitorMax!.toStringAsFixed(2)} J/kg/m)',
       calibrationDrivers: isIt
-          ? 'Massa Corporea (${profile.weightKg.toStringAsFixed(0)} kg), Sensore Potenza (${isStryd ? 'Stryd Footpod' : 'Garmin Native'}), Velocità GAP'
-          : 'Body Mass (${profile.weightKg.toStringAsFixed(0)} kg), Power Sensor (${isStryd ? 'Stryd Footpod' : 'Garmin Native'}), GAP Speed',
+          ? 'Massa Corporea (${profile.weightKg.toStringAsFixed(0)} kg), Sensore Potenza ($powerLabel), Velocità GAP'
+          : 'Body Mass (${profile.weightKg.toStringAsFixed(0)} kg), Power Sensor ($powerLabel), GAP Speed',
     );
   }
 
@@ -552,8 +566,10 @@ class KpiTooltipBuilder {
   MetricTooltipSpec buildGctBalance({
     required RunnerProfile profile,
     required AppLocale locale,
+    DetectedHardwareProfile? hardware,
   }) {
     final isIt = locale == AppLocale.it;
+    final sensorBadge = _placementDriverLabel(hardware, isIt);
     return MetricTooltipSpec(
       title: isIt ? 'Bilanciamento TCS (Sinistra / Destra)' : 'Ground Contact Time Balance (L / R)',
       formula: 'B_L = stance_time_balance',
@@ -571,8 +587,8 @@ class KpiTooltipBuilder {
           ? '< 48.2% o > 51.8% L (Δtc > 9.0 ms)'
           : '< 48.2% or > 51.8% L (Δtc > 9.0 ms)',
       calibrationDrivers: isIt
-          ? 'Sensore Pod (${profile.sensorTier.shortBadge}), Differenza Contatto Sin/Des (Δtc)'
-          : 'Sensor Placement (${profile.sensorTier.shortBadge}), Bilateral Contact Delta (Δtc)',
+          ? 'Posizionamento ($sensorBadge), Differenza Contatto Sin/Des (Δtc)'
+          : 'Sensor Placement ($sensorBadge), Bilateral Contact Delta (Δtc)',
     );
   }
 
@@ -658,6 +674,7 @@ class KpiTooltipBuilder {
     required SessionRunType runType,
     required AppLocale locale,
     bool isHillyCourse = false,
+    DetectedHardwareProfile? hardware,
   }) {
     switch (pillarId) {
       case 'overall':
@@ -665,9 +682,9 @@ class KpiTooltipBuilder {
       case 'springMass':
         return buildSpringMassPillar(profile: profile, runType: runType, locale: locale);
       case 'economy':
-        return buildEconomyPillar(profile: profile, runType: runType, locale: locale);
+        return buildEconomyPillar(profile: profile, runType: runType, locale: locale, hardware: hardware);
       case 'symmetry':
-        return buildSymmetryPillar(profile: profile, runType: runType, locale: locale);
+        return buildSymmetryPillar(profile: profile, runType: runType, locale: locale, hardware: hardware);
       case 'durability':
         return buildDurabilityPillar(profile: profile, runType: runType, locale: locale, isHillyCourse: isHillyCourse);
       default:
@@ -682,6 +699,7 @@ class KpiTooltipBuilder {
     required AppLocale locale,
     double speedMs = 3.1746,
     bool isHillyCourse = false,
+    DetectedHardwareProfile? hardware,
   }) {
     switch (kpiId) {
       case '1.1_kleg':
@@ -691,7 +709,7 @@ class KpiTooltipBuilder {
       case '1.3_peak_force':
         return buildPeakForce(profile: profile, runType: runType, locale: locale);
       case '1.4_sef':
-        return buildSef(profile: profile, runType: runType, locale: locale);
+        return buildSef(profile: profile, runType: runType, locale: locale, hardware: hardware);
       case '2.1_cadence':
         return buildCadence(profile: profile, runType: runType, speedMs: speedMs, locale: locale);
       case '2.2_gct':
@@ -703,13 +721,13 @@ class KpiTooltipBuilder {
       case '3.1_step_length':
         return buildStepLength(profile: profile, runType: runType, speedMs: speedMs, locale: locale);
       case '3.2_vertical_ratio':
-        return buildVerticalRatio(profile: profile, runType: runType, locale: locale);
+        return buildVerticalRatio(profile: profile, runType: runType, locale: locale, hardware: hardware);
       case '3.3_ori':
         return buildOri(profile: profile, runType: runType, speedMs: speedMs, locale: locale);
       case '3.4_re_gap':
-        return buildRunningEffectiveness(profile: profile, runType: runType, locale: locale);
+        return buildRunningEffectiveness(profile: profile, runType: runType, locale: locale, hardware: hardware);
       case '4.1_gct_balance':
-        return buildGctBalance(profile: profile, locale: locale);
+        return buildGctBalance(profile: profile, locale: locale, hardware: hardware);
       case '4.2_aerobic_decoupling':
         return buildAerobicDecoupling(profile: profile, runType: runType, locale: locale, isHillyCourse: isHillyCourse);
       case '4.3_bfdi':
@@ -718,6 +736,29 @@ class KpiTooltipBuilder {
         return buildAsymmetryShift(locale: locale);
       default:
         return buildLegStiffness(profile: profile, runType: runType, locale: locale);
+    }
+  }
+
+  static String _placementDriverLabel(DetectedHardwareProfile? hardware, bool isIt) {
+    if (hardware == null) {
+      return isIt ? 'Rilevato da File' : 'Auto-Detected';
+    }
+    final tier = hardware.inferredPlacementTier;
+    if (tier == null) {
+      return isIt ? 'Senza Running Dynamics' : 'No Running Dynamics';
+    }
+    if (hardware.placementConfidence == DetectedPlacementConfidence.assumedUnknownFallback) {
+      return isIt ? 'Tier 4 Stimato (Fallback)' : 'Tier 4 Estimated (Fallback)';
+    }
+    switch (tier) {
+      case SensorPlacementTier.tier1PelvicCoM:
+        return isIt ? 'Tier 1 CoM (Verificato)' : 'Tier 1 CoM (Verified)';
+      case SensorPlacementTier.tier2ThoracicStrap:
+        return isIt ? 'Tier 2 Torace (Verificato)' : 'Tier 2 Chest (Verified)';
+      case SensorPlacementTier.tier3Footpod:
+        return isIt ? 'Tier 3 Footpod (Verificato)' : 'Tier 3 Footpod (Verified)';
+      case SensorPlacementTier.tier4WristOnly:
+        return isIt ? 'Tier 4 Polso (Verificato)' : 'Tier 4 Wrist (Verified)';
     }
   }
 

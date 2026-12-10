@@ -7,6 +7,7 @@ import '../../domain/services/chart_reading_guide_builder.dart';
 import '../../l10n/app_strings.dart';
 import '../common/responsive.dart';
 import '../common/section_card.dart';
+import '../common/telemetry_unavailable_card.dart';
 import '../theme/lab_theme.dart';
 
 class FatigueDriftRadarChart extends StatelessWidget {
@@ -37,6 +38,39 @@ class FatigueDriftRadarChart extends StatelessWidget {
       locale: locale,
       isHillyCourse: activity.isHillyCourse,
     );
+
+    if (!activity.detectedHardware.hasRunningDynamics) {
+      return SectionCard(
+        title: s.chart7aTitle,
+        subtitle: s.chart7aSubtitle,
+        tierBadge: 'TIER 3 • CHART 7A',
+        readingGuide: guide,
+        locale: locale,
+        trailing: Container(
+          key: const ValueKey('chart7a_unavailable_trailing_badge'),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: LabTheme.cardSurfaceLight,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: LabTheme.borderLight),
+          ),
+          child: const Text(
+            'BFDI: N/A',
+            style: TextStyle(
+              color: LabTheme.textMuted,
+              fontWeight: FontWeight.bold,
+              fontSize: 12,
+            ),
+          ),
+        ),
+        child: TelemetryUnavailableCard(
+          chartId: 'chart7a_radar',
+          locale: locale,
+          missingStreams: const ['k_leg', 'GCT', 'Vert. Ratio', 'L/R Balance'],
+        ),
+      );
+    }
+
     final canvasHeight = isMobile ? 250.0 : 220.0;
 
     return SectionCard(

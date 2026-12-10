@@ -21,10 +21,6 @@ void main() {
       maxHr: 185,
       lthr: 165,
       thresholdPaceSecPerKm: 275.0,
-      watchModel: 'FR965',
-      hrSensorModel: 'HRM-Pro',
-      dynamicsSensorModel: 'RD-Pod',
-      sensorTier: SensorPlacementTier.tier1PelvicCoM,
     );
     const testRunType = SessionRunType.easyAerobic;
 

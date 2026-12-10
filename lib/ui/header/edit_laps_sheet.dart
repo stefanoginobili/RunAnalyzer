@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../domain/models/detected_hardware.dart';
 import '../../domain/models/editable_lap.dart';
 import '../../domain/models/lap_filter_state.dart';
 import '../../domain/models/raw_fit_activity.dart';
@@ -113,14 +114,19 @@ class EditLapsSheet extends StatelessWidget {
                                   ),
                                   child: Text(
                                     isFiltered && activity != null
-                                        ? s.lapSourceFilteredBadge(
+                                        ? s.lapSourceFilteredBadgeFor(
                                             controller.lapSource,
                                             activity.includedLaps.length,
                                             laps.length,
+                                            format:
+                                                activity.rawActivity.sourceFormat,
                                           )
-                                        : s.lapSourceBadge(
+                                        : s.lapSourceBadgeFor(
                                             controller.lapSource,
                                             laps.length,
+                                            format: activity?.rawActivity
+                                                    .sourceFormat ??
+                                                ActivitySourceFormat.fit,
                                           ),
                                     style: TextStyle(
                                       color: sourceColor,
@@ -173,7 +179,10 @@ class EditLapsSheet extends StatelessWidget {
                       if (hasFitLaps)
                         _toolbarButton(
                           key: const ValueKey('edit_laps_fit_btn'),
-                          label: s.lapSourceFitBtn,
+                          label: s.lapSourceFitBtnFor(
+                            activity?.rawActivity.sourceFormat ??
+                                ActivitySourceFormat.fit,
+                          ),
                           isSelected:
                               controller.lapSource == LapSource.fitOriginal,
                           onPressed: () => controller.resetToFitLaps(),

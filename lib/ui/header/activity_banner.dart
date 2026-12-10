@@ -4,10 +4,11 @@ import 'package:flutter/material.dart';
 
 import '../../domain/models/analyzed_activity.dart';
 import '../../domain/models/app_locale.dart';
-import '../../domain/models/runner_profile.dart';
+import '../../domain/models/detected_hardware.dart';
 import '../../l10n/app_strings.dart';
 import '../common/responsive.dart';
 import '../theme/lab_theme.dart';
+import 'hardware_details_sheet.dart';
 
 class ActivityBanner extends StatelessWidget {
   final AnalyzedActivity activity;
@@ -45,7 +46,7 @@ class ActivityBanner extends StatelessWidget {
               : '',
           isMobile: isMobile,
         );
-        final sensorBadges = _buildSensorBadges();
+        final sensorBadges = _buildSensorBadges(s);
 
         return Container(
           width: double.infinity,
@@ -79,12 +80,11 @@ class ActivityBanner extends StatelessWidget {
                       constraints: BoxConstraints(
                         maxWidth: (effectiveWidth - horizontalPadding * 2) * 0.48,
                       ),
-                      child: Wrap(
+                      child: _buildClickableHardwareCluster(
+                        context: context,
+                        s: s,
                         alignment: WrapAlignment.end,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: sensorBadges,
+                        badges: sensorBadges,
                       ),
                     ),
                   ],
@@ -96,10 +96,11 @@ class ActivityBanner extends StatelessWidget {
                   runSpacing: 6,
                   children: [
                     ...identityItems,
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: sensorBadges,
+                    _buildClickableHardwareCluster(
+                      context: context,
+                      s: s,
+                      alignment: WrapAlignment.start,
+                      badges: sensorBadges,
                     ),
                   ],
                 ),
@@ -293,14 +294,90 @@ class ActivityBanner extends StatelessWidget {
     ];
   }
 
-  List<Widget> _buildSensorBadges() {
+  Widget _buildClickableHardwareCluster({
+    required BuildContext context,
+    required AppStrings s,
+    required WrapAlignment alignment,
+    required List<Widget> badges,
+  }) {
+    final hw = activity.detectedHardware;
+    return Tooltip(
+      message: s.hwDetailsOpenTooltip,
+      child: InkWell(
+        key: const ValueKey('activity_banner_hardware_cluster'),
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => showHardwareDetailsDialogOrSheet(
+          context,
+          hardware: hw,
+          locale: locale,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Wrap(
+            alignment: alignment,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 6,
+            runSpacing: 6,
+            children: badges,
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _buildSensorBadges(AppStrings s) {
+    final hw = activity.detectedHardware;
+    final rec = hw.primaryRecorder;
+    final rdSensor = hw.primaryRdOrFootpodSensor;
+
+    final Color confColor;
+    final Color confBg;
+    final IconData confIcon;
+    switch (hw.placementConfidence) {
+      case DetectedPlacementConfidence.verified:
+        confColor = LabTheme.optimalGreen;
+        confBg = LabTheme.optimalGreenBg;
+        confIcon = Icons.verified;
+      case DetectedPlacementConfidence.assumedUnknownFallback:
+        confColor = LabTheme.monitorAmber;
+        confBg = LabTheme.monitorAmberBg;
+        confIcon = Icons.warning_amber_rounded;
+      case DetectedPlacementConfidence.noRunningDynamics:
+        confColor = LabTheme.textMuted;
+        confBg = LabTheme.cardSurfaceLight;
+        confIcon = Icons.sensors_off;
+    }
+
     return [
-      _sensorBadge(activity.profile.watchModel, Icons.watch),
-      _sensorBadge(activity.profile.hrSensorModel, Icons.monitor_heart),
       _sensorBadge(
-        activity.profile.sensorTier.shortBadge,
-        Icons.accessibility_new,
-        isTier: true,
+        rec.displayName,
+        rec.isSmartphone ? Icons.smartphone : Icons.watch,
+      ),
+      _sensorBadge(
+        s.hrSourceBannerLabel(hw),
+        hw.hrSourceType == HrSourceType.none
+            ? Icons.heart_broken_outlined
+            : Icons.monitor_heart,
+        textColor: hw.hrSourceType == HrSourceType.none
+            ? LabTheme.textMuted
+            : LabTheme.textSecondary,
+      ),
+      if (rdSensor != null)
+        _sensorBadge(
+          rdSensor.displayName,
+          Icons.sensors,
+        ),
+      _sensorBadge(
+        s.placementBannerPill(hw),
+        confIcon,
+        bgColor: confBg.withOpacity(
+          hw.placementConfidence == DetectedPlacementConfidence.noRunningDynamics
+              ? 0.9
+              : 0.3,
+        ),
+        borderColor: confColor.withOpacity(0.55),
+        textColor: confColor,
+        trailingInfoIcon: true,
       ),
     ];
   }
@@ -377,18 +454,21 @@ class ActivityBanner extends StatelessWidget {
     );
   }
 
-  Widget _sensorBadge(String label, IconData icon, {bool isTier = false}) {
+  Widget _sensorBadge(
+    String label,
+    IconData icon, {
+    Color? bgColor,
+    Color? borderColor,
+    Color textColor = LabTheme.textSecondary,
+    bool trailingInfoIcon = false,
+  }) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: isTier
-            ? LabTheme.optimalGreenBg.withOpacity(0.3)
-            : LabTheme.cardSurfaceLight,
+        color: bgColor ?? LabTheme.cardSurfaceLight,
         borderRadius: BorderRadius.circular(6),
         border: Border.all(
-          color: isTier
-              ? LabTheme.optimalGreen.withOpacity(0.5)
-              : LabTheme.border,
+          color: borderColor ?? LabTheme.border,
           width: 0.8,
         ),
       ),
@@ -398,7 +478,7 @@ class ActivityBanner extends StatelessWidget {
           Icon(
             icon,
             size: 12,
-            color: isTier ? LabTheme.optimalGreen : LabTheme.textSecondary,
+            color: textColor,
           ),
           const SizedBox(width: 4),
           Flexible(
@@ -407,12 +487,20 @@ class ActivityBanner extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               maxLines: 1,
               style: TextStyle(
-                color: isTier ? LabTheme.optimalGreen : LabTheme.textSecondary,
+                color: textColor,
                 fontSize: 10.5,
                 fontWeight: FontWeight.w600,
               ),
             ),
           ),
+          if (trailingInfoIcon) ...[
+            const SizedBox(width: 4),
+            Icon(
+              Icons.info_outline,
+              size: 11,
+              color: textColor.withOpacity(0.9),
+            ),
+          ],
         ],
       ),
     );

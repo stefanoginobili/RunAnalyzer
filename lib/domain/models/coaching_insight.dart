@@ -19,20 +19,81 @@ extension MetricStatusZoneExtension on MetricStatusZone {
   String get displayName => label;
 }
 
-class HealthPillarScores {
-  final int overallScore; // 0..100
-  final int springMassElasticity; // 0..100
-  final int gaitPropulsionEconomy; // 0..100
-  final int bilateralSymmetry; // 0..100
-  final int cardiovascularNeuromuscularDurability; // 0..100
+enum PillarTelemetryScope {
+  full,
+  partialCadenceOnly,
+  partialCardioOnly,
+  partialGeneric,
+  unavailable,
+}
 
-  const HealthPillarScores({
+class PillarScoreDetail {
+  final int? score;
+  final double availableWeightFraction;
+  final PillarTelemetryScope scope;
+
+  const PillarScoreDetail({
+    required this.score,
+    required this.availableWeightFraction,
+    required this.scope,
+  });
+
+  bool get isAvailable => score != null;
+  bool get isPartial => isAvailable && availableWeightFraction < 0.999;
+}
+
+class HealthPillarScores {
+  final int? overallScore; // 0..100 or null when 0 pillars available
+  final int? springMassElasticity; // 20..100 or null
+  final int? gaitPropulsionEconomy; // 20..100 or null
+  final int? bilateralSymmetry; // 20..100 or null
+  final int? cardiovascularNeuromuscularDurability; // 20..100 or null
+  final PillarScoreDetail springDetail;
+  final PillarScoreDetail economyDetail;
+  final PillarScoreDetail symmetryDetail;
+  final PillarScoreDetail durabilityDetail;
+
+  HealthPillarScores({
     required this.overallScore,
     required this.springMassElasticity,
     required this.gaitPropulsionEconomy,
     required this.bilateralSymmetry,
     required this.cardiovascularNeuromuscularDurability,
-  });
+    PillarScoreDetail? springDetail,
+    PillarScoreDetail? economyDetail,
+    PillarScoreDetail? symmetryDetail,
+    PillarScoreDetail? durabilityDetail,
+  })  : springDetail = springDetail ?? _defaultDetail(springMassElasticity),
+        economyDetail = economyDetail ?? _defaultDetail(gaitPropulsionEconomy),
+        symmetryDetail = symmetryDetail ?? _defaultDetail(bilateralSymmetry),
+        durabilityDetail =
+            durabilityDetail ?? _defaultDetail(cardiovascularNeuromuscularDurability);
+
+  static PillarScoreDetail _defaultDetail(int? score) {
+    if (score == null) {
+      return const PillarScoreDetail(
+        score: null,
+        availableWeightFraction: 0.0,
+        scope: PillarTelemetryScope.unavailable,
+      );
+    }
+    return PillarScoreDetail(
+      score: score,
+      availableWeightFraction: 1.0,
+      scope: PillarTelemetryScope.full,
+    );
+  }
+
+  int get availablePillarCount {
+    int count = 0;
+    if (springMassElasticity != null) count++;
+    if (gaitPropulsionEconomy != null) count++;
+    if (bilateralSymmetry != null) count++;
+    if (cardiovascularNeuromuscularDurability != null) count++;
+    return count;
+  }
+
+  bool get isPartialTelemetry => availablePillarCount < 4;
 }
 
 class CoachingStrength {

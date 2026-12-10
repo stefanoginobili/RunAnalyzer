@@ -107,6 +107,7 @@ void main() {
                 'empty_state_upload_button',
                 'empty_state_sample_long_run',
                 'empty_state_sample_threshold',
+                'empty_state_sample_tcx_track',
               ]) {
                 final rect = tester.getRect(find.byKey(ValueKey(keyStr)));
                 expect(
@@ -428,7 +429,10 @@ void main() {
         expect(find.text(en.mobileLapFilterEditorHintBar), findsOneWidget);
 
         // Open Edit Laps sheet
-        await tester.tap(find.byKey(const ValueKey('edit_laps_btn')));
+        final editLapsBtn = find.byKey(const ValueKey('edit_laps_btn'));
+        await tester.ensureVisible(editLapsBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(editLapsBtn);
         await tester.pumpAndSettle();
         expect(find.text(en.mobileEditLapsTitle), findsOneWidget);
 

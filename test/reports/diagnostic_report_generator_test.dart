@@ -16,11 +16,14 @@ void main() {
   test('Generates Sprint 7 dual-fixture diagnostic-report.json and diagnostic-report.md (all 6 scenarios)', () async {
     final longRunZipFile = File('test/fixtures/24915433799.zip');
     final thresholdZipFile = File('test/fixtures/25271317917.zip');
+    final tcxZipFile = File('test/fixtures/25136401457.zip');
     expect(longRunZipFile.existsSync(), isTrue);
     expect(thresholdZipFile.existsSync(), isTrue);
+    expect(tcxZipFile.existsSync(), isTrue);
 
     final longRunBytes = longRunZipFile.readAsBytesSync();
     final thresholdBytes = thresholdZipFile.readAsBytesSync();
+    final tcxBytes = tcxZipFile.readAsBytesSync();
 
     const ingestor = ActivityIngestor();
     const analyzer = ActivityAnalyzer();
@@ -68,6 +71,17 @@ void main() {
 
     longCtrl.applyHeuristicPhaseLaps();
     final s5HeuristicWarmupExcluded = longCtrl.analyzedActivity!;
+
+    // Scenario 7: 25136401457.zip (RunnerUp Smartphone TCX • 27 Laps • No RD)
+    final tcxCtrl = AppController(storage: InMemoryStorageAdapter());
+    await tcxCtrl.profileRepo.initialize();
+    tcxCtrl.ingestAndAnalyzeBytes(
+      tcxBytes,
+      '25136401457.zip',
+      sampleFixture: SampleFixtureId.tcxTrackRun25136401457,
+    );
+    final s7TcxTrackRun = tcxCtrl.analyzedActivity!;
+    final tcxPrepared = tcxCtrl.preparedActivity!;
 
     final scenarios = [
       DiagnosticScenarioReport(
@@ -118,6 +132,14 @@ void main() {
         activity: s6PerLapExclLap2,
         prepared: threshPrepared,
       ),
+      DiagnosticScenarioReport(
+        key: '25136401457_tcxTrackRun',
+        title: 'Scenario 7: 25136401457.zip — TCX Smartphone Track Run (No RD, 27 Laps)',
+        subtitle:
+            'RunnerUp Pixel 11 Pro TCX with 27 track laps (~10.08 km), 5-pt GPS speed derivation, doubled single-leg cadence, and weight-renormalized 2/4 partial health pillars.',
+        activity: s7TcxTrackRun,
+        prepared: tcxPrepared,
+      ),
     ];
 
     final jsonStr = exporter.toDualFixtureJson(
@@ -149,7 +171,7 @@ void main() {
 
     // Sprint 1-3 regression assertions
     expect(mdStr, contains('24915433799'));
-    expect(mdStr, contains('Default Runner (Epix 2 Pro + HRM-200 + RD Pod)'));
+    expect(mdStr, contains('Default Runner'));
     expect(mdStr, contains('Overall Biomechanical Health'));
     expect(mdStr, contains('Morin (2005)'));
     expect(mdStr, contains('Auto 1 km Splits Table'));
@@ -157,10 +179,13 @@ void main() {
     expect(mdStr, contains('Long Endurance Run (LL)'));
     expect(jsonStr, contains('metricStatusZones'));
     expect(jsonStr, contains('lapPhaseFiltering'));
+    expect(jsonStr, contains('detectedHardware'));
+    expect(jsonStr, contains('sprint9HardwareAndTcxAudit'));
 
-    // Verify zero Partial / (orig) anywhere in Sprint 7 report
+    // Verify zero (orig) anywhere in report and zero Partial telemetry on full-RD FIT runs
     expect(mdStr, isNot(contains('(orig)')));
-    expect(mdStr, isNot(contains('Partial')));
+    expect(s1ActiveOnly.healthScores.isPartialTelemetry, isFalse);
+    expect(s4DefaultUnfiltered.healthScores.isPartialTelemetry, isFalse);
 
     final decoded = jsonDecode(jsonStr) as Map<String, dynamic>;
     final scenarioMap =
@@ -172,6 +197,7 @@ void main() {
       '24915433799_defaultUnfiltered',
       '24915433799_heuristicWarmupExcluded',
       '25271317917_perLapOverrideExclLap2',
+      '25136401457_tcxTrackRun',
     ]));
 
     // Scenario 1 assertions
@@ -276,6 +302,60 @@ void main() {
     expect(
       (synthetic['stationaryIndoorDrift'] as Map<String, dynamic>)['hasValidGpsTrack'],
       isFalse,
+    );
+
+    // Sprint 9 tri-fixture hardware auto-detection & TCX audit assertions
+    expect(mdStr, contains('Sprint 9 Hardware Auto-Detection'));
+    final sprint9 =
+        decoded['sprint9HardwareAndTcxAudit'] as Map<String, dynamic>;
+    final s9Real = sprint9['realFixtures'] as Map<String, dynamic>;
+    expect(
+      s9Real.keys,
+      containsAll(['24915433799_zip', '25271317917_zip', '25136401457_zip']),
+    );
+
+    final fLong = s9Real['24915433799_zip'] as Map<String, dynamic>;
+    expect(fLong['primaryRecorder'], equals('Garmin Epix Pro (Gen 2) 47mm'));
+    expect(fLong['overallScore'], equals(84));
+    expect(fLong['audioHeadphonesExcluded'], isTrue);
+
+    final fFenix = s9Real['25271317917_zip'] as Map<String, dynamic>;
+    expect(fFenix['primaryRecorder'], equals('Garmin fēnix 8 AMOLED (47/51mm)'));
+    expect(fFenix['inferredPlacementTier'], equals('tier1PelvicCoM'));
+    expect(fFenix['placementConfidence'], equals('verified'));
+    expect(fFenix['isStrydPower'], isFalse);
+    expect(fFenix['audioHeadphonesExcluded'], isTrue);
+    expect(fFenix['overallScore'], equals(71));
+
+    final fTcx = s9Real['25136401457_zip'] as Map<String, dynamic>;
+    expect(fTcx['primaryRecorder'], equals('RunnerUp Pixel 11 Pro with barometer'));
+    expect(fTcx['hrSourceType'], equals('unspecified'));
+    expect(fTcx['inferredPlacementTier'], isNull);
+    expect(fTcx['placementConfidence'], equals('noRunningDynamics'));
+    expect(fTcx['showPlacementUnknownWarning'], isFalse);
+    expect(fTcx['springMassElasticity'], isNull);
+    expect(fTcx['bilateralSymmetry'], isNull);
+    expect(fTcx['availablePillarCount'], equals(2));
+    expect(fTcx['lapsCount'], equals(27));
+    expect(fTcx['hasValidGpsTrack'], isTrue);
+
+    final s9Synth =
+        sprint9['syntheticPlacementCounterTests'] as Map<String, dynamic>;
+    expect(
+      (s9Synth['fenix8PlusHrm200NoPod'] as Map<String, dynamic>)['inferredPlacementTier'],
+      equals('tier4WristOnly'),
+    );
+    expect(
+      (s9Synth['fenix8PlusHrmProPlus'] as Map<String, dynamic>)['inferredPlacementTier'],
+      equals('tier2ThoracicStrap'),
+    );
+    expect(
+      (s9Synth['strydFootpod'] as Map<String, dynamic>)['isStrydPower'],
+      isTrue,
+    );
+    expect(
+      (s9Synth['strippedDeviceInfoWithRd'] as Map<String, dynamic>)['showPlacementUnknownWarning'],
+      isTrue,
     );
   });
 }

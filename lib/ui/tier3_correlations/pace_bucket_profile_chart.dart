@@ -131,10 +131,18 @@ class PaceBucketProfileChart extends StatelessWidget {
                     ? 'SPM_ref(v) Teorica'
                     : 'Theoretical SPM_ref(v) = 152 + 6.5v',
               ),
-              _legendLine(
-                LabTheme.optimalGreen,
-                isIt ? 'TCS Medio (ms)' : 'Mean GCT (ms)',
-              ),
+              if (buckets.any((b) => b.avgStanceTimeMs != null))
+                _legendLine(
+                  LabTheme.optimalGreen,
+                  isIt ? 'TCS Medio (ms)' : 'Mean GCT (ms)',
+                )
+              else if (buckets.any((b) => b.avgStepLengthM != null))
+                _legendBar(
+                  LabTheme.accentIndigo,
+                  isIt
+                      ? 'Lungh. Passo Derivata (L = 60v/SPM)'
+                      : 'Derived Step Length (L = 60v/SPM)',
+                ),
             ],
           ),
         ],
@@ -231,14 +239,17 @@ class _PaceBucketPainter extends CustomPainter {
           : leftMargin + i * slotPitch;
       final centerX = x + (barWidth / 2.0);
 
-      // Actual Cadence Bar
-      final normCad = ((b.avgCadenceSpm - minCad) / cadRange).clamp(0.0, 1.0);
-      final barH = normCad * barAreaH;
-      final rect = Rect.fromLTWH(x, barBaseY - barH, barWidth, barH);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(rect, const Radius.circular(3)),
-        Paint()..color = LabTheme.primaryCyan.withOpacity(0.8),
-      );
+      // Actual Cadence Bar (skipped cleanly when null)
+      final cadSpm = b.avgCadenceSpm;
+      if (cadSpm != null) {
+        final normCad = ((cadSpm - minCad) / cadRange).clamp(0.0, 1.0);
+        final barH = normCad * barAreaH;
+        final rect = Rect.fromLTWH(x, barBaseY - barH, barWidth, barH);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(rect, const Radius.circular(3)),
+          Paint()..color = LabTheme.primaryCyan.withOpacity(0.8),
+        );
+      }
 
       // Theoretical point
       final normTheo =

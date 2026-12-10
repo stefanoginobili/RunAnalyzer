@@ -19,7 +19,7 @@ void main() {
       expect(defaultProfile.weightKg, 91.0);
       expect(defaultProfile.heightCm, 172.0);
       expect(defaultProfile.effectiveLegLengthM, 0.80);
-      expect(defaultProfile.sensorTier, SensorPlacementTier.tier1PelvicCoM);
+      expect(defaultProfile.name, 'Default Runner');
 
       // Create new profile
       final newProfile = defaultProfile.copyWith(

@@ -524,8 +524,8 @@ class ThresholdEvaluator {
     return MetricStatusZone.actionNeeded;
   }
 
-  // Continuous Sub-Score interpolation S(M_j) in [20, 100]
-  double _scoreSubMetric({
+  // Continuous Sub-Score interpolation S(M_j) in [20, 100], returning null when metric is unavailable
+  double? _scoreSubMetric({
     required double? value,
     required double optMin,
     required double optMax,
@@ -534,7 +534,7 @@ class ThresholdEvaluator {
     bool isLowerBetter = false,
     bool isHigherBetter = false,
   }) {
-    if (value == null) return 80.0;
+    if (value == null) return null;
 
     if (isLowerBetter) {
       if (value <= optMax) {
@@ -585,6 +585,26 @@ class ThresholdEvaluator {
     } else {
       return 40.0;
     }
+  }
+
+  ({int? score, double availableWeightFraction}) _aggregatePillar(
+    List<(double?, double)> terms,
+  ) {
+    double wSum = 0.0;
+    double weightedSum = 0.0;
+    for (final (subScore, weight) in terms) {
+      if (subScore != null) {
+        wSum += weight;
+        weightedSum += weight * subScore;
+      }
+    }
+    if (wSum <= 0.0) {
+      return (score: null, availableWeightFraction: 0.0);
+    }
+    return (
+      score: (weightedSum / wSum).round().clamp(20, 100),
+      availableWeightFraction: wSum.clamp(0.0, 1.0),
+    );
   }
 
   HealthPillarScores computeHealthScores({
@@ -647,7 +667,21 @@ class ThresholdEvaluator {
       warnMax: 200.0,
       isHigherBetter: true,
     );
-    final springScore = (0.40 * sKLeg + 0.25 * sKVert + 0.20 * sGct + 0.15 * sTf).round().clamp(20, 100);
+    final springAgg = _aggregatePillar([
+      (sKLeg, 0.40),
+      (sKVert, 0.25),
+      (sGct, 0.20),
+      (sTf, 0.15),
+    ]);
+    final springDetail = PillarScoreDetail(
+      score: springAgg.score,
+      availableWeightFraction: springAgg.availableWeightFraction,
+      scope: springAgg.score == null
+          ? PillarTelemetryScope.unavailable
+          : (springAgg.availableWeightFraction >= 0.999
+              ? PillarTelemetryScope.full
+              : PillarTelemetryScope.partialGeneric),
+    );
 
     // 2. Gait & Propulsion Economy (S_economy) §5.4: 0.25 VR + 0.25 ORI + 0.20 SPM + 0.15 DF + 0.15 RE_GAP
     final sVr = _scoreSubMetric(
@@ -692,10 +726,35 @@ class ThresholdEvaluator {
       warnMax: 1.30,
       isHigherBetter: true,
     );
-    final gaitScore = (0.25 * sVr + 0.25 * sOri + 0.20 * sSpm + 0.15 * sDf + 0.15 * sRe).round().clamp(20, 100);
+    final economyAgg = _aggregatePillar([
+      (sVr, 0.25),
+      (sOri, 0.25),
+      (sSpm, 0.20),
+      (sDf, 0.15),
+      (sRe, 0.15),
+    ]);
+    final PillarTelemetryScope economyScope;
+    if (economyAgg.score == null) {
+      economyScope = PillarTelemetryScope.unavailable;
+    } else if (economyAgg.availableWeightFraction >= 0.999) {
+      economyScope = PillarTelemetryScope.full;
+    } else if (sSpm != null &&
+        sVr == null &&
+        sOri == null &&
+        sDf == null &&
+        sRe == null) {
+      economyScope = PillarTelemetryScope.partialCadenceOnly;
+    } else {
+      economyScope = PillarTelemetryScope.partialGeneric;
+    }
+    final economyDetail = PillarScoreDetail(
+      score: economyAgg.score,
+      availableWeightFraction: economyAgg.availableWeightFraction,
+      scope: economyScope,
+    );
 
     // 3. Bilateral Symmetry (S_symmetry) §5.4: 0.50 B_L + 0.25 Δtc_LR + 0.25 Δ|AI_GCT|
-    final devBal = bLPct != null ? (bLPct - 50.0).abs() : 0.0;
+    final double? devBal = bLPct != null ? (bLPct - 50.0).abs() : null;
     final sBL = _scoreSubMetric(
       value: devBal,
       optMin: 0.0,
@@ -720,7 +779,20 @@ class ThresholdEvaluator {
       warnMax: 0.9,
       isLowerBetter: true,
     );
-    final symScore = (0.50 * sBL + 0.25 * sDeltaTc + 0.25 * sAsymShift).round().clamp(20, 100);
+    final symmetryAgg = _aggregatePillar([
+      (sBL, 0.50),
+      (sDeltaTc, 0.25),
+      (sAsymShift, 0.25),
+    ]);
+    final symmetryDetail = PillarScoreDetail(
+      score: symmetryAgg.score,
+      availableWeightFraction: symmetryAgg.availableWeightFraction,
+      scope: symmetryAgg.score == null
+          ? PillarTelemetryScope.unavailable
+          : (symmetryAgg.availableWeightFraction >= 0.999
+              ? PillarTelemetryScope.full
+              : PillarTelemetryScope.partialGeneric),
+    );
 
     // 4. Durability (S_durability) §5.4: 0.45 BFDI + 0.40 Pa:Hr + 0.15 Pw:Hr
     final sBfdi = _scoreSubMetric(
@@ -747,22 +819,55 @@ class ThresholdEvaluator {
       warnMax: coef.decouplingWarnMax,
       isLowerBetter: true,
     );
-    final durScore = (0.45 * sBfdi + 0.40 * sPaHr + 0.15 * sPwHr).round().clamp(20, 100);
+    final durabilityAgg = _aggregatePillar([
+      (sBfdi, 0.45),
+      (sPaHr, 0.40),
+      (sPwHr, 0.15),
+    ]);
+    final PillarTelemetryScope durabilityScope;
+    if (durabilityAgg.score == null) {
+      durabilityScope = PillarTelemetryScope.unavailable;
+    } else if (durabilityAgg.availableWeightFraction >= 0.999) {
+      durabilityScope = PillarTelemetryScope.full;
+    } else if (sPaHr != null && sBfdi == null && sPwHr == null) {
+      durabilityScope = PillarTelemetryScope.partialCardioOnly;
+    } else {
+      durabilityScope = PillarTelemetryScope.partialGeneric;
+    }
+    final durabilityDetail = PillarScoreDetail(
+      score: durabilityAgg.score,
+      availableWeightFraction: durabilityAgg.availableWeightFraction,
+      scope: durabilityScope,
+    );
 
-    // 5. Overall Health Score §5.4: 0.28 Spring + 0.27 Economy + 0.20 Symmetry + 0.25 Durability
-    final overall = ((0.28 * springScore) +
-            (0.27 * gaitScore) +
-            (0.20 * symScore) +
-            (0.25 * durScore))
-        .round()
-        .clamp(0, 100);
+    // 5. Overall Health Score §12.4.1: Available-weight renormalization over [0.28, 0.27, 0.20, 0.25]
+    double pillarWeightSum = 0.0;
+    double pillarWeightedSum = 0.0;
+    for (final (pScore, pWeight) in [
+      (springDetail.score, 0.28),
+      (economyDetail.score, 0.27),
+      (symmetryDetail.score, 0.20),
+      (durabilityDetail.score, 0.25),
+    ]) {
+      if (pScore != null) {
+        pillarWeightSum += pWeight;
+        pillarWeightedSum += pWeight * pScore;
+      }
+    }
+    final int? overall = pillarWeightSum > 0.0
+        ? (pillarWeightedSum / pillarWeightSum).round().clamp(0, 100)
+        : null;
 
     return HealthPillarScores(
       overallScore: overall,
-      springMassElasticity: springScore,
-      gaitPropulsionEconomy: gaitScore,
-      bilateralSymmetry: symScore,
-      cardiovascularNeuromuscularDurability: durScore,
+      springMassElasticity: springDetail.score,
+      gaitPropulsionEconomy: economyDetail.score,
+      bilateralSymmetry: symmetryDetail.score,
+      cardiovascularNeuromuscularDurability: durabilityDetail.score,
+      springDetail: springDetail,
+      economyDetail: economyDetail,
+      symmetryDetail: symmetryDetail,
+      durabilityDetail: durabilityDetail,
     );
   }
 }

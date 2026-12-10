@@ -44,10 +44,6 @@ class RunnerProfile {
   final int lthr;
   final double thresholdPaceSecPerKm; // 275.0 = 4:35/km
   final double? rFtpWatts;
-  final String watchModel;
-  final String hrSensorModel;
-  final String dynamicsSensorModel;
-  final SensorPlacementTier sensorTier;
 
   const RunnerProfile({
     required this.id,
@@ -60,10 +56,6 @@ class RunnerProfile {
     required this.lthr,
     required this.thresholdPaceSecPerKm,
     this.rFtpWatts,
-    required this.watchModel,
-    required this.hrSensorModel,
-    required this.dynamicsSensorModel,
-    required this.sensorTier,
   });
 
   double get heightM => heightCm / 100.0;
@@ -81,8 +73,8 @@ class RunnerProfile {
 
   static RunnerProfile defaultReferenceProfile() {
     return const RunnerProfile(
-      id: 'default-epix2pro-hrm200-rdpod',
-      name: 'Default Runner (Epix 2 Pro + HRM-200 + RD Pod)',
+      id: 'default-runner',
+      name: 'Default Runner',
       weightKg: 91.0,
       heightCm: 172.0,
       explicitLegLengthCm: 80.0,
@@ -91,10 +83,6 @@ class RunnerProfile {
       lthr: 165,
       thresholdPaceSecPerKm: 275.0, // 4:35 /km
       rFtpWatts: null,
-      watchModel: 'Garmin Epix 2 Pro',
-      hrSensorModel: 'Garmin HRM-200 Chest Strap',
-      dynamicsSensorModel: 'Garmin Running Dynamics Pod',
-      sensorTier: SensorPlacementTier.tier1PelvicCoM,
     );
   }
 
@@ -111,10 +99,6 @@ class RunnerProfile {
     double? thresholdPaceSecPerKm,
     double? rFtpWatts,
     bool clearRFtpWatts = false,
-    String? watchModel,
-    String? hrSensorModel,
-    String? dynamicsSensorModel,
-    SensorPlacementTier? sensorTier,
   }) {
     return RunnerProfile(
       id: id ?? this.id,
@@ -127,10 +111,6 @@ class RunnerProfile {
       lthr: lthr ?? this.lthr,
       thresholdPaceSecPerKm: thresholdPaceSecPerKm ?? this.thresholdPaceSecPerKm,
       rFtpWatts: clearRFtpWatts ? null : (rFtpWatts ?? this.rFtpWatts),
-      watchModel: watchModel ?? this.watchModel,
-      hrSensorModel: hrSensorModel ?? this.hrSensorModel,
-      dynamicsSensorModel: dynamicsSensorModel ?? this.dynamicsSensorModel,
-      sensorTier: sensorTier ?? this.sensorTier,
     );
   }
 
@@ -146,17 +126,14 @@ class RunnerProfile {
       'lthr': lthr,
       'thresholdPaceSecPerKm': thresholdPaceSecPerKm,
       'rFtpWatts': rFtpWatts,
-      'watchModel': watchModel,
-      'hrSensorModel': hrSensorModel,
-      'dynamicsSensorModel': dynamicsSensorModel,
-      'sensorTier': sensorTier.index,
     };
   }
 
+  /// Deserializes athlete parameters while silently ignoring legacy hardware/sensorTier keys.
   factory RunnerProfile.fromJson(Map<String, dynamic> json) {
     return RunnerProfile(
       id: json['id'] as String? ?? 'profile-${DateTime.now().millisecondsSinceEpoch}',
-      name: json['name'] as String? ?? 'Runner Profile',
+      name: json['name'] as String? ?? 'Default Runner',
       weightKg: (json['weightKg'] as num?)?.toDouble() ?? 91.0,
       heightCm: (json['heightCm'] as num?)?.toDouble() ?? 172.0,
       explicitLegLengthCm: (json['explicitLegLengthCm'] as num?)?.toDouble(),
@@ -165,10 +142,6 @@ class RunnerProfile {
       lthr: (json['lthr'] as num?)?.toInt() ?? 165,
       thresholdPaceSecPerKm: (json['thresholdPaceSecPerKm'] as num?)?.toDouble() ?? 275.0,
       rFtpWatts: (json['rFtpWatts'] as num?)?.toDouble(),
-      watchModel: json['watchModel'] as String? ?? 'Garmin Epix 2 Pro',
-      hrSensorModel: json['hrSensorModel'] as String? ?? 'Garmin HRM-200 Chest Strap',
-      dynamicsSensorModel: json['dynamicsSensorModel'] as String? ?? 'Garmin Running Dynamics Pod',
-      sensorTier: SensorPlacementTier.values[json['sensorTier'] as int? ?? 0],
     );
   }
 }

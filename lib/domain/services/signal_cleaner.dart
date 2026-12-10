@@ -262,14 +262,15 @@ class SignalCleaner {
       gpsTrackBreak: gpsTrackBreak,
     );
 
-    // Stage 2: Active Running Gate & Pause Trimming
+    // Stage 2: Telemetry-Adaptive Active Running Gate & Pause Trimming (§13.3.3)
     final isRunningActive = List<bool>.filled(n, false);
     for (int i = 0; i < n; i++) {
       final v = maskedSpeed[i] ?? 0.0;
-      final spm = maskedCad[i] ?? 0.0;
+      final spm = maskedCad[i];
       final actType = rawRecords[i].activityType;
-      // Active running: v >= 1.80 m/s (pace <= 9:15/km), spm >= 135, non-walking
-      if (v >= 1.80 && spm >= 135.0 && actType != 6) {
+      // Active running: v >= 1.80 m/s (pace <= 9:15/km), spm >= 135 when present, non-walking
+      final bool cadenceOk = (spm == null) || (spm >= 135.0);
+      if (v >= 1.80 && cadenceOk && actType != 6) {
         isRunningActive[i] = true;
       }
     }

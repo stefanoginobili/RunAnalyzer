@@ -879,3 +879,136 @@ Allowed task statuses: `TODO` | `IN_PROGRESS` | `IN_REVIEW` | `CHANGES_REQUESTED
   - [x] `./scripts/analyze.sh` passes inside Docker with `0` errors and `0` warnings.
   - [x] `./scripts/test.sh` passes `100%` of unit, counter, widget, and regression tests inside Docker with zero external network calls.
   - [x] `./scripts/generate-reports.sh` updates `diagnostic-report.json`, `diagnostic-report.md`, and emits all `36/36` Golden PNGs (`01`–`36`, including Sprint 8 `31`–`36`) cleanly inside Docker.
+
+---
+
+## Sprint 9 — Automatic Hardware & Sensor Placement Detection + TCX / Degraded-Telemetry Support (`US-51` – `US-56`)
+
+| Task ID | Title | Linked Stories | Status |
+| :--- | :--- | :---: | :---: |
+| `TASK-44` | Offline FIT Hardware Registry, `mesg 0`/`23`/`147`/`206`/`207` Extraction, `DetectedHardwareProfile` & Deterministic 5-Level Placement Inference | `US-51`, `US-52` | `DONE` |
+| `TASK-45` | Athlete-Only `RunnerProfile` Cleanup, Backward-Compatible Persistence & Streamlined `ProfileManagerModal` | `US-53` | `DONE` |
+| `TASK-46` | Zero-Dependency `.tcx` & `.zip`-TCX Parser, 5-Point Smartphone-GPS Speed Hygiene, Adaptive Stage 2 Active Gate & 3-Sample Startup Asset/State | `US-54` | `DONE` |
+| `TASK-47` | Weight-Renormalized Nullable 4-Pillar Health Scoring, Nullable `PaceBucketSummary`, Downstream `detectedHardware` Wiring & Scoped `VirtualCoach` | `US-52`, `US-55` | `DONE` |
+| `TASK-48` | Sprint 9 Bilingual Localization (`EN`/`IT`), Truthful `ActivityBanner` Chips, `HardwareDetailsSheet` & Dismissible `PlacementWarningBanner` | `US-51`, `US-52`, `US-56` | `DONE` |
+| `TASK-49` | Graceful Degraded-Telemetry Dashboard UX Across Tiers 1–4 (`HealthScorePanel`, `KpiCardsGrid`, `VirtualCoachPanel`, Charts 1–7B, `TelemetryUnavailableCard` & `TCX Laps`) | `US-54`, `US-55` | `DONE` |
+| `TASK-50` | Tri-Fixture Diagnostic Report Extension, Full Docker Unit/Counter/4-Viewport Regression Suite & Sprint 9 Golden Visual Evidence (`37`–`42`) | `US-56` | `DONE` |
+
+---
+
+### `TASK-44` — Offline FIT Hardware Registry, `mesg 0`/`23`/`147`/`206`/`207` Extraction, `DetectedHardwareProfile` & Deterministic 5-Level Placement Inference
+- **Linked Requirements**: `US-51`, `US-52`, `Domain Guidelines §12.1.2, §12.2`, `Tech-Spec §13.2`
+- **Technical Goal**: Fix FIT `device_info` parsing (separating `f[1]` `device_type` from `f[25]` `source_type`, decoding battery/firmware/ANT ID/MAC, and deleting the hardcoded `'Garmin Epix 2 Pro'` fallback), decode `mesg 0` (`file_id`), `mesg 147` (friendly sensor names with strict Bluetooth audio exclusion `f[52]==22 || f[73]==4`), and `mesg 206`/`207` (`developer_data_id`/`field_description` for Stryd detection), and build the 100% offline Pure-Dart `FitDeviceRegistry`, `DetectedHardwareProfile` model, and `HardwareDetectionService` implementing the 4-level HR provenance hierarchy and Gate 0 + 5-level sensor placement auto-inference.
+- **Involved Files / Modules**:
+  - `lib/domain/models/detected_hardware.dart` (new: `ActivitySourceFormat`, `HrSourceType`, `DetectedPlacementConfidence`, `PlacementInferenceReason`, `SensorProtocol`, `DetectedDeviceRole`, `DetectedDevice`, `TelemetryStreamAvailability`, `DetectedHardwareProfile`)
+  - `lib/domain/services/fit_device_registry.dart` (new: offline Garmin/Polar/COROS/Suunto/Wahoo/Apple/Stryd/RunScribe lookup tables, Wrist-RD & RD-strap capability flags, audio-peripheral blocklist)
+  - `lib/domain/services/hardware_detection_service.dart` (new: `detect(RawFitActivity raw)` implementing peripheral filtering, 4-level HR provenance, and Gate 0 + 5-level placement inference)
+  - `lib/domain/models/raw_fit_activity.dart` (add `sourceFormat`, `RawFileId`, `RawPairedSensorInfo`, `RawDeveloperDataInfo`, richer `RawDeviceInfo` fields)
+  - `lib/data/fit/activity_ingestor.dart` (decode `mesg 0`, fixed `mesg 23` with snapshot merging, audio-filtered `mesg 147`, `mesg 206`/`207`; remove hardcoded Epix fallback)
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] `24915433799.zip` resolves `Garmin Epix Pro (Gen 2) 47mm` (`4313`) + `Garmin HRM 200` (`4606`) + `Garmin Running Dynamics Pod` (`2593`) $\implies$ `tier1PelvicCoM` (`verified`, `isStrydPower == false`).
+  - [x] `25271317917.zip` resolves **`Garmin fēnix 8 AMOLED (47/51mm)`** (`4536`) + `Garmin HRM 200` (`4606`) + `Garmin Running Dynamics Pod` (`2593`) $\implies$ `tier1PelvicCoM` (`verified`), with **`OpenRun by Shokz` 100% excluded**.
+  - [x] `fēnix 8 + HRM 200` without RD Pod + RD streams resolves `tier4WristOnly` (`verified`, NOT `tier2ThoracicStrap`); stripped `device_info` + RD resolves `tier4WristOnly` (`assumedUnknownFallback`).
+  - [x] Zero Flutter imports in `lib/domain/`.
+
+---
+
+### `TASK-45` — Athlete-Only `RunnerProfile` Cleanup, Backward-Compatible Persistence & Streamlined `ProfileManagerModal`
+- **Linked Requirements**: `US-53`, `Domain Guidelines §12.1.1`, `Tech-Spec §13.5.1`
+- **Technical Goal**: Remove all static hardware and sensor-placement-tier fields (`watchModel`, `hrSensorModel`, `dynamicsSensorModel`, `sensorTier`) from `RunnerProfile` and `ProfileManagerModal`, rename the default reference profile to `'Default Runner'` (preserving exact reference physiology `91.0 kg`, `172 cm`, `L0 = 80.0 cm`, `40/165/180 bpm`, `4:35/km`), ensure `RunnerProfile.fromJson` silently ignores legacy persisted hardware keys, and gate `Import from Loaded FIT` strictly to `.fit` activities.
+- **Involved Files / Modules**:
+  - `lib/domain/models/runner_profile.dart`
+  - `lib/ui/header/profile_manager_modal.dart`
+  - `lib/data/repositories/profile_repository.dart`
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] Zero references to `profile.watchModel`, `profile.hrSensorModel`, `profile.dynamicsSensorModel`, or `profile.sensorTier` remain anywhere in `lib/` or `test/`.
+  - [x] Legacy persisted JSON containing `watchModel`/`sensorTier` deserializes cleanly into `RunnerProfile` with zero exceptions.
+  - [x] `ProfileManagerModal` renders zero overflows across `375×812`, `768×1024`, and `1440×900` in `EN` and `IT`, and hides `Import from FIT` when a `.tcx` activity is loaded.
+
+---
+
+### `TASK-46` — Zero-Dependency `.tcx` & `.zip`-TCX Parser, 5-Point Smartphone-GPS Speed Hygiene, Adaptive Stage 2 Active Gate & 3-Sample Startup Asset/State
+- **Linked Requirements**: `US-54`, `Domain Guidelines §12.3`, `Tech-Spec §13.3`
+- **Technical Goal**: Implement zero-dependency pure-Dart `TcxParser` (trackpoints, `<Creator>`, `<Lap>` phases, single-leg cadence doubling, Haversine distance fallback, 5-point centered finite-difference speed with `> 12 m/s` spike masking and `> 3 s` pause boundary zeroing), extend `ActivityIngestor` & `WebFilePickerAdapter` for `.fit`/`.tcx`/`.zip`, upgrade `SignalCleaner` Stage 2 to the telemetry-adaptive active running gate, bundle `test/fixtures/25136401457.zip` in `pubspec.yaml`, and add the 3rd sample button to `AppController` and `DashboardScreen` Empty State.
+- **Involved Files / Modules**:
+  - `pubspec.yaml` (bundle `test/fixtures/25136401457.zip` under `flutter.assets:`, zero new dependencies)
+  - `lib/data/tcx/tcx_parser.dart` (new)
+  - `lib/data/fit/activity_ingestor.dart`
+  - `lib/domain/services/signal_cleaner.dart`
+  - `lib/platform/file_picker_adapter_web.dart`
+  - `lib/state/app_controller.dart`
+  - `lib/ui/dashboard_screen.dart`
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] `25136401457.zip` ingests cleanly with recorder `RunnerUp Pixel 11 Pro with barometer`, `27` laps, `~10.08 km`, plausible double-leg cadence (`~160–185 spm`), 5-pt derived speed (zero phantom stops), and `hasValidGpsTrack == true`.
+  - [x] Synthetic cadence-less TCX/FIT ($v \ge 1.80\text{ m/s}$, `cadenceSpm == null`) retains active running samples cleanly.
+  - [x] Both `.fit` fixtures (`24915433799.zip`, `25271317917.zip`) remain bit-identical across Stage 1–4 cleaning.
+
+---
+
+### `TASK-47` — Weight-Renormalized Nullable 4-Pillar Health Scoring, Nullable `PaceBucketSummary`, Downstream `detectedHardware` Wiring & Scoped `VirtualCoach`
+- **Linked Requirements**: `US-52`, `US-55`, `Domain Guidelines §12.4.1–12.4.2`, `Tech-Spec §13.4`
+- **Technical Goal**: Upgrade `HealthPillarScores` and `ThresholdEvaluator.computeHealthScores` to strict available-weight renormalization with nullable `int?` pillar/overall scores and `PillarScoreDetail` scope metadata (removing `null -> 80.0` and `bLPct == null -> 0.0`), make `PaceBucketSummary` RD/cadence/step fields nullable (`null` instead of `0.0`), wire `DetectedHardwareProfile` through `PreparedRawActivity`, `AnalyzedActivity`, `ActivityAnalyzer`, `KpiTooltipBuilder`, and `SplitTooltipBuilder`, and extend `VirtualCoach` for cadence-only Rule 1 & Optimal Cadence Economy strength in No-RD mode.
+- **Involved Files / Modules**:
+  - `lib/domain/models/coaching_insight.dart`
+  - `lib/domain/services/threshold_evaluator.dart`
+  - `lib/domain/models/heuristic_phase_detection.dart`
+  - `lib/domain/models/analyzed_activity.dart`
+  - `lib/domain/services/durability_engine.dart`
+  - `lib/domain/services/activity_analyzer.dart`
+  - `lib/domain/services/virtual_coach.dart`
+  - `lib/domain/services/kpi_tooltip_builder.dart` & `lib/domain/services/split_tooltip_builder.dart`
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] Exact Sprint 1–8 score invariance: `24915433799.zip` = **`84 / 100`** (`81/85/84/86`); `25271317917.zip` (`Active`-Only) = **`71 / 100`**.
+  - [x] `25136401457.zip` evaluates `springMassElasticity == null`, `bilateralSymmetry == null`, live `gaitPropulsionEconomy` (`partialCadenceOnly`, `W = 0.20`), live `cardiovascularNeuromuscularDurability` (`partialCardioOnly`, `W = 0.40`), renormalized `overallScore`, and `availablePillarCount == 2`, with zero `NaN`s.
+  - [x] `PaceBucketSummary` emits `null` (never `0.0`) for unavailable RD metrics on `25136401457.zip`.
+
+---
+
+### `TASK-48` — Sprint 9 Bilingual Localization (`EN`/`IT`), Truthful `ActivityBanner` Chips, `HardwareDetailsSheet` & Dismissible `PlacementWarningBanner`
+- **Linked Requirements**: `US-51`, `US-52`, `US-56` (l10n), `PRD §13.1, §13.4`, `Domain Guidelines §12.2.2, §12.5.2`, `Tech-Spec §13.5–13.6`
+- **Technical Goal**: Implement 100% of Sprint 9 bilingual (`EN`/`IT`) copy keys in `AppStrings`, build `HardwareDetailsSheet` (desktop centered dark-lab dialog / mobile modal bottom sheet) and dismissible amber `PlacementWarningBanner`, upgrade `ActivityBanner` to display truthful clickable hardware chips from `activity.detectedHardware`, and wire `PlacementWarningBanner` in `DashboardScreen`.
+- **Involved Files / Modules**:
+  - `lib/l10n/app_strings.dart`
+  - `lib/ui/header/hardware_details_sheet.dart` (new)
+  - `lib/ui/header/placement_warning_banner.dart` (new)
+  - `lib/ui/header/activity_banner.dart`
+  - `lib/ui/dashboard_screen.dart`
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] `25271317917.zip` banner displays `Garmin fēnix 8 AMOLED (47/51mm)`, `Garmin HRM 200`, `Garmin Running Dynamics Pod`, `Tier 1 CoM`, and **zero** `OpenRun by Shokz`; clicking opens `HardwareDetailsSheet` with ANT+/BLE, firmware, battery, and 8 stream pills.
+  - [x] `PlacementWarningBanner` renders **only** on `assumedUnknownFallback`, dismisses cleanly while keeping the amber pill clickable in `ActivityBanner`, and never appears on `verified` or `noRunningDynamics` runs.
+  - [x] Zero `RenderFlex` overflows across `375×812`, `812×375`, `768×1024`, and `1440×900` in both `EN` and `IT`.
+
+---
+
+### `TASK-49` — Graceful Degraded-Telemetry Dashboard UX Across Tiers 1–4 (`HealthScorePanel`, `KpiCardsGrid`, `VirtualCoachPanel`, Charts 1–7B, `TelemetryUnavailableCard` & `TCX Laps`)
+- **Linked Requirements**: `US-54`, `US-55`, `Domain Guidelines §12.4.2`, `PRD §13.1`, `Tech-Spec §13.5.4–13.5.5`
+- **Technical Goal**: Implement truthful, crash-free, zero-false-alarm Degraded-Telemetry UX across every dashboard tier for No-RD / No-Power / TCX sessions: reusable `TelemetryUnavailableCard`, nullable `HealthScorePanel` gauges + `Partial Telemetry (N/4 Pillars)` badge, neutral muted `N/A` KPI cards, scoped `VirtualCoachPanel` notice, disabled unavailable stream chips in Chart 1, `TelemetryUnavailableCard` on RD-only Charts 2/3/4/7A, clean Chart 5 (`EF_GAP` only) & Chart 6 (Cadence + Step Length, zero `0.0 ms` GCT), muted `—` RD/Power cells in Tier 4 (`SplitsHeatmapTable`), and format-aware `TCX Laps` vs `FIT Laps` labels across `ActivityPhaseFilterPanel`, `EditLapsSheet`, and Tier 4.
+- **Involved Files / Modules**:
+  - `lib/ui/common/telemetry_unavailable_card.dart` (new)
+  - `lib/ui/tier1_executive/health_score_panel.dart`, `kpi_cards_grid.dart`, `virtual_coach_panel.dart`
+  - `lib/ui/tier2_timeseries/synchronized_explorer_chart.dart`
+  - `lib/ui/tier3_correlations/stiffness_scatter_chart.dart`, `gait_duty_ribbon_chart.dart`, `gct_asymmetry_chart.dart`, `fatigue_drift_radar_chart.dart`, `aerobic_decoupling_chart.dart`, `pace_bucket_profile_chart.dart`
+  - `lib/ui/tier4_splits/splits_heatmap_table.dart`
+  - `lib/ui/header/activity_phase_filter_panel.dart`, `edit_laps_sheet.dart`
+  - `lib/ui/dashboard_screen.dart`
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] Loading `25136401457.zip` produces zero exceptions, zero `NaN`s, zero `0.0` fake RD cells/bars, zero `80/100` fake pillar scores, and zero red warning borders on missing RD/Power KPIs or table cells.
+  - [x] Clicking any of the `27` TCX lap rows in Tier 4 opens Sprint 8's GPS Map & Elevation Inspector active on the 380 m track loop (`Grade`, `Pace & GAP`, `HR`, `Cadence` active; `Power`, `GCT`, `L/R Bal`, `k_leg` cleanly disabled).
+  - [x] Full-telemetry `.fit` views (`24915433799.zip`, `25271317917.zip`) retain 100% visual & numerical fidelity.
+
+---
+
+### `TASK-50` — Tri-Fixture Diagnostic Report Extension, Full Docker Unit/Counter/4-Viewport Regression Suite & Sprint 9 Golden Visual Evidence (`37`–`42`)
+- **Linked Requirements**: `US-56`, `Domain Guidelines §12.5`, `AGENTS.md §1.6`, `Tech-Spec §13.6`
+- **Technical Goal**: Extend `DiagnosticExporter` and `diagnostic_report_generator_test.dart` to cover all 3 real fixtures (`24915433799.zip`, `25271317917.zip`, and `25136401457.zip`) plus synthetic placement-inference counter-test verdicts; author comprehensive Pure-Dart unit/counter tests (`hardware_and_tcx_test.dart`) and 4-viewport (`375×812`, `812×375`, `768×1024`, `1440×900`, `EN` & `IT`) widget regression tests (`hardware_and_tcx_widget_test.dart`); migrate any legacy test assertions referencing removed `RunnerProfile` hardware fields; update `test/fixtures/README.md`; and append Sprint 9 Golden PNGs `37`–`42` to `dashboard_screenshots_test.dart` — verified 100% inside Docker.
+- **Involved Files / Modules**:
+  - `lib/domain/services/diagnostic_exporter.dart`
+  - `test/fixtures/README.md`
+  - `test/reports/diagnostic_report_generator_test.dart`
+  - `test/unit/hardware_and_tcx_test.dart` (new)
+  - `test/widget/hardware_and_tcx_widget_test.dart` (new)
+  - `test/goldens/dashboard_screenshots_test.dart` (append PNGs `37`–`42`)
+- **Docker Verification Commands & DoD**:
+  - [x] `./scripts/analyze.sh` passes inside Docker with `0` errors and `0` warnings.
+  - [x] `./scripts/test.sh` passes `100%` of existing and new Sprint 9 unit, counter, widget, and regression tests inside Docker with zero external network calls.
+  - [x] `./scripts/generate-reports.sh` updates `diagnostic-report.json`, `diagnostic-report.md`, and emits all `42/42` Golden PNGs (`01`–`42`, including Sprint 9 `37`–`42`) cleanly inside Docker.

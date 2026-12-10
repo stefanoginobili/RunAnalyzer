@@ -12,6 +12,7 @@ import '../models/session_run_type.dart';
 import 'activity_phase_filter_service.dart';
 import 'biomechanics_engine.dart';
 import 'durability_engine.dart';
+import 'hardware_detection_service.dart';
 import 'heuristic_warmup_detector.dart';
 import 'lap_editor_service.dart';
 import 'run_type_detector.dart';
@@ -60,6 +61,7 @@ class ActivityAnalyzer {
   LapEditorService get lapEditor => _lapEditorService;
 
   PreparedRawActivity prepare(RawFitActivity rawActivity) {
+    final detectedHardware = const HardwareDetectionService().detect(rawActivity);
     final fullCleaned = _signalCleaner.cleanRecords(rawActivity.records);
     final gpsTrackQuality =
         _signalCleaner.evaluateGpsTrackQuality(fullCleaned);
@@ -79,6 +81,7 @@ class ActivityAnalyzer {
       rawTotalElapsedSec: totals.elapsedSec,
       rawTotalActiveSec: totals.activeSec,
       gpsTrackQuality: gpsTrackQuality,
+      detectedHardware: detectedHardware,
     );
   }
 
@@ -438,7 +441,11 @@ class ActivityAnalyzer {
     final avgKLegDim = _mean(active.map((s) => s.dimensionlessLegStiffness));
     final avgOri = _mean(active.map((s) => s.overstridingRiskIndex));
 
-    final isStryd = profile.sensorTier == SensorPlacementTier.tier3Footpod;
+    final isStryd = prepared.detectedHardware.isStrydPower;
+    final l0 =
+        profile.effectiveLegLengthM > 0.1 ? profile.effectiveLegLengthM : 0.80;
+    final refSpm = (152.0 + (6.5 * avgSpeed)) * math.sqrt(0.85 / l0) +
+        activeRunType.coefficients.cadenceShiftSpm;
 
     final healthScores = _thresholdEvaluator.computeHealthScores(
       profile: profile,
@@ -473,13 +480,11 @@ class ActivityAnalyzer {
       ori: avgOri,
       vrPct: avgVr,
       reGap: avgReGap,
+      spm: avgCad,
+      refSpm: refSpm,
       isStrydPower: isStryd,
     );
 
-    final l0 =
-        profile.effectiveLegLengthM > 0.1 ? profile.effectiveLegLengthM : 0.80;
-    final refSpm = (152.0 + (6.5 * avgSpeed)) * math.sqrt(0.85 / l0) +
-        activeRunType.coefficients.cadenceShiftSpm;
     final prescriptions = _virtualCoach.evaluateRules(
       profile: profile,
       runType: activeRunType,
@@ -593,6 +598,7 @@ class ActivityAnalyzer {
       t3StartFrac: t3StartFrac,
       t3EndFrac: t3EndFrac,
       gpsTrackQuality: prepared.gpsTrackQuality,
+      detectedHardware: prepared.detectedHardware,
     );
   }
 

@@ -1063,3 +1063,213 @@ Implements 100% of the canonical localization keys defined in [`docs/01-product/
      - **Macro Metrics Strip**: Renders macro KPIs (`Distance`, `Active Time`, `Avg Pace`, `GAP`, `Elevation`, optional `Avg HR` & `Avg Power`) in a full-width proportional-flex row of subtle dark-lab metric tiles separated from metadata by a crisp `1 px` divider, with zero text truncation or RenderFlex overflow in `EN` and `IT` at `1024 px`, `1280 px`, `1440 px`, and `1920 px`.
   4. **Compact Mobile & Tablet Preservation (`< 1024 px`)**: Retains the compact wrapped layout on mobile and tablet with zero overflow.
 
+
+---
+
+## 13. Sprint 9 (v1.8 Evolution) — Automatic Hardware & Sensor Placement Detection + TCX / Degraded-Telemetry Support (`US-51` through `US-56`)
+
+Following real-world client feedback (`docs/01-product/feedback-log.md`, 2026-12-10) and Domain Expert scientific formalization (§12 of [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md)), **Sprint 9 (v1.8 Evolution)** resolves the hardcoded watch/profile hardware bug (`Epix 2 Pro` shown on **`Garmin fēnix 8`** recordings), decouples hardware telemetry completely from `RunnerProfile`, introduces deterministic offline hardware & Running Dynamics placement-tier auto-inference with a mandatory **Placement Unknown Amber Warning** on unverifiable RD provenance, and extends RunAnalyzer to ingest **`.tcx`** and **`.zip`-wrapped `.tcx`** files (validated on real smartphone fixture `test/fixtures/25136401457.zip`) with truthful **Degraded-Telemetry UX** across all 4 dashboard tiers and the Sprint 8 GPS Map Inspector.
+
+### 13.1 Sprint 9 UX Architecture & Interaction Blueprint
+
+1. **Truthful `ActivityBanner` Hardware Chips & Clickable Hardware Details Popover / Bottom Sheet**:
+   - **Per-Activity Hardware Ownership**: Replaces all static `activity.profile.watchModel`, `hrSensorModel`, and `sensorTier` badges in `ActivityBanner` with live per-activity `DetectedHardwareProfile` chips while preserving `US-50`'s non-sticky edge-to-edge wide-viewport layout and compact mobile wrapping.
+   - **Compact Hardware Chip Cluster** (top-right on desktop `>= 1024 px`; wrapped row on mobile/tablet `< 1024 px`):
+     - **Primary Recorder Chip**: Uses watch icon (`Icons.watch`) for sports watches or smartphone icon (`Icons.smartphone`) for phone apps, displaying resolved model identity (`Garmin fēnix 8 AMOLED (47/51mm)`, `Garmin Epix Pro (Gen 2) 47mm`, `RunnerUp Pixel 11 Pro with barometer`, or `"{Manufacturer} Device (ID {id})"` — never a hardcoded watch model).
+     - **HR Source Chip** (`Icons.monitor_heart`): Displays confirmed external strap (`Garmin HRM 200`), `Optical Wrist HR`, neutral muted `Heart Rate (Source Unspecified)` (standard for `.tcx`), or `No HR Telemetry`.
+     - **External RD / Footpod Chip** (conditional, shown only when an external Running Dynamics pod or footpod is detected, e.g., `Garmin Running Dynamics Pod`, `Stryd Footpod`; Bluetooth headphones such as `OpenRun by Shokz`, footwear/gear, and internal GNSS/barometer/radio chips are strictly excluded).
+     - **Sensor Placement / Telemetry Confidence Pill**:
+       - `verified` (`Tier 1 CoM`, `Tier 2 Chest`, `Tier 3 Footpod`, `Tier 4 Wrist`): emerald/cyan verified laboratory badge;
+       - `assumedUnknownFallback`: prominent **amber warning pill** (`Icons.warning_amber_rounded`, `Sensor Placement Unknown (Estimated)` / `Posizione Sensore Sconosciuta (Stimata)`);
+       - `noRunningDynamics`: calm neutral slate pill (`No Running Dynamics` / `Senza Running Dynamics`, zero warning tint).
+   - **Interactive Hardware & Telemetry Details Popover / Bottom Sheet**:
+     - Clicking or tapping any badge in the hardware chip cluster (subtle `ⓘ` affordance + pointer cursor) opens a dark-lab **Hardware & Telemetry Details** card (centered/anchored dialog popover on desktop `>= 1024 px`; scrollable `DraggableScrollableSheet`/modal bottom sheet on mobile/tablet `< 1024 px`, preserving main dashboard scroll position per `US-43`).
+     - Displays:
+       1. **Source File & Recorder**: Format (`.FIT` / `.TCX`), recorder model, manufacturer, firmware/software version (when present), and battery % / status (when present).
+       2. **Detected Running Sensors**: External HR strap, RD Pod, footpod/Stryd with protocol badge (`ANT+` / `BLE`), firmware version, and battery % or status when reported in `.fit` `device_info` (strictly excluding headphones, gear, and internal chips).
+       3. **HR Provenance & Running Dynamics Placement Inference**: Exact `HrSourceType`, inferred `SensorPlacementTier` (or `No Running Dynamics`), `Verified` vs `Assumed Unknown Fallback` confidence badge, concise inference reason, and full amber clinical caveat whenever `assumedUnknownFallback` is active.
+       4. **Telemetry Stream Availability Matrix**: Compact cyan (available) vs. muted slate (unavailable) status pills for `GPS`, `Altitude`, `HR`, `Cadence`, `Power`, `GCT`, `Vert. Osc.`, and `L/R Balance`.
+
+2. **Mandatory Placement-Unknown Amber Warning Banner (`placementConfidence == assumedUnknownFallback`)**:
+   - Rendered as a crisp, dismissible **amber laboratory warning strip** directly beneath `ActivityBanner` (above `ActivityPhaseFilterPanel`) whenever Running Dynamics telemetry is present but sensor placement cannot be verified from file metadata.
+   - Displays the exact domain-approved bilingual caveat (§12.2.2) explaining the conservative **`Tier 4 — Estimated`** fallback (`isStrydPower = false` unless Stryd dev fields exist) and calling out cautious interpretation of **`Δy / VR / SEF`**, **`GCT & k_leg`** (`±5–15 ms` bias shifts `k_leg` by `~6–9%`), **static `L/R Balance` offset** (rely on fatigue drift), and **`Power / RE_GAP`** thresholds.
+   - Dismissing the strip keeps the amber confidence pill active in `ActivityBanner` so the runner can re-open the full explanation at any time.
+   - **Zero False Alarms**: Never displayed on `verified` runs (`24915433799.zip`, `25271317917.zip`) or `noRunningDynamics` runs (`25136401457.zip`).
+
+3. **Athlete-Only `RunnerProfile` & Streamlined `ProfileManagerModal`**:
+   - Removes `watchModel`, `hrSensorModel`, `dynamicsSensorModel`, and `sensorTier` from `RunnerProfile` and completely removes the `Sensor Hardware Placement Tier` dropdown from `ProfileManagerModal`.
+   - Renames modal header to **`RUNNER PROFILE MANAGER`** (`GESTIONE PROFILI ATLETA`), top-bar button tooltip to **`Runner Profile Manager`** (`Gestione Profilo Atleta`), and default reference profile to **`Default Runner`** (preserving exact `91.0 kg`, `172 cm`, `L0 = 80.0 cm`, `HR 40/165/180`, `LT 4:35 /km`).
+   - Profile list subtitle reflects athlete physiology cleanly (`91kg • 172cm • LT 4:35/km`) with zero hardware references.
+   - `RunnerProfile.fromJson` silently ignores legacy persisted hardware/tier JSON keys (100% backward-compatible with existing browser `localStorage`).
+   - `Import from Loaded FIT` (`Importa da FIT Caricato`) imports athlete anthropometrics/HR anchors only and is shown only when a `.fit` activity (not `.tcx`) is loaded.
+
+4. **Unified `.fit` / `.tcx` / `.zip` Upload & 3-Sample Clean Startup Empty State**:
+   - File picker accepts `['fit', 'tcx', 'zip']` (case-insensitive), and upload CTA / empty-state subtitle copy explicitly advertise **`.FIT / .TCX / .ZIP`** in both `EN` and `IT`.
+   - Clean Startup Empty State (`DashboardScreen._buildEmptyState`) presents a mathematically centered samples divider (`OR TRY A SAMPLE WORKOUT` / `OPPURE SCEGLI UN ALLENAMENTO DI ESEMPIO`) above a **compact vertical borderless link list** (`maxWidth: 380`, `minHeight >= 44 px`, muted icon + clickable filename-free title + subtle right-aligned format tag `FIT` / `TCX • No RD`, zero overflow on `375×812`, `812×375`, `768×1024`, `1440×900`):
+     1. **`Long Run — 28.9 km`** (`FIT`) — `24915433799.zip` (`Garmin Epix Pro Gen 2` + `HRM 200` + `RD Pod`)
+     2. **`4x1600m Threshold — 12.1 km`** (`FIT`) — `25271317917.zip` (`Garmin fēnix 8 AMOLED` + `HRM 200` + `RD Pod`)
+     3. **`Track Run — 10.1 km`** (`TCX • No RD`) — `25136401457.zip` (`RunnerUp Pixel 11 Pro` + `27` laps + Degraded-Telemetry Mode)
+   - `ActivityPhaseFilterPanel` source-lap reset button and Tier 4 sync badge adapt truthfully to file format (`FIT Laps` / `Lap FIT` for `.fit`; `TCX Laps` / `Lap TCX` for `.tcx`).
+
+5. **Graceful Degraded-Telemetry Dashboard UX (TCX / No-RD / No-Power Mode)**:
+   - **Tier 1 — `HealthScorePanel`**:
+     - Overall gauge displays weight-renormalized score over available pillars (`N/4`), accompanied by a calm pill **`Partial Telemetry (2/4 Pillars)`** / **`Telemetria Parziale (2/4 Pilastri)`** when `availablePillarCount < 4` (or muted `N/A` when `0/4`).
+     - Partial active pillars (`Economy` = `Partial (Cadence Only)`, `Durability` = `Partial (Cardio Pa:Hr Only)`) show their live score plus a compact scope sub-label and transparent weight-breakdown tooltip.
+     - Unavailable pillars (`Spring-Mass Elasticity`, `Bilateral Symmetry`) render a clean muted ring displaying **`N/A`** and **`Requires Running Dynamics Sensor`** (zero `80/100` fake scores, zero red warning borders).
+   - **Tier 1 — `KpiCardsGrid` (16 Cards)**:
+     - Preserves the uniform 4-category grid structure.
+     - Active KPIs (`Cadence`, derived `Step Length`, `Aerobic Decoupling Pa:Hr`) render live values, dynamic 3-zone badges, and full scientific tooltips.
+     - Missing RD/Power KPIs render neutral muted **`N/A`** + compact slate pill (`Requires Running Dynamics Sensor` / `Requires Power Sensor`) with zero `0.0`, zero `NaN`, and zero red/amber false alarms; hovering/tapping still opens the educational metric tooltip noting the required sensor.
+   - **Tier 1 — `VirtualCoachPanel`**:
+     - Runs available rules (**Rule 1** cadence-only trigger `spm < refSpm - 6.0` with cadence-appropriate coaching copy when `ORI == null`, **Rule 5** `Pa:Hr` cardiac drift, plus **Confirmed Strengths** for Aerobic Durability & Optimal Cadence).
+     - Displays a calm informational scope notice (`coach_partial_scope_note`) stating that biomechanical rules (`Stiffness`, `Vertical Bounce`, `L/R Symmetry`) are paused without a Running Dynamics sensor.
+   - **Tier 2 — Chart 1 (`SynchronizedExplorerChart`)**:
+     - Fully interactive on `Pace`, `GAP`, `HR`, `Cadence`, `Elevation`, and derived `Step Length`; unavailable stream selector chips (`Power`, `k_leg`, `GCT`, `VO`, `L/R Bal`) render muted/disabled with localized sensor tooltips.
+   - **Tier 3 — Charts 2, 3, 4, 5, 6, 7A**:
+     - **Charts 2, 3, 4, 7A** (RD-only): Render compact, uniform **Telemetry Unavailable Cards** inside their existing `SectionCard` (preserving `TIER 3 • CHART Y` badge and `ⓘ How to read` guide, replacing empty plot canvases with a clean centered dark-lab callout stating `Requires Running Dynamics Sensor` and listing the missing telemetry streams).
+     - **Chart 5 (`AerobicDecouplingChart`)**: 100% active on `EF_GAP`, `H1/H2` means, OLS trendline, and `Pa:Hr %`; hides the `EF_Power` / `Pw:Hr` toggle when `hasPower == false`.
+     - **Chart 6 (`PaceBucketProfileChart`)**: Active on observed vs. theoretical `Cadence` and derived `Step Length` across `0:15/km` pace buckets; nullable RD fields (`avgStanceTimeMs`, `avgLegStiffnessKNm`, `avgVerticalRatioPercent`) never plot `0.0`.
+   - **Tier 4 — Chart 7B (`SplitsHeatmapTable`) & Sprint 8 GPS Map Inspector**:
+     - Lists all `27` manual `~380 m` laps (`TCX Laps (27)`) with active `SPLIT`, `DIST`, `PACE`, `GAP`, `GRADE`, `HR`, `CADENCE`, and derived `STEP L` cells, rendering clean muted `—` cells (zero `0.0`, zero red heatmap tint) for unavailable RD/Power columns.
+     - Clicking any lap opens the Sprint 8 **Lap GPS Map & Elevation Inspector** 100% active on the `27` GPS track loops (`hasValidGpsTrack == true`, barometric elevation profile, `Grade`, `Pace & GAP`, `HR`, `Cadence` overlays + live scrub beacon), with `Power`, `GCT`, `L/R Balance`, and `k_leg` overlay chips cleanly disabled.
+
+---
+
+### 13.2 Sprint 9 Prioritized Backlog Summary (`US-51` – `US-56`)
+
+| ID | User Story / Functional Requirement | Priority | Status |
+| :--- | :--- | :---: | :---: |
+| `US-51` | **Offline FIT Hardware & Sensor Auto-Detection, Peripheral Filtering, Truthful `ActivityBanner` Chips & Hardware Details Popover / Sheet** | `P0 - Critical` | `READY` |
+| `US-52` | **Deterministic Sensor Placement Tier Auto-Inference (`Tier 1–4` / `No Running Dynamics`) & Mandatory Placement-Unknown Amber Warning** | `P0 - Critical` | `READY` |
+| `US-53` | **Athlete-Only `RunnerProfile` Cleanup & Backward-Compatible `ProfileManagerModal`** | `P0 - Critical` | `READY` |
+| `US-54` | **Native `.tcx` & `.zip`-Wrapped `.tcx` Ingestion, 5-Point Smartphone-GPS Speed Hygiene, Adaptive Active Gate & 3-Sample Startup UX** | `P0 - Critical` | `READY` |
+| `US-55` | **Graceful Degraded-Telemetry / No-Running-Dynamics Dashboard UX (Tiers 1–4, Nullable Renormalized Scores & Scoped Coach)** | `P0 - Critical` | `READY` |
+| `US-56` | **Sprint 9 Bilingual Localization (`EN`/`IT`), Tri-Fixture Diagnostic Report, Automated 4-Viewport Docker Suite & Visual Evidence (`37`–`42`)** | `P0 - Critical` | `READY` |
+
+---
+
+### 13.3 Detailed User Stories & Acceptance Criteria (`US-51` – `US-56`)
+
+#### `US-51` — Offline FIT Hardware & Sensor Auto-Detection, Peripheral Filtering, Truthful `ActivityBanner` Chips & Hardware Details Popover / Sheet
+- **As a** runner who upgrades watches or switches between external sensors across sessions,
+- **I want** RunAnalyzer to automatically identify my exact recording device and external running sensors from each uploaded file (while ignoring Bluetooth headphones and shoes) and let me inspect protocol, firmware, and battery details on demand,
+- **So that** my `Garmin fēnix 8` or `Garmin Epix Pro (Gen 2)` is always shown accurately per activity without manual configuration.
+- **Acceptance Criteria**:
+  1. **Offline Manufacturer & Product Registry (§12.1.2)**: Decodes `file_id` (`mesg 0`), `device_info` (`mesg 23`), and paired friendly names (`mesg 147`) to resolve primary recorder and external sensors accurately—including `Garmin Epix Pro (Gen 2) 42/47/51mm` (`4312`/`4313`/`4314`), `Garmin fēnix 8 Solar / AMOLED` (`4532`/`4533`/`4534`/`4536`), Forerunner 255/265/955/965/570/970, fēnix 7/7 Pro, Enduro 2/3, HRM straps (`4606` `HRM 200`, `4130` `HRM-Pro Plus`, `3300` `HRM-Pro`, `4440` `HRM-Fit`, `3299` `HRM-Dual`, `1752`/`2327` `HRM-Run`, `1743` `HRM-Tri`, `4607` `HRM 600`), `Garmin Running Dynamics Pod` (`2593`), plus Polar, COROS, Suunto, Wahoo, Apple, Stryd (`mfg=265`), and RunScribe (`mfg=113`). Unknown IDs format truthfully as `"{Manufacturer} Device (ID {productId})"` — **never** hardcoded `'Garmin Epix 2 Pro'`.
+  2. **Strict Peripheral Filtering (§12.1.2)**: Completely excludes Bluetooth audio/headphones (e.g., `OpenRun by Shokz` in `mesg 147`), shoes/footwear/gear, and internal bus components (GNSS, barometer, radio, sensor hub) from displayed sensors, while retaining `local_device_type == 8` internally for optical wrist HR inference.
+  3. **Truthful HR Source Provenance (§12.1.2)**: Classifies HR strictly across the 4-level hierarchy (`externalStrap` > `opticalWrist` > `unspecified` > `none`), overriding local OHR when an external strap is paired and displaying `Heart Rate (Source Unspecified)` whenever HR telemetry exists without hardware provenance.
+  4. **Truthful `ActivityBanner` Chips & Interactive Hardware Details Popover / Bottom Sheet**:
+     - Displays per-activity chips sourced strictly from `activity.detectedHardware` (watch vs. smartphone icon, HR source, external RD/footpod if present, placement confidence pill), preserving `US-50` non-sticky full-width desktop layout and zero-overflow mobile wrapping.
+     - Clicking/tapping the hardware chip cluster opens a dark-lab **Hardware & Telemetry Details** popover (desktop `>= 1024 px`) or bottom sheet (mobile/tablet `< 1024 px`) displaying recorder, detected running sensors with protocol (`ANT+`/`BLE`), firmware/software version, and battery %/status when available, HR source provenance, placement inference rationale, and available telemetry stream pills—preserving main scroll position (`US-43`).
+  5. **Real-Fixture Verification**: `24915433799.zip` displays `Garmin Epix Pro (Gen 2) 47mm` + `Garmin HRM 200` + `Garmin Running Dynamics Pod`; `25271317917.zip` displays **`Garmin fēnix 8 AMOLED (47/51mm)`** + `Garmin HRM 200` + `Garmin Running Dynamics Pod` with **`OpenRun by Shokz` absent** everywhere.
+
+#### `US-52` — Deterministic Sensor Placement Tier Auto-Inference (`Tier 1–4` / `No Running Dynamics`) & Mandatory Placement-Unknown Amber Warning
+- **As a** runner relying on biomechanical stiffness, vertical oscillation, and power effectiveness targets,
+- **I want** RunAnalyzer to infer my Running Dynamics sensor placement tier automatically from file evidence—and warn me clearly whenever placement cannot be confirmed,
+- **So that** I always know the scientific confidence of my biomechanical metrics without manually selecting a tier per workout.
+- **Acceptance Criteria**:
+  1. **Strict Telemetry Gate & 5-Level Priority Hierarchy (§12.2.1)**:
+     - **Gate 0**: When `hasRunningDynamicsStreams == false` (no non-null `stance_time`, `vertical_oscillation`, `stance_time_balance`, or `vertical_ratio`), sets `inferredPlacementTier = null`, `placementConfidence = noRunningDynamics`, `isStrydPower = false` (unless Stryd dev fields present).
+     - **Priority 1**: Waist/pelvic RD Pod (`prod=2593` / ANT+ `devType=30`) $\implies$ `tier1PelvicCoM` (`verified`, `isStrydPower = false`).
+     - **Priority 2**: RD-capable thoracic chest strap (`HRM-Run`/`Tri`/`Pro`/`Pro Plus`/`Fit`/`600`/`TICKR X`; **strictly excluding** HR-only straps such as `HRM 200` [`4606`], `HRM-Dual`, Polar H10) $\implies$ `tier2ThoracicStrap` (`verified`, `isStrydPower = false`).
+     - **Priority 3**: Shoe footpod (Stryd `mfg=265`, RunScribe `mfg=113`, ANT+ SDM `devType=124`) $\implies$ `tier3Footpod` (`verified`, `isStrydPower = true` iff Stryd confirmed).
+     - **Priority 4**: Confirmed Wrist-RD-capable primary watch with no unrecognized external RD/SDM sensor $\implies$ `tier4WristOnly` (`verified`, `isStrydPower = false`).
+     - **Priority 5**: RD streams present with all Priorities 1–4 unmatched (stripped `device_info`, unrecognized 3rd-party pod, ambiguous multi-mount pod) $\implies$ **`tier4WristOnly` conservative fallback** + **`placementConfidence = assumedUnknownFallback`** (`isStrydPower = true` iff Stryd dev fields explicitly present).
+  2. **Mandatory Placement-Unknown Amber Warning Banner & Popover Caveat (§12.2.2)**:
+     - Whenever `placementConfidence == assumedUnknownFallback`, renders an amber warning pill in `ActivityBanner` AND a dismissible amber warning banner directly below `ActivityBanner` containing the verbatim §12.2.2 bilingual guidance (covering `Tier 4 — Estimated` fallback, `Δy/VR/SEF`, `GCT & k_leg` `±5–15 ms → ~6–9%` shift, static `L/R Balance` offset vs. fatigue drift, and `Power/RE_GAP` thresholds).
+     - Clicking the amber badge in `ActivityBanner` opens Hardware Details showing the full warning even after dismissing the strip.
+     - Zero warning rendered for `verified` (`24915433799.zip`, `25271317917.zip`) or `noRunningDynamics` (`25136401457.zip`).
+  3. **Downstream Calibration Ownership**: All `ThresholdEvaluator`, `ActivityAnalyzer`, `Tooltip`, and `KpiCardsGrid` references to sensor placement tier and `isStrydPower` consume `activity.detectedHardware` (zero reads from `RunnerProfile`), preserving exact Sprint 1–8 scores (`84/100` & `71/100`) on both `.fit` fixtures.
+
+#### `US-53` — Athlete-Only `RunnerProfile` Cleanup & Backward-Compatible `ProfileManagerModal`
+- **As a** runner managing my physiological profile,
+- **I want** `RunnerProfile` to store only my body measurements and physiological thresholds (mass, height, leg length, HR anchors, LT pace, optional rFTPw) without outdated watch, strap, or sensor-tier dropdowns,
+- **So that** my profile stays clean and accurate even when I run with different watches, straps, or smartphone apps.
+- **Acceptance Criteria**:
+  1. **Domain Model Cleanup (§12.1.1)**: Permanently removes `watchModel`, `hrSensorModel`, `dynamicsSensorModel`, and `sensorTier` from `RunnerProfile`, its constructor, `copyWith`, and `toJson`. Retains `SensorPlacementTier` enum strictly for per-activity `DetectedHardwareProfile`.
+  2. **Device-Agnostic Default Profile**: Updates `RunnerProfile.defaultReferenceProfile()` name to **`'Default Runner'`** while preserving exact reference anthropometrics & physiology (`91.0 kg`, `172 cm`, `L0 = 80.0 cm`, `HR 40/165/180`, `LT 4:35 /km`).
+  3. **Backward-Compatible Persistence**: `RunnerProfile.fromJson` silently ignores legacy keys (`watchModel`, `hrSensorModel`, `dynamicsSensorModel`, `sensorTier`) so previously saved browser profiles load cleanly with zero migration errors.
+  4. **Simplified `ProfileManagerModal` (Desktop & Mobile)**: Removes the Sensor Placement Tier dropdown completely, updates modal title (`RUNNER PROFILE MANAGER` / `GESTIONE PROFILI ATLETA`), top-bar tooltip, and profile list subtitles (`91kg • 172cm • LT 4:35/km`), and displays `Import from Loaded FIT` only when a `.fit` activity is loaded.
+
+#### `US-54` — Native `.tcx` & `.zip`-Wrapped `.tcx` Ingestion, 5-Point Smartphone-GPS Speed Hygiene, Adaptive Active Gate & 3-Sample Startup UX
+- **As a** runner exporting `.tcx` workouts from smartphone apps (like RunnerUp) or third-party platforms,
+- **I want** to upload uncompressed `.tcx` or `.zip`-wrapped `.tcx` files directly into RunAnalyzer and analyze them with clean speed, cadence, lap, and GPS map accuracy,
+- **So that** I can inspect smartphone and legacy GPS+HR runs in the exact same laboratory workflow as Garmin `.fit` files.
+- **Acceptance Criteria**:
+  1. **Unified `.fit` / `.tcx` / `.zip` Dispatch (§12.3.1)**: `ActivityIngestor` detects `.fit` first inside `.zip` archives, falling back to `.tcx` (case-insensitive); raw uploads detect both `.FIT` magic and XML/TCX headers (`<?xml` / `<TrainingCenterDatabase`). File picker accepts `['fit', 'tcx', 'zip']`.
+  2. **TCX v2 Trackpoint, Creator & Lap Parsing (§12.3.2 & §12.3.5)**: Extracts `<Creator><Name>` verbatim (`RunnerUp Pixel 11 Pro with barometer`) + optional `<Version>`, `<Time>`, `<Position>`, `<AltitudeMeters>`, `<DistanceMeters>`, `<HeartRateBpm><Value>`, optional `<Watts>`/`<Speed>`, single-leg `<RunCadence>` normalized to double-leg SPM (`2 * c` for `c in (40, 125]`; `c` for `c in (125, 240]`; else `null`), and all `<Lap>` elements (`Active` $\to$ `LapPhase.active`, `Resting` $\to$ `LapPhase.rest`) into `RawFitActivity` with `sourceFormat = ActivitySourceFormat.tcx`.
+  3. **5-Point Centered TCX Speed Hygiene & Adaptive Stage 2 Active Gate (§12.3.3–12.3.4)**:
+     - When `<Speed>` is absent, computes 5-point centered finite-difference speed within contiguous temporal blocks ($\Delta t \le 3.0\text{ s}$), synthesizes Haversine distance if `<DistanceMeters>` is absent, rejects raw spikes $> 12.0\text{ m/s}$, and sets `v = 0.0` at gap boundaries so Stage 2 pause trimming works identically to `.fit`.
+     - Stage 2 active gate enforces $v \ge 1.80 \land \text{SPM} \ge 135$ when `cadenceSpm != null`, and $v \ge 1.80$ alone when `cadenceSpm == null` (never collapsing cadence-less TCX/FIT files).
+  4. **3-Sample Clean Startup Empty State & Truthful Source Labels**:
+     - Updates upload CTAs and subtitle copy in `EN`/`IT` to `.FIT / .TCX / .ZIP`.
+     - Adds a 3rd responsive sample button in the Empty State (`10.1 km Track Run (TCX • No RD)` / `10,1 km Pista (TCX • Senza RD)`) loading `25136401457.zip` cleanly on desktop and mobile (`>= 44 px` height, zero overflow).
+     - Displays `TCX Laps` (`Lap TCX`) in `ActivityPhaseFilterPanel` and Tier 4 sync pill when `sourceFormat == tcx` (preserving `FIT Laps` / `Lap FIT` for `.fit`).
+
+#### `US-55` — Graceful Degraded-Telemetry / No-Running-Dynamics Dashboard UX (Tiers 1–4, Nullable Renormalized Scores & Scoped Coach)
+- **As a** runner uploading a GPS + HR + Cadence activity without a Running Dynamics pod or Power meter (such as `25136401457.zip`),
+- **I want** RunAnalyzer to calculate honest renormalized scores for the pillars I have data for and clearly mark unavailable biomechanical metrics and charts as requiring a Running Dynamics or Power sensor,
+- **So that** I get real value from pacing, cadence, cardiac drift, and GPS lap analysis without misleading fake scores, zeroed-out bars, or false red warnings.
+- **Acceptance Criteria**:
+  1. **Weight-Renormalized Nullable 4-Pillar Health Scoring (§12.4.1)**:
+     - Replaces `null -> 80.0` and `bLPct == null -> devBal = 0.0` defaults with strict available-weight renormalization ($W_p = \sum_{j \in \mathcal{A}_p} w_{p,j}$).
+     - Returns `null` (`N/A`) for any pillar with `0` available sub-metrics (`Spring-Mass Elasticity` and `Bilateral Symmetry` on `25136401457.zip`) and exposes `isPartial` + scope label for partial pillars (`Economy: Cadence Only`, `Durability: Cardio Pa:Hr Only`).
+     - Renormalizes Overall Health Score strictly over available pillars (`availablePillarCount`) and renders the calm badge `Partial Telemetry ({N}/4 Pillars)` / `Telemetria Parziale ({N}/4 Pilastri)` whenever `< 4`.
+     - Guarantees **exact bit-for-bit Sprint 1–8 score invariance** on full-telemetry `.fit` runs (`84/100` & `71/100`).
+  2. **Tier 1 KPI Grid & Scoped Virtual Coach (§12.4.2)**:
+     - Available KPIs (`Cadence`, derived `Step Length`, `Pa:Hr`) render live values and 3-zone badges; missing RD/Power KPIs render neutral muted `N/A` + `Requires Running Dynamics Sensor` / `Requires Power Sensor` (zero `0.0`, zero `NaN`, zero red/amber alarms).
+     - Virtual Coach evaluates **Rule 1** (cadence-only trigger when `ORI == null`), **Rule 5** (`Pa:Hr`), and applicable **Strengths**, skips Rules 2–4 cleanly, and displays the bilingual `coach_partial_scope_note`.
+  3. **Tiers 2, 3, 4 & Sprint 8 GPS Inspector Graceful Degradation (§12.4.2)**:
+     - **Chart 1**: Active on `Pace`, `GAP`, `HR`, `Cadence`, `Elevation`, `Step Length`; unavailable stream chips cleanly disabled.
+     - **Charts 2, 3, 4, 7A**: Render compact, dark-lab **Telemetry Unavailable Cards** (`Requires Running Dynamics Sensor`) preserving `SectionCard` headers & `ⓘ How to read` guides (zero empty axes or zero-height bars).
+     - **Chart 5**: 100% active on `EF_GAP` + `H1/H2` + OLS + `Pa:Hr %`; `EF_Power` toggle hidden when `hasPower == false`.
+     - **Chart 6**: Active on `Cadence` & derived `Step Length` vs. theoretical curves across `0:15/km` buckets; nullable RD bucket fields never render `0.0 ms`.
+     - **Tier 4 (`Chart 7B`)**: Renders all laps (`27` × `~380 m` on `25136401457.zip`) with muted `—` cells (zero red shading) for unavailable RD/Power columns.
+     - **Sprint 8 GPS Map Inspector**: 100% functional on `25136401457.zip`'s `27` track loops with barometric elevation + `Grade`, `Pace & GAP`, `HR`, `Cadence` overlays & scrub beacon; RD/Power overlay chips cleanly disabled.
+
+#### `US-56` — Sprint 9 Bilingual Localization (`EN`/`IT`), Tri-Fixture Diagnostic Report, Automated 4-Viewport Docker Suite & Visual Evidence (`37`–`42`)
+- **As a** sports scientist (`domain-expert`) and runner (`user`) validating Sprint 9,
+- **I want** complete `EN`/`IT` localization, an expanded tri-fixture diagnostic report covering both `.fit` fixtures and the new `.tcx` fixture, automated Docker regression & counter-tests across all 4 viewports, and 6 Golden PNG screenshots,
+- **So that** hardware auto-detection accuracy, unknown-placement safety, TCX degraded-telemetry truthfulness, and responsive zero-overflow UX are rigorously verified before release.
+- **Acceptance Criteria**:
+  1. **100% Bilingual Coverage (`EN` / `IT`)**: Implements all §12.5.2 (`domain-guidelines.md`) and §13.4 (`prd.md`) localization keys across `ActivityBanner`, Hardware Details popover/sheet, Placement Unknown warning banner, athlete-only `ProfileManagerModal`, 3-format upload & 3-sample Empty State, degraded Tier 1–4 panels, and `TCX Laps` badges.
+  2. **Automated Docker Test Suite (`0` `dart analyze` warnings, 100% passing)**:
+     - **Pure-Dart Unit & Counter-Tests**: FIT product registry (`Epix Pro Gen 2 47mm` `4313`, `fēnix 8 AMOLED` `4536`, unknown ID fallback), headphone/internal-chip exclusion (`OpenRun by Shokz`), HR provenance 4-level hierarchy, all 5 placement-inference priorities + Gate 0 (specifically verifying `fēnix 8 + HRM 200` without RD Pod $\implies$ `tier4WristOnly` `verified`, `fēnix 8 + HRM-Pro Plus` $\implies$ `tier2ThoracicStrap` `verified`, `Stryd` $\implies$ `tier3Footpod` `isStrydPower=true`, stripped `device_info` + RD $\implies$ `assumedUnknownFallback` warning), legacy `RunnerProfile.fromJson` backward compatibility, TCX/ZIP-TCX ingestion & single-leg cadence doubling & 5-point speed spike/pause hygiene, cadence-less active gate, and weight-renormalized nullable 4-pillar scoring (exact `84/100` & `71/100` invariance + `25136401457.zip` `2/4` partial telemetry).
+     - **Widget & 4-Viewport Regression Tests**: Zero RenderFlex overflows across `375×812`, `812×375`, `768×1024`, and `1440×900` in both `EN` and `IT` covering `fēnix 8` banner + Hardware Details popover/sheet, Placement Unknown amber banner + dismiss/re-open, athlete-only `ProfileManagerModal`, 3-sample Empty State, and `25136401457.zip` TCX degraded dashboard + Sprint 8 GPS Map Inspector.
+  3. **Tri-Fixture Diagnostic Report (`diagnostic-report.md` & `diagnostic-report.json`)**: Reports full hardware detection, sensor placement confidence, HR provenance, and biomechanical outputs across all 3 real fixtures (`24915433799.zip`, `25271317917.zip`, and `25136401457.zip`) plus synthetic placement-inference counter-test verdicts.
+  4. **Sprint 9 Golden Visual Evidence Suite (`docs/04-reviews/screenshots/37`–`42`)**:
+     - `37-sprint9-fenix8-autodetect-and-hardware-popover.png` (`1440×900` — `25271317917.zip` showing **`Garmin fēnix 8 AMOLED (47/51mm)`**, `Garmin HRM 200`, `Garmin Running Dynamics Pod`, `Tier 1 CoM (Verified)` [zero `OpenRun by Shokz`], with Hardware Details Popover open displaying ANT+/BLE, firmware, battery %, and telemetry streams).
+     - `38-sprint9-unknown-placement-warning-fallback.png` (`1440×900` — Synthetic stripped-`device_info` RD activity displaying the amber `Sensor Placement Unknown (Estimated Fallback)` pill and prominent amber Placement Unknown Warning Banner).
+     - `39-sprint9-tcx-degraded-tier1-and-coach.png` (`1440×900` — `25136401457.zip` TCX loaded: `RunnerUp Pixel 11 Pro with barometer`, `Heart Rate (Source Unspecified)`, `No Running Dynamics` pill, weight-renormalized Overall Score with `Partial Telemetry (2/4 Pillars)`, muted `N/A` Spring/Symmetry gauges & RD/Power KPIs, and scoped Virtual Coach).
+     - `40-sprint9-tcx-charts-table-and-gps-inspector.png` (`1440×900` — `25136401457.zip` TCX showing active Charts 1, 5 (`EF_GAP`), and 6 (Cadence & Step Length), compact `Requires Running Dynamics Sensor` cards on Charts 2/3/4/7A, `TCX Laps (27)` Tier 4 table with muted `—` RD/Power cells, and open Sprint 8 GPS Map Inspector on a 380 m track loop).
+     - `41-sprint9-italian-hardware-profile-and-tcx.png` (`1440×900` — Full Italian `IT` localization across athlete-only `Gestione Profili Atleta` modal [no hardware/tier dropdown], 3-sample `.FIT / .TCX / .ZIP` Empty State, and Italian TCX degraded-telemetry view).
+     - `42-sprint9-mobile-portrait-hardware-and-tcx.png` (`390×844` — Smartphone Portrait verifying zero-overflow wrapped `ActivityBanner` hardware chips, Hardware Details bottom sheet, Placement Unknown amber banner, and TCX degraded Tier 1 & Tier 4).
+
+### 13.4 Sprint 9 Bilingual Copy Keys (`en` / `it`)
+
+Implements 100% of the canonical localization keys defined in [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md) §12.5.2 (`hw_recorder_label` through `coach_partial_scope_note`), plus the following UI chrome, profile cleanup, upload, and degraded-chart keys:
+
+| Key | English (`en`) | Italian (`it`) |
+| :--- | :--- | :--- |
+| `uploadFile` | `Upload .FIT / .TCX / .ZIP` | `Carica .FIT / .TCX / .ZIP` |
+| `emptyStateUploadCta` | `Upload .FIT / .TCX / .ZIP File` | `Carica file .FIT / .TCX / .ZIP` |
+| `noActivitySubtitle` | `Upload your .FIT, .TCX, or .ZIP activity file to start biomechanical analysis, or choose one of the built-in sample workouts.` | `Carica un tuo file attività .FIT, .TCX o .ZIP per avviare l'analisi biomeccanica, oppure scegli uno degli allenamenti di esempio.` |
+| `sampleTcxTrackTitle` | `10.1 km Track Run (TCX • No RD)` | `10,1 km Pista (TCX • Senza RD)` |
+| `profileTooltip` | `Runner Profile Manager` | `Gestione Profilo Atleta` |
+| `profileModalTitle` | `RUNNER PROFILE MANAGER` | `GESTIONE PROFILI ATLETA` |
+| `tcxLapsBtn` | `TCX Laps` | `Lap TCX` |
+| `hwDetailsTitle` | `Detected Hardware & Telemetry` | `Hardware e Telemetria Rilevati` |
+| `hwDetailsOpenTooltip` | `Inspect detected device, sensors, protocol & battery details` | `Ispeziona dispositivo, sensori, protocollo e batteria rilevati` |
+| `hwDetailsFormatLabel` | `Source Format` | `Formato File` |
+| `hwDetailsExternalSensorsTitle` | `External Running Sensors` | `Sensori di Corsa Esterni` |
+| `hwDetailsNoExternalSensors` | `No external running sensors recorded in file` | `Nessun sensore di corsa esterno registrato nel file` |
+| `hwDetailsHrSourceTitle` | `Heart Rate Source` | `Sorgente Frequenza Cardiaca` |
+| `hwDetailsPlacementTitle` | `Running Dynamics Placement` | `Posizionamento Running Dynamics` |
+| `hwDetailsStreamsTitle` | `Available Telemetry Streams` | `Tracce Telemetriche Disponibili` |
+| `hwDetailsProtocolLabel` | `Protocol` | `Protocollo` |
+| `hwDetailsFirmwareLabel` | `Firmware` | `Firmware` |
+| `hwDetailsBatteryLabel` | `Battery` | `Batteria` |
+| `hwPlacementWarningDismiss` | `Dismiss` | `Chiudi` |
+| `chartUnavailableTitle` | `Telemetry Unavailable for This File` | `Telemetria Non Disponibile per Questo File` |
+| `chartUnavailableRdBody` | `This chart requires Running Dynamics telemetry (Ground Contact Time, Vertical Oscillation, or L/R Balance) from a compatible pod, chest strap, or watch.` | `Questo grafico richiede telemetria Running Dynamics (Tempo di Contatto, Oscillazione Verticale o Bilanciamento S/D) da un pod, fascia o orologio compatibile.` |
+| `lapInspectorLocalPrivacyNote` | `Activity parsed locally • Map tiles loaded on demand` | `Attività elaborata in locale • Mappe caricate su richiesta` |
