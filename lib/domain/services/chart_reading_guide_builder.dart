@@ -5,6 +5,18 @@ import '../models/runner_profile.dart';
 import '../models/session_run_type.dart';
 import 'threshold_evaluator.dart';
 
+/// A single symbol/abbreviation glossary entry displayed inside a chart's
+/// "How to Read" educational guide.
+class ChartSymbolLegendItem {
+  final String symbol;
+  final String meaning;
+
+  const ChartSymbolLegendItem({
+    required this.symbol,
+    required this.meaning,
+  });
+}
+
 /// Specification model for "How to Read This Chart" educational guides.
 class ChartReadingGuideSpec {
   final String chartId;
@@ -13,6 +25,7 @@ class ChartReadingGuideSpec {
   final String whatItShows;
   final String howToReadIt;
   final String targetAndInterpretation;
+  final List<ChartSymbolLegendItem> symbolsLegend;
 
   const ChartReadingGuideSpec({
     required this.chartId,
@@ -21,6 +34,7 @@ class ChartReadingGuideSpec {
     required this.whatItShows,
     required this.howToReadIt,
     required this.targetAndInterpretation,
+    this.symbolsLegend = const [],
   });
 }
 
@@ -84,6 +98,32 @@ class ChartReadingGuideBuilder {
           targetAndInterpretation: isIt
               ? '🟢 Ottimale: 80–100 (alto ritorno elastico, passo compatto non frenante, appoggio simmetrico, bassa deriva) | 🟡 Monitorare: 65–79 (lieve inefficienza meccanica o deriva finale) | 🔴 Intervento Richiesto: < 65 (importante dispersione energetica, sovraccarico frenante o asimmetria). Calibrato su ${profile.name} ($massKg kg, L0=$l0Cm cm) e $runTypeLabel.'
               : '🟢 Optimal: 80–100 (high elastic return, compact non-braking stride, symmetric contact, low drift) | 🟡 Monitor: 65–79 (mild mechanical inefficiency or late-run drift) | 🔴 Action Needed: < 65 (significant energy leak, braking overload, or asymmetry requiring corrective drills). Calibrated for ${profile.name} ($massKg kg, L0=$l0Cm cm) and $runTypeLabel.',
+          symbolsLegend: [
+            ChartSymbolLegendItem(
+              symbol: 'L0',
+              meaning: isIt
+                  ? 'Lunghezza effettiva dell\'arto (~0,53 × statura, cm)'
+                  : 'Effective leg length (~0.53 × stature, cm)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'k_leg',
+              meaning: isIt
+                  ? 'Rigidezza elastica dell\'arto (modello massa-molla, kN/m)'
+                  : 'Leg spring stiffness (spring-mass elasticity, kN/m)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'Pa:Hr',
+              meaning: isIt
+                  ? 'Disaccoppiamento aerobico Passo/FC tra prima e seconda metà (%)'
+                  : 'Pace-to-HR aerobic decoupling between 1st and 2nd half (%)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'RD',
+              meaning: isIt
+                  ? 'Sensore Running Dynamics (fascia toracica o pod per TCS/VO/S-D)'
+                  : 'Running Dynamics sensor (strap or pod measuring GCT/VO/L-R)',
+            ),
+          ],
         );
 
       // 2. TIER 1 • PANEL 1B: Virtual Running Coach
@@ -101,6 +141,38 @@ class ChartReadingGuideBuilder {
           targetAndInterpretation: isIt
               ? '🟢 Ottimale: 0 schede correttive attivate (tutte le 5 regole nei range ottimali) | 🟡 Monitorare: Scheda ambra (applica i Cue Mentali nella prossima uscita) | 🔴 Intervento Richiesto: Scheda rossa prioritaria (inserisci gli esercizi correttivi e di forza 2–3 volte/settimana).'
               : '🟢 Optimal: 0 corrective cards triggered (all 5 biomechanical rules in optimal range) | 🟡 Monitor: Amber card (apply In-Run Mental Cues during your next run) | 🔴 Action Needed: Red priority card (integrate the prescribed plyometric/strength drills 2–3x/week).',
+          symbolsLegend: [
+            ChartSymbolLegendItem(
+              symbol: 'ORI',
+              meaning: isIt
+                  ? 'Indice di Rischio Overstriding (0–100, rischio frenata)'
+                  : 'Overstriding Risk Index (0–100 braking impact risk)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'VR',
+              meaning: isIt
+                  ? 'Rapporto Verticale (oscillazione verticale ÷ lunghezza passo, %)'
+                  : 'Vertical Ratio (vertical bounce ÷ step length, %)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'k_leg',
+              meaning: isIt
+                  ? 'Rigidezza elastica dell\'arto in appoggio (kN/m)'
+                  : 'Leg spring stiffness under stance load (kN/m)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'Pa:Hr',
+              meaning: isIt
+                  ? 'Disaccoppiamento aerobico Passo/Frequenza Cardiaca (%)'
+                  : 'Pace-to-Heart-Rate aerobic decoupling (%)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'Δ|AI_GCT|',
+              meaning: isIt
+                  ? 'Deriva dell\'asimmetria bilaterale TCS tra inizio e fine corsa (%)'
+                  : 'Shift in bilateral GCT asymmetry from early to late run (%)',
+            ),
+          ],
         );
 
       // 3. TIER 2 • CHART 1: Synchronized Explorer
@@ -119,6 +191,50 @@ class ChartReadingGuideBuilder {
           targetAndInterpretation: isIt
               ? '🟢 Pattern Ottimale: Tracce di k_leg ($klegOptMin–$klegOptMax kN/m) e TCS (<=$gctOptMax ms) stabili e orizzontali anche nell\'ultimo terzo con FC entro $hrOptMin–$hrOptMax bpm | 🔴 Pattern Critico: Divergenza finale in cui FC e TCS salgono progressivamente mentre k_leg e Cadenza calano.'
               : '🟢 Optimal Pattern: Steady k_leg ($klegOptMin–$klegOptMax kN/m) and GCT (<=$gctOptMax ms) traces that remain horizontal in the final third while HR stays within $hrOptMin–$hrOptMax bpm | 🔴 Warning Pattern: Late-run divergence where HR and GCT climb steadily upward while k_leg and Cadence sag downward.',
+          symbolsLegend: [
+            ChartSymbolLegendItem(
+              symbol: 'GAP',
+              meaning: isIt
+                  ? 'Passo Equivalente in Piano corretto per la pendenza (min/km)'
+                  : 'Grade-Adjusted Pace (flat-equivalent effort pace, min/km)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: isIt ? 'FC / HR' : 'HR',
+              meaning: isIt
+                  ? 'Frequenza Cardiaca istantanea o mediata (bpm)'
+                  : 'Heart Rate (beats per minute, bpm)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'RE_GAP',
+              meaning: isIt
+                  ? 'Efficacia di Corsa corretta per pendenza (velocità ÷ potenza/kg, kg/N)'
+                  : 'Grade-Adjusted Running Effectiveness (graded speed ÷ W/kg, kg/N)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: isIt ? 'TCS / GCT' : 'GCT',
+              meaning: isIt
+                  ? 'Tempo di Contatto al Suolo per singolo passo (ms)'
+                  : 'Ground Contact Time per step (ms)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'k_leg',
+              meaning: isIt
+                  ? 'Rigidezza Elastica dell\'Arto inferiore (kN/m)'
+                  : 'Leg Spring Stiffness (kN/m)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: isIt ? 'S/D (L/R Bal)' : 'L/R Bal',
+              meaning: isIt
+                  ? 'Bilanciamento percentuale del contatto Sinistro / Destro (%)'
+                  : 'Left / Right Ground Contact Time Balance (%)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: '║',
+              meaning: isIt
+                  ? 'Divisore di discontinuità: indica uno o più lap esclusi dal filtro fasi'
+                  : 'Discontinuity divider marking excluded laps (e.g., warm-up/rest)',
+            ),
+          ],
         );
 
       // 4. TIER 3 • CHART 2: Spring-Mass Quadrant
@@ -136,6 +252,38 @@ class ChartReadingGuideBuilder {
           targetAndInterpretation: isIt
               ? '🟢 Ottimale: Nuvola e centroidi nel quadrante alto-destra (TCS <= $gctOptMax ms, k_leg >= $klegOptMin kN/m per $massKg kg) con vettore T1->T3 corto (calo Δk_leg < 4%) | 🟡 Monitorare: k_leg $klegWarnMin–$klegOptMin kN/m o TCS $gctOptMax–$gctWarnMax ms | 🔴 Intervento: Freccia orientata in basso a sinistra (calo Δk_leg > 6%, TCS > $gctWarnMax ms).'
               : '🟢 Optimal: Cloud and centroids inside the upper-right quadrant (GCT <= $gctOptMax ms, k_leg >= $klegOptMin kN/m for $massKg kg) with a short T1->T3 vector (Δk_leg drop < 4%) | 🟡 Monitor: k_leg $klegWarnMin–$klegOptMin kN/m or GCT $gctOptMax–$gctWarnMax ms | 🔴 Action Needed: Arrow pointing sharply down-left into the lower-left quadrant (Δk_leg drop > 6%, GCT > $gctWarnMax ms).',
+          symbolsLegend: [
+            ChartSymbolLegendItem(
+              symbol: 'k_leg',
+              meaning: isIt
+                  ? 'Rigidezza Elastica dell\'Arto (modello massa-molla Morin 2005, kN/m)'
+                  : 'Leg Spring Stiffness (Morin 2005 spring-mass model, kN/m)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: isIt ? 'TCS' : 'GCT',
+              meaning: isIt
+                  ? 'Tempo di Contatto al Suolo (ms; minore = appoggio più reattivo)'
+                  : 'Ground Contact Time (ms; shorter = faster reactive contact)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'VR',
+              meaning: isIt
+                  ? 'Rapporto Verticale (oscillazione verticale ÷ lunghezza passo, %)'
+                  : 'Vertical Ratio (vertical oscillation ÷ step length, %)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'T1 / T3',
+              meaning: isIt
+                  ? 'Centroidi Inizio Corsa (Fresco) vs Fine Corsa (Affaticato) a pari passo'
+                  : 'Early-Run (Fresh) vs. Late-Run (Fatigued) iso-pace centroids',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'Δk_leg',
+              meaning: isIt
+                  ? 'Variazione % della rigidezza dell\'arto da T1 a T3'
+                  : 'Percentage change in leg stiffness from T1 to T3',
+            ),
+          ],
         );
 
       // 5. TIER 3 • CHART 3: Gait Phase & Duty Factor Ribbon
@@ -153,6 +301,44 @@ class ChartReadingGuideBuilder {
           targetAndInterpretation: isIt
               ? '🟢 Ottimale ($runTypeLabel): Duty Factor <= $dfOptMax%, Tempo di Volo >= $flightOptMin ms e linea ORI < 25 | 🟡 Monitorare: Duty Factor $dfOptMax%–$dfWarnMax%, Volo $flightWarnMin–$flightOptMin ms o ORI 25–50 | 🔴 Intervento: Duty Factor > $dfWarnMax% o ORI > 50 (forte impatto frenante).'
               : '🟢 Optimal ($runTypeLabel): Duty Factor <= $dfOptMax%, Flight Time >= $flightOptMin ms, and amber ORI line < 25 | 🟡 Monitor: Duty Factor $dfOptMax%–$dfWarnMax%, Flight Time $flightWarnMin–$flightOptMin ms, or ORI 25–50 | 🔴 Action Needed: Duty Factor > $dfWarnMax% (shuffling) or ORI > 50 (high braking impact).',
+          symbolsLegend: [
+            ChartSymbolLegendItem(
+              symbol: 't_c',
+              meaning: isIt
+                  ? 'Tempo di Contatto al Suolo / Fase di Appoggio (ms)'
+                  : 'Ground Contact Time / Stance Phase duration (ms)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 't_f',
+              meaning: isIt
+                  ? 'Tempo di Volo aereo tra stacco e appoggio successivo (ms)'
+                  : 'Aerial Flight Time between push-off and next landing (ms)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'T_step',
+              meaning: isIt
+                  ? 'Durata totale del passo (t_c + t_f = 60000 / SPM, ms)'
+                  : 'Total step period (t_c + t_f = 60000 / SPM, ms)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'DF%',
+              meaning: isIt
+                  ? 'Step Duty Factor: quota del passo trascorsa a terra (t_c / T_step)'
+                  : 'Step Duty Factor: percentage of each step spent on the ground',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'ORI',
+              meaning: isIt
+                  ? 'Overstriding Risk Index (0–100): indice di rischio frenata anteriore'
+                  : 'Overstriding Risk Index (0–100): braking & over-reaching score',
+            ),
+            ChartSymbolLegendItem(
+              symbol: '║',
+              meaning: isIt
+                  ? 'Divisore di discontinuità tra lap non contigui (lap esclusi)'
+                  : 'Discontinuity divider between non-contiguous laps (skipped laps)',
+            ),
+          ],
         );
 
       // 6. TIER 3 • CHART 4: Bilateral Symmetry
@@ -170,6 +356,32 @@ class ChartReadingGuideBuilder {
           targetAndInterpretation: isIt
               ? '🟢 Ottimale: 49,2% – 50,8% Sin (Δtc <= 4,5 ms) e Deriva Fatica Δ|AI_GCT| <= +0,40% | 🟡 Monitorare: 48,2%–49,2% o 50,8%–51,8% Sin (Δtc 4,5–9,0 ms) o Deriva +0,40% a +0,90% | 🔴 Intervento: < 48,2% o > 51,8% Sin (Δtc > 9,0 ms) o Deriva > +0,90%.'
               : '🟢 Optimal: 49.2% – 50.8% L (Δtc <= 4.5 ms) and Fatigue Shift Δ|AI_GCT| <= +0.40% | 🟡 Monitor: 48.2%–49.2% or 50.8%–51.8% L (Δtc 4.5–9.0 ms) or Fatigue Shift +0.40% to +0.90% | 🔴 Action Needed: < 48.2% or > 51.8% L (Δtc > 9.0 ms) or Fatigue Shift > +0.90%.',
+          symbolsLegend: [
+            ChartSymbolLegendItem(
+              symbol: isIt ? 'L / R (S / D)' : 'L / R',
+              meaning: isIt
+                  ? 'Quota percentuale di contatto piede Sinistro vs Destro (50,0% = simmetrico)'
+                  : 'Left vs. Right foot percentage of contact time (50.0% = symmetric)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'Δtc',
+              meaning: isIt
+                  ? 'Differenza assoluta di tempo di contatto tra Sinistra e Destra (ms)'
+                  : 'Absolute Left-Right ground contact time difference (ms)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'Δ|AI_GCT|',
+              meaning: isIt
+                  ? 'Deriva dell\'indice di asimmetria tra inizio T1 e fine T3 (%)'
+                  : 'Shift in absolute GCT asymmetry index from T1 to T3 (%)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: '║',
+              meaning: isIt
+                  ? 'Divisore di discontinuità dove sono stati esclusi dei lap'
+                  : 'Discontinuity divider marking excluded laps',
+            ),
+          ],
         );
 
       // 7. TIER 3 • CHART 5: Aerobic Decoupling
@@ -187,6 +399,44 @@ class ChartReadingGuideBuilder {
           targetAndInterpretation: isIt
               ? '🟢 Ottimale ($runTypeLabel): Disaccoppiamento Pa:Hr <= $decOptMax% (ottima tenuta aerobica e idratazione) | 🟡 Monitorare: $decOptMax% – $decWarnMax% (moderata deriva cardiovascolare finale) | 🔴 Intervento: > $decWarnMax% (marcata deplezione di glicogeno o disidratazione; consolida il volume aerobico sotto SAN $lthr bpm).'
               : '🟢 Optimal ($runTypeLabel): Pa:Hr Decoupling <= $decOptMax% (strong mitochondrial durability and hydration) | 🟡 Monitor: $decOptMax% – $decWarnMax% (moderate late-run cardiovascular drift) | 🔴 Action Needed: > $decWarnMax% (significant glycogen depletion or dehydration; build Zone 2 volume below LTHR $lthr bpm).',
+          symbolsLegend: [
+            ChartSymbolLegendItem(
+              symbol: 'EF_GAP',
+              meaning: isIt
+                  ? 'Efficiency Factor corretto per pendenza: metri percorsi per battito (m/beat)'
+                  : 'Grade-Adjusted Efficiency Factor: graded meters covered per heartbeat',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'Pa:Hr',
+              meaning: isIt
+                  ? 'Disaccoppiamento Aerobico: calo % di EF_GAP tra prima metà H1 e seconda H2'
+                  : 'Aerobic Decoupling: % drop in EF_GAP from Half 1 (H1) to Half 2 (H2)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'H1 / H2',
+              meaning: isIt
+                  ? 'Media EF_GAP della Prima Metà vs Seconda Metà della finestra stabile'
+                  : 'First Half vs. Second Half mean EF_GAP of the steady window',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'GAP',
+              meaning: isIt
+                  ? 'Passo Equivalente in Piano corretto per la pendenza (min/km)'
+                  : 'Grade-Adjusted Pace (flat-equivalent pace, min/km)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'G_eff',
+              meaning: isIt
+                  ? 'Soglia di riscaldamento esclusa prima di misurare la deriva (0–10 min)'
+                  : 'Effective warm-up gate skipped before measuring drift (0–10 min)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: isIt ? 'SAN' : 'LTHR',
+              meaning: isIt
+                  ? 'Soglia Anaerobica Cardiaca dell\'atleta (bpm)'
+                  : 'Lactate Threshold Heart Rate (bpm)',
+            ),
+          ],
         );
 
       // 8. TIER 3 • CHART 6: Pace Buckets
@@ -204,6 +454,44 @@ class ChartReadingGuideBuilder {
           targetAndInterpretation: isIt
               ? '🟢 Ottimale: Cadenza osservata entro -5 / +12 pam rispetto alla curva verde (SPM_ref = (152 + 6.5v)sqrt(0.85/L0) + ΔSPM_RT) e k_leg >= $klegOptMin kN/m nelle fasce aerobiche | 🟡 Monitorare: Cadenza 5–11 pam sotto il riferimento | 🔴 Intervento: Cadenza > 11 pam sotto la curva teorica.'
               : '🟢 Optimal: Observed Cadence stays within -5 to +12 spm of the dashed green curve (SPM_ref = (152 + 6.5v)sqrt(0.85/L0) + ΔSPM_RT) and k_leg stays >= $klegOptMin kN/m across endurance pace buckets | 🟡 Monitor: Cadence 5–11 spm below reference | 🔴 Action Needed: Cadence > 11 spm below reference curve.',
+          symbolsLegend: [
+            ChartSymbolLegendItem(
+              symbol: 'SPM',
+              meaning: isIt
+                  ? 'Passi al Minuto (cadenza effettiva di corsa)'
+                  : 'Steps Per Minute (observed running cadence)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'SPM_ref(v)',
+              meaning: isIt
+                  ? 'Cadenza teorica ottimale in funzione di velocità v e lunghezza arto L0'
+                  : 'Theoretical optimal cadence curve based on speed v and leg length L0',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'ΔSPM',
+              meaning: isIt
+                  ? 'Scostamento tra la cadenza osservata e SPM_ref nella fascia (spm)'
+                  : 'Difference between observed cadence and SPM_ref in the bucket (spm)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: isIt ? 'TCS' : 'GCT',
+              meaning: isIt
+                  ? 'Tempo di Contatto al Suolo medio nella fascia di passo (ms)'
+                  : 'Mean Ground Contact Time within the pace bucket (ms)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'L',
+              meaning: isIt
+                  ? 'Lunghezza passo derivata (60 · v / SPM, m)'
+                  : 'Derived step length (60 · v / SPM, m)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'k_leg',
+              meaning: isIt
+                  ? 'Rigidezza Elastica dell\'Arto media nella fascia (kN/m)'
+                  : 'Mean Leg Spring Stiffness in the pace bucket (kN/m)',
+            ),
+          ],
         );
 
       // 9. TIER 3 • CHART 7A: Fatigue Radar
@@ -221,6 +509,44 @@ class ChartReadingGuideBuilder {
           targetAndInterpretation: isIt
               ? '🟢 Ottimale ($runTypeLabel): Indice BFDI < $bfdiOptMax / 100 (poligono rosso T3 >= 95% dell\'area verde T1) | 🟡 Monitorare: BFDI $bfdiOptMax – $bfdiWarnMax / 100 (moderata contrazione interna su 1–2 assi) | 🔴 Intervento: BFDI > $bfdiWarnMax / 100 (marcato collasso finale del poligono).'
               : '🟢 Optimal ($runTypeLabel): Composite BFDI < $bfdiOptMax / 100 (T3 red polygon >= 95% of T1 green area) | 🟡 Monitor: BFDI $bfdiOptMax – $bfdiWarnMax / 100 (moderate inward shrinkage on 1–2 axes) | 🔴 Action Needed: BFDI > $bfdiWarnMax / 100 (pronounced late-run polygon collapse).',
+          symbolsLegend: [
+            ChartSymbolLegendItem(
+              symbol: 'BFDI',
+              meaning: isIt
+                  ? 'Biomechanical Fatigue Drift Index (0–100): indice globale di deriva da fatica (più basso = meglio)'
+                  : 'Biomechanical Fatigue Drift Index (0–100): composite fatigue breakdown score (lower = better)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'T1 / T3',
+              meaning: isIt
+                  ? 'Finestre iso-passo Inizio Corsa (T1, fresco) vs Fine Corsa (T3, affaticato)'
+                  : 'Early-Run (T1, fresh) vs. Late-Run (T3, fatigued) iso-pace windows',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'Δk_leg',
+              meaning: isIt
+                  ? 'Variazione % Rigidezza Arto T1->T3 (negativo = perdita elasticità)'
+                  : 'Leg Stiffness % change T1->T3 (negative = spring softening)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'Δt_c',
+              meaning: isIt
+                  ? 'Variazione % Tempo di Contatto T1->T3 (positivo = appoggio più lento)'
+                  : 'Ground Contact Time % change T1->T3 (positive = slower contact)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'ΔVR',
+              meaning: isIt
+                  ? 'Variazione % Rapporto Verticale T1->T3 (positivo = più rimbalzo verticale)'
+                  : 'Vertical Ratio % change T1->T3 (positive = more wasted bounce)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'Δ|AI_GCT|',
+              meaning: isIt
+                  ? 'Deriva dell\'asimmetria bilaterale TCS tra T1 e T3 (%)'
+                  : 'Shift in bilateral GCT asymmetry magnitude from T1 to T3 (%)',
+            ),
+          ],
         );
 
       // 10. TIER 4 • CHART 7B: Splits Heatmap Table
@@ -240,6 +566,50 @@ class ChartReadingGuideBuilder {
           targetAndInterpretation: isIt
               ? '🟢 Ottimale: Righe prevalentemente verdi negli split regolari | 🟡 Monitorare: Celle ambra isolate su salite/discese ripide o negli ultimi chilometri | 🔴 Intervento: Sequenze di celle rosse su più split consecutivi (consulta i tooltip delle singole colonne per i parametri del profilo che determinano ciascuna soglia).'
               : '🟢 Optimal: Predominantly green rows across steady splits | 🟡 Monitor: Isolated amber cells on steep climbs/descents or final kilometers | 🔴 Action Needed: Clusters of red cells across consecutive splits (use the column header tooltips to see the exact profile and run-type parameters driving each threshold).',
+          symbolsLegend: [
+            ChartSymbolLegendItem(
+              symbol: 'GAP',
+              meaning: isIt
+                  ? 'Passo Equivalente in Piano corretto per la pendenza (min/km)'
+                  : 'Grade-Adjusted Pace (flat-equivalent effort pace, min/km)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: isIt ? 'FC / SPM' : 'HR / SPM',
+              meaning: isIt
+                  ? 'Frequenza Cardiaca (bpm) e Cadenza (passi al minuto)'
+                  : 'Heart Rate (bpm) and Cadence (steps per minute)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: isIt ? 'TCS / t_f' : 'GCT / t_f',
+              meaning: isIt
+                  ? 'Tempo di Contatto al Suolo (ms) e Tempo di Volo (ms)'
+                  : 'Ground Contact Time (ms) and Flight Time (ms)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'DF%',
+              meaning: isIt
+                  ? 'Step Duty Factor (% del passo trascorso a contatto col suolo)'
+                  : 'Step Duty Factor (% of step spent on the ground)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'VR / VO',
+              meaning: isIt
+                  ? 'Rapporto Verticale (%) e Oscillazione Verticale (cm)'
+                  : 'Vertical Ratio (%) and Vertical Oscillation (cm)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'k_leg / RE',
+              meaning: isIt
+                  ? 'Rigidezza Arto (kN/m) ed Efficacia di Corsa (kg/N)'
+                  : 'Leg Stiffness (kN/m) and Running Effectiveness (kg/N)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: isIt ? 'ORI / S-D' : 'ORI / L-R',
+              meaning: isIt
+                  ? 'Indice Rischio Overstriding (0–100) e Bilanciamento TCS (%)'
+                  : 'Overstriding Risk Index (0–100) and L/R GCT Balance (%)',
+            ),
+          ],
         );
     }
   }

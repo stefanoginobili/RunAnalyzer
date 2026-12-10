@@ -101,8 +101,10 @@ class LapElevationOverlayChart extends StatelessWidget {
                   u != null ? LapInspectorService.resolveScrub(data, u) : null;
               return Container(
                 key: const ValueKey('lap_inspector_scrub_readout'),
+                alignment: Alignment.centerLeft,
+                constraints: BoxConstraints(minHeight: isMobile ? 60.0 : 48.0),
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: BoxDecoration(
                   color: LabTheme.background,
                   borderRadius: BorderRadius.circular(6),
@@ -124,9 +126,12 @@ class LapElevationOverlayChart extends StatelessWidget {
                           Expanded(
                             child: Text(
                               s.lapInspectorScrubHint,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 color: LabTheme.textMuted,
                                 fontSize: 10.5,
+                                height: 1.3,
                                 fontStyle: FontStyle.italic,
                               ),
                             ),

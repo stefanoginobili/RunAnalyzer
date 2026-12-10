@@ -449,6 +449,19 @@ void main() {
           expect(guide.whatItShows, isNotEmpty);
           expect(guide.howToReadIt, isNotEmpty);
           expect(guide.targetAndInterpretation, isNotEmpty);
+          expect(
+            guide.symbolsLegend,
+            isNotEmpty,
+            reason: '$chartId (${locale.code}) must include symbols legend',
+          );
+          for (final entry in guide.symbolsLegend) {
+            expect(entry.symbol, isNotEmpty);
+            expect(entry.meaning, isNotEmpty);
+          }
+          if (chartId == 'chart7a_radar') {
+            final symbols = guide.symbolsLegend.map((e) => e.symbol).toList();
+            expect(symbols, containsAll(['BFDI', 'Δk_leg', 'Δt_c', 'ΔVR', 'Δ|AI_GCT|']));
+          }
           if (chartId == 'chart7a_radar' && locale == AppLocale.en) {
             expect(
               guide.whatItShows,

@@ -328,11 +328,10 @@ class KpiCardsGrid extends StatelessWidget {
     final isMobile = Responsive.isMobile(context);
     final useTouch = Responsive.useTouchSheets(context);
     final bool isUnavailable = unavailablePill != null;
-    final Widget badgeWidget = isUnavailable
-        ? _unavailableChip(unavailablePill, maxWidth: isMobile ? 160 : 120)
-        : StatusBadge(zone: zone, locale: locale);
     final Color valueColor =
         isUnavailable ? LabTheme.textMuted : LabTheme.textPrimary;
+    final String effectiveSubValue =
+        (isUnavailable && subValue == unavailablePill) ? '' : subValue;
 
     return MetricTooltip(
       spec: spec,
@@ -388,11 +387,14 @@ class KpiCardsGrid extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 6),
-                  badgeWidget,
-                  if (subValue.isNotEmpty) ...[
+                  if (isUnavailable)
+                    _unavailableChip(unavailablePill)
+                  else
+                    StatusBadge(zone: zone, locale: locale),
+                  if (effectiveSubValue.isNotEmpty) ...[
                     const SizedBox(height: 4),
                     Text(
-                      subValue,
+                      effectiveSubValue,
                       style: const TextStyle(
                         color: LabTheme.textMuted,
                         fontSize: 9.5,
@@ -427,12 +429,13 @@ class KpiCardsGrid extends StatelessWidget {
                           size: 11,
                           color: LabTheme.primaryCyan.withOpacity(0.75),
                         ),
-                        const SizedBox(width: 6),
+                        if (!isUnavailable) const SizedBox(width: 6),
                       ],
-                      badgeWidget,
+                      if (!isUnavailable)
+                        StatusBadge(zone: zone, locale: locale),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  SizedBox(height: isUnavailable ? 6 : 8),
                   Text(
                     value,
                     style: TextStyle(
@@ -442,41 +445,55 @@ class KpiCardsGrid extends StatelessWidget {
                       letterSpacing: -0.5,
                     ),
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subValue,
-                    style: const TextStyle(
-                      color: LabTheme.textMuted,
-                      fontSize: 10,
+                  if (isUnavailable) ...[
+                    const SizedBox(height: 4),
+                    _unavailableChip(unavailablePill),
+                    if (effectiveSubValue.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        effectiveSubValue,
+                        style: const TextStyle(
+                          color: LabTheme.textMuted,
+                          fontSize: 10,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ] else ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      effectiveSubValue,
+                      style: const TextStyle(
+                        color: LabTheme.textMuted,
+                        fontSize: 10,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  ],
                 ],
               ),
       ),
     );
   }
 
-  Widget _unavailableChip(String label, {required double maxWidth}) {
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: maxWidth),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-        decoration: BoxDecoration(
-          color: LabTheme.cardSurfaceLight,
-          borderRadius: BorderRadius.circular(5),
-          border: Border.all(color: LabTheme.borderLight, width: 0.8),
-        ),
-        child: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            color: LabTheme.textMuted,
-            fontSize: 9.5,
-            fontWeight: FontWeight.w600,
-          ),
+  Widget _unavailableChip(String label) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: LabTheme.cardSurfaceLight,
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: LabTheme.borderLight, width: 0.8),
+      ),
+      child: Text(
+        label,
+        softWrap: true,
+        style: const TextStyle(
+          color: LabTheme.textMuted,
+          fontSize: 9.5,
+          fontWeight: FontWeight.w600,
+          height: 1.25,
         ),
       ),
     );

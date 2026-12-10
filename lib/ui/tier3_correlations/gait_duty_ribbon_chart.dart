@@ -7,6 +7,7 @@ import '../../domain/models/split_summary.dart';
 import '../../domain/services/chart_reading_guide_builder.dart';
 import '../../l10n/app_strings.dart';
 import '../common/adaptive_lap_labels.dart';
+import '../common/chart_hover_readout.dart';
 import '../common/chart_layout.dart';
 import '../common/discontinuity_painter.dart';
 import '../common/responsive.dart';
@@ -14,7 +15,7 @@ import '../common/section_card.dart';
 import '../common/telemetry_unavailable_card.dart';
 import '../theme/lab_theme.dart';
 
-class GaitDutyRibbonChart extends StatelessWidget {
+class GaitDutyRibbonChart extends StatefulWidget {
   final AnalyzedActivity activity;
   final AppLocale locale;
 
@@ -25,44 +26,125 @@ class GaitDutyRibbonChart extends StatelessWidget {
   });
 
   @override
+  State<GaitDutyRibbonChart> createState() => _GaitDutyRibbonChartState();
+}
+
+class _GaitDutyRibbonChartState extends State<GaitDutyRibbonChart> {
+  int? _hoveredIndex;
+
+  @override
+  void didUpdateWidget(covariant GaitDutyRibbonChart oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.activity != oldWidget.activity) {
+      _hoveredIndex = null;
+    }
+  }
+
+  void _updateHoverFromDx(double dx, AdaptiveBarLayout layout, int count) {
+    if (count <= 0) return;
+    final raw = ((dx - layout.sideMargin) / math.max(1.0, layout.pitch)).floor();
+    final idx = raw.clamp(0, count - 1);
+    if (_hoveredIndex != idx) {
+      setState(() => _hoveredIndex = idx);
+    }
+  }
+
+  List<ChartReadoutToken> _buildReadoutTokens(
+    List<SplitSummary> splits,
+    bool isIt,
+  ) {
+    if (_hoveredIndex == null ||
+        _hoveredIndex! < 0 ||
+        _hoveredIndex! >= splits.length) {
+      return const [];
+    }
+    final split = splits[_hoveredIndex!];
+    final lapNum = split.originalLapIndex ?? split.splitIndex;
+    final tc = split.avgStanceTimeMs;
+    final tf = split.avgFlightTimeMs;
+    final df = split.avgStepDutyFactorPercent ??
+        (tc != null && tf != null && (tc + tf) > 0
+            ? (tc / (tc + tf)) * 100.0
+            : null);
+    final ori = split.avgOverstridingRiskIndex;
+
+    return [
+      ChartReadoutToken(
+        label: 'Lap',
+        value: 'L$lapNum',
+        color: LabTheme.textPrimary,
+        valueKey: const ValueKey('chart3_readout_primary'),
+      ),
+      ChartReadoutToken(
+        label: isIt ? 'Contatto t_c' : 'Stance t_c',
+        value: tc != null ? '${tc.toStringAsFixed(0)} ms' : '-',
+        color: LabTheme.accentIndigo,
+      ),
+      ChartReadoutToken(
+        label: isIt ? 'Volo t_f' : 'Flight t_f',
+        value: tf != null ? '${tf.toStringAsFixed(0)} ms' : '-',
+        color: LabTheme.primaryCyan,
+      ),
+      ChartReadoutToken(
+        label: 'DF%',
+        value: df != null ? '${df.toStringAsFixed(1)}%' : '-',
+        color: LabTheme.textSecondary,
+      ),
+      ChartReadoutToken(
+        label: 'ORI',
+        value: ori != null ? '${ori.toStringAsFixed(0)} / 100' : '-',
+        color: LabTheme.actionRed,
+      ),
+      ChartReadoutToken(
+        label: isIt ? 'Passo' : 'Pace',
+        value: formatChartPace(split.avgPaceSecPerKm),
+        color: LabTheme.optimalGreen,
+      ),
+    ];
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final splits = activity.includedLapSummaries;
+    final splits = widget.activity.includedLapSummaries;
     if (splits.isEmpty) return const SizedBox.shrink();
 
-    final s = AppStrings.of(locale);
+    final s = AppStrings.of(widget.locale);
     final isIt = s.isIt;
     final isMobile = Responsive.isMobile(context);
+    final useTouch = Responsive.useTouchSheets(context);
     final bool hasDiscontinuities = _hasDiscontinuities(splits);
 
     final guide = const ChartReadingGuideBuilder().buildGuide(
       chartId: 'chart3_gait_duty',
-      profile: activity.profile,
-      runType: activity.sessionRunType,
-      locale: locale,
-      isHillyCourse: activity.isHillyCourse,
+      profile: widget.activity.profile,
+      runType: widget.activity.sessionRunType,
+      locale: widget.locale,
+      isHillyCourse: widget.activity.isHillyCourse,
     );
 
-    if (!activity.detectedHardware.hasRunningDynamics) {
+    if (!widget.activity.detectedHardware.hasRunningDynamics) {
       return SectionCard(
         title: s.chart3Title,
         subtitle: s.chart3Subtitle,
         tierBadge: 'TIER 3 • CHART 3',
         readingGuide: guide,
-        locale: locale,
+        locale: widget.locale,
         child: TelemetryUnavailableCard(
           chartId: 'chart3_gait_duty',
-          locale: locale,
+          locale: widget.locale,
           missingStreams: const ['GCT', 'Flight Time', 'ORI'],
         ),
       );
     }
+
+    final readoutTokens = _buildReadoutTokens(splits, isIt);
 
     return SectionCard(
       title: s.chart3Title,
       subtitle: s.chart3Subtitle,
       tierBadge: 'TIER 3 • CHART 3',
       readingGuide: guide,
-      locale: locale,
+      locale: widget.locale,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -76,13 +158,46 @@ class GaitDutyRibbonChart extends StatelessWidget {
                 hasDiscontinuities: hasDiscontinuities,
               );
 
-              final chartCanvas = RepaintBoundary(
-                child: CustomPaint(
-                  size: Size(layout.canvasWidth, 240),
-                  painter: _GaitDutyPainter(
-                    splits: splits,
-                    layout: layout,
-                    isMobile: isMobile,
+              final interactiveCanvas = MouseRegion(
+                onHover: (e) =>
+                    _updateHoverFromDx(e.localPosition.dx, layout, splits.length),
+                onExit: (_) {
+                  if (!useTouch && _hoveredIndex != null) {
+                    setState(() => _hoveredIndex = null);
+                  }
+                },
+                child: GestureDetector(
+                  key: const ValueKey('chart3_touch_scrub_area'),
+                  behavior: HitTestBehavior.opaque,
+                  onTapDown: (d) => _updateHoverFromDx(
+                    d.localPosition.dx,
+                    layout,
+                    splits.length,
+                  ),
+                  onHorizontalDragStart: layout.needsScroll
+                      ? null
+                      : (d) => _updateHoverFromDx(
+                            d.localPosition.dx,
+                            layout,
+                            splits.length,
+                          ),
+                  onHorizontalDragUpdate: layout.needsScroll
+                      ? null
+                      : (d) => _updateHoverFromDx(
+                            d.localPosition.dx,
+                            layout,
+                            splits.length,
+                          ),
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      size: Size(layout.canvasWidth, 240),
+                      painter: _GaitDutyPainter(
+                        splits: splits,
+                        layout: layout,
+                        isMobile: isMobile,
+                        hoveredIndex: _hoveredIndex,
+                      ),
+                    ),
                   ),
                 ),
               );
@@ -90,6 +205,15 @@ class GaitDutyRibbonChart extends StatelessWidget {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  ChartHoverReadoutBar(
+                    barKey: const ValueKey('chart3_hover_readout'),
+                    idleHint: layout.needsScroll
+                        ? s.tier3InspectTapBarHint
+                        : s.tier3InspectHint,
+                    tokens: readoutTokens,
+                    isCompact: isMobile,
+                  ),
+                  const SizedBox(height: 8),
                   if (layout.needsScroll)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 6),
@@ -125,9 +249,9 @@ class GaitDutyRibbonChart extends StatelessWidget {
                         ? SingleChildScrollView(
                             key: const ValueKey('chart3_horizontal_scroll'),
                             scrollDirection: Axis.horizontal,
-                            child: chartCanvas,
+                            child: interactiveCanvas,
                           )
-                        : chartCanvas,
+                        : interactiveCanvas,
                   ),
                 ],
               );
@@ -215,11 +339,13 @@ class _GaitDutyPainter extends CustomPainter {
   final List<SplitSummary> splits;
   final AdaptiveBarLayout layout;
   final bool isMobile;
+  final int? hoveredIndex;
 
   _GaitDutyPainter({
     required this.splits,
     required this.layout,
     required this.isMobile,
+    required this.hoveredIndex,
   });
 
   @override
@@ -236,6 +362,18 @@ class _GaitDutyPainter extends CustomPainter {
     for (int i = 1; i <= 4; i++) {
       final y = (h / 5) * i;
       canvas.drawLine(Offset(0, y), Offset(w, y), gridPaint);
+    }
+
+    // Hover column highlight backdrop
+    if (hoveredIndex != null && hoveredIndex! >= 0 && hoveredIndex! < n) {
+      final hx = layout.sideMargin + hoveredIndex! * layout.pitch;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(hx - 2.0, 6.0, layout.barWidth + 4.0, h - 24.0),
+          const Radius.circular(4),
+        ),
+        Paint()..color = LabTheme.primaryCyan.withOpacity(0.12),
+      );
     }
 
     final stancePaint = Paint()..color = LabTheme.accentIndigo.withOpacity(0.85);
@@ -271,6 +409,19 @@ class _GaitDutyPainter extends CustomPainter {
         ),
         flightPaint,
       );
+
+      if (i == hoveredIndex) {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(x, (h - 20) - tcH - tfH, layout.barWidth, tcH + tfH),
+            const Radius.circular(2),
+          ),
+          Paint()
+            ..color = Colors.white.withOpacity(0.85)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.4,
+        );
+      }
 
       if (i < n - 1 && _isDiscontinuityAfter(i)) {
         final xGap = x + layout.barWidth + (layout.gap / 2.0);
@@ -314,11 +465,33 @@ class _GaitDutyPainter extends CustomPainter {
 
     final double dotRadius = isMobile ? 2.5 : 3.5;
     for (int i = 0; i < n; i++) {
-      canvas.drawCircle(
-        pointFor(i),
-        dotRadius,
-        Paint()..color = LabTheme.actionRed,
-      );
+      final pt = pointFor(i);
+      if (i == hoveredIndex) {
+        canvas.drawCircle(
+          pt,
+          dotRadius + 3.0,
+          Paint()..color = LabTheme.actionRed.withOpacity(0.3),
+        );
+        canvas.drawCircle(
+          pt,
+          dotRadius + 1.2,
+          Paint()..color = LabTheme.actionRed,
+        );
+        canvas.drawCircle(
+          pt,
+          dotRadius + 1.2,
+          Paint()
+            ..color = Colors.white
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5,
+        );
+      } else {
+        canvas.drawCircle(
+          pt,
+          dotRadius,
+          Paint()..color = LabTheme.actionRed,
+        );
+      }
     }
 
     // 3. Decluttered Unified X-Axis Lap Labels (`L*`, zero `*` partial suffix)
@@ -370,5 +543,6 @@ class _GaitDutyPainter extends CustomPainter {
       oldDelegate.layout.canvasWidth != layout.canvasWidth ||
       oldDelegate.layout.barWidth != layout.barWidth ||
       oldDelegate.layout.gap != layout.gap ||
-      oldDelegate.isMobile != isMobile;
+      oldDelegate.isMobile != isMobile ||
+      oldDelegate.hoveredIndex != hoveredIndex;
 }

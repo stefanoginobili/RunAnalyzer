@@ -3,11 +3,185 @@ import 'package:flutter/material.dart';
 
 import '../../domain/models/analyzed_activity.dart';
 import '../../domain/models/app_locale.dart';
+import '../../domain/models/sample_point.dart';
 import '../../domain/services/chart_reading_guide_builder.dart';
 import '../../l10n/app_strings.dart';
+import '../common/chart_hover_readout.dart';
+import '../common/responsive.dart';
 import '../common/section_card.dart';
 import '../common/telemetry_unavailable_card.dart';
 import '../theme/lab_theme.dart';
+
+enum _ScatterCentroidTarget { t1, t3 }
+
+class _ScatterEntry {
+  final SamplePoint sample;
+  final double xVal;
+  final double yVal;
+
+  const _ScatterEntry({
+    required this.sample,
+    required this.xVal,
+    required this.yVal,
+  });
+}
+
+class _ScatterPlotData {
+  static const double kLeftMargin = 48.0;
+  static const double kRightMargin = 16.0;
+  static const double kTopMargin = 14.0;
+  static const double kBottomMargin = 26.0;
+
+  final List<_ScatterEntry> drawnEntries;
+  final double minX;
+  final double maxX;
+  final double minY;
+  final double maxY;
+  final double rangeX;
+  final double rangeY;
+  final bool invertX;
+
+  const _ScatterPlotData({
+    required this.drawnEntries,
+    required this.minX,
+    required this.maxX,
+    required this.minY,
+    required this.maxY,
+    required this.rangeX,
+    required this.rangeY,
+    required this.invertX,
+  });
+
+  Rect plotRect(Size size) {
+    const left = kLeftMargin;
+    final right = math.max(left + 10.0, size.width - kRightMargin);
+    const top = kTopMargin;
+    final bottom = math.max(top + 10.0, size.height - kBottomMargin);
+    return Rect.fromLTRB(left, top, right, bottom);
+  }
+
+  Offset offsetFor(double xVal, double yVal, Size size) {
+    final rect = plotRect(size);
+    double normX = ((xVal - minX) / rangeX).clamp(0.0, 1.0);
+    if (invertX) normX = 1.0 - normX;
+    final normY = ((yVal - minY) / rangeY).clamp(0.0, 1.0);
+    final px = rect.left + normX * rect.width;
+    final py = rect.bottom - normY * rect.height;
+    return Offset(px, py);
+  }
+
+  static double _percentile(List<double> sorted, double q) {
+    if (sorted.isEmpty) return 0.0;
+    if (sorted.length == 1) return sorted.first;
+    final pos = q.clamp(0.0, 1.0) * (sorted.length - 1);
+    final lo = pos.floor();
+    final hi = pos.ceil();
+    if (lo == hi) return sorted[lo];
+    final frac = pos - lo;
+    return sorted[lo] * (1.0 - frac) + sorted[hi] * frac;
+  }
+
+  static _ScatterPlotData? build(AnalyzedActivity activity, int mode) {
+    final active = activity.activeSamples;
+    if (active.isEmpty) return null;
+
+    final bool invertX = mode == 0;
+    final valid = <_ScatterEntry>[];
+
+    for (final s in active) {
+      double? x;
+      double? y;
+      if (mode == 0) {
+        x = s.stanceTimeMs;
+        y = s.legStiffnessKNm;
+      } else if (mode == 1) {
+        x = s.cadenceSpm;
+        y = s.stanceTimeMs;
+      } else {
+        x = s.paceSecPerKm;
+        y = s.verticalRatioPercent;
+      }
+      if (x != null && y != null && x > 0 && y > 0 && x.isFinite && y.isFinite) {
+        valid.add(_ScatterEntry(sample: s, xVal: x, yVal: y));
+      }
+    }
+    if (valid.isEmpty) return null;
+
+    // Robust P2–P98 percentile bounds so isolated slowdown/turn outliers never
+    // crush 98% of the running cloud into a narrow corner of the chart.
+    final sortedX = valid.map((e) => e.xVal).toList()..sort();
+    final sortedY = valid.map((e) => e.yVal).toList()..sort();
+    final bool usePercentiles = valid.length >= 20;
+
+    double loX = usePercentiles ? _percentile(sortedX, 0.02) : sortedX.first;
+    double hiX = usePercentiles ? _percentile(sortedX, 0.98) : sortedX.last;
+    double loY = usePercentiles ? _percentile(sortedY, 0.02) : sortedY.first;
+    double hiY = usePercentiles ? _percentile(sortedY, 0.98) : sortedY.last;
+
+    // Always keep T1 / T3 centroids comfortably inside bounds in mode 0
+    if (mode == 0) {
+      for (final cx in [activity.t1GctMs, activity.t3GctMs]) {
+        if (cx != null && cx.isFinite) {
+          loX = math.min(loX, cx);
+          hiX = math.max(hiX, cx);
+        }
+      }
+      for (final cy in [activity.t1LegStiffnessKNm, activity.t3LegStiffnessKNm]) {
+        if (cy != null && cy.isFinite) {
+          loY = math.min(loY, cy);
+          hiY = math.max(hiY, cy);
+        }
+      }
+    }
+
+    final double minSpanX = mode == 0 ? 12.0 : (mode == 1 ? 6.0 : 12.0);
+    final double minSpanY = mode == 0 ? 0.8 : (mode == 1 ? 12.0 : 0.6);
+
+    final double rawSpanX = math.max(minSpanX, hiX - loX);
+    final double rawSpanY = math.max(minSpanY, hiY - loY);
+
+    final double padX = rawSpanX * 0.08;
+    final double padY = rawSpanY * 0.10;
+
+    final double midX = 0.5 * (loX + hiX);
+    final double midY = 0.5 * (loY + hiY);
+
+    final double minX = math.max(0.0, midX - (rawSpanX / 2.0) - padX);
+    final double maxX = midX + (rawSpanX / 2.0) + padX;
+    final double minY = math.max(0.0, midY - (rawSpanY / 2.0) - padY);
+    final double maxY = midY + (rawSpanY / 2.0) + padY;
+
+    // Filter to in-bounds samples prior to downsampling so every plotted dot
+    // sits cleanly inside the robust viewport without piling up on frame edges.
+    final inBounds = valid
+        .where(
+          (e) =>
+              e.xVal >= minX &&
+              e.xVal <= maxX &&
+              e.yVal >= minY &&
+              e.yVal <= maxY,
+        )
+        .toList();
+    final source = inBounds.isNotEmpty ? inBounds : valid;
+
+    final step = math.max(1, source.length ~/ 600);
+    final drawn = <_ScatterEntry>[];
+    for (int i = 0; i < source.length; i += step) {
+      drawn.add(source[i]);
+    }
+
+    return _ScatterPlotData(
+      drawnEntries: drawn,
+      minX: minX,
+      maxX: maxX,
+      minY: minY,
+      maxY: maxY,
+      rangeX: math.max(1e-3, maxX - minX),
+      rangeY: math.max(1e-3, maxY - minY),
+      invertX: invertX,
+    );
+  }
+}
 
 class StiffnessScatterChart extends StatefulWidget {
   final AnalyzedActivity activity;
@@ -25,12 +199,209 @@ class StiffnessScatterChart extends StatefulWidget {
 
 class _StiffnessScatterChartState extends State<StiffnessScatterChart> {
   int _mode = 0; // 0: GCT vs Leg Stiffness, 1: Cadence vs GCT, 2: Pace vs Vertical Ratio
+  int? _hoveredEntryIdx;
+  _ScatterCentroidTarget? _hoveredCentroid;
+
+  @override
+  void didUpdateWidget(covariant StiffnessScatterChart oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.activity != oldWidget.activity) {
+      _hoveredEntryIdx = null;
+      _hoveredCentroid = null;
+    }
+  }
+
+  void _updateHover(Offset localPos, Size size, _ScatterPlotData plotData) {
+    final act = widget.activity;
+
+    // Prioritize T1 / T3 centroids in mode 0 when pointer is right on top of them
+    if (_mode == 0 &&
+        act.t1GctMs != null &&
+        act.t3GctMs != null &&
+        act.t1LegStiffnessKNm != null &&
+        act.t3LegStiffnessKNm != null) {
+      final p1 = plotData.offsetFor(act.t1GctMs!, act.t1LegStiffnessKNm!, size);
+      final p3 = plotData.offsetFor(act.t3GctMs!, act.t3LegStiffnessKNm!, size);
+      final d1 = (p1 - localPos).distance;
+      final d3 = (p3 - localPos).distance;
+      if (d1 <= 14.0 || d3 <= 14.0) {
+        final target = d1 <= d3
+            ? _ScatterCentroidTarget.t1
+            : _ScatterCentroidTarget.t3;
+        if (_hoveredCentroid != target || _hoveredEntryIdx != null) {
+          setState(() {
+            _hoveredCentroid = target;
+            _hoveredEntryIdx = null;
+          });
+        }
+        return;
+      }
+    }
+
+    int? bestIdx;
+    double bestDistSq = double.infinity;
+    final entries = plotData.drawnEntries;
+    for (int i = 0; i < entries.length; i++) {
+      final pt = plotData.offsetFor(entries[i].xVal, entries[i].yVal, size);
+      final dx = pt.dx - localPos.dx;
+      final dy = pt.dy - localPos.dy;
+      final dSq = dx * dx + dy * dy;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestIdx = i;
+      }
+    }
+
+    if (_hoveredEntryIdx != bestIdx || _hoveredCentroid != null) {
+      setState(() {
+        _hoveredEntryIdx = bestIdx;
+        _hoveredCentroid = null;
+      });
+    }
+  }
+
+  List<ChartReadoutToken> _buildReadoutTokens(
+    _ScatterPlotData? plotData,
+    bool isIt,
+  ) {
+    final act = widget.activity;
+
+    if (_hoveredCentroid != null && _mode == 0) {
+      final isT1 = _hoveredCentroid == _ScatterCentroidTarget.t1;
+      final gct = isT1 ? act.t1GctMs : act.t3GctMs;
+      final kLeg = isT1 ? act.t1LegStiffnessKNm : act.t3LegStiffnessKNm;
+      final dKLeg = act.fatigueDriftLegStiffnessPercent;
+      final dGct = act.fatigueDriftGctPercent;
+      return [
+        ChartReadoutToken(
+          label: isIt ? 'Centroide' : 'Centroid',
+          value: isT1
+              ? (isIt ? 'T1 (Fresco)' : 'T1 (Fresh)')
+              : (isIt ? 'T3 (Affaticato)' : 'T3 (Fatigued)'),
+          color: isT1 ? LabTheme.optimalGreen : LabTheme.actionRed,
+          valueKey: const ValueKey('chart2_readout_primary'),
+        ),
+        if (gct != null)
+          ChartReadoutToken(
+            label: isIt ? 'TCS' : 'GCT',
+            value: '${gct.toStringAsFixed(0)} ms',
+            color: LabTheme.textPrimary,
+          ),
+        if (kLeg != null)
+          ChartReadoutToken(
+            label: 'k_leg',
+            value: '${kLeg.toStringAsFixed(2)} kN/m',
+            color: LabTheme.primaryCyan,
+          ),
+        if (dKLeg != null)
+          ChartReadoutToken(
+            label: 'Δk_leg',
+            value: '${dKLeg >= 0 ? '+' : ''}${dKLeg.toStringAsFixed(1)}%',
+            color: dKLeg >= -5.0 ? LabTheme.optimalGreen : LabTheme.actionRed,
+          ),
+        if (dGct != null)
+          ChartReadoutToken(
+            label: 'Δt_c',
+            value: '${dGct >= 0 ? '+' : ''}${dGct.toStringAsFixed(1)}%',
+            color: dGct <= 5.0 ? LabTheme.optimalGreen : LabTheme.actionRed,
+          ),
+      ];
+    }
+
+    if (plotData == null ||
+        _hoveredEntryIdx == null ||
+        _hoveredEntryIdx! < 0 ||
+        _hoveredEntryIdx! >= plotData.drawnEntries.length) {
+      return const [];
+    }
+
+    final entry = plotData.drawnEntries[_hoveredEntryIdx!];
+    final sample = entry.sample;
+    final distKm = '${(sample.filteredDistanceM / 1000.0).toStringAsFixed(2)} km';
+
+    if (_mode == 0) {
+      return [
+        ChartReadoutToken(
+          label: 'Lap',
+          value: 'L${sample.lapIndex} • $distKm',
+          color: LabTheme.textPrimary,
+          valueKey: const ValueKey('chart2_readout_primary'),
+        ),
+        ChartReadoutToken(
+          label: isIt ? 'TCS' : 'GCT',
+          value: '${entry.xVal.toStringAsFixed(0)} ms',
+          color: LabTheme.accentIndigo,
+        ),
+        ChartReadoutToken(
+          label: 'k_leg',
+          value: '${entry.yVal.toStringAsFixed(2)} kN/m',
+          color: LabTheme.primaryCyan,
+        ),
+        ChartReadoutToken(
+          label: isIt ? 'Passo' : 'Pace',
+          value: formatChartPace(sample.paceSecPerKm),
+          color: LabTheme.optimalGreen,
+        ),
+      ];
+    } else if (_mode == 1) {
+      return [
+        ChartReadoutToken(
+          label: 'Lap',
+          value: 'L${sample.lapIndex} • $distKm',
+          color: LabTheme.textPrimary,
+          valueKey: const ValueKey('chart2_readout_primary'),
+        ),
+        ChartReadoutToken(
+          label: isIt ? 'Cadenza' : 'Cadence',
+          value: '${entry.xVal.toStringAsFixed(0)} spm',
+          color: LabTheme.primaryCyan,
+        ),
+        ChartReadoutToken(
+          label: isIt ? 'TCS' : 'GCT',
+          value: '${entry.yVal.toStringAsFixed(0)} ms',
+          color: LabTheme.accentIndigo,
+        ),
+        ChartReadoutToken(
+          label: isIt ? 'Passo' : 'Pace',
+          value: formatChartPace(sample.paceSecPerKm),
+          color: LabTheme.optimalGreen,
+        ),
+      ];
+    } else {
+      return [
+        ChartReadoutToken(
+          label: 'Lap',
+          value: 'L${sample.lapIndex} • $distKm',
+          color: LabTheme.textPrimary,
+          valueKey: const ValueKey('chart2_readout_primary'),
+        ),
+        ChartReadoutToken(
+          label: isIt ? 'Passo' : 'Pace',
+          value: formatChartPace(entry.xVal),
+          color: LabTheme.primaryCyan,
+        ),
+        ChartReadoutToken(
+          label: isIt ? 'Rapporto Vert.' : 'Vert. Ratio',
+          value: '${entry.yVal.toStringAsFixed(1)}%',
+          color: LabTheme.monitorAmber,
+        ),
+        if (sample.verticalOscillationCm != null)
+          ChartReadoutToken(
+            label: isIt ? 'Osc. Vert.' : 'Vert. Osc.',
+            value: '${sample.verticalOscillationCm!.toStringAsFixed(1)} cm',
+            color: LabTheme.accentIndigo,
+          ),
+      ];
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final act = widget.activity;
     final s = AppStrings.of(widget.locale);
     final isIt = s.isIt;
+    final isMobile = Responsive.isMobile(context);
+    final useTouch = Responsive.useTouchSheets(context);
     final guide = const ChartReadingGuideBuilder().buildGuide(
       chartId: 'chart2_stiffness',
       profile: act.profile,
@@ -53,6 +424,9 @@ class _StiffnessScatterChartState extends State<StiffnessScatterChart> {
         ),
       );
     }
+
+    final plotData = _ScatterPlotData.build(act, _mode);
+    final readoutTokens = _buildReadoutTokens(plotData, isIt);
 
     return SectionCard(
       title: s.chart2Title,
@@ -112,14 +486,71 @@ class _StiffnessScatterChartState extends State<StiffnessScatterChart> {
               ),
             ),
           ],
+          ChartHoverReadoutBar(
+            barKey: const ValueKey('chart2_hover_readout'),
+            idleHint: s.tier3InspectHint,
+            tokens: readoutTokens,
+            isCompact: isMobile,
+          ),
+          const SizedBox(height: 8),
           SizedBox(
             height: 260,
             child: LayoutBuilder(
               builder: (context, constraints) {
-                return RepaintBoundary(
-                  child: CustomPaint(
-                    size: Size(constraints.maxWidth, 260),
-                    painter: _ScatterPainter(activity: act, mode: _mode),
+                final canvasSize = Size(constraints.maxWidth, 260);
+                return MouseRegion(
+                  onHover: plotData == null
+                      ? null
+                      : (e) => _updateHover(
+                            e.localPosition,
+                            canvasSize,
+                            plotData,
+                          ),
+                  onExit: (_) {
+                    if (!useTouch &&
+                        (_hoveredEntryIdx != null || _hoveredCentroid != null)) {
+                      setState(() {
+                        _hoveredEntryIdx = null;
+                        _hoveredCentroid = null;
+                      });
+                    }
+                  },
+                  child: GestureDetector(
+                    key: const ValueKey('chart2_touch_scrub_area'),
+                    behavior: HitTestBehavior.opaque,
+                    onTapDown: plotData == null
+                        ? null
+                        : (d) => _updateHover(
+                              d.localPosition,
+                              canvasSize,
+                              plotData,
+                            ),
+                    onHorizontalDragStart: plotData == null
+                        ? null
+                        : (d) => _updateHover(
+                              d.localPosition,
+                              canvasSize,
+                              plotData,
+                            ),
+                    onHorizontalDragUpdate: plotData == null
+                        ? null
+                        : (d) => _updateHover(
+                              d.localPosition,
+                              canvasSize,
+                              plotData,
+                            ),
+                    child: RepaintBoundary(
+                      child: CustomPaint(
+                        size: canvasSize,
+                        painter: _ScatterPainter(
+                          activity: act,
+                          mode: _mode,
+                          plotData: plotData,
+                          hoveredEntryIdx: _hoveredEntryIdx,
+                          hoveredCentroid: _hoveredCentroid,
+                        ),
+                      ),
+                    ),
                   ),
                 );
               },
@@ -131,9 +562,22 @@ class _StiffnessScatterChartState extends State<StiffnessScatterChart> {
             spacing: 16,
             runSpacing: 6,
             children: [
-              _legendDot(LabTheme.optimalGreen, isIt ? 'Centroide Inizio T1 (Fresco)' : 'Early Run T1 Centroid (Fresh)'),
-              _legendDot(LabTheme.actionRed, isIt ? 'Centroide Fine T3 (Affaticato)' : 'Late Run T3 Centroid (Fatigued)'),
-              _legendDot(LabTheme.primaryCyan, isIt ? '-> Vettore Deriva da Fatica' : '-> Fatigue Drift Vector'),
+              _legendDot(
+                LabTheme.optimalGreen,
+                isIt
+                    ? 'Centroide Inizio T1 (Fresco)'
+                    : 'Early Run T1 Centroid (Fresh)',
+              ),
+              _legendDot(
+                LabTheme.actionRed,
+                isIt
+                    ? 'Centroide Fine T3 (Affaticato)'
+                    : 'Late Run T3 Centroid (Fatigued)',
+              ),
+              _legendDot(
+                LabTheme.primaryCyan,
+                isIt ? '-> Vettore Deriva da Fatica' : '-> Fatigue Drift Vector',
+              ),
             ],
           ),
         ],
@@ -144,10 +588,15 @@ class _StiffnessScatterChartState extends State<StiffnessScatterChart> {
   Widget _modeButton(int mode, String label) {
     final isSel = _mode == mode;
     return OutlinedButton(
-      onPressed: () => setState(() => _mode = mode),
+      onPressed: () => setState(() {
+        _mode = mode;
+        _hoveredEntryIdx = null;
+        _hoveredCentroid = null;
+      }),
       style: OutlinedButton.styleFrom(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        backgroundColor: isSel ? LabTheme.primaryCyan.withOpacity(0.15) : Colors.transparent,
+        backgroundColor:
+            isSel ? LabTheme.primaryCyan.withOpacity(0.15) : Colors.transparent,
         side: BorderSide(color: isSel ? LabTheme.primaryCyan : LabTheme.border),
       ),
       child: Text(
@@ -185,108 +634,115 @@ class _StiffnessScatterChartState extends State<StiffnessScatterChart> {
 class _ScatterPainter extends CustomPainter {
   final AnalyzedActivity activity;
   final int mode;
+  final _ScatterPlotData? plotData;
+  final int? hoveredEntryIdx;
+  final _ScatterCentroidTarget? hoveredCentroid;
 
-  _ScatterPainter({required this.activity, required this.mode});
+  _ScatterPainter({
+    required this.activity,
+    required this.mode,
+    required this.plotData,
+    required this.hoveredEntryIdx,
+    required this.hoveredCentroid,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final active = activity.activeSamples;
-    if (active.isEmpty) return;
+    final data = plotData;
+    if (data == null || data.drawnEntries.isEmpty) return;
 
-    final w = size.width;
-    final h = size.height;
+    final rect = data.plotRect(size);
 
-    // Background Grid
+    // Subtle plot frame & grid
     final gridPaint = Paint()
-      ..color = LabTheme.border.withOpacity(0.3)
+      ..color = LabTheme.border.withOpacity(0.35)
       ..strokeWidth = 0.8;
-    for (int i = 1; i <= 4; i++) {
-      final y = (h / 5) * i;
-      canvas.drawLine(Offset(0, y), Offset(w, y), gridPaint);
+    for (int i = 0; i <= 4; i++) {
+      final y = rect.top + (rect.height / 4.0) * i;
+      canvas.drawLine(Offset(rect.left, y), Offset(rect.right, y), gridPaint);
     }
-    for (int i = 1; i <= 6; i++) {
-      final x = (w / 7) * i;
-      canvas.drawLine(Offset(x, 0), Offset(x, h), gridPaint);
-    }
-
-    // Determine X and Y streams based on mode
-    List<double?> xList;
-    List<double?> yList;
-    bool invertX = false;
-
-    if (mode == 0) {
-      // GCT (inverted) vs Leg Stiffness
-      xList = active.map((s) => s.stanceTimeMs).toList();
-      yList = active.map((s) => s.legStiffnessKNm).toList();
-      invertX = true;
-    } else if (mode == 1) {
-      // Cadence vs GCT
-      xList = active.map((s) => s.cadenceSpm).toList();
-      yList = active.map((s) => s.stanceTimeMs).toList();
-      invertX = false;
-    } else {
-      // Pace vs Vertical Ratio
-      xList = active.map((s) => s.paceSecPerKm).toList();
-      yList = active.map((s) => s.verticalRatioPercent).toList();
-      invertX = false;
+    for (int i = 0; i <= 4; i++) {
+      final x = rect.left + (rect.width / 4.0) * i;
+      canvas.drawLine(Offset(x, rect.top), Offset(x, rect.bottom), gridPaint);
     }
 
-    final validPairs = <math.Point<double>>[];
-    for (int i = 0; i < active.length; i++) {
-      final x = xList[i];
-      final y = yList[i];
-      if (x != null && y != null && x > 0 && y > 0) {
-        validPairs.add(math.Point(x, y));
-      }
-    }
-    if (validPairs.isEmpty) return;
+    // Emphasize center quadrant dividers slightly
+    final midGridPaint = Paint()
+      ..color = LabTheme.borderLight.withOpacity(0.45)
+      ..strokeWidth = 1.0;
+    canvas.drawLine(
+      Offset(rect.left, rect.center.dy),
+      Offset(rect.right, rect.center.dy),
+      midGridPaint,
+    );
+    canvas.drawLine(
+      Offset(rect.center.dx, rect.top),
+      Offset(rect.center.dx, rect.bottom),
+      midGridPaint,
+    );
 
-    final xVals = validPairs.map((p) => p.x);
-    final yVals = validPairs.map((p) => p.y);
-    final minX = xVals.reduce(math.min);
-    final maxX = xVals.reduce(math.max);
-    final minY = yVals.reduce(math.min);
-    final maxY = yVals.reduce(math.max);
+    // Axis ticks (Y-axis: min / mid / max; X-axis: left / mid / right)
+    final midY = 0.5 * (data.minY + data.maxY);
+    _drawAxisLabel(
+      canvas,
+      _formatY(data.maxY),
+      Offset(rect.left - 6, rect.top - 5),
+      alignRight: true,
+    );
+    _drawAxisLabel(
+      canvas,
+      _formatY(midY),
+      Offset(rect.left - 6, rect.center.dy - 5),
+      alignRight: true,
+    );
+    _drawAxisLabel(
+      canvas,
+      _formatY(data.minY),
+      Offset(rect.left - 6, rect.bottom - 9),
+      alignRight: true,
+    );
 
-    final rangeX = math.max(1.0, maxX - minX);
-    final rangeY = math.max(1.0, maxY - minY);
+    final double leftXVal = data.invertX ? data.maxX : data.minX;
+    final double midXVal = 0.5 * (data.minX + data.maxX);
+    final double rightXVal = data.invertX ? data.minX : data.maxX;
+
+    _drawAxisLabel(
+      canvas,
+      _formatX(leftXVal),
+      Offset(rect.left, rect.bottom + 6),
+    );
+    _drawAxisLabel(
+      canvas,
+      _formatX(midXVal),
+      Offset(rect.center.dx, rect.bottom + 6),
+      alignCenter: true,
+    );
+    _drawAxisLabel(
+      canvas,
+      _formatX(rightXVal),
+      Offset(rect.right, rect.bottom + 6),
+      alignRight: true,
+    );
 
     final dotPaint = Paint()..style = PaintingStyle.fill;
 
-    // Draw active sample dots (downsampled if very large)
-    final step = math.max(1, validPairs.length ~/ 600);
-    for (int i = 0; i < validPairs.length; i += step) {
-      final p = validPairs[i];
-      double normX = (p.x - minX) / rangeX;
-      if (invertX) normX = 1.0 - normX;
-      final normY = (p.y - minY) / rangeY;
-
-      final px = 30 + normX * (w - 60);
-      final py = (h - 25) - normY * (h - 50);
-
-      // Color by speed
-      final speed = active[i].speedMs;
-      dotPaint.color = _speedColor(speed).withOpacity(0.5);
-      canvas.drawCircle(Offset(px, py), 2.2, dotPaint);
+    // Draw active sample dots
+    for (final entry in data.drawnEntries) {
+      final pt = data.offsetFor(entry.xVal, entry.yVal, size);
+      dotPaint.color = _speedColor(entry.sample.speedMs).withOpacity(0.55);
+      canvas.drawCircle(pt, 2.3, dotPaint);
     }
 
     // Draw T1 and T3 Centroids + Fatigue Vector if in mode 0
-    if (mode == 0 && activity.t1GctMs != null && activity.t3GctMs != null &&
-        activity.t1LegStiffnessKNm != null && activity.t3LegStiffnessKNm != null) {
-      final t1X = activity.t1GctMs!;
-      final t1Y = activity.t1LegStiffnessKNm!;
-      final t3X = activity.t3GctMs!;
-      final t3Y = activity.t3LegStiffnessKNm!;
-
-      double nT1X = (t1X - minX) / rangeX;
-      if (invertX) nT1X = 1.0 - nT1X;
-      final nT1Y = (t1Y - minY) / rangeY;
-      final p1 = Offset(30 + nT1X * (w - 60), (h - 25) - nT1Y * (h - 50));
-
-      double nT3X = (t3X - minX) / rangeX;
-      if (invertX) nT3X = 1.0 - nT3X;
-      final nT3Y = (t3Y - minY) / rangeY;
-      final p2 = Offset(30 + nT3X * (w - 60), (h - 25) - nT3Y * (h - 50));
+    Offset? p1;
+    Offset? p2;
+    if (mode == 0 &&
+        activity.t1GctMs != null &&
+        activity.t3GctMs != null &&
+        activity.t1LegStiffnessKNm != null &&
+        activity.t3LegStiffnessKNm != null) {
+      p1 = data.offsetFor(activity.t1GctMs!, activity.t1LegStiffnessKNm!, size);
+      p2 = data.offsetFor(activity.t3GctMs!, activity.t3LegStiffnessKNm!, size);
 
       // Fatigue Vector Arrow (Cyan)
       final arrowPaint = Paint()
@@ -297,12 +753,129 @@ class _ScatterPainter extends CustomPainter {
 
       // Centroid T1 circle (Green)
       canvas.drawCircle(p1, 7, Paint()..color = LabTheme.optimalGreen);
-      canvas.drawCircle(p1, 7, Paint()..color = Colors.white..style = PaintingStyle.stroke..strokeWidth = 1.5);
+      canvas.drawCircle(
+        p1,
+        7,
+        Paint()
+          ..color = Colors.white
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5,
+      );
 
       // Centroid T3 circle (Red)
       canvas.drawCircle(p2, 7, Paint()..color = LabTheme.actionRed);
-      canvas.drawCircle(p2, 7, Paint()..color = Colors.white..style = PaintingStyle.stroke..strokeWidth = 1.5);
+      canvas.drawCircle(
+        p2,
+        7,
+        Paint()
+          ..color = Colors.white
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5,
+      );
     }
+
+    // Draw interactive hover crosshair & highlight ring
+    Offset? focusPt;
+    Color focusColor = LabTheme.primaryCyan;
+    double highlightRadius = 4.5;
+
+    if (hoveredCentroid != null && p1 != null && p2 != null) {
+      final isT1 = hoveredCentroid == _ScatterCentroidTarget.t1;
+      focusPt = isT1 ? p1 : p2;
+      focusColor = isT1 ? LabTheme.optimalGreen : LabTheme.actionRed;
+      highlightRadius = 10.5;
+    } else if (hoveredEntryIdx != null &&
+        hoveredEntryIdx! >= 0 &&
+        hoveredEntryIdx! < data.drawnEntries.length) {
+      final e = data.drawnEntries[hoveredEntryIdx!];
+      focusPt = data.offsetFor(e.xVal, e.yVal, size);
+      focusColor = LabTheme.primaryCyan;
+    }
+
+    if (focusPt != null) {
+      final crosshairPaint = Paint()
+        ..color = LabTheme.textPrimary.withOpacity(0.4)
+        ..strokeWidth = 1.0;
+      canvas.drawLine(
+        Offset(focusPt.dx, rect.top),
+        Offset(focusPt.dx, rect.bottom),
+        crosshairPaint,
+      );
+      canvas.drawLine(
+        Offset(rect.left, focusPt.dy),
+        Offset(rect.right, focusPt.dy),
+        crosshairPaint,
+      );
+
+      canvas.drawCircle(
+        focusPt,
+        highlightRadius + 4.5,
+        Paint()..color = focusColor.withOpacity(0.24),
+      );
+      if (hoveredCentroid == null) {
+        canvas.drawCircle(focusPt, highlightRadius, Paint()..color = focusColor);
+        canvas.drawCircle(
+          focusPt,
+          highlightRadius,
+          Paint()
+            ..color = Colors.white
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.6,
+        );
+      } else {
+        canvas.drawCircle(
+          focusPt,
+          highlightRadius,
+          Paint()
+            ..color = Colors.white
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.0,
+        );
+      }
+    }
+  }
+
+  String _formatY(double val) {
+    if (mode == 0) return val.toStringAsFixed(1);
+    if (mode == 1) return '${val.round()} ms';
+    return '${val.toStringAsFixed(1)}%';
+  }
+
+  String _formatX(double val) {
+    if (mode == 0) return '${val.round()} ms';
+    if (mode == 1) return '${val.round()} spm';
+    final totalSec = val.round();
+    final m = totalSec ~/ 60;
+    final s = totalSec % 60;
+    return '$m:${s.toString().padLeft(2, '0')}';
+  }
+
+  void _drawAxisLabel(
+    Canvas canvas,
+    String text,
+    Offset anchor, {
+    bool alignRight = false,
+    bool alignCenter = false,
+  }) {
+    final tp = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: const TextStyle(
+          color: LabTheme.textMuted,
+          fontSize: 9.0,
+          fontWeight: FontWeight.w500,
+          fontFamily: 'Roboto',
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    double dx = anchor.dx;
+    if (alignRight) {
+      dx -= tp.width;
+    } else if (alignCenter) {
+      dx -= tp.width / 2.0;
+    }
+    tp.paint(canvas, Offset(dx, anchor.dy));
   }
 
   Color _speedColor(double v) {
@@ -313,6 +886,9 @@ class _ScatterPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _ScatterPainter oldDelegate) {
-    return oldDelegate.mode != mode || oldDelegate.activity != activity;
+    return oldDelegate.mode != mode ||
+        oldDelegate.activity != activity ||
+        oldDelegate.hoveredEntryIdx != hoveredEntryIdx ||
+        oldDelegate.hoveredCentroid != hoveredCentroid;
   }
 }

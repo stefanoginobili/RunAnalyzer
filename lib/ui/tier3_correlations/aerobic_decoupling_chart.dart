@@ -6,11 +6,13 @@ import '../../domain/models/app_locale.dart';
 import '../../domain/models/sample_point.dart';
 import '../../domain/services/chart_reading_guide_builder.dart';
 import '../../l10n/app_strings.dart';
+import '../common/chart_hover_readout.dart';
 import '../common/discontinuity_painter.dart';
+import '../common/responsive.dart';
 import '../common/section_card.dart';
 import '../theme/lab_theme.dart';
 
-class AerobicDecouplingChart extends StatelessWidget {
+class AerobicDecouplingChart extends StatefulWidget {
   final AnalyzedActivity activity;
   final AppLocale locale;
 
@@ -21,9 +23,85 @@ class AerobicDecouplingChart extends StatelessWidget {
   });
 
   @override
+  State<AerobicDecouplingChart> createState() => _AerobicDecouplingChartState();
+}
+
+class _AerobicDecouplingChartState extends State<AerobicDecouplingChart> {
+  int? _hoveredIndex;
+
+  @override
+  void didUpdateWidget(covariant AerobicDecouplingChart oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.activity != oldWidget.activity) {
+      _hoveredIndex = null;
+    }
+  }
+
+  void _updateHoverFromDx(double dx, double width, int count) {
+    if (count < 2 || width <= 0.0) return;
+    final plotW = math.max(1.0, width - 40.0);
+    final frac = ((dx - 20.0) / plotW).clamp(0.0, 1.0);
+    final idx = (frac * (count - 1)).round().clamp(0, count - 1);
+    if (_hoveredIndex != idx) {
+      setState(() => _hoveredIndex = idx);
+    }
+  }
+
+  List<ChartReadoutToken> _buildReadoutTokens(
+    List<SamplePoint> steady,
+    bool isIt,
+  ) {
+    if (_hoveredIndex == null ||
+        _hoveredIndex! < 0 ||
+        _hoveredIndex! >= steady.length) {
+      return const [];
+    }
+    final idx = _hoveredIndex!;
+    final sample = steady[idx];
+    final isH1 = idx < (steady.length / 2.0);
+    final efVal = sample.smoothedEfGap ?? sample.efficiencyFactorGap;
+    final distKm = '${(sample.filteredDistanceM / 1000.0).toStringAsFixed(2)} km';
+
+    return [
+      ChartReadoutToken(
+        label: 'Lap',
+        value: 'L${sample.lapIndex} • $distKm',
+        color: LabTheme.textPrimary,
+        valueKey: const ValueKey('chart5_readout_primary'),
+      ),
+      ChartReadoutToken(
+        label: isIt ? 'Metà' : 'Half',
+        value: isH1 ? 'H1' : 'H2',
+        color: isH1 ? LabTheme.optimalGreen : LabTheme.actionRed,
+      ),
+      ChartReadoutToken(
+        label: 'EF_GAP',
+        value: efVal != null ? '${efVal.toStringAsFixed(2)} m/beat' : '-',
+        color: LabTheme.primaryCyan,
+      ),
+      ChartReadoutToken(
+        label: 'GAP',
+        value: formatChartPace(sample.gapPaceSecPerKm ?? sample.paceSecPerKm),
+        color: LabTheme.monitorAmber,
+      ),
+      ChartReadoutToken(
+        label: isIt ? 'FC' : 'HR',
+        value: sample.heartRateBpm != null
+            ? '${sample.heartRateBpm!.toStringAsFixed(0)} bpm'
+            : '-',
+        color: LabTheme.actionRed,
+      ),
+    ];
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final activity = widget.activity;
+    final locale = widget.locale;
     final s = AppStrings.of(locale);
     final isIt = s.isIt;
+    final isMobile = Responsive.isMobile(context);
+    final useTouch = Responsive.useTouchSheets(context);
     final steady = activity.decouplingSteadySamples;
     final hasInsufficient = activity.hasInsufficientDecouplingData;
     final paHr = activity.aerobicDecouplingPaHrPercent ?? 0.0;
@@ -46,6 +124,8 @@ class AerobicDecouplingChart extends StatelessWidget {
         showGateScaled ||
         activity.isWorkBoutDecoupling ||
         (!hasInsufficient && activity.isShortDecouplingWindow);
+
+    final readoutTokens = _buildReadoutTokens(steady, isIt);
 
     return SectionCard(
       title: s.chart5Title,
@@ -161,17 +241,56 @@ class AerobicDecouplingChart extends StatelessWidget {
               ),
             )
           else ...[
+            ChartHoverReadoutBar(
+              barKey: const ValueKey('chart5_hover_readout'),
+              idleHint: s.tier3InspectHint,
+              tokens: readoutTokens,
+              isCompact: isMobile,
+            ),
+            const SizedBox(height: 8),
             SizedBox(
               height: 220,
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  return RepaintBoundary(
-                    child: CustomPaint(
-                      size: Size(constraints.maxWidth, 220),
-                      painter: _DecouplingPainter(
-                        steadySamples: steady,
-                        ef1: ef1,
-                        ef2: ef2,
+                  return MouseRegion(
+                    onHover: (e) => _updateHoverFromDx(
+                      e.localPosition.dx,
+                      constraints.maxWidth,
+                      steady.length,
+                    ),
+                    onExit: (_) {
+                      if (!useTouch && _hoveredIndex != null) {
+                        setState(() => _hoveredIndex = null);
+                      }
+                    },
+                    child: GestureDetector(
+                      key: const ValueKey('chart5_touch_scrub_area'),
+                      behavior: HitTestBehavior.opaque,
+                      onTapDown: (d) => _updateHoverFromDx(
+                        d.localPosition.dx,
+                        constraints.maxWidth,
+                        steady.length,
+                      ),
+                      onHorizontalDragStart: (d) => _updateHoverFromDx(
+                        d.localPosition.dx,
+                        constraints.maxWidth,
+                        steady.length,
+                      ),
+                      onHorizontalDragUpdate: (d) => _updateHoverFromDx(
+                        d.localPosition.dx,
+                        constraints.maxWidth,
+                        steady.length,
+                      ),
+                      child: RepaintBoundary(
+                        child: CustomPaint(
+                          size: Size(constraints.maxWidth, 220),
+                          painter: _DecouplingPainter(
+                            steadySamples: steady,
+                            ef1: ef1,
+                            ef2: ef2,
+                            hoveredIndex: _hoveredIndex,
+                          ),
+                        ),
                       ),
                     ),
                   );
@@ -263,11 +382,13 @@ class _DecouplingPainter extends CustomPainter {
   final List<SamplePoint> steadySamples;
   final double ef1;
   final double ef2;
+  final int? hoveredIndex;
 
   _DecouplingPainter({
     required this.steadySamples,
     required this.ef1,
     required this.ef2,
+    required this.hoveredIndex,
   });
 
   @override
@@ -302,18 +423,19 @@ class _DecouplingPainter extends CustomPainter {
     final rangeEf = math.max(0.1, maxEf - minEf);
 
     double xFor(int idx) => 20.0 + (idx / (n - 1)) * math.max(1.0, w - 40.0);
+    double yFor(double val) => (h - 25) - ((val - minEf) / rangeEf) * (h - 50);
 
     // Shaded H1 vs H2 horizontal reference lines
     final midX = w / 2.0;
     if (ef1 > 0) {
-      final y1 = (h - 25) - ((ef1 - minEf) / rangeEf) * (h - 50);
+      final y1 = yFor(ef1);
       final p1 = Paint()
         ..color = LabTheme.optimalGreen.withOpacity(0.6)
         ..strokeWidth = 1.5;
       canvas.drawLine(Offset(20, y1), Offset(midX - 10, y1), p1);
     }
     if (ef2 > 0) {
-      final y2 = (h - 25) - ((ef2 - minEf) / rangeEf) * (h - 50);
+      final y2 = yFor(ef2);
       final p2 = Paint()
         ..color = LabTheme.actionRed.withOpacity(0.6)
         ..strokeWidth = 1.5;
@@ -390,8 +512,7 @@ class _DecouplingPainter extends CustomPainter {
       if (val == null) continue;
 
       final x = xFor(i);
-      final normY = (val - minEf) / rangeEf;
-      final y = (h - 25) - normY * (h - 50);
+      final y = yFor(val);
 
       final bool isBreak = prevSegId != null &&
           (s.segmentId != prevSegId ||
@@ -439,14 +560,50 @@ class _DecouplingPainter extends CustomPainter {
         final startVal = intercept;
         final endVal = slope * (n - 1) + intercept;
 
-        final startY = (h - 25) - ((startVal - minEf) / rangeEf) * (h - 50);
-        final endY = (h - 25) - ((endVal - minEf) / rangeEf) * (h - 50);
+        final startY = yFor(startVal);
+        final endY = yFor(endVal);
 
         final trendPaint = Paint()
           ..color = LabTheme.monitorAmber
           ..strokeWidth = 1.8
           ..style = PaintingStyle.stroke;
         canvas.drawLine(Offset(20, startY), Offset(w - 20, endY), trendPaint);
+      }
+    }
+
+    // Interactive Crosshair & Point Marker
+    if (hoveredIndex != null && hoveredIndex! >= 0 && hoveredIndex! < n) {
+      final hx = xFor(hoveredIndex!);
+      canvas.drawLine(
+        Offset(hx, 12.0),
+        Offset(hx, h - 20.0),
+        Paint()
+          ..color = LabTheme.textPrimary.withOpacity(0.65)
+          ..strokeWidth = 1.2,
+      );
+
+      final s = steadySamples[hoveredIndex!];
+      final val = s.smoothedEfGap ?? s.efficiencyFactorGap;
+      if (val != null) {
+        final hy = yFor(val);
+        canvas.drawCircle(
+          Offset(hx, hy),
+          7.5,
+          Paint()..color = LabTheme.primaryCyan.withOpacity(0.28),
+        );
+        canvas.drawCircle(
+          Offset(hx, hy),
+          4.2,
+          Paint()..color = LabTheme.primaryCyan,
+        );
+        canvas.drawCircle(
+          Offset(hx, hy),
+          4.2,
+          Paint()
+            ..color = Colors.white
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5,
+        );
       }
     }
   }
@@ -456,6 +613,7 @@ class _DecouplingPainter extends CustomPainter {
     return oldDelegate.steadySamples != steadySamples ||
         oldDelegate.steadySamples.length != steadySamples.length ||
         oldDelegate.ef1 != ef1 ||
-        oldDelegate.ef2 != ef2;
+        oldDelegate.ef2 != ef2 ||
+        oldDelegate.hoveredIndex != hoveredIndex;
   }
 }

@@ -5,12 +5,13 @@ import '../../domain/models/analyzed_activity.dart';
 import '../../domain/models/app_locale.dart';
 import '../../domain/services/chart_reading_guide_builder.dart';
 import '../../l10n/app_strings.dart';
+import '../common/chart_hover_readout.dart';
 import '../common/responsive.dart';
 import '../common/section_card.dart';
 import '../common/telemetry_unavailable_card.dart';
 import '../theme/lab_theme.dart';
 
-class FatigueDriftRadarChart extends StatelessWidget {
+class FatigueDriftRadarChart extends StatefulWidget {
   final AnalyzedActivity activity;
   final AppLocale locale;
 
@@ -21,10 +22,182 @@ class FatigueDriftRadarChart extends StatelessWidget {
   });
 
   @override
+  State<FatigueDriftRadarChart> createState() => _FatigueDriftRadarChartState();
+}
+
+class _FatigueDriftRadarChartState extends State<FatigueDriftRadarChart> {
+  int? _hoveredAxis;
+
+  @override
+  void didUpdateWidget(covariant FatigueDriftRadarChart oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.activity != oldWidget.activity) {
+      _hoveredAxis = null;
+    }
+  }
+
+  void _updateHover(Offset localPos, Size size) {
+    final center = Offset(size.width / 2.0, size.height / 2.0);
+    final dx = localPos.dx - center.dx;
+    final dy = localPos.dy - center.dy;
+    var angle = math.atan2(dy, dx) + math.pi / 2.0;
+    if (angle < 0) angle += 2.0 * math.pi;
+    final axis = ((angle / (2.0 * math.pi / 6.0)).round()) % 6;
+    if (_hoveredAxis != axis) {
+      setState(() => _hoveredAxis = axis);
+    }
+  }
+
+  List<ChartReadoutToken> _buildReadoutTokens(bool isIt) {
+    if (_hoveredAxis == null || _hoveredAxis! < 0 || _hoveredAxis! >= 6) {
+      return const [];
+    }
+    final act = widget.activity;
+    final axis = _hoveredAxis!;
+    final axisName =
+        (isIt ? _RadarPainter.axisLabelsIt : _RadarPainter.axisLabelsEn)[axis];
+    final dKLeg = act.fatigueDriftLegStiffnessPercent ?? 0.0;
+    final dGct = act.fatigueDriftGctPercent ?? 0.0;
+    final dVr = act.fatigueDriftVrPercent ?? 0.0;
+    final dAsym = act.fatigueDriftAsymmetryShiftPercent ?? 0.0;
+    final bfdi = act.biomechanicalFatigueDriftIndex ?? 0.0;
+
+    final tokens = <ChartReadoutToken>[
+      ChartReadoutToken(
+        label: isIt ? 'Asse' : 'Axis',
+        value: axisName,
+        color: LabTheme.primaryCyan,
+        valueKey: const ValueKey('chart7a_readout_primary'),
+      ),
+    ];
+
+    switch (axis) {
+      case 0: // Leg Stiffness
+        if (act.t1LegStiffnessKNm != null && act.t3LegStiffnessKNm != null) {
+          tokens.add(ChartReadoutToken(
+            label: 'T1 -> T3',
+            value:
+                '${act.t1LegStiffnessKNm!.toStringAsFixed(2)} -> ${act.t3LegStiffnessKNm!.toStringAsFixed(2)} kN/m',
+            color: LabTheme.textPrimary,
+          ));
+        } else if (act.legStiffnessKNm != null) {
+          tokens.add(ChartReadoutToken(
+            label: isIt ? 'Media' : 'Mean',
+            value: '${act.legStiffnessKNm!.toStringAsFixed(2)} kN/m',
+            color: LabTheme.textPrimary,
+          ));
+        }
+        tokens.add(ChartReadoutToken(
+          label: 'Δk_leg',
+          value: '${dKLeg >= 0 ? '+' : ''}${dKLeg.toStringAsFixed(1)}%',
+          color: dKLeg >= -5.0 ? LabTheme.optimalGreen : LabTheme.actionRed,
+        ));
+        break;
+      case 1: // Flight Time
+        if (act.avgFlightTimeMs != null) {
+          tokens.add(ChartReadoutToken(
+            label: isIt ? 'Media t_f' : 'Mean t_f',
+            value: '${act.avgFlightTimeMs!.toStringAsFixed(0)} ms',
+            color: LabTheme.textPrimary,
+          ));
+        }
+        final retention = (100.0 * (1.0 - (dGct / 150.0))).clamp(20.0, 115.0);
+        tokens.add(ChartReadoutToken(
+          label: isIt ? 'Tenuta T3/T1' : 'T3/T1 Retention',
+          value: '${retention.toStringAsFixed(1)}%',
+          color: dGct <= 5.0 ? LabTheme.optimalGreen : LabTheme.actionRed,
+        ));
+        break;
+      case 2: // GCT Economy
+        if (act.t1GctMs != null && act.t3GctMs != null) {
+          tokens.add(ChartReadoutToken(
+            label: 'T1 -> T3',
+            value:
+                '${act.t1GctMs!.toStringAsFixed(0)} -> ${act.t3GctMs!.toStringAsFixed(0)} ms',
+            color: LabTheme.textPrimary,
+          ));
+        } else if (act.avgStanceTimeMs != null) {
+          tokens.add(ChartReadoutToken(
+            label: isIt ? 'Media' : 'Mean',
+            value: '${act.avgStanceTimeMs!.toStringAsFixed(0)} ms',
+            color: LabTheme.textPrimary,
+          ));
+        }
+        tokens.add(ChartReadoutToken(
+          label: 'Δt_c',
+          value: '${dGct >= 0 ? '+' : ''}${dGct.toStringAsFixed(1)}%',
+          color: dGct <= 5.0 ? LabTheme.optimalGreen : LabTheme.actionRed,
+        ));
+        break;
+      case 3: // Vertical Economy
+        if (act.avgVerticalRatioPercent != null) {
+          tokens.add(ChartReadoutToken(
+            label: isIt ? 'VR Medio' : 'Mean VR',
+            value: '${act.avgVerticalRatioPercent!.toStringAsFixed(1)}%',
+            color: LabTheme.textPrimary,
+          ));
+        }
+        tokens.add(ChartReadoutToken(
+          label: 'ΔVR',
+          value: '${dVr >= 0 ? '+' : ''}${dVr.toStringAsFixed(1)}%',
+          color: dVr <= 5.0 ? LabTheme.optimalGreen : LabTheme.actionRed,
+        ));
+        break;
+      case 4: // Symmetry
+        if (act.avgStanceTimeBalancePercent != null) {
+          final bL = act.avgStanceTimeBalancePercent!;
+          tokens.add(ChartReadoutToken(
+            label: isIt ? 'Bilanc. Medio' : 'Mean Bal',
+            value: '${bL.toStringAsFixed(1)}% L / ${(100.0 - bL).toStringAsFixed(1)}% R',
+            color: LabTheme.textPrimary,
+          ));
+        }
+        tokens.add(ChartReadoutToken(
+          label: 'Δ|AI_GCT|',
+          value: '${dAsym >= 0 ? '+' : ''}${dAsym.toStringAsFixed(2)}%',
+          color: dAsym <= 0.4 ? LabTheme.optimalGreen : LabTheme.actionRed,
+        ));
+        break;
+      case 5: // Aerobic Economy
+        if (act.aerobicDecouplingPaHrPercent != null) {
+          final paHr = act.aerobicDecouplingPaHrPercent!;
+          tokens.add(ChartReadoutToken(
+            label: 'Pa:Hr',
+            value: '${paHr.toStringAsFixed(1)}%',
+            color: paHr < 3.5
+                ? LabTheme.optimalGreen
+                : (paHr <= 5.5 ? LabTheme.monitorAmber : LabTheme.actionRed),
+          ));
+        }
+        if (act.efGapHalf1 != null && act.efGapHalf2 != null) {
+          tokens.add(ChartReadoutToken(
+            label: 'EF H1 -> H2',
+            value:
+                '${act.efGapHalf1!.toStringAsFixed(2)} -> ${act.efGapHalf2!.toStringAsFixed(2)} m/beat',
+            color: LabTheme.textPrimary,
+          ));
+        }
+        tokens.add(ChartReadoutToken(
+          label: 'BFDI',
+          value: '${bfdi.toStringAsFixed(0)} / 100',
+          color: bfdi < 20
+              ? LabTheme.optimalGreen
+              : (bfdi < 45 ? LabTheme.monitorAmber : LabTheme.actionRed),
+        ));
+        break;
+    }
+
+    return tokens;
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final activity = widget.activity;
+    final locale = widget.locale;
     final s = AppStrings.of(locale);
     final isIt = s.isIt;
     final isMobile = Responsive.isMobile(context);
+    final useTouch = Responsive.useTouchSheets(context);
     final hasInsufficient = activity.hasInsufficientBfdiData;
     final bfdi = activity.biomechanicalFatigueDriftIndex ?? 0.0;
     final dKLeg = activity.fatigueDriftLegStiffnessPercent ?? 0.0;
@@ -72,6 +245,7 @@ class FatigueDriftRadarChart extends StatelessWidget {
     }
 
     final canvasHeight = isMobile ? 250.0 : 220.0;
+    final readoutTokens = _buildReadoutTokens(isIt);
 
     return SectionCard(
       title: s.chart7aTitle,
@@ -157,78 +331,110 @@ class FatigueDriftRadarChart extends StatelessWidget {
               ),
             )
           : Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Delta Pills Ribbon
-          Wrap(
-            spacing: 12,
-            runSpacing: 6,
-            alignment: WrapAlignment.center,
-            children: [
-              _deltaPill('Δk_leg', '${dKLeg.toStringAsFixed(1)}%', dKLeg >= -5.0),
-              _deltaPill(
-                'Δt_c',
-                '${dGct >= 0 ? '+' : ''}${dGct.toStringAsFixed(1)}%',
-                dGct <= 5.0,
-              ),
-              _deltaPill(
-                'ΔVR',
-                '${dVr >= 0 ? '+' : ''}${dVr.toStringAsFixed(1)}%',
-                dVr <= 5.0,
-              ),
-              _deltaPill(
-                'Δ|AI_GCT|',
-                '${dAsym >= 0 ? '+' : ''}${dAsym.toStringAsFixed(2)}%',
-                dAsym <= 0.4,
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-
-          // Radar Polygon Canvas
-          SizedBox(
-            height: canvasHeight,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                return RepaintBoundary(
-                  child: CustomPaint(
-                    size: Size(constraints.maxWidth, canvasHeight),
-                    painter: _RadarPainter(
-                      dKLeg: dKLeg,
-                      dGct: dGct,
-                      dVr: dVr,
-                      dAsym: dAsym,
-                      bfdi: bfdi,
-                      isIt: isIt,
-                      isMobile: isMobile,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Delta Pills Ribbon
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 6,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    _deltaPill(
+                      'Δk_leg',
+                      '${dKLeg.toStringAsFixed(1)}%',
+                      dKLeg >= -5.0,
                     ),
+                    _deltaPill(
+                      'Δt_c',
+                      '${dGct >= 0 ? '+' : ''}${dGct.toStringAsFixed(1)}%',
+                      dGct <= 5.0,
+                    ),
+                    _deltaPill(
+                      'ΔVR',
+                      '${dVr >= 0 ? '+' : ''}${dVr.toStringAsFixed(1)}%',
+                      dVr <= 5.0,
+                    ),
+                    _deltaPill(
+                      'Δ|AI_GCT|',
+                      '${dAsym >= 0 ? '+' : ''}${dAsym.toStringAsFixed(2)}%',
+                      dAsym <= 0.4,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+
+                ChartHoverReadoutBar(
+                  barKey: const ValueKey('chart7a_hover_readout'),
+                  idleHint: s.tier3InspectRadarHint,
+                  tokens: readoutTokens,
+                  isCompact: isMobile,
+                ),
+                const SizedBox(height: 8),
+
+                // Radar Polygon Canvas
+                SizedBox(
+                  height: canvasHeight,
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final canvasSize = Size(constraints.maxWidth, canvasHeight);
+                      return MouseRegion(
+                        onHover: (e) => _updateHover(e.localPosition, canvasSize),
+                        onExit: (_) {
+                          if (!useTouch && _hoveredAxis != null) {
+                            setState(() => _hoveredAxis = null);
+                          }
+                        },
+                        child: GestureDetector(
+                          key: const ValueKey('chart7a_touch_scrub_area'),
+                          behavior: HitTestBehavior.opaque,
+                          onTapDown: (d) =>
+                              _updateHover(d.localPosition, canvasSize),
+                          onHorizontalDragStart: (d) =>
+                              _updateHover(d.localPosition, canvasSize),
+                          onHorizontalDragUpdate: (d) =>
+                              _updateHover(d.localPosition, canvasSize),
+                          child: RepaintBoundary(
+                            child: CustomPaint(
+                              size: canvasSize,
+                              painter: _RadarPainter(
+                                dKLeg: dKLeg,
+                                dGct: dGct,
+                                dVr: dVr,
+                                dAsym: dAsym,
+                                bfdi: bfdi,
+                                isIt: isIt,
+                                isMobile: isMobile,
+                                hoveredAxis: _hoveredAxis,
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
                   ),
-                );
-              },
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 18,
+                  runSpacing: 6,
+                  children: [
+                    _legendDot(
+                      LabTheme.optimalGreen,
+                      isIt
+                          ? 'T1: Poligono Inizio Corsa (Fresco)'
+                          : 'T1: Early Run Fresh Polygon',
+                    ),
+                    _legendDot(
+                      LabTheme.actionRed,
+                      isIt
+                          ? 'T3: Poligono Fine Corsa (Affaticato)'
+                          : 'T3: Late Run Fatigued Polygon',
+                    ),
+                  ],
+                ),
+              ],
             ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            alignment: WrapAlignment.center,
-            spacing: 18,
-            runSpacing: 6,
-            children: [
-              _legendDot(
-                LabTheme.optimalGreen,
-                isIt
-                    ? 'T1: Poligono Inizio Corsa (Fresco)'
-                    : 'T1: Early Run Fresh Polygon',
-              ),
-              _legendDot(
-                LabTheme.actionRed,
-                isIt
-                    ? 'T3: Poligono Fine Corsa (Affaticato)'
-                    : 'T3: Late Run Fatigued Polygon',
-              ),
-            ],
-          ),
-        ],
-      ),
     );
   }
 
@@ -281,6 +487,7 @@ class _RadarPainter extends CustomPainter {
   final double bfdi;
   final bool isIt;
   final bool isMobile;
+  final int? hoveredAxis;
 
   static const List<String> axisLabelsEn = [
     'Leg Stiffness',
@@ -308,6 +515,7 @@ class _RadarPainter extends CustomPainter {
     required this.bfdi,
     this.isIt = false,
     this.isMobile = false,
+    this.hoveredAxis,
   });
 
   @override
@@ -346,23 +554,33 @@ class _RadarPainter extends CustomPainter {
     }
 
     // Draw axes and §9.1.4 Quadrant-Aware Outer Vertex Anchored Labels
-    final textStyle = TextStyle(
-      color: LabTheme.textMuted,
-      fontSize: isMobile ? 9.0 : 9.5,
-      fontWeight: FontWeight.bold,
-      fontFamily: 'Roboto',
-      height: 1.15,
-    );
     final labels = isIt ? axisLabelsIt : axisLabelsEn;
 
     for (int i = 0; i < numAxes; i++) {
+      final bool isHighlighted = i == hoveredAxis;
       final angle = -math.pi / 2 + (i * angleStep);
       final cosA = math.cos(angle);
       final pt = Offset(
         center.dx + radius * cosA,
         center.dy + radius * math.sin(angle),
       );
-      canvas.drawLine(center, pt, gridPaint);
+      canvas.drawLine(
+        center,
+        pt,
+        isHighlighted
+            ? (Paint()
+              ..color = LabTheme.primaryCyan.withOpacity(0.85)
+              ..strokeWidth = 1.8)
+            : gridPaint,
+      );
+
+      final textStyle = TextStyle(
+        color: isHighlighted ? LabTheme.primaryCyan : LabTheme.textMuted,
+        fontSize: isMobile ? 9.0 : 9.5,
+        fontWeight: FontWeight.bold,
+        fontFamily: 'Roboto',
+        height: 1.15,
+      );
 
       if (i == 0) {
         // Top vertex: centered above
@@ -461,6 +679,34 @@ class _RadarPainter extends CustomPainter {
       LabTheme.actionRed.withOpacity(0.3),
       LabTheme.actionRed,
     );
+
+    // Highlight T1 and T3 vertices on hovered spoke
+    if (hoveredAxis != null && hoveredAxis! >= 0 && hoveredAxis! < numAxes) {
+      final angle = -math.pi / 2 + (hoveredAxis! * angleStep);
+      final pT1 = Offset(
+        center.dx + (radius * t1Ratios[hoveredAxis!]) * math.cos(angle),
+        center.dy + (radius * t1Ratios[hoveredAxis!]) * math.sin(angle),
+      );
+      final pT3 = Offset(
+        center.dx + (radius * t3Ratios[hoveredAxis!]) * math.cos(angle),
+        center.dy + (radius * t3Ratios[hoveredAxis!]) * math.sin(angle),
+      );
+      for (final (pt, col) in [
+        (pT1, LabTheme.optimalGreen),
+        (pT3, LabTheme.actionRed),
+      ]) {
+        canvas.drawCircle(pt, 7.0, Paint()..color = col.withOpacity(0.3));
+        canvas.drawCircle(pt, 4.2, Paint()..color = col);
+        canvas.drawCircle(
+          pt,
+          4.2,
+          Paint()
+            ..color = Colors.white
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5,
+        );
+      }
+    }
   }
 
   void _drawPolygon(
@@ -513,5 +759,6 @@ class _RadarPainter extends CustomPainter {
       oldDelegate.dAsym != dAsym ||
       oldDelegate.bfdi != bfdi ||
       oldDelegate.isIt != isIt ||
-      oldDelegate.isMobile != isMobile;
+      oldDelegate.isMobile != isMobile ||
+      oldDelegate.hoveredAxis != hoveredAxis;
 }

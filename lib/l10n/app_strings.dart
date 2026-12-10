@@ -1096,4 +1096,17 @@ class AppStrings {
         return streamKey;
     }
   }
+
+  // Tier 3 Interactive Cursor / Touch Inspection Hints
+  String get tier3InspectHint => isIt
+      ? 'Passa il cursore o trascina sul grafico per ispezionare i valori'
+      : 'Hover, tap, or drag on the chart to inspect values';
+
+  String get tier3InspectTapBarHint => isIt
+      ? 'Passa il cursore o tocca una barra per ispezionare i valori'
+      : 'Hover or tap a bar to inspect values';
+
+  String get tier3InspectRadarHint => isIt
+      ? 'Passa il cursore o tocca un asse del radar per confrontare T1 vs T3'
+      : 'Hover or tap a radar axis to compare T1 vs T3 values';
 }

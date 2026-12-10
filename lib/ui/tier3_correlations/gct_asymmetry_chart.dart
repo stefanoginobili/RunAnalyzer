@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../domain/models/analyzed_activity.dart';
@@ -8,6 +9,7 @@ import '../../domain/services/chart_reading_guide_builder.dart';
 import '../../domain/services/threshold_evaluator.dart';
 import '../../l10n/app_strings.dart';
 import '../common/adaptive_lap_labels.dart';
+import '../common/chart_hover_readout.dart';
 import '../common/chart_layout.dart';
 import '../common/discontinuity_painter.dart';
 import '../common/responsive.dart';
@@ -16,7 +18,7 @@ import '../common/status_badge.dart';
 import '../common/telemetry_unavailable_card.dart';
 import '../theme/lab_theme.dart';
 
-class GctAsymmetryChart extends StatelessWidget {
+class GctAsymmetryChart extends StatefulWidget {
   final AnalyzedActivity activity;
   final ThresholdEvaluator evaluator;
   final AppLocale locale;
@@ -29,40 +31,130 @@ class GctAsymmetryChart extends StatelessWidget {
   });
 
   @override
+  State<GctAsymmetryChart> createState() => _GctAsymmetryChartState();
+}
+
+class _GctAsymmetryChartState extends State<GctAsymmetryChart> {
+  int? _hoveredIndex;
+
+  @override
+  void didUpdateWidget(covariant GctAsymmetryChart oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.activity != oldWidget.activity) {
+      _hoveredIndex = null;
+    }
+  }
+
+  void _updateHoverFromDx(double dx, AdaptiveBarLayout layout, int count) {
+    if (count <= 0) return;
+    final raw = ((dx - layout.sideMargin) / math.max(1.0, layout.pitch)).floor();
+    final idx = raw.clamp(0, count - 1);
+    if (_hoveredIndex != idx) {
+      setState(() => _hoveredIndex = idx);
+    }
+  }
+
+  List<ChartReadoutToken> _buildReadoutTokens(
+    List<SplitSummary> splits,
+    bool isIt,
+  ) {
+    if (_hoveredIndex == null ||
+        _hoveredIndex! < 0 ||
+        _hoveredIndex! >= splits.length) {
+      return const [];
+    }
+    final split = splits[_hoveredIndex!];
+    final lapNum = split.originalLapIndex ?? split.splitIndex;
+    final balL = split.avgStanceTimeBalancePercent;
+    final balR = balL != null ? (100.0 - balL) : null;
+    final tc = split.avgStanceTimeMs;
+    final deltaTcMs = (balL != null && tc != null)
+        ? 2.0 * tc * (balL - 50.0).abs() / 100.0
+        : null;
+    final dev = balL != null ? (balL - 50.0) : null;
+    final biasStr = dev == null
+        ? '-'
+        : (dev.abs() < 0.05
+            ? '50/50'
+            : (dev > 0
+                ? '+${dev.toStringAsFixed(1)}% ${isIt ? 'S' : 'L'}'
+                : '+${dev.abs().toStringAsFixed(1)}% ${isIt ? 'D' : 'R'}'));
+
+    return [
+      ChartReadoutToken(
+        label: 'Lap',
+        value: 'L$lapNum',
+        color: LabTheme.textPrimary,
+        valueKey: const ValueKey('chart4_readout_primary'),
+      ),
+      ChartReadoutToken(
+        label: isIt ? 'Sinistro' : 'Left',
+        value: balL != null ? '${balL.toStringAsFixed(1)}%' : '-',
+        color: LabTheme.primaryCyan,
+      ),
+      ChartReadoutToken(
+        label: isIt ? 'Destro' : 'Right',
+        value: balR != null ? '${balR.toStringAsFixed(1)}%' : '-',
+        color: LabTheme.accentIndigo,
+      ),
+      ChartReadoutToken(
+        label: isIt ? 'Sbilanc.' : 'Bias',
+        value: biasStr,
+        color: dev != null && dev.abs() <= 0.8
+            ? LabTheme.optimalGreen
+            : LabTheme.monitorAmber,
+      ),
+      if (deltaTcMs != null)
+        ChartReadoutToken(
+          label: 'Δtc',
+          value: '${deltaTcMs.toStringAsFixed(1)} ms',
+          color: LabTheme.textSecondary,
+        ),
+      ChartReadoutToken(
+        label: isIt ? 'Passo' : 'Pace',
+        value: formatChartPace(split.avgPaceSecPerKm),
+        color: LabTheme.optimalGreen,
+      ),
+    ];
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final s = AppStrings.of(locale);
+    final s = AppStrings.of(widget.locale);
     final isIt = s.isIt;
     final isMobile = Responsive.isMobile(context);
+    final useTouch = Responsive.useTouchSheets(context);
     final guide = const ChartReadingGuideBuilder().buildGuide(
       chartId: 'chart4_asymmetry',
-      profile: activity.profile,
-      runType: activity.sessionRunType,
-      locale: locale,
-      isHillyCourse: activity.isHillyCourse,
+      profile: widget.activity.profile,
+      runType: widget.activity.sessionRunType,
+      locale: widget.locale,
+      isHillyCourse: widget.activity.isHillyCourse,
     );
 
-    if (!activity.detectedHardware.streams.hasGctBalance &&
-        activity.avgStanceTimeBalancePercent == null) {
+    if (!widget.activity.detectedHardware.streams.hasGctBalance &&
+        widget.activity.avgStanceTimeBalancePercent == null) {
       return SectionCard(
         title: s.chart4Title,
         subtitle: s.chart4Subtitle,
         tierBadge: 'TIER 3 • CHART 4',
         readingGuide: guide,
-        locale: locale,
+        locale: widget.locale,
         child: TelemetryUnavailableCard(
           chartId: 'chart4_asymmetry',
-          locale: locale,
+          locale: widget.locale,
           missingStreams: const ['L/R Balance'],
         ),
       );
     }
 
-    final bL = activity.avgStanceTimeBalancePercent ?? 50.0;
+    final bL = widget.activity.avgStanceTimeBalancePercent ?? 50.0;
     final bR = 100.0 - bL;
-    final deltaMs = activity.avgContactTimeAsymmetryMs ?? 0.0;
-    final zone = evaluator.evaluateGctBalance(bL);
-    final splits = activity.includedLapSummaries;
+    final deltaMs = widget.activity.avgContactTimeAsymmetryMs ?? 0.0;
+    final zone = widget.evaluator.evaluateGctBalance(bL);
+    final splits = widget.activity.includedLapSummaries;
     final bool hasDiscontinuities = _hasDiscontinuities(splits);
+    final readoutTokens = _buildReadoutTokens(splits, isIt);
 
     final leftLabel = isIt
         ? 'PIEDE SINISTRO: ${bL.toStringAsFixed(1)}%'
@@ -75,7 +167,7 @@ class GctAsymmetryChart extends StatelessWidget {
       customLabel: isIt
           ? 'Bilanciamento: ${zone == MetricStatusZone.optimal ? s.statusOptimal : s.statusMonitor} (Δtc ${deltaMs.toStringAsFixed(1)}ms)'
           : 'Balance: ${zone.label} (Δtc ${deltaMs.toStringAsFixed(1)}ms)',
-      locale: locale,
+      locale: widget.locale,
     );
 
     return SectionCard(
@@ -83,7 +175,7 @@ class GctAsymmetryChart extends StatelessWidget {
       subtitle: s.chart4Subtitle,
       tierBadge: 'TIER 3 • CHART 4',
       readingGuide: guide,
-      locale: locale,
+      locale: widget.locale,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -171,7 +263,9 @@ class GctAsymmetryChart extends StatelessWidget {
                       Expanded(
                         flex: (bR * 10).round(),
                         child: Container(
-                            height: 10, color: LabTheme.accentIndigo),
+                          height: 10,
+                          color: LabTheme.accentIndigo,
+                        ),
                       ),
                     ],
                   ),
@@ -179,7 +273,7 @@ class GctAsymmetryChart extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
 
           // Bottom Bar Chart: Split-by-Split Diverging Asymmetry + ║ Dividers
           LayoutBuilder(
@@ -192,13 +286,49 @@ class GctAsymmetryChart extends StatelessWidget {
                 hasDiscontinuities: hasDiscontinuities,
               );
 
-              final chartCanvas = RepaintBoundary(
-                child: CustomPaint(
-                  size: Size(layout.canvasWidth, 180),
-                  painter: _SplitAsymmetryPainter(
-                    splits: splits,
-                    layout: layout,
-                    isMobile: isMobile,
+              final interactiveCanvas = MouseRegion(
+                onHover: (e) => _updateHoverFromDx(
+                  e.localPosition.dx,
+                  layout,
+                  splits.length,
+                ),
+                onExit: (_) {
+                  if (!useTouch && _hoveredIndex != null) {
+                    setState(() => _hoveredIndex = null);
+                  }
+                },
+                child: GestureDetector(
+                  key: const ValueKey('chart4_touch_scrub_area'),
+                  behavior: HitTestBehavior.opaque,
+                  onTapDown: (d) => _updateHoverFromDx(
+                    d.localPosition.dx,
+                    layout,
+                    splits.length,
+                  ),
+                  onHorizontalDragStart: layout.needsScroll
+                      ? null
+                      : (d) => _updateHoverFromDx(
+                            d.localPosition.dx,
+                            layout,
+                            splits.length,
+                          ),
+                  onHorizontalDragUpdate: layout.needsScroll
+                      ? null
+                      : (d) => _updateHoverFromDx(
+                            d.localPosition.dx,
+                            layout,
+                            splits.length,
+                          ),
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      size: Size(layout.canvasWidth, 180),
+                      painter: _SplitAsymmetryPainter(
+                        splits: splits,
+                        layout: layout,
+                        isMobile: isMobile,
+                        hoveredIndex: _hoveredIndex,
+                      ),
+                    ),
                   ),
                 ),
               );
@@ -206,6 +336,15 @@ class GctAsymmetryChart extends StatelessWidget {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  ChartHoverReadoutBar(
+                    barKey: const ValueKey('chart4_hover_readout'),
+                    idleHint: layout.needsScroll
+                        ? s.tier3InspectTapBarHint
+                        : s.tier3InspectHint,
+                    tokens: readoutTokens,
+                    isCompact: isMobile,
+                  ),
+                  const SizedBox(height: 8),
                   if (layout.needsScroll)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 6),
@@ -241,9 +380,9 @@ class GctAsymmetryChart extends StatelessWidget {
                         ? SingleChildScrollView(
                             key: const ValueKey('chart4_horizontal_scroll'),
                             scrollDirection: Axis.horizontal,
-                            child: chartCanvas,
+                            child: interactiveCanvas,
                           )
-                        : chartCanvas,
+                        : interactiveCanvas,
                   ),
                 ],
               );
@@ -282,11 +421,13 @@ class _SplitAsymmetryPainter extends CustomPainter {
   final List<SplitSummary> splits;
   final AdaptiveBarLayout layout;
   final bool isMobile;
+  final int? hoveredIndex;
 
   _SplitAsymmetryPainter({
     required this.splits,
     required this.layout,
     required this.isMobile,
+    required this.hoveredIndex,
   });
 
   @override
@@ -297,6 +438,18 @@ class _SplitAsymmetryPainter extends CustomPainter {
     if (n == 0) return;
 
     final centerY = (h - 18.0) / 2.0;
+
+    // Hover column highlight backdrop
+    if (hoveredIndex != null && hoveredIndex! >= 0 && hoveredIndex! < n) {
+      final hx = layout.sideMargin + hoveredIndex! * layout.pitch;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(hx - 2.0, 4.0, layout.barWidth + 4.0, h - 22.0),
+          const Radius.circular(4),
+        ),
+        Paint()..color = LabTheme.primaryCyan.withOpacity(0.12),
+      );
+    }
 
     // Full-width Center Reference Line (50.0%)
     canvas.drawLine(
@@ -348,21 +501,34 @@ class _SplitAsymmetryPainter extends CustomPainter {
       final barH =
           ((dev.abs() / maxDev) * (centerY - 10)).clamp(0.0, centerY - 10);
 
+      final Rect barRect;
       if (dev >= 0) {
+        barRect = Rect.fromLTWH(x, centerY - barH, layout.barWidth, barH);
         canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromLTWH(x, centerY - barH, layout.barWidth, barH),
-            const Radius.circular(2),
-          ),
+          RRect.fromRectAndRadius(barRect, const Radius.circular(2)),
           leftPaint,
         );
       } else {
+        barRect = Rect.fromLTWH(x, centerY, layout.barWidth, barH);
         canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromLTWH(x, centerY, layout.barWidth, barH),
-            const Radius.circular(2),
-          ),
+          RRect.fromRectAndRadius(barRect, const Radius.circular(2)),
           rightPaint,
+        );
+      }
+
+      if (i == hoveredIndex) {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(barRect, const Radius.circular(2)),
+          Paint()
+            ..color = Colors.white.withOpacity(0.9)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.4,
+        );
+        final tipY = dev >= 0 ? centerY - barH : centerY + barH;
+        canvas.drawCircle(
+          Offset(x + layout.barWidth / 2.0, tipY),
+          3.2,
+          Paint()..color = Colors.white,
         );
       }
 
@@ -399,5 +565,6 @@ class _SplitAsymmetryPainter extends CustomPainter {
       oldDelegate.layout.canvasWidth != layout.canvasWidth ||
       oldDelegate.layout.barWidth != layout.barWidth ||
       oldDelegate.layout.gap != layout.gap ||
-      oldDelegate.isMobile != isMobile;
+      oldDelegate.isMobile != isMobile ||
+      oldDelegate.hoveredIndex != hoveredIndex;
 }

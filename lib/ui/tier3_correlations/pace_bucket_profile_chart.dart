@@ -5,10 +5,66 @@ import '../../domain/models/analyzed_activity.dart';
 import '../../domain/models/app_locale.dart';
 import '../../domain/services/chart_reading_guide_builder.dart';
 import '../../l10n/app_strings.dart';
+import '../common/chart_hover_readout.dart';
+import '../common/responsive.dart';
 import '../common/section_card.dart';
 import '../theme/lab_theme.dart';
 
-class PaceBucketProfileChart extends StatelessWidget {
+class _PaceBucketLayout {
+  final double leftMargin;
+  final double rightMargin;
+  final double bottomPad;
+  final double plotWidth;
+  final double barWidth;
+  final double spacing;
+  final double slotPitch;
+
+  const _PaceBucketLayout({
+    required this.leftMargin,
+    required this.rightMargin,
+    required this.bottomPad,
+    required this.plotWidth,
+    required this.barWidth,
+    required this.spacing,
+    required this.slotPitch,
+  });
+
+  factory _PaceBucketLayout.compute({
+    required int count,
+    required double canvasWidth,
+    required bool isCompact,
+  }) {
+    final double leftMargin = isCompact ? 36.0 : 30.0;
+    final double rightMargin = isCompact ? 16.0 : 30.0;
+    final double bottomPad = isCompact ? 50.0 : 30.0;
+    final double plotWidth = math.max(10.0, canvasWidth - leftMargin - rightMargin);
+    final double barWidth = math.min(
+      36.0,
+      math.max(10.0, plotWidth / (math.max(1, count) * (isCompact ? 1.55 : 1.6))),
+    );
+    final double spacing = count > 1
+        ? math.max(4.0, (plotWidth - (count * barWidth)) / (count - 1))
+        : 0.0;
+    return _PaceBucketLayout(
+      leftMargin: leftMargin,
+      rightMargin: rightMargin,
+      bottomPad: bottomPad,
+      plotWidth: plotWidth,
+      barWidth: barWidth,
+      spacing: spacing,
+      slotPitch: barWidth + spacing,
+    );
+  }
+
+  double barLeft(int idx, int count) {
+    if (count == 1) {
+      return leftMargin + (plotWidth - barWidth) / 2.0;
+    }
+    return leftMargin + idx * slotPitch;
+  }
+}
+
+class PaceBucketProfileChart extends StatefulWidget {
   final AnalyzedActivity activity;
   final AppLocale locale;
 
@@ -19,26 +75,120 @@ class PaceBucketProfileChart extends StatelessWidget {
   });
 
   @override
+  State<PaceBucketProfileChart> createState() => _PaceBucketProfileChartState();
+}
+
+class _PaceBucketProfileChartState extends State<PaceBucketProfileChart> {
+  int? _hoveredIndex;
+
+  @override
+  void didUpdateWidget(covariant PaceBucketProfileChart oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.activity != oldWidget.activity) {
+      _hoveredIndex = null;
+    }
+  }
+
+  void _updateHoverFromDx(
+    double dx,
+    _PaceBucketLayout layout,
+    int count,
+  ) {
+    if (count <= 0) return;
+    final idx = count == 1
+        ? 0
+        : ((dx - layout.leftMargin) / math.max(1.0, layout.slotPitch))
+            .floor()
+            .clamp(0, count - 1);
+    if (_hoveredIndex != idx) {
+      setState(() => _hoveredIndex = idx);
+    }
+  }
+
+  List<ChartReadoutToken> _buildReadoutTokens(
+    List<PaceBucketSummary> buckets,
+    bool isIt,
+  ) {
+    if (_hoveredIndex == null ||
+        _hoveredIndex! < 0 ||
+        _hoveredIndex! >= buckets.length) {
+      return const [];
+    }
+    final b = buckets[_hoveredIndex!];
+    final cad = b.avgCadenceSpm;
+    final deltaCad = cad != null ? (cad - b.theoreticalCadenceSpm) : null;
+
+    return [
+      ChartReadoutToken(
+        label: isIt ? 'Fascia Passo' : 'Pace Bucket',
+        value: '${b.label}/km',
+        color: LabTheme.textPrimary,
+        valueKey: const ValueKey('chart6_readout_primary'),
+      ),
+      ChartReadoutToken(
+        label: isIt ? 'Cadenza' : 'Cadence',
+        value: cad != null ? '${cad.toStringAsFixed(0)} spm' : '-',
+        color: LabTheme.primaryCyan,
+      ),
+      ChartReadoutToken(
+        label: 'SPM_ref',
+        value: '${b.theoreticalCadenceSpm.toStringAsFixed(0)} spm',
+        color: LabTheme.actionRed,
+      ),
+      if (deltaCad != null)
+        ChartReadoutToken(
+          label: 'ΔSPM',
+          value: '${deltaCad >= 0 ? '+' : ''}${deltaCad.toStringAsFixed(1)} spm',
+          color: deltaCad.abs() <= 5.0
+              ? LabTheme.optimalGreen
+              : LabTheme.monitorAmber,
+        ),
+      if (b.avgStanceTimeMs != null)
+        ChartReadoutToken(
+          label: isIt ? 'TCS' : 'GCT',
+          value: '${b.avgStanceTimeMs!.toStringAsFixed(0)} ms',
+          color: LabTheme.optimalGreen,
+        )
+      else if (b.avgStepLengthM != null)
+        ChartReadoutToken(
+          label: isIt ? 'Lungh. Passo' : 'Step Len',
+          value: '${b.avgStepLengthM!.toStringAsFixed(2)} m',
+          color: LabTheme.accentIndigo,
+        ),
+      if (b.avgLegStiffnessKNm != null)
+        ChartReadoutToken(
+          label: 'k_leg',
+          value: '${b.avgLegStiffnessKNm!.toStringAsFixed(2)} kN/m',
+          color: LabTheme.textSecondary,
+        ),
+    ];
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final buckets = activity.paceBuckets;
+    final buckets = widget.activity.paceBuckets;
     if (buckets.isEmpty) return const SizedBox.shrink();
 
-    final s = AppStrings.of(locale);
+    final s = AppStrings.of(widget.locale);
     final isIt = s.isIt;
+    final isMobile = Responsive.isMobile(context);
+    final useTouch = Responsive.useTouchSheets(context);
     final guide = const ChartReadingGuideBuilder().buildGuide(
       chartId: 'chart6_pace_buckets',
-      profile: activity.profile,
-      runType: activity.sessionRunType,
-      locale: locale,
-      isHillyCourse: activity.isHillyCourse,
+      profile: widget.activity.profile,
+      runType: widget.activity.sessionRunType,
+      locale: widget.locale,
+      isHillyCourse: widget.activity.isHillyCourse,
     );
+
+    final readoutTokens = _buildReadoutTokens(buckets, isIt);
 
     return SectionCard(
       title: s.chart6Title,
       subtitle: s.chart6Subtitle,
       tierBadge: 'TIER 3 • CHART 6',
       readingGuide: guide,
-      locale: locale,
+      locale: widget.locale,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -54,13 +204,55 @@ class PaceBucketProfileChart extends StatelessWidget {
                       buckets.length * 44.0 + 52.0,
                     )
                   : constraints.maxWidth;
+              final layout = _PaceBucketLayout.compute(
+                count: buckets.length,
+                canvasWidth: canvasWidth,
+                isCompact: isCompact,
+              );
 
-              final canvasWidget = RepaintBoundary(
-                child: CustomPaint(
-                  size: Size(canvasWidth, chartHeight),
-                  painter: _PaceBucketPainter(
-                    buckets: buckets,
-                    isCompact: isCompact,
+              final interactiveCanvas = MouseRegion(
+                onHover: (e) => _updateHoverFromDx(
+                  e.localPosition.dx,
+                  layout,
+                  buckets.length,
+                ),
+                onExit: (_) {
+                  if (!useTouch && _hoveredIndex != null) {
+                    setState(() => _hoveredIndex = null);
+                  }
+                },
+                child: GestureDetector(
+                  key: const ValueKey('chart6_touch_scrub_area'),
+                  behavior: HitTestBehavior.opaque,
+                  onTapDown: (d) => _updateHoverFromDx(
+                    d.localPosition.dx,
+                    layout,
+                    buckets.length,
+                  ),
+                  onHorizontalDragStart: needsScroll
+                      ? null
+                      : (d) => _updateHoverFromDx(
+                            d.localPosition.dx,
+                            layout,
+                            buckets.length,
+                          ),
+                  onHorizontalDragUpdate: needsScroll
+                      ? null
+                      : (d) => _updateHoverFromDx(
+                            d.localPosition.dx,
+                            layout,
+                            buckets.length,
+                          ),
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      size: Size(canvasWidth, chartHeight),
+                      painter: _PaceBucketPainter(
+                        buckets: buckets,
+                        layout: layout,
+                        isCompact: isCompact,
+                        hoveredIndex: _hoveredIndex,
+                      ),
+                    ),
                   ),
                 ),
               );
@@ -68,6 +260,15 @@ class PaceBucketProfileChart extends StatelessWidget {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  ChartHoverReadoutBar(
+                    barKey: const ValueKey('chart6_hover_readout'),
+                    idleHint: needsScroll
+                        ? s.tier3InspectTapBarHint
+                        : s.tier3InspectHint,
+                    tokens: readoutTokens,
+                    isCompact: isMobile,
+                  ),
+                  const SizedBox(height: 8),
                   if (needsScroll)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 6),
@@ -105,9 +306,9 @@ class PaceBucketProfileChart extends StatelessWidget {
                         ? SingleChildScrollView(
                             key: const ValueKey('chart6_horizontal_scroll'),
                             scrollDirection: Axis.horizontal,
-                            child: canvasWidget,
+                            child: interactiveCanvas,
                           )
-                        : canvasWidget,
+                        : interactiveCanvas,
                   ),
                 ],
               );
@@ -192,63 +393,73 @@ class PaceBucketProfileChart extends StatelessWidget {
 
 class _PaceBucketPainter extends CustomPainter {
   final List<PaceBucketSummary> buckets;
+  final _PaceBucketLayout layout;
   final bool isCompact;
+  final int? hoveredIndex;
 
   _PaceBucketPainter({
     required this.buckets,
+    required this.layout,
     required this.isCompact,
+    required this.hoveredIndex,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
     if (buckets.isEmpty) return;
 
-    final w = size.width;
     final h = size.height;
     final n = buckets.length;
-
-    final double leftMargin = isCompact ? 36.0 : 30.0;
-    final double rightMargin = isCompact ? 16.0 : 30.0;
-    final double bottomPad = isCompact ? 50.0 : 30.0;
-    final double plotWidth = math.max(10.0, w - leftMargin - rightMargin);
-    final double barWidth = math.min(
-      36.0,
-      math.max(10.0, plotWidth / (n * (isCompact ? 1.55 : 1.6))),
-    );
-    final double spacing = n > 1
-        ? math.max(4.0, (plotWidth - (n * barWidth)) / (n - 1))
-        : 0.0;
 
     const minCad = 140.0;
     const maxCad = 200.0;
     const cadRange = maxCad - minCad;
 
-    final double barAreaH = math.max(20.0, h - bottomPad - 10.0);
-    final double barBaseY = h - bottomPad;
-    final double slotPitch = barWidth + spacing;
+    final double barAreaH = math.max(20.0, h - layout.bottomPad - 10.0);
+    final double barBaseY = h - layout.bottomPad;
 
-    final double lastCenterX = leftMargin + (n - 1) * slotPitch + (barWidth / 2);
+    // Hover column highlight backdrop
+    if (hoveredIndex != null && hoveredIndex! >= 0 && hoveredIndex! < n) {
+      final hx = layout.barLeft(hoveredIndex!, n);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(hx - 3.0, 6.0, layout.barWidth + 6.0, barBaseY - 6.0),
+          const Radius.circular(4),
+        ),
+        Paint()..color = LabTheme.primaryCyan.withOpacity(0.12),
+      );
+    }
+
+    final double lastCenterX =
+        layout.barLeft(n - 1, n) + (layout.barWidth / 2.0);
     double lastLabeledCenterX = -1000.0;
 
     final theoPoints = <Offset>[];
 
     for (int i = 0; i < n; i++) {
       final b = buckets[i];
-      final x = n == 1
-          ? leftMargin + (plotWidth - barWidth) / 2.0
-          : leftMargin + i * slotPitch;
-      final centerX = x + (barWidth / 2.0);
+      final x = layout.barLeft(i, n);
+      final centerX = x + (layout.barWidth / 2.0);
 
       // Actual Cadence Bar (skipped cleanly when null)
       final cadSpm = b.avgCadenceSpm;
       if (cadSpm != null) {
         final normCad = ((cadSpm - minCad) / cadRange).clamp(0.0, 1.0);
         final barH = normCad * barAreaH;
-        final rect = Rect.fromLTWH(x, barBaseY - barH, barWidth, barH);
+        final rect = Rect.fromLTWH(x, barBaseY - barH, layout.barWidth, barH);
         canvas.drawRRect(
           RRect.fromRectAndRadius(rect, const Radius.circular(3)),
           Paint()..color = LabTheme.primaryCyan.withOpacity(0.8),
         );
+        if (i == hoveredIndex) {
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(rect, const Radius.circular(3)),
+            Paint()
+              ..color = Colors.white.withOpacity(0.9)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.5,
+          );
+        }
       }
 
       // Theoretical point
@@ -262,8 +473,9 @@ class _PaceBucketPainter extends CustomPainter {
         text: TextSpan(
           text: b.label,
           style: TextStyle(
-            color: LabTheme.textMuted,
-            fontSize: isCompact ? 8.5 : 8.5,
+            color: i == hoveredIndex ? LabTheme.primaryCyan : LabTheme.textMuted,
+            fontSize: 8.5,
+            fontWeight: i == hoveredIndex ? FontWeight.bold : FontWeight.normal,
             fontFamily: 'Roboto',
           ),
         ),
@@ -272,7 +484,7 @@ class _PaceBucketPainter extends CustomPainter {
 
       if (isCompact) {
         final bool isFirstOrLast = i == 0 || i == n - 1;
-        final bool passesThinning = slotPitch >= 26.0 || (i % 2 == 0);
+        final bool passesThinning = layout.slotPitch >= 26.0 || (i % 2 == 0);
         final bool clearsPrev = centerX - lastLabeledCenterX >= 22.0;
         final bool clearsLast =
             i == n - 1 || (lastCenterX - centerX) >= 22.0;
@@ -305,8 +517,26 @@ class _PaceBucketPainter extends CustomPainter {
           ..strokeWidth = 2.0
           ..style = PaintingStyle.stroke,
       );
+    }
 
-      for (final p in theoPoints) {
+    for (int i = 0; i < theoPoints.length; i++) {
+      final p = theoPoints[i];
+      if (i == hoveredIndex) {
+        canvas.drawCircle(
+          p,
+          7.0,
+          Paint()..color = LabTheme.actionRed.withOpacity(0.3),
+        );
+        canvas.drawCircle(p, 4.5, Paint()..color = LabTheme.actionRed);
+        canvas.drawCircle(
+          p,
+          4.5,
+          Paint()
+            ..color = Colors.white
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5,
+        );
+      } else {
         canvas.drawCircle(p, 3.5, Paint()..color = LabTheme.actionRed);
       }
     }
@@ -314,5 +544,7 @@ class _PaceBucketPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _PaceBucketPainter oldDelegate) =>
-      oldDelegate.buckets != buckets || oldDelegate.isCompact != isCompact;
+      oldDelegate.buckets != buckets ||
+      oldDelegate.isCompact != isCompact ||
+      oldDelegate.hoveredIndex != hoveredIndex;
 }

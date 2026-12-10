@@ -31,68 +31,71 @@ Future<void> showScientificBottomSheet({
     ),
     builder: (ctx) {
       final maxHeight = MediaQuery.sizeOf(ctx).height * 0.85;
-      return ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: maxHeight),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 8, 4),
-                child: Row(
-                  children: [
-                    const Expanded(child: SizedBox.shrink()),
-                    Container(
-                      width: 36,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: LabTheme.borderLight,
-                        borderRadius: BorderRadius.circular(2),
+      return Center(
+        heightFactor: 1.0,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxHeight, maxWidth: 680.0),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 8, 4),
+                  child: Row(
+                    children: [
+                      const Expanded(child: SizedBox.shrink()),
+                      Container(
+                        width: 36,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: LabTheme.borderLight,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
                       ),
-                    ),
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton.icon(
-                          key: const ValueKey('scientific_sheet_close_btn'),
-                          onPressed: () => Navigator.of(ctx).pop(),
-                          icon: const Icon(
-                            Icons.close,
-                            size: 16,
-                            color: LabTheme.primaryCyan,
-                          ),
-                          label: Text(
-                            s.mobileSheetCloseBtn,
-                            style: const TextStyle(
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                            key: const ValueKey('scientific_sheet_close_btn'),
+                            onPressed: () => Navigator.of(ctx).pop(),
+                            icon: const Icon(
+                              Icons.close,
+                              size: 16,
                               color: LabTheme.primaryCyan,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
                             ),
-                          ),
-                          style: TextButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
+                            label: Text(
+                              s.mobileSheetCloseBtn,
+                              style: const TextStyle(
+                                color: LabTheme.primaryCyan,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
-                            minimumSize: const Size(0, 32),
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              minimumSize: const Size(0, 32),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              const Divider(height: 1, color: LabTheme.border),
-              Flexible(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-                  child: content,
+                const Divider(height: 1, color: LabTheme.border),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+                    child: content,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       );
@@ -100,34 +103,108 @@ Future<void> showScientificBottomSheet({
   );
 }
 
-/// Helper to compute dynamic viewport edge clamping for desktop hover tooltips.
-Offset _calculateClampedOffset(
-  BuildContext context, {
-  double tooltipWidth = 340.0,
-  double defaultYOffset = 24.0,
-}) {
-  final renderBox = context.findRenderObject() as RenderBox?;
-  if (renderBox == null || !renderBox.hasSize) return Offset(0, defaultYOffset);
-
-  final globalPos = renderBox.localToGlobal(Offset.zero);
-  final screenSize = MediaQuery.sizeOf(context);
-
-  double dx = 0.0;
-  // If tooltip right edge goes beyond screen width - 16
-  if (globalPos.dx + tooltipWidth > screenSize.width - 16.0) {
-    dx = (screenSize.width - 16.0) - (globalPos.dx + tooltipWidth);
+/// Resolves [targetContext]'s bounding box in [overlayContext] coordinates so
+/// hover popovers always clamp accurately against the real viewport edges.
+Rect? _resolveTargetRect(
+  BuildContext targetContext,
+  BuildContext overlayContext,
+) {
+  final targetBox = targetContext.findRenderObject() as RenderBox?;
+  if (targetBox == null || !targetBox.hasSize || !targetBox.attached) {
+    return null;
   }
-  // If tooltip left edge goes to the left of 16
-  if (globalPos.dx + dx < 16.0) {
-    dx = 16.0 - globalPos.dx;
+  final overlayBox = overlayContext.findRenderObject() as RenderBox?;
+  if (overlayBox != null && overlayBox.hasSize && overlayBox.attached) {
+    final topLeft = targetBox.localToGlobal(Offset.zero, ancestor: overlayBox);
+    return topLeft & targetBox.size;
+  }
+  final topLeft = targetBox.localToGlobal(Offset.zero);
+  return topLeft & targetBox.size;
+}
+
+/// Viewport-clamped SingleChildLayoutDelegate that measures the actual tooltip
+/// width and height and guarantees the popover never overflows left, right,
+/// top, or bottom of the viewport.
+class _ViewportClampedPopoverDelegate extends SingleChildLayoutDelegate {
+  final Rect targetRect;
+  final bool preferAbove;
+  final bool preferAlignRight;
+  final double preferredWidth;
+  final double margin;
+  final double gap;
+
+  const _ViewportClampedPopoverDelegate({
+    required this.targetRect,
+    required this.preferAbove,
+    this.preferAlignRight = false,
+    required this.preferredWidth,
+    this.margin = 12.0,
+    this.gap = 8.0,
+  });
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
+    final double maxW = math.max(
+      200.0,
+      math.min(preferredWidth, constraints.maxWidth - (margin * 2.0)),
+    );
+    final double maxH = math.max(120.0, constraints.maxHeight - (margin * 2.0));
+    return BoxConstraints(
+      minWidth: 0.0,
+      maxWidth: maxW,
+      minHeight: 0.0,
+      maxHeight: maxH,
+    );
   }
 
-  return Offset(dx, defaultYOffset);
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    // Horizontal placement: align right edge with target when requested (or
+    // when target sits in the right half of the viewport), otherwise center on
+    // the target, then strictly clamp inside [margin, size.width - margin].
+    final double rawX = (preferAlignRight || targetRect.center.dx > size.width * 0.55)
+        ? (targetRect.right - childSize.width)
+        : (targetRect.center.dx - (childSize.width / 2.0));
+    final double maxX = math.max(margin, size.width - childSize.width - margin);
+    final double x = rawX.clamp(margin, maxX).toDouble();
+
+    // Vertical placement: flip automatically between below/above based on
+    // available viewport space, then strictly clamp inside [margin, size.height - margin].
+    final double spaceBelow = size.height - targetRect.bottom - gap - margin;
+    final double spaceAbove = targetRect.top - gap - margin;
+    final bool fitsBelow = childSize.height <= spaceBelow;
+    final bool fitsAbove = childSize.height <= spaceAbove;
+
+    final bool placeAbove;
+    if (preferAbove) {
+      placeAbove = fitsAbove || (!fitsBelow && spaceAbove >= spaceBelow);
+    } else {
+      placeAbove = !fitsBelow && (fitsAbove || spaceAbove > spaceBelow);
+    }
+
+    final double rawY = placeAbove
+        ? (targetRect.top - gap - childSize.height)
+        : (targetRect.bottom + gap);
+    final double maxY = math.max(margin, size.height - childSize.height - margin);
+    final double y = rawY.clamp(margin, maxY).toDouble();
+
+    return Offset(x, y);
+  }
+
+  @override
+  bool shouldRelayout(covariant _ViewportClampedPopoverDelegate oldDelegate) {
+    return oldDelegate.targetRect != targetRect ||
+        oldDelegate.preferAbove != preferAbove ||
+        oldDelegate.preferAlignRight != preferAlignRight ||
+        oldDelegate.preferredWidth != preferredWidth ||
+        oldDelegate.margin != margin ||
+        oldDelegate.gap != gap;
+  }
 }
 
 double _clampedPopoverWidth(BuildContext context, double preferredWidth) {
   final screenWidth = MediaQuery.sizeOf(context).width;
-  return math.min(preferredWidth, math.max(220.0, screenWidth - 32.0));
+  return math.min(preferredWidth, math.max(220.0, screenWidth - 24.0));
 }
 
 /// Non-blocking pointer-transparent MetricTooltip using OverlayPortal + IgnorePointer
@@ -156,7 +233,6 @@ class MetricTooltip extends StatefulWidget {
 
 class _MetricTooltipState extends State<MetricTooltip> {
   final OverlayPortalController _portalController = OverlayPortalController();
-  final LayerLink _layerLink = LayerLink();
 
   Widget _buildCard({required bool isBottomSheet}) {
     if (widget.spec != null) {
@@ -176,56 +252,46 @@ class _MetricTooltipState extends State<MetricTooltip> {
 
   @override
   Widget build(BuildContext context) {
+    final targetContext = context;
     final useTouch = Responsive.useTouchSheets(context);
 
-    return CompositedTransformTarget(
-      link: _layerLink,
-      child: OverlayPortal(
-        controller: _portalController,
-        overlayChildBuilder: (context) {
-          final width = _clampedPopoverWidth(context, 340.0);
-          final clampedOffset = _calculateClampedOffset(
-            context,
-            tooltipWidth: width,
-            defaultYOffset: -8.0,
-          );
+    return OverlayPortal(
+      controller: _portalController,
+      overlayChildBuilder: (overlayContext) {
+        final targetRect = _resolveTargetRect(targetContext, overlayContext);
+        if (targetRect == null) return const SizedBox.shrink();
 
-          return CompositedTransformFollower(
-            link: _layerLink,
-            showWhenUnlinked: false,
-            targetAnchor: Alignment.topCenter,
-            followerAnchor: Alignment.bottomCenter,
-            offset: clampedOffset,
-            child: IgnorePointer(
-              ignoring: true,
-              child: UnconstrainedBox(
-                alignment: Alignment.bottomCenter,
-                child: SizedBox(
-                  width: width,
-                  child: _buildCard(isBottomSheet: false),
-                ),
-              ),
+        return IgnorePointer(
+          ignoring: true,
+          child: CustomSingleChildLayout(
+            delegate: _ViewportClampedPopoverDelegate(
+              targetRect: targetRect,
+              preferAbove: true,
+              preferredWidth: 340.0,
+              margin: 12.0,
+              gap: 8.0,
             ),
-          );
-        },
-        child: MouseRegion(
-          onEnter: (_) => _portalController.show(),
-          onExit: (_) => _portalController.hide(),
-          child: useTouch
-              ? GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    _portalController.hide();
-                    showScientificBottomSheet(
-                      context: context,
-                      locale: widget.locale,
-                      content: _buildCard(isBottomSheet: true),
-                    );
-                  },
-                  child: widget.child,
-                )
-              : widget.child,
-        ),
+            child: _buildCard(isBottomSheet: false),
+          ),
+        );
+      },
+      child: MouseRegion(
+        onEnter: (_) => _portalController.show(),
+        onExit: (_) => _portalController.hide(),
+        child: useTouch
+            ? GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  _portalController.hide();
+                  showScientificBottomSheet(
+                    context: context,
+                    locale: widget.locale,
+                    content: _buildCard(isBottomSheet: true),
+                  );
+                },
+                child: widget.child,
+              )
+            : widget.child,
       ),
     );
   }
@@ -476,7 +542,7 @@ class _KpiMetricTooltipCard extends StatelessWidget {
           ),
         ],
       ),
-      child: body,
+      child: SingleChildScrollView(child: body),
     );
   }
 }
@@ -541,10 +607,10 @@ class ScientificHeaderTooltip extends StatefulWidget {
 
 class _ScientificHeaderTooltipState extends State<ScientificHeaderTooltip> {
   final OverlayPortalController _portalController = OverlayPortalController();
-  final LayerLink _layerLink = LayerLink();
 
   @override
   Widget build(BuildContext context) {
+    final targetContext = context;
     final spec = widget.spec;
     final useTouch = Responsive.useTouchSheets(context);
 
@@ -573,64 +639,54 @@ class _ScientificHeaderTooltipState extends State<ScientificHeaderTooltip> {
       ],
     );
 
-    return CompositedTransformTarget(
-      link: _layerLink,
-      child: OverlayPortal(
-        controller: _portalController,
-        overlayChildBuilder: (context) {
-          final width = _clampedPopoverWidth(context, 340.0);
-          final clampedOffset = _calculateClampedOffset(
-            context,
-            tooltipWidth: width,
-            defaultYOffset: 26.0,
-          );
+    return OverlayPortal(
+      controller: _portalController,
+      overlayChildBuilder: (overlayContext) {
+        final targetRect = _resolveTargetRect(targetContext, overlayContext);
+        if (targetRect == null) return const SizedBox.shrink();
 
-          return CompositedTransformFollower(
-            link: _layerLink,
-            showWhenUnlinked: false,
-            targetAnchor: Alignment.bottomLeft,
-            followerAnchor: Alignment.topLeft,
-            offset: clampedOffset,
-            child: IgnorePointer(
-              ignoring: true,
-              child: UnconstrainedBox(
-                alignment: Alignment.topLeft,
-                child: SizedBox(
-                  width: width,
-                  child: ScientificTooltipCard(
-                    spec: spec,
-                    locale: widget.locale,
-                  ),
-                ),
-              ),
+        return IgnorePointer(
+          ignoring: true,
+          child: CustomSingleChildLayout(
+            delegate: _ViewportClampedPopoverDelegate(
+              targetRect: targetRect,
+              preferAbove: false,
+              preferAlignRight: widget.isRightmost,
+              preferredWidth: 340.0,
+              margin: 12.0,
+              gap: 8.0,
             ),
-          );
-        },
-        child: MouseRegion(
-          onEnter: (_) => _portalController.show(),
-          onExit: (_) => _portalController.hide(),
-          child: useTouch
-              ? GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    _portalController.hide();
-                    showScientificBottomSheet(
-                      context: context,
+            child: ScientificTooltipCard(
+              spec: spec,
+              locale: widget.locale,
+            ),
+          ),
+        );
+      },
+      child: MouseRegion(
+        onEnter: (_) => _portalController.show(),
+        onExit: (_) => _portalController.hide(),
+        child: useTouch
+            ? GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  _portalController.hide();
+                  showScientificBottomSheet(
+                    context: context,
+                    locale: widget.locale,
+                    content: ScientificTooltipCard(
+                      spec: spec,
                       locale: widget.locale,
-                      content: ScientificTooltipCard(
-                        spec: spec,
-                        locale: widget.locale,
-                        isBottomSheet: true,
-                      ),
-                    );
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: headerLabel,
-                  ),
-                )
-              : headerLabel,
-        ),
+                      isBottomSheet: true,
+                    ),
+                  );
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: headerLabel,
+                ),
+              )
+            : headerLabel,
       ),
     );
   }
@@ -803,7 +859,7 @@ class ScientificTooltipCard extends StatelessWidget {
           ),
         ],
       ),
-      child: body,
+      child: SingleChildScrollView(child: body),
     );
   }
 }
@@ -825,13 +881,25 @@ class ChartInfoTooltip extends StatefulWidget {
 
 class _ChartInfoTooltipState extends State<ChartInfoTooltip> {
   final OverlayPortalController _portalController = OverlayPortalController();
-  final LayerLink _layerLink = LayerLink();
+
+  void _openScrollableGuide(BuildContext context) {
+    _portalController.hide();
+    showScientificBottomSheet(
+      context: context,
+      locale: widget.locale,
+      content: ChartReadingGuideCard(
+        spec: widget.spec,
+        locale: widget.locale,
+        isBottomSheet: true,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    final targetContext = context;
     final spec = widget.spec;
     final isIt = widget.locale == AppLocale.it;
-    final useTouch = Responsive.useTouchSheets(context);
 
     final badge = Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
@@ -864,60 +932,38 @@ class _ChartInfoTooltipState extends State<ChartInfoTooltip> {
       ),
     );
 
-    return CompositedTransformTarget(
-      link: _layerLink,
-      child: OverlayPortal(
-        controller: _portalController,
-        overlayChildBuilder: (context) {
-          final width = _clampedPopoverWidth(context, 360.0);
-          final clampedOffset = _calculateClampedOffset(
-            context,
-            tooltipWidth: width,
-            defaultYOffset: 24.0,
-          );
+    return OverlayPortal(
+      controller: _portalController,
+      overlayChildBuilder: (overlayContext) {
+        final targetRect = _resolveTargetRect(targetContext, overlayContext);
+        if (targetRect == null) return const SizedBox.shrink();
 
-          return CompositedTransformFollower(
-            link: _layerLink,
-            showWhenUnlinked: false,
-            targetAnchor: Alignment.bottomLeft,
-            followerAnchor: Alignment.topLeft,
-            offset: clampedOffset,
-            child: IgnorePointer(
-              ignoring: true,
-              child: UnconstrainedBox(
-                alignment: Alignment.topLeft,
-                child: SizedBox(
-                  width: width,
-                  child: ChartReadingGuideCard(
-                    spec: spec,
-                    locale: widget.locale,
-                  ),
-                ),
-              ),
+        return IgnorePointer(
+          ignoring: true,
+          child: CustomSingleChildLayout(
+            delegate: _ViewportClampedPopoverDelegate(
+              targetRect: targetRect,
+              preferAbove: false,
+              preferAlignRight: true,
+              preferredWidth: 440.0,
+              margin: 12.0,
+              gap: 8.0,
             ),
-          );
-        },
-        child: MouseRegion(
-          onEnter: (_) => _portalController.show(),
-          onExit: (_) => _portalController.hide(),
-          child: useTouch
-              ? GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    _portalController.hide();
-                    showScientificBottomSheet(
-                      context: context,
-                      locale: widget.locale,
-                      content: ChartReadingGuideCard(
-                        spec: spec,
-                        locale: widget.locale,
-                        isBottomSheet: true,
-                      ),
-                    );
-                  },
-                  child: badge,
-                )
-              : badge,
+            child: ChartReadingGuideCard(
+              spec: spec,
+              locale: widget.locale,
+            ),
+          ),
+        );
+      },
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => _portalController.show(),
+        onExit: (_) => _portalController.hide(),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _openScrollableGuide(context),
+          child: badge,
         ),
       ),
     );
@@ -977,9 +1023,9 @@ class ChartReadingGuideCard extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         const Divider(color: LabTheme.border, height: 1),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
 
         // 1. What It Shows
         Text(
@@ -991,17 +1037,17 @@ class ChartReadingGuideCard extends StatelessWidget {
             letterSpacing: 0.6,
           ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 3),
         Text(
           spec.whatItShows,
           style: TextStyle(
             color: LabTheme.textPrimary,
-            fontSize: isBottomSheet ? 12 : 11,
-            height: 1.38,
+            fontSize: isBottomSheet ? 12 : 10.5,
+            height: 1.35,
           ),
           softWrap: true,
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
 
         // 2. How to Read It
         Text(
@@ -1013,17 +1059,17 @@ class ChartReadingGuideCard extends StatelessWidget {
             letterSpacing: 0.6,
           ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 3),
         Text(
           spec.howToReadIt,
           style: TextStyle(
             color: LabTheme.textSecondary,
-            fontSize: isBottomSheet ? 12 : 11,
-            height: 1.38,
+            fontSize: isBottomSheet ? 12 : 10.5,
+            height: 1.35,
           ),
           softWrap: true,
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
 
         // 3. Target & Interpretation
         Text(
@@ -1037,17 +1083,108 @@ class ChartReadingGuideCard extends StatelessWidget {
             letterSpacing: 0.6,
           ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 3),
         Text(
           spec.targetAndInterpretation,
           style: TextStyle(
             color: LabTheme.optimalGreen,
-            fontSize: isBottomSheet ? 11.5 : 10.5,
+            fontSize: isBottomSheet ? 11.5 : 10,
             fontWeight: FontWeight.w500,
-            height: 1.38,
+            height: 1.35,
           ),
           softWrap: true,
         ),
+
+        // 4. Symbols & Abbreviations Legend
+        if (spec.symbolsLegend.isNotEmpty) ...[
+          const SizedBox(height: 9),
+          const Divider(color: LabTheme.border, height: 1),
+          const SizedBox(height: 8),
+          Text(
+            isIt
+                ? '4. LEGENDA SIGLE E SIMBOLI'
+                : '4. SYMBOLS & ABBREVIATIONS',
+            style: const TextStyle(
+              color: LabTheme.accentIndigo,
+              fontWeight: FontWeight.bold,
+              fontSize: 9.5,
+              letterSpacing: 0.6,
+            ),
+          ),
+          const SizedBox(height: 5),
+          for (final item in spec.symbolsLegend)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: LabTheme.cardSurfaceLight,
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(
+                        color: LabTheme.accentIndigo.withOpacity(0.45),
+                        width: 0.7,
+                      ),
+                    ),
+                    child: Text(
+                      item.symbol,
+                      style: TextStyle(
+                        color: LabTheme.primaryCyan,
+                        fontSize: isBottomSheet ? 10 : 9,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 1),
+                      child: Text(
+                        item.meaning,
+                        style: TextStyle(
+                          color: LabTheme.textSecondary,
+                          fontSize: isBottomSheet ? 11.5 : 10,
+                          height: 1.3,
+                        ),
+                        softWrap: true,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+
+        if (!isBottomSheet) ...[
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              const Icon(
+                Icons.open_in_full,
+                size: 10,
+                color: LabTheme.textMuted,
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  isIt
+                      ? 'Clicca "Come leggere" per aprire la guida completa scorrevole'
+                      : 'Click "How to read" to open the full scrollable guide',
+                  style: const TextStyle(
+                    color: LabTheme.textMuted,
+                    fontSize: 9,
+                    fontStyle: FontStyle.italic,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
       ],
     );
 
@@ -1056,8 +1193,9 @@ class ChartReadingGuideCard extends StatelessWidget {
     }
 
     return Container(
-      width: _clampedPopoverWidth(context, 360.0),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      key: ValueKey('chart_reading_guide_popover_${spec.chartId}'),
+      width: _clampedPopoverWidth(context, 440.0),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         color: const Color(0xFF141923),
         borderRadius: BorderRadius.circular(10),
@@ -1073,7 +1211,7 @@ class ChartReadingGuideCard extends StatelessWidget {
           ),
         ],
       ),
-      child: body,
+      child: SingleChildScrollView(child: body),
     );
   }
 }
