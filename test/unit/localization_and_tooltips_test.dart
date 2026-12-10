@@ -170,13 +170,13 @@ void main() {
       expect(
         en.lapFilterEditorHintBar,
         equals(
-          'Drag top pins to adjust laps • Right-click track to split, merge, label phase, or exclude lap',
+          'Drag top pins to adjust laps • Click track to split, merge, label phase, or exclude lap',
         ),
       );
       expect(
         it.lapFilterEditorHintBar,
         equals(
-          'Trascina i pin in alto per spostare i lap • Clic destro per dividere, unire, cambiare fase o escludere un lap',
+          'Trascina i pin in alto per spostare i lap • Clicca sul tracciato per dividere, unire, cambiare fase o escludere un lap',
         ),
       );
       expect(

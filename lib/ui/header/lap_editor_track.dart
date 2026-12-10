@@ -1,7 +1,5 @@
 import 'dart:math' as math;
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show BrowserContextMenu;
 
 import '../../domain/models/editable_lap.dart';
 import '../../domain/models/heuristic_phase_detection.dart';
@@ -38,21 +36,6 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
   int? _draggingMarkerIndex;
   double? _draggingMarkerDistanceM;
   int? _hoveredMarkerIndex;
-  bool _webContextMenuDisabled = false;
-
-  void _disableWebContextMenu() {
-    if (kIsWeb && !_webContextMenuDisabled) {
-      _webContextMenuDisabled = true;
-      BrowserContextMenu.disableContextMenu().catchError((_) {});
-    }
-  }
-
-  void _enableWebContextMenu() {
-    if (kIsWeb && _webContextMenuDisabled) {
-      _webContextMenuDisabled = false;
-      BrowserContextMenu.enableContextMenu().catchError((_) {});
-    }
-  }
 
   @override
   void didUpdateWidget(covariant LapEditorTrack oldWidget) {
@@ -67,12 +50,6 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
       _draggingMarkerIndex = null;
       _draggingMarkerDistanceM = null;
     }
-  }
-
-  @override
-  void dispose() {
-    _enableWebContextMenu();
-    super.dispose();
   }
 
   @override
@@ -101,43 +78,40 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
         l.phase == LapPhase.recovery ||
         l.phase == LapPhase.cooldown);
 
-    return MouseRegion(
-      onEnter: (_) => _disableWebContextMenu(),
-      onExit: (_) => _enableWebContextMenu(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            key: const ValueKey('lap_editor_2lane_track'),
-            decoration: BoxDecoration(
-              color: LabTheme.background,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: LabTheme.border),
-            ),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final innerWidth = math.max(
-                  1.0,
-                  constraints.maxWidth - (2.0 * _kTrackHorizontalInset),
-                );
-                final dragIdx = _draggingMarkerIndex;
-                final dragDist = _draggingMarkerDistanceM;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          key: const ValueKey('lap_editor_2lane_track'),
+          decoration: BoxDecoration(
+            color: LabTheme.background,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: LabTheme.border),
+          ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final innerWidth = math.max(
+                1.0,
+                constraints.maxWidth - (2.0 * _kTrackHorizontalInset),
+              );
+              final dragIdx = _draggingMarkerIndex;
+              final dragDist = _draggingMarkerDistanceM;
 
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // 1. Top Lane (44 px mobile / 32 px desktop): Phase Ribbon + Draggable Pins + In-Place Dimmed/Hatched Exclusions
-                    SizedBox(
-                      height: topLaneHeight,
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          Positioned.fill(
-                            child: MouseRegion(
-                              cursor: (_draggingMarkerIndex != null ||
-                                      _hoveredMarkerIndex != null)
-                                  ? SystemMouseCursors.resizeLeftRight
-                                  : SystemMouseCursors.basic,
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // 1. Top Lane (44 px mobile / 32 px desktop): Phase Ribbon + Draggable Pins + In-Place Dimmed/Hatched Exclusions
+                  SizedBox(
+                    height: topLaneHeight,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Positioned.fill(
+                          child: MouseRegion(
+                            cursor: (_draggingMarkerIndex != null ||
+                                    _hoveredMarkerIndex != null)
+                                ? SystemMouseCursors.resizeLeftRight
+                                : SystemMouseCursors.click,
                               onHover: (e) {
                                 if (_draggingMarkerIndex != null) return;
                                 final hit = _findHitMarkerIndex(
@@ -232,28 +206,29 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                                     _draggingMarkerDistanceM = null;
                                   });
                                 },
-                                onSecondaryTapDown: (d) => _openContextMenu(
-                                  context: context,
-                                  details: d,
-                                  laps: baseLaps,
-                                  filterState: filterState,
-                                  innerWidth: innerWidth,
-                                  hitRadius: pinHitRadius,
-                                ),
-                                onTapUp: useTouch
-                                    ? (d) {
-                                        if (_draggingMarkerIndex == null) {
-                                          _openTouchActionSheet(
-                                            context: context,
-                                            localDx: d.localPosition.dx,
-                                            laps: baseLaps,
-                                            filterState: filterState,
-                                            innerWidth: innerWidth,
-                                            hitRadius: 12.0,
-                                          );
-                                        }
-                                      }
-                                    : null,
+                                onTapUp: (d) {
+                                  if (_draggingMarkerIndex != null) return;
+                                  if (useTouch) {
+                                    _openTouchActionSheet(
+                                      context: context,
+                                      localDx: d.localPosition.dx,
+                                      laps: baseLaps,
+                                      filterState: filterState,
+                                      innerWidth: innerWidth,
+                                      hitRadius: 12.0,
+                                    );
+                                  } else {
+                                    _openContextMenu(
+                                      context: context,
+                                      localPosition: d.localPosition,
+                                      globalPosition: d.globalPosition,
+                                      laps: baseLaps,
+                                      filterState: filterState,
+                                      innerWidth: innerWidth,
+                                      hitRadius: pinHitRadius,
+                                    );
+                                  }
+                                },
                                 onLongPressStart: useTouch
                                     ? (d) => _openTouchActionSheet(
                                           context: context,
@@ -336,51 +311,58 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                     // 2. Middle Lane (72 px): Full-Run GAP+HR Sparkline + Boundary Drop-Lines + Dimmed/Hatched Exclusion Shading
                     SizedBox(
                       height: 72,
-                      child: GestureDetector(
-                        key: const ValueKey('lap_editor_middle_band'),
-                        behavior: HitTestBehavior.opaque,
-                        onSecondaryTapDown: (d) => _openContextMenu(
-                          context: context,
-                          details: d,
-                          laps: baseLaps,
-                          filterState: filterState,
-                          innerWidth: innerWidth,
-                          hitRadius: pinHitRadius,
-                        ),
-                        onTapUp: useTouch
-                            ? (d) => _openTouchActionSheet(
-                                  context: context,
-                                  localDx: d.localPosition.dx,
-                                  laps: baseLaps,
-                                  filterState: filterState,
-                                  innerWidth: innerWidth,
-                                  hitRadius: 8.0,
-                                )
-                            : null,
-                        onLongPressStart: useTouch
-                            ? (d) => _openTouchActionSheet(
-                                  context: context,
-                                  localDx: d.localPosition.dx,
-                                  laps: baseLaps,
-                                  filterState: filterState,
-                                  innerWidth: innerWidth,
-                                  hitRadius: 8.0,
-                                )
-                            : null,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: _kTrackHorizontalInset,
-                            vertical: 4,
-                          ),
-                          child: RepaintBoundary(
-                            child: CustomPaint(
-                              painter: _MiddleSparklinePainter(
-                                sparkline: widget.prepared.fullSparkline,
-                                laps: previewLaps,
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: GestureDetector(
+                          key: const ValueKey('lap_editor_middle_band'),
+                          behavior: HitTestBehavior.opaque,
+                          onTapUp: (d) {
+                            if (useTouch) {
+                              _openTouchActionSheet(
+                                context: context,
+                                localDx: d.localPosition.dx,
+                                laps: baseLaps,
                                 filterState: filterState,
-                                rawTotalDistanceM: widget.rawTotalDist,
-                                highlightedMarkerIndex:
-                                    dragIdx ?? _hoveredMarkerIndex,
+                                innerWidth: innerWidth,
+                                hitRadius: 8.0,
+                              );
+                            } else {
+                              _openContextMenu(
+                                context: context,
+                                localPosition: d.localPosition,
+                                globalPosition: d.globalPosition,
+                                laps: baseLaps,
+                                filterState: filterState,
+                                innerWidth: innerWidth,
+                                hitRadius: pinHitRadius,
+                              );
+                            }
+                          },
+                          onLongPressStart: useTouch
+                              ? (d) => _openTouchActionSheet(
+                                    context: context,
+                                    localDx: d.localPosition.dx,
+                                    laps: baseLaps,
+                                    filterState: filterState,
+                                    innerWidth: innerWidth,
+                                    hitRadius: 8.0,
+                                  )
+                              : null,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: _kTrackHorizontalInset,
+                              vertical: 4,
+                            ),
+                            child: RepaintBoundary(
+                              child: CustomPaint(
+                                painter: _MiddleSparklinePainter(
+                                  sparkline: widget.prepared.fullSparkline,
+                                  laps: previewLaps,
+                                  filterState: filterState,
+                                  rawTotalDistanceM: widget.rawTotalDist,
+                                  highlightedMarkerIndex:
+                                      dragIdx ?? _hoveredMarkerIndex,
+                                ),
                               ),
                             ),
                           ),
@@ -422,7 +404,9 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
               const SizedBox(width: 5),
               Expanded(
                 child: Text(
-                  useTouch ? s.mobileLapFilterEditorHintBar : s.lapFilterEditorHintBar,
+                  useTouch
+                      ? s.mobileLapFilterEditorHintBar
+                      : s.lapFilterEditorHintBar,
                   key: const ValueKey('lap_editor_hint_bar'),
                   style: const TextStyle(
                     color: LabTheme.textMuted,
@@ -433,7 +417,6 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
             ],
           ),
         ],
-      ),
     );
   }
 
@@ -856,7 +839,8 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
 
   Future<void> _openContextMenu({
     required BuildContext context,
-    required TapDownDetails details,
+    required Offset localPosition,
+    required Offset globalPosition,
     required List<EditableLap> laps,
     required LapFilterState filterState,
     required double innerWidth,
@@ -869,7 +853,7 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
         Overlay.of(context).context.findRenderObject() as RenderBox?;
     if (overlayBox == null) return;
 
-    final localDx = details.localPosition.dx;
+    final localDx = localPosition.dx;
     final distanceM = _dxToDistance(localDx, innerWidth, widget.rawTotalDist);
     final hitMarkerIdx = _findHitMarkerIndex(
       localDx,
@@ -983,7 +967,7 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
     }
 
     final position = RelativeRect.fromRect(
-      details.globalPosition & const Size(1, 1),
+      globalPosition & const Size(1, 1),
       Offset.zero & overlayBox.size,
     );
 

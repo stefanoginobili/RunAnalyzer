@@ -117,18 +117,18 @@ void main() {
       final topLaneRect = tester.getRect(find.byKey(const ValueKey('lap_editor_top_lane')));
       final rawTotal = controller.preparedActivity!.rawTotalDistanceM;
 
-      // 1. Right-click too close (< 50 m) to outer boundary -> Add disabled
+      // 1. Left-click too close (< 50 m) to outer boundary -> Add disabled
       final nearEdgePt = dxForDistance(topLaneRect, 25.0, rawTotal);
-      await tester.tapAt(nearEdgePt, buttons: kSecondaryMouseButton);
+      await tester.tapAt(nearEdgePt);
       await tester.pumpAndSettle();
 
       expect(find.text('Too close to boundary (min 50 m lap)'), findsOneWidget);
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
 
-      // 2. Right-click at 2.71 km inside Lap 2 -> Exclude Lap 2 option, Add Lap Marker, Set Phase
+      // 2. Left-click at 2.71 km inside Lap 2 -> Exclude Lap 2 option, Add Lap Marker, Set Phase
       final midLapPt = dxForDistance(topLaneRect, 2710.0, rawTotal);
-      await tester.tapAt(midLapPt, buttons: kSecondaryMouseButton);
+      await tester.tapAt(midLapPt);
       await tester.pumpAndSettle();
 
       expect(find.text('Exclude Lap 2 from Analysis'), findsOneWidget);
@@ -174,8 +174,8 @@ void main() {
         rawTotal,
       );
 
-      // Right-click boundary b_1 (1.00 km) -> Remove Marker + Left/Right phase menus
-      await tester.tapAt(marker0Pt, buttons: kSecondaryMouseButton);
+      // Left-click boundary b_1 (1.00 km) -> Remove Marker + Left/Right phase menus
+      await tester.tapAt(marker0Pt);
       await tester.pumpAndSettle();
 
       expect(find.text('Remove Marker (Merge Lap 1 & Lap 2)'), findsOneWidget);
@@ -187,9 +187,9 @@ void main() {
 
       expect(controller.editableLaps.length, equals(28));
 
-      // Right-click inside merged Lap 1 -> assign Warm-Up -> §10.1.4 auto-excludes Warm-Up & zeroes G_eff
+      // Left-click inside merged Lap 1 -> assign Warm-Up -> §10.1.4 auto-excludes Warm-Up & zeroes G_eff
       final lap1MidPt = dxForDistance(topLaneRect, 950.0, rawTotal);
-      await tester.tapAt(lap1MidPt, buttons: kSecondaryMouseButton);
+      await tester.tapAt(lap1MidPt);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('ctx_phase_1_warmup')));
       await tester.pumpAndSettle();
@@ -293,7 +293,7 @@ void main() {
       expect(find.text('Sincronizzato con Editor Lap e Filtro Fasi'), findsOneWidget);
       expect(
         find.text(
-          'Trascina i pin in alto per spostare i lap • Clic destro per dividere, unire, cambiare fase o escludere un lap',
+          'Trascina i pin in alto per spostare i lap • Clicca sul tracciato per dividere, unire, cambiare fase o escludere un lap',
         ),
         findsOneWidget,
       );

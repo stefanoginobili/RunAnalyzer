@@ -436,8 +436,8 @@ class AppStrings {
       : 'Insufficient Data (< 1 min)';
 
   String get lapFilterEditorHintBar => isIt
-      ? 'Trascina i pin in alto per spostare i lap • Clic destro per dividere, unire, cambiare fase o escludere un lap'
-      : 'Drag top pins to adjust laps • Right-click track to split, merge, label phase, or exclude lap';
+      ? 'Trascina i pin in alto per spostare i lap • Clicca sul tracciato per dividere, unire, cambiare fase o escludere un lap'
+      : 'Drag top pins to adjust laps • Click track to split, merge, label phase, or exclude lap';
 
   String get mobileLapFilterEditorHintBar => isIt
       ? 'Trascina i pin per spostare i lap • Tocca/tieni premuto o usa Modifica Lap per gestire fasi ed esclusioni'

@@ -1,6 +1,5 @@
 import 'dart:io';
 import 'dart:typed_data';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -246,7 +245,7 @@ void main() {
         controller: controller,
       );
 
-      // 1. Desktop right-click inside Lap 2 excludes Lap 2 via ctx_toggle_include_lap_2
+      // 1. Desktop left-click inside Lap 2 excludes Lap 2 via ctx_toggle_include_lap_2
       final topLaneRect = tester.getRect(find.byKey(const ValueKey('lap_editor_top_lane')));
       final lap2MidM = (controller.editableLaps[1].startDistanceM + controller.editableLaps[1].endDistanceM) / 2.0;
       final totalM = controller.preparedActivity!.rawTotalDistanceM;
@@ -254,7 +253,7 @@ void main() {
         topLaneRect.left + 14.0 + ((lap2MidM / totalM) * (topLaneRect.width - 28.0)),
         topLaneRect.center.dy,
       );
-      await tester.tapAt(tapPt, buttons: kSecondaryMouseButton);
+      await tester.tapAt(tapPt);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('ctx_toggle_include_lap_2')));
       await tester.pumpAndSettle();
