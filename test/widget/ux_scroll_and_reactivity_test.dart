@@ -188,8 +188,17 @@ void main() {
       expect(act.sessionRunType, equals(SessionRunType.longRun));
       expect(act.isRunTypeManualOverride, isFalse);
 
-      // Verify "Auto-Detected" badge is shown
-      expect(find.text('Auto-Detected'), findsOneWidget);
+      // Verify auto-detected run type styles the dropdown green & matches Upload/Profile height
+      final runTypeFinder = find.byKey(const ValueKey('run_type_dropdown_container'));
+      final uploadFinder = find.byKey(const ValueKey('top_bar_upload_button'));
+      final profileFinder = find.byKey(const ValueKey('profile_dropdown_container'));
+      expect(runTypeFinder, findsOneWidget);
+      expect(tester.getSize(runTypeFinder).height, equals(tester.getSize(uploadFinder).height));
+      expect(tester.getSize(profileFinder).height, equals(tester.getSize(uploadFinder).height));
+
+      final autoDeco =
+          tester.widget<Container>(runTypeFinder).decoration as BoxDecoration;
+      expect(autoDeco.border!.top.color, equals(LabTheme.optimalGreen.withOpacity(0.6)));
 
       // Override manually to intervalSpeed
       controller.setManualRunType(SessionRunType.intervalSpeed);
@@ -199,18 +208,21 @@ void main() {
       expect(updatedAct.sessionRunType, equals(SessionRunType.intervalSpeed));
       expect(updatedAct.isRunTypeManualOverride, isTrue);
 
-      // Verify "Manual Override" badge is shown and "Reset to Auto" button exists
-      expect(find.text('Manual Override'), findsOneWidget);
-      expect(find.text('Reset to Auto'), findsOneWidget);
+      // Verify manual override tints the dropdown container amber
+      final manualDeco =
+          tester.widget<Container>(runTypeFinder).decoration as BoxDecoration;
+      expect(manualDeco.border!.top.color, equals(LabTheme.monitorAmber.withOpacity(0.6)));
 
-      // Tap Reset to Auto
+      // Reset to Auto restores green styling
       controller.resetRunTypeToAuto();
       await tester.pumpAndSettle();
 
       final resetAct = controller.analyzedActivity!;
       expect(resetAct.sessionRunType, equals(SessionRunType.longRun));
       expect(resetAct.isRunTypeManualOverride, isFalse);
-      expect(find.text('Auto-Detected'), findsOneWidget);
+      final restoredDeco =
+          tester.widget<Container>(runTypeFinder).decoration as BoxDecoration;
+      expect(restoredDeco.border!.top.color, equals(LabTheme.optimalGreen.withOpacity(0.6)));
     });
 
     testWidgets('US-18: Dashboard renders uniform TierSectionHeaders for TIER 1 through TIER 4', (tester) async {

@@ -9,6 +9,9 @@ import '../theme/lab_theme.dart';
 import 'profile_manager_modal.dart';
 
 class TopControlBar extends StatelessWidget {
+  static const double _kDesktopControlHeight = 36.0;
+  static const double _kCompactControlHeight = 34.0;
+
   final AppController controller;
 
   const TopControlBar({super.key, required this.controller});
@@ -47,8 +50,8 @@ class TopControlBar extends StatelessWidget {
     required bool hasActivity,
   }) {
     final trailingItems = <Widget>[
-      _buildLanguageSwitcher(),
-      const SizedBox(width: 12),
+      _buildLanguageSwitcher(compact: false),
+      const SizedBox(width: 10),
       _buildUploadButton(compact: false),
       const SizedBox(width: 8),
       _buildProfileDropdown(isCompact: false),
@@ -67,20 +70,23 @@ class TopControlBar extends StatelessWidget {
               constraints: BoxConstraints(minWidth: constraints.maxWidth),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Row(
                     mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       _buildBrandLogo(s, showSubtitle: true, compact: false),
                       if (hasActivity) ...[
-                        const SizedBox(width: 12),
-                        _buildDesktopRunTypeBar(s),
+                        const SizedBox(width: 14),
+                        _buildRunTypeDropdown(s, isCompact: false),
                       ],
                     ],
                   ),
                   const SizedBox(width: 12),
                   Row(
                     mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: trailingItems,
                   ),
                 ],
@@ -105,6 +111,7 @@ class TopControlBar extends StatelessWidget {
       children: [
         // Row 1: Brand, EN|IT, Upload, Profile Manager
         Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Expanded(
               child: _buildBrandLogo(
@@ -114,7 +121,7 @@ class TopControlBar extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 6),
-            _buildLanguageSwitcher(),
+            _buildLanguageSwitcher(compact: true),
             const SizedBox(width: 6),
             _buildUploadButton(compact: true),
             const SizedBox(width: 4),
@@ -122,10 +129,10 @@ class TopControlBar extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 6),
-        // Row 2: Active Profile + Session Run Type + Wrapped Auto/Manual Status
+        // Row 2: Active Profile + Color-Coded Session Run Type
         if (!hasActivity)
           _buildProfileDropdown(isCompact: true, isExpanded: true)
-        else if (!isMobile && screenWidth >= 720)
+        else
           Row(
             children: [
               Expanded(
@@ -135,30 +142,14 @@ class TopControlBar extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 flex: 5,
-                child: _buildCompactRunTypeDropdown(isExpanded: true),
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                flex: 0,
-                child: _buildRunTypeStatusWrap(s),
-              ),
-            ],
-          )
-        else ...[
-          Row(
-            children: [
-              Expanded(
-                child: _buildProfileDropdown(isCompact: true, isExpanded: true),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _buildCompactRunTypeDropdown(isExpanded: true),
+                child: _buildRunTypeDropdown(
+                  s,
+                  isCompact: true,
+                  isExpanded: true,
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 6),
-          _buildRunTypeStatusWrap(s),
-        ],
       ],
     );
   }
@@ -220,195 +211,157 @@ class TopControlBar extends StatelessWidget {
     );
   }
 
-  Widget _buildDesktopRunTypeBar(AppStrings s) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-      decoration: BoxDecoration(
-        color: LabTheme.cardSurfaceLight,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: LabTheme.border, width: 1),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.directions_run, size: 14, color: LabTheme.primaryCyan),
-          const SizedBox(width: 6),
-          DropdownButtonHideUnderline(
-            child: DropdownButton<SessionRunType>(
-              value: controller.activeRunType,
-              dropdownColor: LabTheme.cardSurfaceLight,
-              icon: const Icon(Icons.arrow_drop_down, color: LabTheme.primaryCyan),
-              selectedItemBuilder: (context) {
-                return SessionRunType.values.map((rt) {
-                  return ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 160),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        rt.label(controller.locale),
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: LabTheme.textPrimary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  );
-                }).toList();
-              },
-              items: SessionRunType.values.map((rt) {
-                return DropdownMenuItem<SessionRunType>(
-                  value: rt,
+  Widget _buildRunTypeDropdown(
+    AppStrings s, {
+    required bool isCompact,
+    bool isExpanded = false,
+  }) {
+    final autoType = controller.autoDetectedRunType;
+    final isManual = controller.isRunTypeManualOverride;
+    final Color accentColor =
+        isManual ? LabTheme.monitorAmber : LabTheme.optimalGreen;
+    final Color bgColor = isManual
+        ? LabTheme.monitorAmberBg.withOpacity(0.24)
+        : LabTheme.optimalGreenBg.withOpacity(0.24);
+    final Color borderColor = accentColor.withOpacity(0.6);
+    final double height =
+        isCompact ? _kCompactControlHeight : _kDesktopControlHeight;
+
+    final String tooltipMessage = isManual
+        ? '${s.manualOverrideBadge} (${s.autoDetectedBadge}: ${autoType.label(controller.locale)})'
+        : s.autoDetectedBadge;
+
+    final dropdown = DropdownButtonHideUnderline(
+      child: DropdownButton<SessionRunType>(
+        value: controller.activeRunType,
+        isExpanded: isExpanded,
+        isDense: true,
+        dropdownColor: LabTheme.cardSurfaceLight,
+        icon: Icon(
+          Icons.arrow_drop_down,
+          color: accentColor,
+          size: 20,
+        ),
+        selectedItemBuilder: (context) {
+          return SessionRunType.values.map((rt) {
+            final text = Text(
+              rt.label(controller.locale),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: isCompact ? 11.5 : 12,
+                color: accentColor,
+                fontWeight: FontWeight.w700,
+              ),
+            );
+            if (isExpanded) {
+              return Align(alignment: Alignment.centerLeft, child: text);
+            }
+            return ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 195),
+              child: Align(alignment: Alignment.centerLeft, child: text),
+            );
+          }).toList();
+        },
+        items: SessionRunType.values.map((rt) {
+          final isAutoItem = rt == autoType;
+          final itemColor =
+              isAutoItem ? LabTheme.optimalGreen : LabTheme.monitorAmber;
+          return DropdownMenuItem<SessionRunType>(
+            value: rt,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: itemColor,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 7),
+                Flexible(
                   child: Text(
                     rt.label(controller.locale),
-                    style: const TextStyle(
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
                       fontSize: 12,
-                      color: LabTheme.textPrimary,
-                      fontWeight: FontWeight.w600,
+                      color: itemColor,
+                      fontWeight:
+                          isAutoItem ? FontWeight.w700 : FontWeight.w600,
                     ),
                   ),
-                );
-              }).toList(),
-              onChanged: (rt) {
-                if (rt != null) controller.setManualRunType(rt);
-              },
-            ),
-          ),
-          const SizedBox(width: 6),
-          _buildRunTypeStatusBadge(s),
-          if (controller.isRunTypeManualOverride) ...[
-            const SizedBox(width: 4),
-            _buildResetToAutoLink(s),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCompactRunTypeDropdown({required bool isExpanded}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: LabTheme.cardSurfaceLight,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: LabTheme.border, width: 1),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.directions_run, size: 14, color: LabTheme.primaryCyan),
-          const SizedBox(width: 4),
-          Expanded(
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<SessionRunType>(
-                value: controller.activeRunType,
-                isExpanded: isExpanded,
-                isDense: true,
-                dropdownColor: LabTheme.cardSurfaceLight,
-                icon: const Icon(Icons.arrow_drop_down, color: LabTheme.primaryCyan, size: 20),
-                selectedItemBuilder: (context) {
-                  return SessionRunType.values.map((rt) {
-                    return Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        rt.label(controller.locale),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          color: LabTheme.textPrimary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    );
-                  }).toList();
-                },
-                items: SessionRunType.values.map((rt) {
-                  return DropdownMenuItem<SessionRunType>(
-                    value: rt,
-                    child: Text(
-                      rt.label(controller.locale),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: LabTheme.textPrimary,
-                        fontWeight: FontWeight.w600,
+                ),
+                if (isAutoItem) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: LabTheme.optimalGreenBg.withOpacity(0.35),
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(
+                        color: LabTheme.optimalGreen.withOpacity(0.55),
+                        width: 0.7,
                       ),
                     ),
-                  );
-                }).toList(),
-                onChanged: (rt) {
-                  if (rt != null) controller.setManualRunType(rt);
-                },
-              ),
+                    child: const Text(
+                      'Auto',
+                      style: TextStyle(
+                        color: LabTheme.optimalGreen,
+                        fontSize: 9,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
-          ),
-        ],
+          );
+        }).toList(),
+        onChanged: (rt) {
+          if (rt == null) return;
+          if (rt == controller.autoDetectedRunType) {
+            controller.resetRunTypeToAuto();
+          } else {
+            controller.setManualRunType(rt);
+          }
+        },
+      ),
+    );
+
+    return Tooltip(
+      message: tooltipMessage,
+      child: Container(
+        key: const ValueKey('run_type_dropdown_container'),
+        height: height,
+        padding: EdgeInsets.symmetric(horizontal: isCompact ? 8 : 10),
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: borderColor, width: 1),
+        ),
+        child: Row(
+          mainAxisSize: isExpanded ? MainAxisSize.max : MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Icon(Icons.directions_run, size: 14, color: accentColor),
+            SizedBox(width: isCompact ? 5 : 6),
+            if (isExpanded) Expanded(child: dropdown) else dropdown,
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildRunTypeStatusWrap(AppStrings s) {
-    return Wrap(
-      spacing: 6,
-      runSpacing: 4,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        _buildRunTypeStatusBadge(s),
-        if (controller.isRunTypeManualOverride) _buildResetToAutoLink(s),
-      ],
-    );
-  }
-
-  Widget _buildRunTypeStatusBadge(AppStrings s) {
+  Widget _buildLanguageSwitcher({required bool compact}) {
+    final double height =
+        compact ? _kCompactControlHeight : _kDesktopControlHeight;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: controller.isRunTypeManualOverride
-            ? LabTheme.monitorAmberBg.withOpacity(0.3)
-            : LabTheme.optimalGreenBg.withOpacity(0.3),
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(
-          color: controller.isRunTypeManualOverride
-              ? LabTheme.monitorAmber.withOpacity(0.6)
-              : LabTheme.optimalGreen.withOpacity(0.6),
-          width: 0.8,
-        ),
-      ),
-      child: Text(
-        controller.isRunTypeManualOverride
-            ? s.manualOverrideBadge
-            : s.autoDetectedBadge,
-        style: TextStyle(
-          color: controller.isRunTypeManualOverride
-              ? LabTheme.monitorAmber
-              : LabTheme.optimalGreen,
-          fontSize: 9.5,
-          fontWeight: FontWeight.bold,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildResetToAutoLink(AppStrings s) {
-    return InkWell(
-      onTap: () => controller.resetRunTypeToAuto(),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-        child: Text(
-          s.resetToAuto,
-          style: const TextStyle(
-            color: LabTheme.primaryCyan,
-            fontSize: 10,
-            decoration: TextDecoration.underline,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildLanguageSwitcher() {
-    return Container(
+      height: height,
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
         color: LabTheme.cardSurfaceLight,
@@ -417,6 +370,7 @@ class TopControlBar extends StatelessWidget {
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _langOption(AppLocale.en, 'EN'),
           _langOption(AppLocale.it, 'IT'),
@@ -426,30 +380,34 @@ class TopControlBar extends StatelessWidget {
   }
 
   Widget _buildUploadButton({required bool compact}) {
-    return ElevatedButton.icon(
-      onPressed:
-          controller.isLoading ? null : () => controller.pickAndLoadFile(),
-      icon: Icon(
-        Icons.upload_file,
-        size: compact ? 15 : 16,
-        color: Colors.white,
-      ),
-      label: Text(
-        controller.locale.isItalian ? 'Carica' : 'Upload',
-        style: const TextStyle(
+    final double height =
+        compact ? _kCompactControlHeight : _kDesktopControlHeight;
+    return SizedBox(
+      key: const ValueKey('top_bar_upload_button'),
+      height: height,
+      child: ElevatedButton.icon(
+        onPressed:
+            controller.isLoading ? null : () => controller.pickAndLoadFile(),
+        icon: Icon(
+          Icons.upload_file,
+          size: compact ? 15 : 16,
           color: Colors.white,
-          fontSize: 11.5,
-          fontWeight: FontWeight.bold,
         ),
-      ),
-      style: ElevatedButton.styleFrom(
-        backgroundColor: LabTheme.accentIndigo,
-        padding: compact
-            ? const EdgeInsets.symmetric(horizontal: 8, vertical: 6)
-            : const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-        minimumSize: compact ? const Size(0, 32) : null,
-        tapTargetSize: compact ? MaterialTapTargetSize.shrinkWrap : null,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        label: Text(
+          controller.locale.isItalian ? 'Carica' : 'Upload',
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 11.5,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: LabTheme.accentIndigo,
+          padding: EdgeInsets.symmetric(horizontal: compact ? 9 : 12),
+          minimumSize: Size(0, height),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        ),
       ),
     );
   }
@@ -458,16 +416,18 @@ class TopControlBar extends StatelessWidget {
     required bool isCompact,
     bool isExpanded = false,
   }) {
+    final double height =
+        isCompact ? _kCompactControlHeight : _kDesktopControlHeight;
     final dropdown = DropdownButtonHideUnderline(
       child: DropdownButton<String>(
         value: controller.activeProfile.id,
         isExpanded: isExpanded,
-        isDense: isCompact,
+        isDense: true,
         dropdownColor: LabTheme.cardSurfaceLight,
-        icon: Icon(
+        icon: const Icon(
           Icons.arrow_drop_down,
           color: LabTheme.primaryCyan,
-          size: isCompact ? 20 : 24,
+          size: 20,
         ),
         selectedItemBuilder: (context) {
           return controller.profiles.map((p) {
@@ -487,12 +447,16 @@ class TopControlBar extends StatelessWidget {
               );
             }
             return ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 140),
+              constraints: const BoxConstraints(maxWidth: 155),
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
                   label,
-                  style: const TextStyle(fontSize: 12, color: LabTheme.textPrimary),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: LabTheme.textPrimary,
+                    fontWeight: FontWeight.w600,
+                  ),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -515,21 +479,27 @@ class TopControlBar extends StatelessWidget {
     );
 
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: 8, vertical: isCompact ? 2 : 2),
+      key: const ValueKey('profile_dropdown_container'),
+      height: height,
+      padding: EdgeInsets.symmetric(horizontal: isCompact ? 8 : 10),
       decoration: BoxDecoration(
         color: LabTheme.cardSurfaceLight,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: LabTheme.border, width: 1),
       ),
-      child: isCompact
-          ? Row(
-              children: [
-                const Icon(Icons.person_outline, size: 14, color: LabTheme.primaryCyan),
-                const SizedBox(width: 4),
-                Expanded(child: dropdown),
-              ],
-            )
-          : dropdown,
+      child: Row(
+        mainAxisSize: isExpanded ? MainAxisSize.max : MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          const Icon(
+            Icons.person_outline,
+            size: 14,
+            color: LabTheme.primaryCyan,
+          ),
+          SizedBox(width: isCompact ? 5 : 6),
+          if (isExpanded) Expanded(child: dropdown) else dropdown,
+        ],
+      ),
     );
   }
 
@@ -538,16 +508,16 @@ class TopControlBar extends StatelessWidget {
     AppStrings s, {
     required bool compact,
   }) {
+    final double size =
+        compact ? _kCompactControlHeight : _kDesktopControlHeight;
     return IconButton(
       tooltip: s.profileTooltip,
-      constraints: compact
-          ? const BoxConstraints(minWidth: 36, minHeight: 36)
-          : null,
-      padding: compact ? EdgeInsets.zero : null,
+      constraints: BoxConstraints.tightFor(width: size, height: size),
+      padding: EdgeInsets.zero,
       icon: Icon(
         Icons.manage_accounts,
         color: LabTheme.textSecondary,
-        size: compact ? 20 : 24,
+        size: compact ? 20 : 22,
       ),
       onPressed: () {
         showDialog<void>(
@@ -564,14 +534,16 @@ class TopControlBar extends StatelessWidget {
       onTap: () => controller.setLocale(targetLocale),
       borderRadius: BorderRadius.circular(6),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
         decoration: BoxDecoration(
           color: isSelected
               ? LabTheme.primaryCyan.withOpacity(0.2)
               : Colors.transparent,
           borderRadius: BorderRadius.circular(6),
-          border:
-              isSelected ? Border.all(color: LabTheme.primaryCyan, width: 1) : null,
+          border: isSelected
+              ? Border.all(color: LabTheme.primaryCyan, width: 1)
+              : null,
         ),
         child: Text(
           label,
