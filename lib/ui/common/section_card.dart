@@ -118,11 +118,11 @@ class SectionCard extends StatelessWidget {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (readingGuide != null) ...[
-              ChartInfoTooltip(spec: readingGuide!, locale: locale),
-              const SizedBox(width: 8),
-            ],
             if (trailing != null) trailing!,
+            if (readingGuide != null) ...[
+              if (trailing != null) const SizedBox(width: 8),
+              ChartInfoTooltip(spec: readingGuide!, locale: locale),
+            ],
           ],
         ),
       ],
