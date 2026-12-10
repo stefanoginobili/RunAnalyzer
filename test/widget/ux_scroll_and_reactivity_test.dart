@@ -27,6 +27,11 @@ void main() {
     });
 
     testWidgets('US-13: MetricTooltip overlay does NOT trap PointerScrollEvent during trackpad scroll', (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
       final scrollController = ScrollController();
 
       await tester.pumpWidget(
@@ -62,7 +67,7 @@ void main() {
       final initialScroll = scrollController.offset;
       expect(initialScroll, equals(0.0));
 
-      // 1. Move mouse pointer over the tooltip target
+      // 1. Move mouse pointer over the tooltip target — hover MUST NOT open tooltip
       final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await gesture.addPointer(location: Offset.zero);
       addTearDown(gesture.removePointer);
@@ -71,10 +76,9 @@ void main() {
       await gesture.moveTo(targetCenter);
       await tester.pumpAndSettle();
 
-      // Tooltip is now displayed in overlay portal
-      expect(find.text('Leg Stiffness'), findsOneWidget);
+      expect(find.text('Leg Stiffness'), findsNothing);
 
-      // 2. Dispatch a trackpad / mouse scroll event directly over the tooltip overlay
+      // 2. Dispatch a trackpad / mouse scroll event directly over the target
       final scrollLocation = targetCenter;
       final testPointer = TestPointer(1, PointerDeviceKind.mouse);
       testPointer.hover(scrollLocation);
@@ -84,8 +88,18 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 3. Scroll offset MUST have increased because IgnorePointer allows scroll to pass through
+      // 3. Scroll offset MUST have increased cleanly without any hover overlay interference
       expect(scrollController.offset, greaterThan(initialScroll));
+
+      // 4. Scroll back into view and verify clicking opens the unified bottom sheet cleanly
+      scrollController.jumpTo(0.0);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tooltip_target')));
+      await tester.pumpAndSettle();
+      expect(find.text('Leg Stiffness'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('scientific_sheet_close_btn')));
+      await tester.pumpAndSettle();
+      expect(find.text('Leg Stiffness'), findsNothing);
     });
 
     testWidgets('US-14: Live profile edit updates analysisRevision and triggers instant UI refresh', (tester) async {

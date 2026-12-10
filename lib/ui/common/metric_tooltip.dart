@@ -10,7 +10,8 @@ import '../theme/lab_theme.dart';
 import 'responsive.dart';
 
 /// Shared dark-lab scrollable modal bottom sheet for all scientific tooltips,
-/// KPI cards, Health Score gauges, chart reading guides, and Tier 4 column headers.
+/// KPI cards, Health Score gauges, chart reading guides, and Tier 4 column headers
+/// across all viewports (desktop, tablet, and mobile).
 Future<void> showScientificBottomSheet({
   required BuildContext context,
   required Widget content,
@@ -21,6 +22,7 @@ Future<void> showScientificBottomSheet({
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
+    constraints: const BoxConstraints(maxWidth: 680.0),
     backgroundColor: const Color(0xFF141923),
     shape: RoundedRectangleBorder(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
@@ -31,71 +33,68 @@ Future<void> showScientificBottomSheet({
     ),
     builder: (ctx) {
       final maxHeight = MediaQuery.sizeOf(ctx).height * 0.85;
-      return Center(
-        heightFactor: 1.0,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: maxHeight, maxWidth: 680.0),
-          child: SafeArea(
-            top: false,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 8, 4),
-                  child: Row(
-                    children: [
-                      const Expanded(child: SizedBox.shrink()),
-                      Container(
-                        width: 36,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: LabTheme.borderLight,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
+      return ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 8, 4),
+                child: Row(
+                  children: [
+                    const Expanded(child: SizedBox.shrink()),
+                    Container(
+                      width: 36,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: LabTheme.borderLight,
+                        borderRadius: BorderRadius.circular(2),
                       ),
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: TextButton.icon(
-                            key: const ValueKey('scientific_sheet_close_btn'),
-                            onPressed: () => Navigator.of(ctx).pop(),
-                            icon: const Icon(
-                              Icons.close,
-                              size: 16,
+                    ),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton.icon(
+                          key: const ValueKey('scientific_sheet_close_btn'),
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          icon: const Icon(
+                            Icons.close,
+                            size: 16,
+                            color: LabTheme.primaryCyan,
+                          ),
+                          label: Text(
+                            s.mobileSheetCloseBtn,
+                            style: const TextStyle(
                               color: LabTheme.primaryCyan,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
                             ),
-                            label: Text(
-                              s.mobileSheetCloseBtn,
-                              style: const TextStyle(
-                                color: LabTheme.primaryCyan,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                              ),
+                          ),
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
                             ),
-                            style: TextButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 4,
-                              ),
-                              minimumSize: const Size(0, 32),
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
+                            minimumSize: const Size(0, 32),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-                const Divider(height: 1, color: LabTheme.border),
-                Flexible(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-                    child: content,
-                  ),
+              ),
+              const Divider(height: 1, color: LabTheme.border),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+                  child: content,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       );
@@ -103,113 +102,177 @@ Future<void> showScientificBottomSheet({
   );
 }
 
-/// Resolves [targetContext]'s bounding box in [overlayContext] coordinates so
-/// hover popovers always clamp accurately against the real viewport edges.
-Rect? _resolveTargetRect(
-  BuildContext targetContext,
-  BuildContext overlayContext,
-) {
-  final targetBox = targetContext.findRenderObject() as RenderBox?;
-  if (targetBox == null || !targetBox.hasSize || !targetBox.attached) {
-    return null;
-  }
-  final overlayBox = overlayContext.findRenderObject() as RenderBox?;
-  if (overlayBox != null && overlayBox.hasSize && overlayBox.attached) {
-    final topLeft = targetBox.localToGlobal(Offset.zero, ancestor: overlayBox);
-    return topLeft & targetBox.size;
-  }
-  final topLeft = targetBox.localToGlobal(Offset.zero);
-  return topLeft & targetBox.size;
-}
-
-/// Viewport-clamped SingleChildLayoutDelegate that measures the actual tooltip
-/// width and height and guarantees the popover never overflows left, right,
-/// top, or bottom of the viewport.
-class _ViewportClampedPopoverDelegate extends SingleChildLayoutDelegate {
-  final Rect targetRect;
-  final bool preferAbove;
-  final bool preferAlignRight;
-  final double preferredWidth;
-  final double margin;
-  final double gap;
-
-  const _ViewportClampedPopoverDelegate({
-    required this.targetRect,
-    required this.preferAbove,
-    this.preferAlignRight = false,
-    required this.preferredWidth,
-    this.margin = 12.0,
-    this.gap = 8.0,
-  });
-
-  @override
-  BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
-    final double maxW = math.max(
-      200.0,
-      math.min(preferredWidth, constraints.maxWidth - (margin * 2.0)),
-    );
-    final double maxH = math.max(120.0, constraints.maxHeight - (margin * 2.0));
-    return BoxConstraints(
-      minWidth: 0.0,
-      maxWidth: maxW,
-      minHeight: 0.0,
-      maxHeight: maxH,
-    );
-  }
-
-  @override
-  Offset getPositionForChild(Size size, Size childSize) {
-    // Horizontal placement: align right edge with target when requested (or
-    // when target sits in the right half of the viewport), otherwise center on
-    // the target, then strictly clamp inside [margin, size.width - margin].
-    final double rawX = (preferAlignRight || targetRect.center.dx > size.width * 0.55)
-        ? (targetRect.right - childSize.width)
-        : (targetRect.center.dx - (childSize.width / 2.0));
-    final double maxX = math.max(margin, size.width - childSize.width - margin);
-    final double x = rawX.clamp(margin, maxX).toDouble();
-
-    // Vertical placement: flip automatically between below/above based on
-    // available viewport space, then strictly clamp inside [margin, size.height - margin].
-    final double spaceBelow = size.height - targetRect.bottom - gap - margin;
-    final double spaceAbove = targetRect.top - gap - margin;
-    final bool fitsBelow = childSize.height <= spaceBelow;
-    final bool fitsAbove = childSize.height <= spaceAbove;
-
-    final bool placeAbove;
-    if (preferAbove) {
-      placeAbove = fitsAbove || (!fitsBelow && spaceAbove >= spaceBelow);
-    } else {
-      placeAbove = !fitsBelow && (fitsAbove || spaceAbove > spaceBelow);
-    }
-
-    final double rawY = placeAbove
-        ? (targetRect.top - gap - childSize.height)
-        : (targetRect.bottom + gap);
-    final double maxY = math.max(margin, size.height - childSize.height - margin);
-    final double y = rawY.clamp(margin, maxY).toDouble();
-
-    return Offset(x, y);
-  }
-
-  @override
-  bool shouldRelayout(covariant _ViewportClampedPopoverDelegate oldDelegate) {
-    return oldDelegate.targetRect != targetRect ||
-        oldDelegate.preferAbove != preferAbove ||
-        oldDelegate.preferAlignRight != preferAlignRight ||
-        oldDelegate.preferredWidth != preferredWidth ||
-        oldDelegate.margin != margin ||
-        oldDelegate.gap != gap;
-  }
-}
-
-double _clampedPopoverWidth(BuildContext context, double preferredWidth) {
+double _clampedCardWidth(BuildContext context, double preferredWidth) {
   final screenWidth = MediaQuery.sizeOf(context).width;
   return math.min(preferredWidth, math.max(220.0, screenWidth - 24.0));
 }
 
-/// Non-blocking pointer-transparent MetricTooltip using OverlayPortal + IgnorePointer
-/// on desktop (>= 1024 px), plus tap-triggered scrollable bottom sheet on touch (< 1024 px).
-class MetricTooltip extends StatefulWidget {
+/// Shared lightweight headerless 2-column table container used for both
+/// Target & Interpretation zones and Symbols & Abbreviations legends.
+Widget _buildLightweightTooltipTable({
+  Key? tableKey,
+  required List<TableRow> rows,
+}) {
+  return ClipRRect(
+    borderRadius: BorderRadius.circular(6),
+    child: Container(
+      decoration: BoxDecoration(
+        color: LabTheme.cardSurfaceLight.withOpacity(0.28),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: LabTheme.border.withOpacity(0.45),
+          width: 0.7,
+        ),
+      ),
+      child: Table(
+        key: tableKey,
+        columnWidths: const {
+          0: IntrinsicColumnWidth(),
+          1: FlexColumnWidth(),
+        },
+        defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+        border: TableBorder.symmetric(
+          inside: BorderSide(
+            color: LabTheme.border.withOpacity(0.32),
+            width: 0.6,
+          ),
+        ),
+        children: rows,
+      ),
+    ),
+  );
+}
+
+/// Structured row model for the Target & Interpretation table.
+class _ZoneTableEntry {
+  final Color dotColor;
+  final String label;
+  final String description;
+
+  const _ZoneTableEntry({
+    required this.dotColor,
+    required this.label,
+    required this.description,
+  });
+}
+
+TableRow _buildZoneTableRow({
+  required _ZoneTableEntry entry,
+  required bool isBottomSheet,
+}) {
+  final double labelFontSize = isBottomSheet ? 11 : 10;
+  final double descFontSize = isBottomSheet ? 11.5 : 10;
+  final double vPad = isBottomSheet ? 6.0 : 4.5;
+
+  return TableRow(
+    children: [
+      Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: isBottomSheet ? 9 : 8,
+          vertical: vPad,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(
+                color: entry.dotColor,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              entry.label,
+              style: TextStyle(
+                color: entry.dotColor,
+                fontWeight: FontWeight.w700,
+                fontSize: labelFontSize,
+              ),
+            ),
+          ],
+        ),
+      ),
+      Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: isBottomSheet ? 10 : 8,
+          vertical: vPad,
+        ),
+        child: Text(
+          entry.description,
+          style: TextStyle(
+            color: LabTheme.textPrimary,
+            fontSize: descFontSize,
+            fontWeight: FontWeight.w500,
+            height: 1.32,
+          ),
+          softWrap: true,
+        ),
+      ),
+    ],
+  );
+}
+
+/// Parses pipe-delimited `🟢 ... | 🟡 ... | 🔴 ...` reading guide target strings
+/// into clean structured rows for tabular presentation.
+List<_ZoneTableEntry> _parseReadingGuideTargetZones(String raw) {
+  final segments = raw
+      .split('|')
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
+  final rows = <_ZoneTableEntry>[];
+
+  for (final seg in segments) {
+    Color dotColor = LabTheme.primaryCyan;
+    String cleaned = seg;
+    if (cleaned.startsWith('🟢')) {
+      dotColor = LabTheme.optimalGreen;
+      cleaned = cleaned.substring('🟢'.length).trim();
+    } else if (cleaned.startsWith('🟡')) {
+      dotColor = LabTheme.monitorAmber;
+      cleaned = cleaned.substring('🟡'.length).trim();
+    } else if (cleaned.startsWith('🔴')) {
+      dotColor = LabTheme.actionRed;
+      cleaned = cleaned.substring('🔴'.length).trim();
+    }
+
+    final colonIdx = cleaned.indexOf(':');
+    if (colonIdx <= 0) {
+      rows.add(_ZoneTableEntry(
+        dotColor: dotColor,
+        label: '•',
+        description: cleaned,
+      ));
+      continue;
+    }
+
+    String rawLabel = cleaned.substring(0, colonIdx).trim();
+    String desc = cleaned.substring(colonIdx + 1).trim();
+
+    // Move parenthetical run-type qualifiers out of the narrow zone column
+    // (e.g. "Ottimale (Lungo / Lunghissimo (LL))" -> label "Ottimale", desc prefix)
+    final parenIdx = rawLabel.indexOf('(');
+    if (parenIdx > 0) {
+      final qualifier = rawLabel.substring(parenIdx).trim();
+      rawLabel = rawLabel.substring(0, parenIdx).trim();
+      desc = '$qualifier — $desc';
+    }
+
+    rows.add(_ZoneTableEntry(
+      dotColor: dotColor,
+      label: rawLabel,
+      description: desc,
+    ));
+  }
+
+  return rows;
+}
+
+/// Click-triggered scientific MetricTooltip for KPI cards and Health Score gauges.
+/// Never triggers on mouse-over; always opens the unified scrollable bottom sheet.
+class MetricTooltip extends StatelessWidget {
   final String title;
   final String formula;
   final String explanation;
@@ -227,71 +290,34 @@ class MetricTooltip extends StatefulWidget {
     required this.child,
   });
 
-  @override
-  State<MetricTooltip> createState() => _MetricTooltipState();
-}
-
-class _MetricTooltipState extends State<MetricTooltip> {
-  final OverlayPortalController _portalController = OverlayPortalController();
-
   Widget _buildCard({required bool isBottomSheet}) {
-    if (widget.spec != null) {
+    if (spec != null) {
       return _KpiMetricTooltipCard(
-        spec: widget.spec!,
-        locale: widget.locale,
+        spec: spec!,
+        locale: locale,
         isBottomSheet: isBottomSheet,
       );
     }
     return _SimpleMetricTooltipCard(
-      title: widget.title,
-      formula: widget.formula,
-      explanation: widget.explanation,
+      title: title,
+      formula: formula,
+      explanation: explanation,
       isBottomSheet: isBottomSheet,
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final targetContext = context;
-    final useTouch = Responsive.useTouchSheets(context);
-
-    return OverlayPortal(
-      controller: _portalController,
-      overlayChildBuilder: (overlayContext) {
-        final targetRect = _resolveTargetRect(targetContext, overlayContext);
-        if (targetRect == null) return const SizedBox.shrink();
-
-        return IgnorePointer(
-          ignoring: true,
-          child: CustomSingleChildLayout(
-            delegate: _ViewportClampedPopoverDelegate(
-              targetRect: targetRect,
-              preferAbove: true,
-              preferredWidth: 340.0,
-              margin: 12.0,
-              gap: 8.0,
-            ),
-            child: _buildCard(isBottomSheet: false),
-          ),
-        );
-      },
-      child: MouseRegion(
-        onEnter: (_) => _portalController.show(),
-        onExit: (_) => _portalController.hide(),
-        child: useTouch
-            ? GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () {
-                  _portalController.hide();
-                  showScientificBottomSheet(
-                    context: context,
-                    locale: widget.locale,
-                    content: _buildCard(isBottomSheet: true),
-                  );
-                },
-                child: widget.child,
-              )
-            : widget.child,
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => showScientificBottomSheet(
+          context: context,
+          locale: locale,
+          content: _buildCard(isBottomSheet: true),
+        ),
+        child: child,
       ),
     );
   }
@@ -353,12 +379,15 @@ class _SimpleMetricTooltipCard extends StatelessWidget {
     }
 
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 10),
+      width: _clampedCardWidth(context, 340.0),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         color: LabTheme.cardSurfaceLight,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: LabTheme.primaryCyan.withOpacity(0.4), width: 1),
+        border: Border.all(
+          color: LabTheme.primaryCyan.withOpacity(0.45),
+          width: 1,
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.6),
@@ -367,7 +396,7 @@ class _SimpleMetricTooltipCard extends StatelessWidget {
           ),
         ],
       ),
-      child: content,
+      child: SingleChildScrollView(child: content),
     );
   }
 }
@@ -386,6 +415,23 @@ class _KpiMetricTooltipCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isIt = locale == AppLocale.it;
+    final zoneEntries = [
+      _ZoneTableEntry(
+        dotColor: LabTheme.optimalGreen,
+        label: isIt ? 'Ottimale' : 'Optimal',
+        description: spec.optimalRange,
+      ),
+      _ZoneTableEntry(
+        dotColor: LabTheme.monitorAmber,
+        label: isIt ? 'Monitorare' : 'Monitor',
+        description: spec.monitorRange,
+      ),
+      _ZoneTableEntry(
+        dotColor: LabTheme.actionRed,
+        label: isIt ? 'Intervento' : 'Action Needed',
+        description: spec.actionNeededRange,
+      ),
+    ];
 
     final body = Column(
       mainAxisSize: MainAxisSize.min,
@@ -393,8 +439,12 @@ class _KpiMetricTooltipCard extends StatelessWidget {
       children: [
         // Title
         Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Icon(Icons.analytics, size: 15, color: LabTheme.primaryCyan),
+            const Padding(
+              padding: EdgeInsets.only(top: 1),
+              child: Icon(Icons.analytics, size: 15, color: LabTheme.primaryCyan),
+            ),
             const SizedBox(width: 6),
             Expanded(
               child: Text(
@@ -468,7 +518,7 @@ class _KpiMetricTooltipCard extends StatelessWidget {
         ),
         const SizedBox(height: 10),
 
-        // Section 3: 3-Zone Thresholds & Calibration Drivers
+        // Section 3: 3-Zone Thresholds & Calibration Drivers (Tabular)
         Text(
           isIt ? '3. SOGLIE A 3 ZONE & PARAMETRI' : '3. 3-ZONE TARGETS & DRIVERS',
           style: const TextStyle(
@@ -478,26 +528,12 @@ class _KpiMetricTooltipCard extends StatelessWidget {
             letterSpacing: 0.6,
           ),
         ),
-        const SizedBox(height: 5),
-        _buildZoneRow(
-          dotColor: LabTheme.optimalGreen,
-          label: isIt ? 'Ottimale:' : 'Optimal:',
-          range: spec.optimalRange,
-          fontSize: isBottomSheet ? 11 : 10,
-        ),
-        const SizedBox(height: 4),
-        _buildZoneRow(
-          dotColor: LabTheme.monitorAmber,
-          label: isIt ? 'Monitorare:' : 'Monitor:',
-          range: spec.monitorRange,
-          fontSize: isBottomSheet ? 11 : 10,
-        ),
-        const SizedBox(height: 4),
-        _buildZoneRow(
-          dotColor: LabTheme.actionRed,
-          label: isIt ? 'Intervento:' : 'Action Needed:',
-          range: spec.actionNeededRange,
-          fontSize: isBottomSheet ? 11 : 10,
+        const SizedBox(height: 6),
+        _buildLightweightTooltipTable(
+          rows: [
+            for (final e in zoneEntries)
+              _buildZoneTableRow(entry: e, isBottomSheet: isBottomSheet),
+          ],
         ),
         const SizedBox(height: 8),
         Row(
@@ -529,11 +565,15 @@ class _KpiMetricTooltipCard extends StatelessWidget {
     }
 
     return Container(
+      width: _clampedCardWidth(context, 340.0),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         color: const Color(0xFF141923),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: LabTheme.primaryCyan.withOpacity(0.5), width: 1.2),
+        border: Border.all(
+          color: LabTheme.primaryCyan.withOpacity(0.5),
+          width: 1.2,
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.75),
@@ -547,49 +587,9 @@ class _KpiMetricTooltipCard extends StatelessWidget {
   }
 }
 
-Widget _buildZoneRow({
-  required Color dotColor,
-  required String label,
-  required String range,
-  double fontSize = 10,
-}) {
-  return Row(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Container(
-        margin: EdgeInsets.only(top: fontSize > 10.5 ? 5 : 4, right: 6),
-        width: 6,
-        height: 6,
-        decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
-      ),
-      Text(
-        label,
-        style: TextStyle(
-          color: dotColor,
-          fontWeight: FontWeight.bold,
-          fontSize: fontSize,
-        ),
-      ),
-      const SizedBox(width: 4),
-      Expanded(
-        child: Text(
-          range,
-          style: TextStyle(
-            color: LabTheme.textPrimary,
-            fontSize: fontSize,
-            fontWeight: FontWeight.w500,
-            height: 1.35,
-          ),
-          softWrap: true,
-        ),
-      ),
-    ],
-  );
-}
-
-/// 3-part scientific header tooltip specifically engineered for Tier 4 (Chart 7B) columns.
-/// Preserves desktop hover popovers (`>= 1024 px`) and opens scrollable bottom sheets on tap (`< 1024 px`).
-class ScientificHeaderTooltip extends StatefulWidget {
+/// Click-triggered 3-part scientific header tooltip for Tier 4 (Chart 7B) columns.
+/// Never triggers on mouse-over; always opens the unified scrollable bottom sheet.
+class ScientificHeaderTooltip extends StatelessWidget {
   final SplitColumnTooltipSpec spec;
   final AppLocale locale;
   final bool isRightmost;
@@ -602,16 +602,7 @@ class ScientificHeaderTooltip extends StatefulWidget {
   });
 
   @override
-  State<ScientificHeaderTooltip> createState() => _ScientificHeaderTooltipState();
-}
-
-class _ScientificHeaderTooltipState extends State<ScientificHeaderTooltip> {
-  final OverlayPortalController _portalController = OverlayPortalController();
-
-  @override
   Widget build(BuildContext context) {
-    final targetContext = context;
-    final spec = widget.spec;
     final useTouch = Responsive.useTouchSheets(context);
 
     final headerLabel = Row(
@@ -639,54 +630,23 @@ class _ScientificHeaderTooltipState extends State<ScientificHeaderTooltip> {
       ],
     );
 
-    return OverlayPortal(
-      controller: _portalController,
-      overlayChildBuilder: (overlayContext) {
-        final targetRect = _resolveTargetRect(targetContext, overlayContext);
-        if (targetRect == null) return const SizedBox.shrink();
-
-        return IgnorePointer(
-          ignoring: true,
-          child: CustomSingleChildLayout(
-            delegate: _ViewportClampedPopoverDelegate(
-              targetRect: targetRect,
-              preferAbove: false,
-              preferAlignRight: widget.isRightmost,
-              preferredWidth: 340.0,
-              margin: 12.0,
-              gap: 8.0,
-            ),
-            child: ScientificTooltipCard(
-              spec: spec,
-              locale: widget.locale,
-            ),
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => showScientificBottomSheet(
+          context: context,
+          locale: locale,
+          content: ScientificTooltipCard(
+            spec: spec,
+            locale: locale,
+            isBottomSheet: true,
           ),
-        );
-      },
-      child: MouseRegion(
-        onEnter: (_) => _portalController.show(),
-        onExit: (_) => _portalController.hide(),
-        child: useTouch
-            ? GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () {
-                  _portalController.hide();
-                  showScientificBottomSheet(
-                    context: context,
-                    locale: widget.locale,
-                    content: ScientificTooltipCard(
-                      spec: spec,
-                      locale: widget.locale,
-                      isBottomSheet: true,
-                    ),
-                  );
-                },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: headerLabel,
-                ),
-              )
-            : headerLabel,
+        ),
+        child: Padding(
+          padding: EdgeInsets.symmetric(vertical: useTouch ? 6 : 4),
+          child: headerLabel,
+        ),
       ),
     );
   }
@@ -707,6 +667,26 @@ class ScientificTooltipCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isIt = locale == AppLocale.it;
+    final zoneEntries = <_ZoneTableEntry>[
+      if (spec.optimalRange.isNotEmpty)
+        _ZoneTableEntry(
+          dotColor: LabTheme.optimalGreen,
+          label: isIt ? 'Ottimale' : 'Optimal',
+          description: spec.optimalRange,
+        ),
+      if (spec.monitorRange.isNotEmpty)
+        _ZoneTableEntry(
+          dotColor: LabTheme.monitorAmber,
+          label: isIt ? 'Monitorare' : 'Monitor',
+          description: spec.monitorRange,
+        ),
+      if (spec.actionNeededRange.isNotEmpty)
+        _ZoneTableEntry(
+          dotColor: LabTheme.actionRed,
+          label: isIt ? 'Intervento' : 'Action Needed',
+          description: spec.actionNeededRange,
+        ),
+    ];
 
     final body = Column(
       mainAxisSize: MainAxisSize.min,
@@ -714,8 +694,12 @@ class ScientificTooltipCard extends StatelessWidget {
       children: [
         // Header
         Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Icon(Icons.science, size: 15, color: LabTheme.primaryCyan),
+            const Padding(
+              padding: EdgeInsets.only(top: 1),
+              child: Icon(Icons.science, size: 15, color: LabTheme.primaryCyan),
+            ),
             const SizedBox(width: 6),
             Expanded(
               child: Text(
@@ -778,7 +762,7 @@ class ScientificTooltipCard extends StatelessWidget {
         ),
         const SizedBox(height: 10),
 
-        // Section 3: Your Dynamic Target with 3 Zones
+        // Section 3: Your Dynamic Target with 3 Zones (Tabular)
         Text(
           isIt ? '3. IL TUO TARGET DINAMICO' : '3. YOUR DYNAMIC TARGET',
           style: const TextStyle(
@@ -788,31 +772,13 @@ class ScientificTooltipCard extends StatelessWidget {
             letterSpacing: 0.6,
           ),
         ),
-        const SizedBox(height: 5),
-        if (spec.optimalRange.isNotEmpty) ...[
-          _buildZoneRow(
-            dotColor: LabTheme.optimalGreen,
-            label: isIt ? 'Ottimale:' : 'Optimal:',
-            range: spec.optimalRange,
-            fontSize: isBottomSheet ? 11 : 10,
-          ),
-          const SizedBox(height: 4),
-        ],
-        if (spec.monitorRange.isNotEmpty) ...[
-          _buildZoneRow(
-            dotColor: LabTheme.monitorAmber,
-            label: isIt ? 'Monitorare:' : 'Monitor:',
-            range: spec.monitorRange,
-            fontSize: isBottomSheet ? 11 : 10,
-          ),
-          const SizedBox(height: 4),
-        ],
-        if (spec.actionNeededRange.isNotEmpty) ...[
-          _buildZoneRow(
-            dotColor: LabTheme.actionRed,
-            label: isIt ? 'Intervento:' : 'Action Needed:',
-            range: spec.actionNeededRange,
-            fontSize: isBottomSheet ? 11 : 10,
+        const SizedBox(height: 6),
+        if (zoneEntries.isNotEmpty) ...[
+          _buildLightweightTooltipTable(
+            rows: [
+              for (final e in zoneEntries)
+                _buildZoneTableRow(entry: e, isBottomSheet: isBottomSheet),
+            ],
           ),
           const SizedBox(height: 8),
         ],
@@ -845,12 +811,15 @@ class ScientificTooltipCard extends StatelessWidget {
     }
 
     return Container(
-      width: _clampedPopoverWidth(context, 340.0),
+      width: _clampedCardWidth(context, 340.0),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         color: const Color(0xFF141923),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: LabTheme.primaryCyan.withOpacity(0.5), width: 1.2),
+        border: Border.all(
+          color: LabTheme.primaryCyan.withOpacity(0.5),
+          width: 1.2,
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.75),
@@ -864,8 +833,9 @@ class ScientificTooltipCard extends StatelessWidget {
   }
 }
 
-/// Educational "How to Read This Chart" Tooltip button for SectionCard headers.
-class ChartInfoTooltip extends StatefulWidget {
+/// Click-triggered "How to Read This Chart" guide button for SectionCard headers.
+/// Never triggers on mouse-over; always opens the unified scrollable bottom sheet.
+class ChartInfoTooltip extends StatelessWidget {
   final ChartReadingGuideSpec spec;
   final AppLocale locale;
 
@@ -876,30 +846,8 @@ class ChartInfoTooltip extends StatefulWidget {
   });
 
   @override
-  State<ChartInfoTooltip> createState() => _ChartInfoTooltipState();
-}
-
-class _ChartInfoTooltipState extends State<ChartInfoTooltip> {
-  final OverlayPortalController _portalController = OverlayPortalController();
-
-  void _openScrollableGuide(BuildContext context) {
-    _portalController.hide();
-    showScientificBottomSheet(
-      context: context,
-      locale: widget.locale,
-      content: ChartReadingGuideCard(
-        spec: widget.spec,
-        locale: widget.locale,
-        isBottomSheet: true,
-      ),
-    );
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final targetContext = context;
-    final spec = widget.spec;
-    final isIt = widget.locale == AppLocale.it;
+    final isIt = locale == AppLocale.it;
 
     final badge = Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
@@ -932,39 +880,20 @@ class _ChartInfoTooltipState extends State<ChartInfoTooltip> {
       ),
     );
 
-    return OverlayPortal(
-      controller: _portalController,
-      overlayChildBuilder: (overlayContext) {
-        final targetRect = _resolveTargetRect(targetContext, overlayContext);
-        if (targetRect == null) return const SizedBox.shrink();
-
-        return IgnorePointer(
-          ignoring: true,
-          child: CustomSingleChildLayout(
-            delegate: _ViewportClampedPopoverDelegate(
-              targetRect: targetRect,
-              preferAbove: false,
-              preferAlignRight: true,
-              preferredWidth: 440.0,
-              margin: 12.0,
-              gap: 8.0,
-            ),
-            child: ChartReadingGuideCard(
-              spec: spec,
-              locale: widget.locale,
-            ),
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => showScientificBottomSheet(
+          context: context,
+          locale: locale,
+          content: ChartReadingGuideCard(
+            spec: spec,
+            locale: locale,
+            isBottomSheet: true,
           ),
-        );
-      },
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => _portalController.show(),
-        onExit: (_) => _portalController.hide(),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => _openScrollableGuide(context),
-          child: badge,
         ),
+        child: badge,
       ),
     );
   }
@@ -985,43 +914,41 @@ class ChartReadingGuideCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isIt = locale == AppLocale.it;
+    final targetZones = _parseReadingGuideTargetZones(
+      spec.targetAndInterpretation,
+    );
 
     final body = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Header: Tier Badge + Title
-        Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: LabTheme.primaryCyan.withOpacity(0.18),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Text(
-                spec.tierBadge,
-                style: const TextStyle(
-                  color: LabTheme.primaryCyan,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 9,
-                  letterSpacing: 0.6,
-                ),
-              ),
+        // Header: Tier Badge stacked above full-width Title
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          decoration: BoxDecoration(
+            color: LabTheme.primaryCyan.withOpacity(0.18),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Text(
+            spec.tierBadge,
+            style: const TextStyle(
+              color: LabTheme.primaryCyan,
+              fontWeight: FontWeight.bold,
+              fontSize: 9,
+              letterSpacing: 0.6,
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                spec.title.toUpperCase(),
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w900,
-                  fontSize: isBottomSheet ? 13 : 11.5,
-                  letterSpacing: 0.4,
-                ),
-              ),
-            ),
-          ],
+          ),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          spec.title.toUpperCase(),
+          style: TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w900,
+            fontSize: isBottomSheet ? 13 : 11.5,
+            letterSpacing: 0.4,
+            height: 1.25,
+          ),
         ),
         const SizedBox(height: 8),
         const Divider(color: LabTheme.border, height: 1),
@@ -1047,7 +974,7 @@ class ChartReadingGuideCard extends StatelessWidget {
           ),
           softWrap: true,
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
 
         // 2. How to Read It
         Text(
@@ -1069,9 +996,9 @@ class ChartReadingGuideCard extends StatelessWidget {
           ),
           softWrap: true,
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
 
-        // 3. Target & Interpretation
+        // 3. Target & Interpretation (Headerless lightweight table)
         Text(
           isIt
               ? '3. VALORI TARGET E INTERPRETAZIONE'
@@ -1083,21 +1010,33 @@ class ChartReadingGuideCard extends StatelessWidget {
             letterSpacing: 0.6,
           ),
         ),
-        const SizedBox(height: 3),
-        Text(
-          spec.targetAndInterpretation,
-          style: TextStyle(
-            color: LabTheme.optimalGreen,
-            fontSize: isBottomSheet ? 11.5 : 10,
-            fontWeight: FontWeight.w500,
-            height: 1.35,
+        const SizedBox(height: 6),
+        if (targetZones.isNotEmpty)
+          _buildLightweightTooltipTable(
+            tableKey: ValueKey('chart_guide_target_table_${spec.chartId}'),
+            rows: [
+              for (final entry in targetZones)
+                _buildZoneTableRow(
+                  entry: entry,
+                  isBottomSheet: isBottomSheet,
+                ),
+            ],
+          )
+        else
+          Text(
+            spec.targetAndInterpretation,
+            style: TextStyle(
+              color: LabTheme.optimalGreen,
+              fontSize: isBottomSheet ? 11.5 : 10,
+              fontWeight: FontWeight.w500,
+              height: 1.35,
+            ),
+            softWrap: true,
           ),
-          softWrap: true,
-        ),
 
-        // 4. Symbols & Abbreviations Legend
+        // 4. Symbols & Abbreviations Legend (Headerless lightweight table)
         if (spec.symbolsLegend.isNotEmpty) ...[
-          const SizedBox(height: 9),
+          const SizedBox(height: 10),
           const Divider(color: LabTheme.border, height: 1),
           const SizedBox(height: 8),
           Text(
@@ -1111,39 +1050,32 @@ class ChartReadingGuideCard extends StatelessWidget {
               letterSpacing: 0.6,
             ),
           ),
-          const SizedBox(height: 5),
-          for (final item in spec.symbolsLegend)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 5,
-                      vertical: 1.5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: LabTheme.cardSurfaceLight,
-                      borderRadius: BorderRadius.circular(4),
-                      border: Border.all(
-                        color: LabTheme.accentIndigo.withOpacity(0.45),
-                        width: 0.7,
+          const SizedBox(height: 6),
+          _buildLightweightTooltipTable(
+            tableKey: ValueKey('chart_guide_legend_table_${spec.chartId}'),
+            rows: [
+              for (final item in spec.symbolsLegend)
+                TableRow(
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: isBottomSheet ? 9 : 8,
+                        vertical: isBottomSheet ? 5.5 : 4.5,
+                      ),
+                      child: Text(
+                        item.symbol,
+                        style: TextStyle(
+                          color: LabTheme.primaryCyan,
+                          fontSize: isBottomSheet ? 10.5 : 9.5,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
-                    child: Text(
-                      item.symbol,
-                      style: TextStyle(
-                        color: LabTheme.primaryCyan,
-                        fontSize: isBottomSheet ? 10 : 9,
-                        fontWeight: FontWeight.w700,
+                    Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: isBottomSheet ? 10 : 8,
+                        vertical: isBottomSheet ? 5.5 : 4.5,
                       ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 1),
                       child: Text(
                         item.meaning,
                         style: TextStyle(
@@ -1154,34 +1086,8 @@ class ChartReadingGuideCard extends StatelessWidget {
                         softWrap: true,
                       ),
                     ),
-                  ),
-                ],
-              ),
-            ),
-        ],
-
-        if (!isBottomSheet) ...[
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              const Icon(
-                Icons.open_in_full,
-                size: 10,
-                color: LabTheme.textMuted,
-              ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Text(
-                  isIt
-                      ? 'Clicca "Come leggere" per aprire la guida completa scorrevole'
-                      : 'Click "How to read" to open the full scrollable guide',
-                  style: const TextStyle(
-                    color: LabTheme.textMuted,
-                    fontSize: 9,
-                    fontStyle: FontStyle.italic,
-                  ),
+                  ],
                 ),
-              ),
             ],
           ),
         ],
@@ -1193,8 +1099,7 @@ class ChartReadingGuideCard extends StatelessWidget {
     }
 
     return Container(
-      key: ValueKey('chart_reading_guide_popover_${spec.chartId}'),
-      width: _clampedPopoverWidth(context, 440.0),
+      width: _clampedCardWidth(context, 440.0),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         color: const Color(0xFF141923),

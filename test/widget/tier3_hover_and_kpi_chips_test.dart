@@ -257,9 +257,9 @@ void main() {
     );
   });
 
-  group('ChartInfoTooltip ("How to read") Viewport Clamping & Symbol Legend', () {
+  group('ChartInfoTooltip ("How to read") Unified Bottom Sheet, Tabular Targets & Symbol Legend', () {
     testWidgets(
-      'Clamps strictly inside viewport from all 4 corners on standard and short screens, and displays symbol legend',
+      'Never opens on hover; opens unified scrollable bottom sheet with tabular Target & Legend tables across Desktop, Laptop, Tablet, and Mobile',
       (tester) async {
         const builder = ChartReadingGuideBuilder();
         final guideIt = builder.buildGuide(
@@ -270,15 +270,10 @@ void main() {
         );
 
         const viewports = [
-          Size(1280, 800),
-          Size(1024, 520), // Short laptop screen
-          Size(640, 420), // Very small screen
-        ];
-        const alignments = [
-          Alignment.topRight,
-          Alignment.bottomRight,
-          Alignment.topLeft,
-          Alignment.bottomLeft,
+          Size(1440, 900),
+          Size(1024, 520),
+          Size(640, 420),
+          Size(375, 667),
         ];
 
         final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
@@ -286,106 +281,6 @@ void main() {
         addTearDown(mouse.removePointer);
 
         for (final vp in viewports) {
-          tester.view.physicalSize = vp;
-          tester.view.devicePixelRatio = 1.0;
-
-          for (final align in alignments) {
-            final captured = <FlutterErrorDetails>[];
-            final prevOnError = FlutterError.onError;
-            FlutterError.onError = (details) {
-              final msg = details.exceptionAsString();
-              if (msg.contains('overflowed') || msg.contains('RenderFlex')) {
-                captured.add(details);
-              } else {
-                prevOnError?.call(details);
-              }
-            };
-
-            try {
-              await tester.pumpWidget(
-                MaterialApp(
-                  debugShowCheckedModeBanner: false,
-                  theme: LabTheme.darkTheme,
-                  home: Scaffold(
-                    body: Align(
-                      alignment: align,
-                      child: Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: ChartInfoTooltip(
-                          spec: guideIt,
-                          locale: AppLocale.it,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              );
-              await tester.pumpAndSettle();
-
-              final badgeCenter = tester.getCenter(find.text('Come leggere'));
-              await mouse.moveTo(badgeCenter);
-              await tester.pumpAndSettle();
-
-              final popoverFinder = find.byKey(
-                const ValueKey('chart_reading_guide_popover_chart7a_radar'),
-              );
-              expect(popoverFinder, findsOneWidget);
-              expect(find.text('4. LEGENDA SIGLE E SIMBOLI'), findsOneWidget);
-              expect(find.text('BFDI'), findsOneWidget);
-              expect(find.text('ΔVR'), findsOneWidget);
-
-              final rect = tester.getRect(popoverFinder);
-              expect(
-                rect.left,
-                greaterThanOrEqualTo(11.5),
-                reason: 'Left edge clipped at $vp / $align: $rect',
-              );
-              expect(
-                rect.right,
-                lessThanOrEqualTo(vp.width - 11.5),
-                reason: 'Right edge clipped at $vp / $align: $rect',
-              );
-              expect(
-                rect.top,
-                greaterThanOrEqualTo(11.5),
-                reason: 'Top edge clipped at $vp / $align: $rect',
-              );
-              expect(
-                rect.bottom,
-                lessThanOrEqualTo(vp.height - 11.5),
-                reason: 'Bottom edge clipped at $vp / $align: $rect',
-              );
-              expect(
-                captured,
-                isEmpty,
-                reason: 'Overflow at $vp / $align: $captured',
-              );
-
-              // Move mouse away before next iteration
-              await mouse.moveTo(Offset(vp.width / 2, vp.height / 2));
-              await tester.pumpAndSettle();
-            } finally {
-              FlutterError.onError = prevOnError;
-            }
-          }
-        }
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      },
-    );
-
-    testWidgets(
-      'Clicking "Come leggere" opens scrollable full guide sheet on both Desktop and Mobile',
-      (tester) async {
-        const builder = ChartReadingGuideBuilder();
-        final guideIt = builder.buildGuide(
-          chartId: 'chart7a_radar',
-          profile: RunnerProfile.defaultReferenceProfile(),
-          runType: SessionRunType.longRun,
-          locale: AppLocale.it,
-        );
-
-        for (final vp in [const Size(1280, 620), const Size(375, 667)]) {
           final errors = await pumpSurface(
             tester,
             viewport: vp,
@@ -397,13 +292,33 @@ void main() {
               ),
             ),
           );
-          expect(errors, isEmpty);
+          expect(errors, isEmpty, reason: 'Overflow at $vp');
 
+          // Hover must NOT open any sheet or popover
+          final badgeCenter = tester.getCenter(find.text('Come leggere'));
+          await mouse.moveTo(badgeCenter);
+          await tester.pumpAndSettle();
+          expect(find.byKey(const ValueKey('scientific_sheet_close_btn')), findsNothing);
+          expect(find.text('3. VALORI TARGET E INTERPRETAZIONE'), findsNothing);
+
+          // Click opens the unified bottom sheet with both tabular sections
           await tester.tap(find.text('Come leggere'));
           await tester.pumpAndSettle();
 
           expect(find.byKey(const ValueKey('scientific_sheet_close_btn')), findsOneWidget);
+          expect(find.text('3. VALORI TARGET E INTERPRETAZIONE'), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('chart_guide_target_table_chart7a_radar')),
+            findsOneWidget,
+          );
+          expect(find.text('Ottimale'), findsOneWidget);
+          expect(find.text('Monitorare'), findsOneWidget);
+          expect(find.text('Intervento'), findsOneWidget);
           expect(find.text('4. LEGENDA SIGLE E SIMBOLI'), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('chart_guide_legend_table_chart7a_radar')),
+            findsOneWidget,
+          );
           expect(find.text('BFDI'), findsOneWidget);
           expect(find.text('ΔVR'), findsOneWidget);
 
