@@ -139,4 +139,12 @@ class PreparedRawActivity {
       distanceM,
     );
   }
+
+  /// Returns interpolated raw distance (m) at cumulative [elapsedSec].
+  double interpolateDistanceAtElapsedSec(double elapsedSec) {
+    return LapEditorService.interpolateDistanceAtElapsedSec(
+      fullCleanedRecords,
+      elapsedSec,
+    );
+  }
 }

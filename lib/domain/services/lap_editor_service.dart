@@ -6,6 +6,39 @@ import '../models/raw_fit_activity.dart';
 import 'heuristic_warmup_detector.dart';
 import 'signal_cleaner.dart';
 
+/// Legal distance, duration, and boundary shift bounds for a single [EditableLap].
+class LapLengthBounds {
+  final bool canEditLength;
+  final bool isLastLap;
+  final int markerIndex;
+  final double minBoundaryM;
+  final double maxBoundaryM;
+  final double minDistanceM;
+  final double maxDistanceM;
+  final double minDurationSec;
+  final double maxDurationSec;
+  final double currentDistanceM;
+  final double currentDurationSec;
+  final double startElapsedSec;
+  final double endElapsedSec;
+
+  const LapLengthBounds({
+    required this.canEditLength,
+    required this.isLastLap,
+    required this.markerIndex,
+    required this.minBoundaryM,
+    required this.maxBoundaryM,
+    required this.minDistanceM,
+    required this.maxDistanceM,
+    required this.minDurationSec,
+    required this.maxDurationSec,
+    required this.currentDistanceM,
+    required this.currentDurationSec,
+    required this.startElapsedSec,
+    required this.endElapsedSec,
+  });
+}
+
 class LapEditorService {
   static const double minLapDistanceM = 50.0;
   static const double heuristicSnapToleranceM = 120.0;
@@ -43,6 +76,247 @@ class LapEditorService {
 
     final frac = ((distanceM - d0) / span).clamp(0.0, 1.0);
     return t0 + frac * (t1 - t0);
+  }
+
+  /// O(log M) inverse lookup mapping cumulative elapsed time (sec) to raw
+  /// activity distance (m) along monotonically non-decreasing [records].
+  static double interpolateDistanceAtElapsedSec(
+    List<CleanedRecordData> records,
+    double targetElapsedSec,
+  ) {
+    if (records.isEmpty) return 0.0;
+    if (targetElapsedSec.isNaN) return records.first.distanceM;
+    if (targetElapsedSec <= records.first.elapsedSec) {
+      return records.first.distanceM;
+    }
+    if (targetElapsedSec >= records.last.elapsedSec) {
+      return records.last.distanceM;
+    }
+
+    int lo = 0;
+    int hi = records.length - 1;
+    while (lo + 1 < hi) {
+      final mid = (lo + hi) >> 1;
+      if (records[mid].elapsedSec <= targetElapsedSec) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+
+    final t0 = records[lo].elapsedSec;
+    final t1 = records[hi].elapsedSec;
+    final d0 = records[lo].distanceM;
+    final d1 = records[hi].distanceM;
+    final span = t1 - t0;
+    if (span <= 1e-9) return d1;
+
+    final frac = ((targetElapsedSec - t0) / span).clamp(0.0, 1.0);
+    return d0 + frac * (d1 - d0);
+  }
+
+  /// Resolves a boundary distance from [targetRawElapsedSec] while deterministically
+  /// escaping stopped/paused zero-distance plateaus when triggered by a stepper.
+  static double resolveDurationStepBoundaryM({
+    required List<CleanedRecordData> records,
+    required double currentBoundaryM,
+    required double targetRawElapsedSec,
+    required int escapeDirection,
+    required double minBoundaryM,
+    required double maxBoundaryM,
+  }) {
+    final lo = math.min(minBoundaryM, maxBoundaryM);
+    final hi = math.max(minBoundaryM, maxBoundaryM);
+    if (records.isEmpty || !targetRawElapsedSec.isFinite) {
+      return currentBoundaryM.clamp(lo, hi).toDouble();
+    }
+
+    final d = interpolateDistanceAtElapsedSec(records, targetRawElapsedSec);
+    if (escapeDirection != 0 && (d - currentBoundaryM).abs() <= 1e-6) {
+      if (escapeDirection > 0 && currentBoundaryM < hi - 1e-6) {
+        for (final r in records) {
+          if (r.distanceM > currentBoundaryM + 1e-6) {
+            return r.distanceM.clamp(lo, hi).toDouble();
+          }
+        }
+      } else if (escapeDirection < 0 && currentBoundaryM > lo + 1e-6) {
+        for (int i = records.length - 1; i >= 0; i--) {
+          final r = records[i];
+          if (r.distanceM < currentBoundaryM - 1e-6) {
+            return r.distanceM.clamp(lo, hi).toDouble();
+          }
+        }
+      }
+    }
+    return d.clamp(lo, hi).toDouble();
+  }
+
+  /// Computes local boundary shift bounds for [lapIndex] under the 50 m guardrail.
+  static LapLengthBounds computeLapLengthBounds({
+    required List<EditableLap> laps,
+    required List<CleanedRecordData> records,
+    required int lapIndex,
+  }) {
+    final idx = laps.indexWhere((l) => l.lapIndex == lapIndex);
+    if (idx == -1) {
+      return const LapLengthBounds(
+        canEditLength: false,
+        isLastLap: false,
+        markerIndex: -1,
+        minBoundaryM: 0.0,
+        maxBoundaryM: 0.0,
+        minDistanceM: 0.0,
+        maxDistanceM: 0.0,
+        minDurationSec: 0.0,
+        maxDurationSec: 0.0,
+        currentDistanceM: 0.0,
+        currentDurationSec: 0.0,
+        startElapsedSec: 0.0,
+        endElapsedSec: 0.0,
+      );
+    }
+
+    final lap = laps[idx];
+    final tauStart = interpolateElapsedSecAtDistance(records, lap.startDistanceM);
+    final tauEnd = interpolateElapsedSecAtDistance(records, lap.endDistanceM);
+    final currentDist = lap.distanceM;
+    final currentDur = math.max(0.0, tauEnd - tauStart);
+    final isLast = idx == laps.length - 1;
+
+    if (laps.length < 2) {
+      return LapLengthBounds(
+        canEditLength: false,
+        isLastLap: isLast,
+        markerIndex: -1,
+        minBoundaryM: lap.startDistanceM,
+        maxBoundaryM: lap.endDistanceM,
+        minDistanceM: currentDist,
+        maxDistanceM: currentDist,
+        minDurationSec: currentDur,
+        maxDurationSec: currentDur,
+        currentDistanceM: currentDist,
+        currentDurationSec: currentDur,
+        startElapsedSec: tauStart,
+        endElapsedSec: tauEnd,
+      );
+    }
+
+    final int markerIndex = isLast ? idx - 1 : idx;
+    final left = laps[markerIndex];
+    final right = laps[markerIndex + 1];
+    final minB = left.startDistanceM + minLapDistanceM;
+    final maxB = right.endDistanceM - minLapDistanceM;
+
+    if (minB > maxB) {
+      final currentB = isLast ? lap.startDistanceM : lap.endDistanceM;
+      return LapLengthBounds(
+        canEditLength: false,
+        isLastLap: isLast,
+        markerIndex: markerIndex,
+        minBoundaryM: currentB,
+        maxBoundaryM: currentB,
+        minDistanceM: currentDist,
+        maxDistanceM: currentDist,
+        minDurationSec: currentDur,
+        maxDurationSec: currentDur,
+        currentDistanceM: currentDist,
+        currentDurationSec: currentDur,
+        startElapsedSec: tauStart,
+        endElapsedSec: tauEnd,
+      );
+    }
+
+    final double minD;
+    final double maxD;
+    final double minDur;
+    final double maxDur;
+    final tMinB = interpolateElapsedSecAtDistance(records, minB);
+    final tMaxB = interpolateElapsedSecAtDistance(records, maxB);
+
+    if (!isLast) {
+      minD = minB - lap.startDistanceM;
+      maxD = maxB - lap.startDistanceM;
+      final rawMaxDur = math.max(1.0, tMaxB - tauStart);
+      minDur = math.min(rawMaxDur, math.max(1.0, tMinB - tauStart));
+      maxDur = math.max(minDur, rawMaxDur);
+    } else {
+      minD = lap.endDistanceM - maxB;
+      maxD = lap.endDistanceM - minB;
+      final rawMaxDur = math.max(1.0, tauEnd - tMinB);
+      minDur = math.min(rawMaxDur, math.max(1.0, tauEnd - tMaxB));
+      maxDur = math.max(minDur, rawMaxDur);
+    }
+
+    return LapLengthBounds(
+      canEditLength: true,
+      isLastLap: isLast,
+      markerIndex: markerIndex,
+      minBoundaryM: minB,
+      maxBoundaryM: maxB,
+      minDistanceM: minD,
+      maxDistanceM: maxD,
+      minDurationSec: minDur,
+      maxDurationSec: maxDur,
+      currentDistanceM: currentDist,
+      currentDurationSec: currentDur,
+      startElapsedSec: tauStart,
+      endElapsedSec: tauEnd,
+    );
+  }
+
+  /// Parses `MM:SS`, `H:MM:SS`, or non-negative integer seconds; returns `null` on invalid input.
+  static double? parseDurationSec(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+
+    if (!trimmed.contains(':')) {
+      if (!RegExp(r'^\d+$').hasMatch(trimmed)) return null;
+      final sec = int.tryParse(trimmed);
+      return sec?.toDouble();
+    }
+
+    final parts = trimmed.split(':');
+    if (parts.length == 2) {
+      if (!RegExp(r'^\d+$').hasMatch(parts[0]) ||
+          !RegExp(r'^\d{2}$').hasMatch(parts[1])) {
+        return null;
+      }
+      final mins = int.tryParse(parts[0]);
+      final secs = int.tryParse(parts[1]);
+      if (mins == null || secs == null || secs >= 60) return null;
+      return (mins * 60 + secs).toDouble();
+    }
+
+    if (parts.length == 3) {
+      if (!RegExp(r'^\d+$').hasMatch(parts[0]) ||
+          !RegExp(r'^\d{2}$').hasMatch(parts[1]) ||
+          !RegExp(r'^\d{2}$').hasMatch(parts[2])) {
+        return null;
+      }
+      final hours = int.tryParse(parts[0]);
+      final mins = int.tryParse(parts[1]);
+      final secs = int.tryParse(parts[2]);
+      if (hours == null ||
+          mins == null ||
+          secs == null ||
+          mins >= 60 ||
+          secs >= 60) {
+        return null;
+      }
+      return (hours * 3600 + mins * 60 + secs).toDouble();
+    }
+
+    return null;
+  }
+
+  /// Parses decimal kilometers (`.` or `,`) into positive finite meters; returns `null` if invalid.
+  static double? parseDistanceKmToMeters(String raw) {
+    final normalized = raw.trim().replaceAll(',', '.');
+    if (normalized.isEmpty) return null;
+    if (!RegExp(r'^\d+(?:\.\d*)?$|^\.\d+$').hasMatch(normalized)) return null;
+    final km = double.tryParse(normalized);
+    if (km == null || !km.isFinite || km <= 0.0) return null;
+    return km * 1000.0;
   }
 
   /// Formats elapsed or split duration cleanly: `MM:SS` under 1 hour, `H:MM:SS` at >= 1 hour.
@@ -201,6 +475,69 @@ class LapEditorService {
     updated[markerIndex] = left.copyWith(endDistanceM: clamped);
     updated[markerIndex + 1] = right.copyWith(startDistanceM: clamped);
     return updated;
+  }
+
+  /// Adjusts only the local boundary of [lapIndex] to target [targetDistanceM]
+  /// (Case A: end boundary for 1..N-1; Case B: start boundary for N).
+  List<EditableLap> setLapDistanceM({
+    required List<EditableLap> laps,
+    required int lapIndex,
+    required double targetDistanceM,
+  }) {
+    if (laps.length < 2 || !targetDistanceM.isFinite) return laps;
+    final idx = laps.indexWhere((l) => l.lapIndex == lapIndex);
+    if (idx == -1) return laps;
+
+    final isLast = idx == laps.length - 1;
+    final markerIndex = isLast ? idx - 1 : idx;
+    final lap = laps[idx];
+    final newBoundary = isLast
+        ? lap.endDistanceM - targetDistanceM
+        : lap.startDistanceM + targetDistanceM;
+    return moveMarkerTo(laps, markerIndex, newBoundary);
+  }
+
+  /// Adjusts only the local boundary of [lapIndex] to match [targetDurationSec]
+  /// using inverse lookup and deterministic stopped-plateau escape.
+  List<EditableLap> setLapDurationSec({
+    required List<EditableLap> laps,
+    required List<CleanedRecordData> records,
+    required int lapIndex,
+    required double targetDurationSec,
+    int stepperDeltaSign = 0,
+  }) {
+    if (laps.length < 2 || !targetDurationSec.isFinite) return laps;
+    final bounds = computeLapLengthBounds(
+      laps: laps,
+      records: records,
+      lapIndex: lapIndex,
+    );
+    if (!bounds.canEditLength) return laps;
+
+    final idx = laps.indexWhere((l) => l.lapIndex == lapIndex);
+    final lap = laps[idx];
+    final double tauRaw;
+    final int escapeDir;
+    final double currentBoundaryM;
+    if (!bounds.isLastLap) {
+      tauRaw = bounds.startElapsedSec + targetDurationSec;
+      escapeDir = stepperDeltaSign;
+      currentBoundaryM = lap.endDistanceM;
+    } else {
+      tauRaw = bounds.endElapsedSec - targetDurationSec;
+      escapeDir = -stepperDeltaSign;
+      currentBoundaryM = lap.startDistanceM;
+    }
+
+    final newBoundary = resolveDurationStepBoundaryM(
+      records: records,
+      currentBoundaryM: currentBoundaryM,
+      targetRawElapsedSec: tauRaw,
+      escapeDirection: escapeDir,
+      minBoundaryM: bounds.minBoundaryM,
+      maxBoundaryM: bounds.maxBoundaryM,
+    );
+    return moveMarkerTo(laps, bounds.markerIndex, newBoundary);
   }
 
   List<EditableLap> setLapPhase(

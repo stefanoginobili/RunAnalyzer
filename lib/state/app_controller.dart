@@ -594,6 +594,43 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Atomically commits a validated modal draft in ONE recalculation pass (§14.3).
+  /// Returns true if accepted, false if rejected by §10.8.1 guardrail.
+  bool applyLapEditorDraft({
+    required List<EditableLap> editableLaps,
+    required LapSource lapSource,
+    required LapFilterState filterState,
+    MapTileStyle? mapTileStyle,
+  }) {
+    final prepared = _preparedActivity;
+    if (prepared == null) return false;
+    final guardrail = activityAnalyzer.phaseFilter.validateFilterState(
+      candidate: filterState,
+      editableLaps: editableLaps,
+      fullCleaned: prepared.fullCleanedRecords,
+    );
+    if (guardrail != FilterGuardrailReason.none) {
+      _filterFeedbackReason = guardrail;
+      notifyListeners();
+      return false;
+    }
+
+    _editableLaps = List<EditableLap>.unmodifiable(editableLaps);
+    _lapSource = lapSource;
+    _filterState = filterState;
+    if (lapSource == LapSource.fitOriginal) {
+      _isHeuristicSuggestionDismissed = false;
+    }
+    if (mapTileStyle != null) {
+      _mapTileStyle = mapTileStyle;
+    }
+    _filterFeedbackReason = null;
+    _hoveredSampleIndex = null;
+    _runAnalyzePrepared();
+    notifyListeners();
+    return true;
+  }
+
   void toggleFilterPanelExpanded() {
     _isFilterPanelExpanded = !_isFilterPanelExpanded;
     notifyListeners();

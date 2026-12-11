@@ -1,27 +1,45 @@
 import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import '../../domain/models/app_locale.dart';
 import '../../domain/models/editable_lap.dart';
 import '../../domain/models/heuristic_phase_detection.dart';
 import '../../domain/models/lap_filter_state.dart';
 import '../../domain/models/raw_fit_activity.dart';
+import '../../domain/services/lap_editor_map_service.dart';
 import '../../domain/services/lap_editor_service.dart';
 import '../../l10n/app_strings.dart';
-import '../../state/app_controller.dart';
 import '../common/discontinuity_painter.dart';
 import '../common/responsive.dart';
 import '../theme/lab_theme.dart';
 
+/// Callback-driven 2-lane interactive Lap & Phase timeline with adjacent-lap
+/// Duration + Distance pin-drag tooltips, 60 FPS cursor propagation, and a
+/// fixed-height live hover/scrub telemetry strip (§13.3 & §14.5.3).
 class LapEditorTrack extends StatefulWidget {
-  final AppController controller;
+  final AppLocale locale;
   final PreparedRawActivity prepared;
   final double rawTotalDist;
+  final List<EditableLap> laps;
+  final LapFilterState filterState;
+  final int? selectedLapIndex;
+  final ValueNotifier<double?>? cursorDistanceM;
+  final void Function(int markerIndex, double newDistanceM) onMoveLapBoundary;
+  final void Function(double distanceM, int? hitMarkerIndex) onTimelineTap;
 
   const LapEditorTrack({
     super.key,
-    required this.controller,
+    required this.locale,
     required this.prepared,
     required this.rawTotalDist,
+    required this.laps,
+    required this.filterState,
+    this.selectedLapIndex,
+    this.cursorDistanceM,
+    required this.onMoveLapBoundary,
+    required this.onTimelineTap,
   });
 
   @override
@@ -31,44 +49,333 @@ class LapEditorTrack extends StatefulWidget {
 class _LapEditorTrackState extends State<LapEditorTrack> {
   static const double _kTrackHorizontalInset = 14.0;
   static const double _kPinHitRadiusPx = 11.0;
+  static const double _kMinZoom = 1.0;
+  static const double _kMaxZoom = 10.0;
 
   int? _pendingDragMarkerIndex;
   int? _draggingMarkerIndex;
   double? _draggingMarkerDistanceM;
   int? _hoveredMarkerIndex;
 
+  double _zoomFactor = _kMinZoom;
+  double _viewStartM = 0.0;
+  double? _panBaseViewStartM;
+  double? _panStartFocalDx;
+  double? _pinchBaseZoom;
+  double? _pinchBaseViewStartM;
+  double? _pinchAnchorDistM;
+  bool _middleScrubActive = false;
+
+  double get _visibleSpanM {
+    if (widget.rawTotalDist <= 0.0) return 0.0;
+    return widget.rawTotalDist / _zoomFactor;
+  }
+
+  double get _clampedViewStartM {
+    if (widget.rawTotalDist <= 0.0 || _zoomFactor <= 1.0001) return 0.0;
+    final maxStart = math.max(0.0, widget.rawTotalDist - _visibleSpanM);
+    return _viewStartM.clamp(0.0, maxStart).toDouble();
+  }
+
+  double get _viewEndM => _clampedViewStartM + _visibleSpanM;
+
   @override
   void didUpdateWidget(covariant LapEditorTrack oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.prepared != oldWidget.prepared) {
+    if (widget.prepared != oldWidget.prepared ||
+        widget.rawTotalDist != oldWidget.rawTotalDist) {
       _pendingDragMarkerIndex = null;
       _draggingMarkerIndex = null;
       _draggingMarkerDistanceM = null;
       _hoveredMarkerIndex = null;
+      _zoomFactor = _kMinZoom;
+      _viewStartM = 0.0;
+      _clearGestureModes();
     } else if (_draggingMarkerIndex != null &&
-        _draggingMarkerIndex! >= widget.controller.editableLaps.length - 1) {
+        _draggingMarkerIndex! >= widget.laps.length - 1) {
       _draggingMarkerIndex = null;
       _draggingMarkerDistanceM = null;
     }
   }
 
+  void _clearGestureModes() {
+    _pendingDragMarkerIndex = null;
+    _panBaseViewStartM = null;
+    _panStartFocalDx = null;
+    _pinchBaseZoom = null;
+    _pinchBaseViewStartM = null;
+    _pinchAnchorDistM = null;
+    _middleScrubActive = false;
+  }
+
+  void _setZoomAtAnchor({
+    required double nextZoom,
+    double anchorFrac = 0.5,
+  }) {
+    final total = widget.rawTotalDist;
+    if (total <= 0.0) return;
+    final clampedZoom = nextZoom.clamp(_kMinZoom, _kMaxZoom).toDouble();
+    final snappedZoom = (clampedZoom < _zoomFactor && clampedZoom <= 1.02)
+        ? _kMinZoom
+        : clampedZoom;
+    final oldStart = _clampedViewStartM;
+    final oldSpan = total / _zoomFactor;
+    final clampedAnchor = anchorFrac.clamp(0.0, 1.0).toDouble();
+    final anchorDistM = oldStart + clampedAnchor * oldSpan;
+    final newSpan = total / snappedZoom;
+    final maxStart = math.max(0.0, total - newSpan);
+    final nextStart = (snappedZoom <= 1.0001)
+        ? 0.0
+        : (anchorDistM - clampedAnchor * newSpan)
+            .clamp(0.0, maxStart)
+            .toDouble();
+    setState(() {
+      _zoomFactor = snappedZoom;
+      _viewStartM = nextStart;
+    });
+  }
+
+  void _resetZoom() {
+    if (_zoomFactor <= 1.0001 && _viewStartM <= 1e-6) return;
+    setState(() {
+      _zoomFactor = _kMinZoom;
+      _viewStartM = 0.0;
+    });
+  }
+
+  void _handlePointerSignal(PointerSignalEvent event, double innerWidth) {
+    if (event is! PointerScrollEvent || widget.rawTotalDist <= 0.0) return;
+    if (event.scrollDelta.dy.abs() < 0.01) return;
+    if (event.scrollDelta.dy > 0 && _zoomFactor <= 1.0001) return;
+    GestureBinding.instance.pointerSignalResolver.register(
+      event,
+      (PointerSignalEvent resolved) {
+        if (resolved is! PointerScrollEvent || !mounted) return;
+        final clampedDy =
+            resolved.scrollDelta.dy.clamp(-120.0, 120.0).toDouble();
+        final factor = math.exp(-clampedDy * 0.0012);
+        final anchorFrac =
+            ((resolved.localPosition.dx - _kTrackHorizontalInset) / innerWidth)
+                .clamp(0.0, 1.0)
+                .toDouble();
+        _setZoomAtAnchor(
+          nextZoom: _zoomFactor * factor,
+          anchorFrac: anchorFrac,
+        );
+      },
+    );
+  }
+
+  void _handleHorizontalDragStart(
+    DragStartDetails details,
+    List<EditableLap> baseLaps,
+    double innerWidth, {
+    required bool isTopLane,
+  }) {
+    final vStart = _clampedViewStartM;
+    final vSpan = _visibleSpanM;
+
+    if (isTopLane &&
+        _pendingDragMarkerIndex != null &&
+        _pendingDragMarkerIndex! >= 0 &&
+        _pendingDragMarkerIndex! < baseLaps.length - 1) {
+      final hit = _pendingDragMarkerIndex!;
+      _pendingDragMarkerIndex = null;
+      final startDist = baseLaps[hit].endDistanceM;
+      _updateCursorDistance(startDist);
+      setState(() {
+        _draggingMarkerIndex = hit;
+        _draggingMarkerDistanceM = startDist;
+      });
+      return;
+    }
+
+    _pendingDragMarkerIndex = null;
+    if (_zoomFactor > 1.0001) {
+      _panBaseViewStartM = vStart;
+      _panStartFocalDx = details.localPosition.dx;
+    } else if (!isTopLane) {
+      _middleScrubActive = true;
+      _updateCursorDistance(
+        _dxToDistance(
+          details.localPosition.dx,
+          innerWidth,
+          viewStartM: vStart,
+          visibleSpanM: vSpan,
+        ),
+      );
+    }
+  }
+
+  void _handleHorizontalDragUpdate(
+    DragUpdateDetails details,
+    List<EditableLap> baseLaps,
+    double innerWidth,
+  ) {
+    final total = widget.rawTotalDist;
+    if (total <= 0.0) return;
+
+    final mIdx = _draggingMarkerIndex;
+    if (mIdx != null && mIdx >= 0 && mIdx < baseLaps.length - 1) {
+      final rawDist = _dxToDistance(
+        details.localPosition.dx,
+        innerWidth,
+        viewStartM: _clampedViewStartM,
+        visibleSpanM: _visibleSpanM,
+      );
+      final left = baseLaps[mIdx];
+      final right = baseLaps[mIdx + 1];
+      final minD = left.startDistanceM + LapEditorService.minLapDistanceM;
+      final maxD = right.endDistanceM - LapEditorService.minLapDistanceM;
+      final clamped = (minD <= maxD)
+          ? rawDist.clamp(minD, maxD).toDouble()
+          : left.endDistanceM;
+      _updateCursorDistance(clamped);
+      setState(() {
+        _draggingMarkerDistanceM = clamped;
+      });
+      return;
+    }
+
+    if (_panStartFocalDx != null &&
+        _panBaseViewStartM != null &&
+        _zoomFactor > 1.0001) {
+      final deltaDx = details.localPosition.dx - _panStartFocalDx!;
+      final visibleSpan = _visibleSpanM;
+      final deltaMeters = (deltaDx / innerWidth) * visibleSpan;
+      final maxStart = math.max(0.0, total - visibleSpan);
+      final nextStart =
+          (_panBaseViewStartM! - deltaMeters).clamp(0.0, maxStart).toDouble();
+      if ((nextStart - _viewStartM).abs() > 1e-4) {
+        setState(() {
+          _viewStartM = nextStart;
+        });
+      }
+      return;
+    }
+
+    if (_middleScrubActive) {
+      _updateCursorDistance(
+        _dxToDistance(
+          details.localPosition.dx,
+          innerWidth,
+          viewStartM: _clampedViewStartM,
+          visibleSpanM: _visibleSpanM,
+        ),
+      );
+    }
+  }
+
+  void _handleHorizontalDragEnd() {
+    final mIdx = _draggingMarkerIndex;
+    final dist = _draggingMarkerDistanceM;
+    _clearGestureModes();
+    if (mIdx != null) {
+      setState(() {
+        _draggingMarkerIndex = null;
+        _draggingMarkerDistanceM = null;
+      });
+      if (dist != null) {
+        _updateCursorDistance(dist);
+        widget.onMoveLapBoundary(mIdx, dist);
+      }
+    }
+  }
+
+  void _handlePinchStart(ScaleStartDetails details, double innerWidth) {
+    final vStart = _clampedViewStartM;
+    final vSpan = _visibleSpanM;
+    _clearGestureModes();
+    _pinchBaseZoom = _zoomFactor;
+    _pinchBaseViewStartM = vStart;
+    _pinchAnchorDistM = _dxToDistance(
+      details.localFocalPoint.dx,
+      innerWidth,
+      viewStartM: vStart,
+      visibleSpanM: vSpan,
+    );
+  }
+
+  void _handlePinchUpdate(ScaleUpdateDetails details, double innerWidth) {
+    final total = widget.rawTotalDist;
+    if (total <= 0.0) return;
+    _pinchBaseZoom ??= _zoomFactor;
+    _pinchBaseViewStartM ??= _clampedViewStartM;
+    _pinchAnchorDistM ??= _dxToDistance(
+      details.localFocalPoint.dx,
+      innerWidth,
+      viewStartM: _clampedViewStartM,
+      visibleSpanM: _visibleSpanM,
+    );
+    final rawNext = (_pinchBaseZoom! * math.max(0.1, details.scale))
+        .clamp(_kMinZoom, _kMaxZoom)
+        .toDouble();
+    final nextZoom =
+        (rawNext < _zoomFactor && rawNext <= 1.02) ? _kMinZoom : rawNext;
+    final newSpan = total / nextZoom;
+    final focalFrac =
+        ((details.localFocalPoint.dx - _kTrackHorizontalInset) / innerWidth)
+            .clamp(0.0, 1.0)
+            .toDouble();
+    final maxStart = math.max(0.0, total - newSpan);
+    final nextStart = (nextZoom <= 1.0001)
+        ? 0.0
+        : (_pinchAnchorDistM! - focalFrac * newSpan)
+            .clamp(0.0, maxStart)
+            .toDouble();
+    setState(() {
+      _zoomFactor = nextZoom;
+      _viewStartM = nextStart;
+    });
+  }
+
+  void _handlePinchEnd() {
+    _clearGestureModes();
+  }
+
+  void _updateCursorDistance(double? distanceM) {
+    final notifier = widget.cursorDistanceM;
+    if (notifier == null) return;
+    if (notifier.value != distanceM) {
+      notifier.value = distanceM;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final controller = widget.controller;
-    final s = AppStrings.of(controller.locale);
+    final s = AppStrings.of(widget.locale);
     final isMobile = Responsive.isMobile(context);
     final useTouch = Responsive.useTouchSheets(context);
-    final double topLaneHeight = isMobile ? 44.0 : 32.0;
-    final double pinHitRadius = useTouch ? 22.0 : _kPinHitRadiusPx;
-    final baseLaps = controller.editableLaps;
-    final filterState = controller.filterState;
-    final previewLaps = (_draggingMarkerIndex != null &&
-            _draggingMarkerDistanceM != null)
-        ? const LapEditorService().moveMarkerTo(
-            baseLaps,
-            _draggingMarkerIndex!,
-            _draggingMarkerDistanceM!,
-          )
+    final double topLaneHeight = isMobile ? 42.0 : 32.0;
+    final double pinHitRadius = useTouch ? 14.0 : _kPinHitRadiusPx;
+    final baseLaps = widget.laps;
+    final filterState = widget.filterState;
+
+    final dragIdx = _draggingMarkerIndex;
+    final dragDist = _draggingMarkerDistanceM;
+    int? clampedLapIndex;
+    bool isLeftClamped = false;
+    bool isRightClamped = false;
+
+    if (dragIdx != null &&
+        dragDist != null &&
+        dragIdx >= 0 &&
+        dragIdx + 1 < baseLaps.length) {
+      final left = baseLaps[dragIdx];
+      final right = baseLaps[dragIdx + 1];
+      final minD = left.startDistanceM + LapEditorService.minLapDistanceM;
+      final maxD = right.endDistanceM - LapEditorService.minLapDistanceM;
+      isLeftClamped = (dragDist - minD).abs() <= 0.1;
+      isRightClamped = (maxD - dragDist).abs() <= 0.1;
+      if (isLeftClamped) {
+        clampedLapIndex = left.lapIndex;
+      } else if (isRightClamped) {
+        clampedLapIndex = right.lapIndex;
+      }
+    }
+
+    final previewLaps = (dragIdx != null && dragDist != null)
+        ? const LapEditorService().moveMarkerTo(baseLaps, dragIdx, dragDist)
         : baseLaps;
 
     final bool hasPhases = previewLaps.any((l) =>
@@ -94,345 +401,423 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                 1.0,
                 constraints.maxWidth - (2.0 * _kTrackHorizontalInset),
               );
-              final dragIdx = _draggingMarkerIndex;
-              final dragDist = _draggingMarkerDistanceM;
 
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+              final vStart = _clampedViewStartM;
+              final vSpan = _visibleSpanM;
+              final vEnd = _viewEndM;
+
+              return Stack(
+                clipBehavior: Clip.none,
                 children: [
-                  // 1. Top Lane (44 px mobile / 32 px desktop): Phase Ribbon + Draggable Pins + In-Place Dimmed/Hatched Exclusions
-                  SizedBox(
-                    height: topLaneHeight,
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Positioned.fill(
-                          child: MouseRegion(
-                            cursor: (_draggingMarkerIndex != null ||
-                                    _hoveredMarkerIndex != null)
-                                ? SystemMouseCursors.resizeLeftRight
-                                : SystemMouseCursors.click,
-                              onHover: (e) {
-                                if (_draggingMarkerIndex != null) return;
-                                final hit = _findHitMarkerIndex(
-                                  e.localPosition.dx,
-                                  baseLaps,
-                                  innerWidth,
-                                  widget.rawTotalDist,
-                                  hitRadius: pinHitRadius,
-                                );
-                                if (hit != _hoveredMarkerIndex) {
-                                  setState(() => _hoveredMarkerIndex = hit);
-                                }
-                              },
-                              onExit: (_) {
-                                if (_hoveredMarkerIndex != null) {
-                                  setState(() => _hoveredMarkerIndex = null);
-                                }
-                              },
-                              child: GestureDetector(
-                                key: const ValueKey('lap_editor_top_lane'),
-                                behavior: HitTestBehavior.opaque,
-                                onHorizontalDragDown: (d) {
-                                  _pendingDragMarkerIndex = _findHitMarkerIndex(
-                                    d.localPosition.dx,
-                                    baseLaps,
-                                    innerWidth,
-                                    widget.rawTotalDist,
-                                    hitRadius: pinHitRadius,
-                                  );
-                                },
-                                onHorizontalDragStart: (d) {
-                                  final hit = _pendingDragMarkerIndex ??
-                                      _findHitMarkerIndex(
-                                        d.localPosition.dx,
-                                        baseLaps,
-                                        innerWidth,
-                                        widget.rawTotalDist,
-                                        hitRadius: pinHitRadius,
-                                      );
-                                  _pendingDragMarkerIndex = null;
-                                  if (hit != null &&
-                                      hit >= 0 &&
-                                      hit < baseLaps.length - 1) {
-                                    setState(() {
-                                      _draggingMarkerIndex = hit;
-                                      _draggingMarkerDistanceM =
-                                          baseLaps[hit].endDistanceM;
-                                    });
-                                  }
-                                },
-                                onHorizontalDragUpdate: (d) {
-                                  final mIdx = _draggingMarkerIndex;
-                                  if (mIdx == null ||
-                                      mIdx < 0 ||
-                                      mIdx >= baseLaps.length - 1) {
-                                    return;
-                                  }
-                                  final rawDist = _dxToDistance(
-                                    d.localPosition.dx,
-                                    innerWidth,
-                                    widget.rawTotalDist,
-                                  );
-                                  final left = baseLaps[mIdx];
-                                  final right = baseLaps[mIdx + 1];
-                                  final minD = left.startDistanceM +
-                                      LapEditorService.minLapDistanceM;
-                                  final maxD = right.endDistanceM -
-                                      LapEditorService.minLapDistanceM;
-                                  final clamped = (minD <= maxD)
-                                      ? rawDist.clamp(minD, maxD).toDouble()
-                                      : left.endDistanceM;
-                                  setState(() {
-                                    _draggingMarkerDistanceM = clamped;
-                                  });
-                                },
-                                onHorizontalDragEnd: (_) {
-                                  _pendingDragMarkerIndex = null;
-                                  final mIdx = _draggingMarkerIndex;
-                                  final dist = _draggingMarkerDistanceM;
-                                  setState(() {
-                                    _draggingMarkerIndex = null;
-                                    _draggingMarkerDistanceM = null;
-                                  });
-                                  if (mIdx != null && dist != null) {
-                                    controller.moveLapBoundary(mIdx, dist);
-                                  }
-                                },
-                                onHorizontalDragCancel: () {
-                                  _pendingDragMarkerIndex = null;
-                                  setState(() {
-                                    _draggingMarkerIndex = null;
-                                    _draggingMarkerDistanceM = null;
-                                  });
-                                },
-                                onTapUp: (d) {
-                                  if (_draggingMarkerIndex != null) return;
-                                  if (useTouch) {
-                                    _openTouchActionSheet(
-                                      context: context,
-                                      localDx: d.localPosition.dx,
-                                      laps: baseLaps,
-                                      filterState: filterState,
-                                      innerWidth: innerWidth,
-                                      hitRadius: 12.0,
-                                    );
-                                  } else {
-                                    _openContextMenu(
-                                      context: context,
-                                      localPosition: d.localPosition,
-                                      globalPosition: d.globalPosition,
-                                      laps: baseLaps,
-                                      filterState: filterState,
-                                      innerWidth: innerWidth,
-                                      hitRadius: pinHitRadius,
-                                    );
-                                  }
-                                },
-                                onLongPressStart: useTouch
-                                    ? (d) => _openTouchActionSheet(
-                                          context: context,
-                                          localDx: d.localPosition.dx,
-                                          laps: baseLaps,
-                                          filterState: filterState,
-                                          innerWidth: innerWidth,
-                                          hitRadius: 12.0,
-                                        )
-                                    : null,
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: _kTrackHorizontalInset,
-                                    vertical: 3,
-                                  ),
-                                  child: RepaintBoundary(
-                                    child: CustomPaint(
-                                      painter: _TopLapRibbonPainter(
-                                        laps: previewLaps,
-                                        filterState: filterState,
-                                        rawTotalDistanceM: widget.rawTotalDist,
-                                        highlightedMarkerIndex:
-                                            dragIdx ?? _hoveredMarkerIndex,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          if (dragIdx != null &&
-                              dragDist != null &&
-                              dragIdx + 1 < baseLaps.length)
-                            () {
-                              final leftLap = baseLaps[dragIdx];
-                              final rightLap = baseLaps[dragIdx + 1];
-                              final boundarySec = widget.prepared
-                                  .interpolateElapsedSecAtDistance(dragDist);
-                              final leftStartSec = widget.prepared
-                                  .interpolateElapsedSecAtDistance(
-                                leftLap.startDistanceM,
-                              );
-                              final rightEndSec = widget.prepared
-                                  .interpolateElapsedSecAtDistance(
-                                rightLap.endDistanceM,
-                              );
-                              final leftDurSec =
-                                  math.max(0.0, boundarySec - leftStartSec);
-                              final rightDurSec =
-                                  math.max(0.0, rightEndSec - boundarySec);
-                              return _buildPinDragTooltip(
-                                label: s.lapDragTooltip(
-                                  leftLap.lapIndex,
-                                  rightLap.lapIndex,
-                                  _fmtKm(dragDist),
-                                  LapEditorService.formatClockDuration(
-                                    boundarySec,
-                                  ),
-                                  LapEditorService.formatClockDuration(
-                                    leftDurSec,
-                                  ),
-                                  LapEditorService.formatClockDuration(
-                                    rightDurSec,
-                                  ),
-                                ),
-                                centerDx: _distanceToDx(
-                                  dragDist,
-                                  innerWidth,
-                                  widget.rawTotalDist,
-                                ),
-                                maxWidth: constraints.maxWidth,
-                              );
-                            }(),
-                        ],
-                      ),
-                    ),
-
-                    const Divider(height: 1, color: LabTheme.border),
-
-                    // 2. Middle Lane (72 px): Full-Run GAP+HR Sparkline + Boundary Drop-Lines + Dimmed/Hatched Exclusion Shading
-                    SizedBox(
-                      height: 72,
-                      child: MouseRegion(
-                        cursor: SystemMouseCursors.click,
-                        child: GestureDetector(
-                          key: const ValueKey('lap_editor_middle_band'),
-                          behavior: HitTestBehavior.opaque,
-                          onTapUp: (d) {
-                            if (useTouch) {
-                              _openTouchActionSheet(
-                                context: context,
-                                localDx: d.localPosition.dx,
-                                laps: baseLaps,
-                                filterState: filterState,
-                                innerWidth: innerWidth,
-                                hitRadius: 8.0,
-                              );
-                            } else {
-                              _openContextMenu(
-                                context: context,
-                                localPosition: d.localPosition,
-                                globalPosition: d.globalPosition,
-                                laps: baseLaps,
-                                filterState: filterState,
-                                innerWidth: innerWidth,
-                                hitRadius: pinHitRadius,
-                              );
-                            }
-                          },
-                          onLongPressStart: useTouch
-                              ? (d) => _openTouchActionSheet(
-                                    context: context,
-                                    localDx: d.localPosition.dx,
-                                    laps: baseLaps,
-                                    filterState: filterState,
-                                    innerWidth: innerWidth,
-                                    hitRadius: 8.0,
-                                  )
-                              : null,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: _kTrackHorizontalInset,
-                              vertical: 4,
-                            ),
-                            child: RepaintBoundary(
-                              child: CustomPaint(
-                                painter: _MiddleSparklinePainter(
-                                  sparkline: widget.prepared.fullSparkline,
-                                  laps: previewLaps,
-                                  filterState: filterState,
-                                  rawTotalDistanceM: widget.rawTotalDist,
-                                  highlightedMarkerIndex:
-                                      dragIdx ?? _hoveredMarkerIndex,
-                                ),
-                              ),
-                            ),
-                          ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // 1. Top Lane: Phase Ribbon + Draggable Boundary Pins
+                      _buildInteractiveLane(
+                        laneKey: const ValueKey('lap_editor_top_lane'),
+                        height: topLaneHeight,
+                        verticalPadding: 3,
+                        isTopLane: true,
+                        useTouch: useTouch,
+                        baseLaps: baseLaps,
+                        innerWidth: innerWidth,
+                        viewStartM: vStart,
+                        visibleSpanM: vSpan,
+                        pinHitRadius: pinHitRadius,
+                        dragIdx: dragIdx,
+                        cursor: (dragIdx != null || _hoveredMarkerIndex != null)
+                            ? SystemMouseCursors.resizeLeftRight
+                            : (_zoomFactor > 1.0001
+                                ? SystemMouseCursors.grab
+                                : SystemMouseCursors.click),
+                        painter: _TopLapRibbonPainter(
+                          laps: previewLaps,
+                          filterState: filterState,
+                          viewStartM: vStart,
+                          viewEndM: vEnd,
+                          highlightedMarkerIndex:
+                              dragIdx ?? _hoveredMarkerIndex,
+                          selectedLapIndex: widget.selectedLapIndex,
+                          clampedLapIndex: clampedLapIndex,
                         ),
                       ),
+
+                      const Divider(height: 1, color: LabTheme.border),
+
+                      // 2. Middle Lane: Full-Run GAP+HR Sparkline + Hover/Pan/Pinch Scrub
+                      _buildInteractiveLane(
+                        laneKey: const ValueKey('lap_editor_middle_band'),
+                        height: isMobile ? 64 : 70,
+                        verticalPadding: 4,
+                        isTopLane: false,
+                        useTouch: useTouch,
+                        baseLaps: baseLaps,
+                        innerWidth: innerWidth,
+                        viewStartM: vStart,
+                        visibleSpanM: vSpan,
+                        pinHitRadius: useTouch ? 8.0 : pinHitRadius,
+                        dragIdx: dragIdx,
+                        cursor: _zoomFactor > 1.0001
+                            ? SystemMouseCursors.grab
+                            : SystemMouseCursors.click,
+                        painter: _MiddleSparklinePainter(
+                          sparkline: widget.prepared.fullSparkline,
+                          laps: previewLaps,
+                          filterState: filterState,
+                          viewStartM: vStart,
+                          viewEndM: vEnd,
+                          highlightedMarkerIndex:
+                              dragIdx ?? _hoveredMarkerIndex,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (dragIdx != null &&
+                      dragDist != null &&
+                      dragIdx + 1 < baseLaps.length)
+                    _buildPinDragTooltip(
+                      s: s,
+                      leftLap: previewLaps[dragIdx],
+                      rightLap: previewLaps[dragIdx + 1],
+                      dragDist: dragDist,
+                      isLeftClamped: isLeftClamped,
+                      isRightClamped: isRightClamped,
+                      centerDx: _distanceToDx(
+                        dragDist,
+                        innerWidth,
+                        viewStartM: vStart,
+                        visibleSpanM: vSpan,
+                      ),
+                      topOffset: topLaneHeight + 4.0,
+                      maxWidth: constraints.maxWidth,
                     ),
-                  ],
-                );
-              },
-            ),
+                ],
+              );
+            },
           ),
+        ),
 
-          const SizedBox(height: 6),
+        const SizedBox(height: 4),
+        SizedBox(
+          height: 4.0,
+          child: (_zoomFactor > 1.0001 && widget.rawTotalDist > 0.0)
+              ? Container(
+                  key: const ValueKey('lap_timeline_viewport_indicator'),
+                  decoration: BoxDecoration(
+                    color: LabTheme.cardSurfaceLight,
+                    borderRadius: BorderRadius.circular(2.0),
+                    border: Border.all(
+                      color: LabTheme.border.withOpacity(0.6),
+                      width: 0.5,
+                    ),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(2.0),
+                    child: RepaintBoundary(
+                      child: CustomPaint(
+                        painter: _ViewportIndicatorPainter(
+                          startFraction:
+                              _clampedViewStartM / widget.rawTotalDist,
+                          widthFraction: (_visibleSpanM / widget.rawTotalDist)
+                              .clamp(0.02, 1.0),
+                        ),
+                        child: const SizedBox.expand(),
+                      ),
+                    ),
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
 
-          // Localized Legend + Interaction Hint Bar
-          Wrap(
-            spacing: 14,
+        const SizedBox(height: 6),
+
+        // 3. Fixed-Height Zero-Flicker Live Hover / Scrub Telemetry Strip (§13.3.2)
+        _buildHoverTelemetryStrip(
+          s: s,
+          laps: previewLaps,
+          isMobile: isMobile,
+        ),
+
+        const SizedBox(height: 6),
+
+        // 4. Compact Legend, Zoom Controls & Interaction Hint Bar
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: Wrap(
+                spacing: 12,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  _legendItem(LabTheme.primaryCyan, s.trimLegendGapSpeed),
+                  _legendItem(LabTheme.actionRed, s.trimLegendHeartRate),
+                  if (hasPhases) ...[
+                    _legendItem(LabTheme.monitorAmber, s.lapPhaseWarmup),
+                    _legendItem(LabTheme.optimalGreen, s.lapPhaseActive),
+                    _legendItem(LabTheme.accentIndigo, s.lapPhaseRest),
+                    _legendItem(LabTheme.accentPurple, s.lapPhaseCooldown),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            _buildTimelineZoomControls(s),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Row(
+          children: [
+            const Icon(
+              Icons.touch_app,
+              size: 12,
+              color: LabTheme.textMuted,
+            ),
+            const SizedBox(width: 5),
+            Expanded(
+              child: Text(
+                useTouch ? s.lapModalMobileHintBar : s.lapModalDesktopHintBar,
+                key: const ValueKey('lap_editor_hint_bar'),
+                style: const TextStyle(
+                  color: LabTheme.textMuted,
+                  fontSize: 10.5,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildHoverTelemetryStrip({
+    required AppStrings s,
+    required List<EditableLap> laps,
+    required bool isMobile,
+  }) {
+    final containerConstraints = BoxConstraints(minHeight: isMobile ? 48.0 : 34.0);
+    final notifier = widget.cursorDistanceM;
+    if (notifier == null) {
+      return _telemetryStripShell(
+        constraints: containerConstraints,
+        child: _idleTelemetryHint(s),
+      );
+    }
+
+    return ValueListenableBuilder<double?>(
+      valueListenable: notifier,
+      builder: (context, distM, _) {
+        if (distM == null) {
+          return _telemetryStripShell(
+            constraints: containerConstraints,
+            child: _idleTelemetryHint(s),
+          );
+        }
+
+        final t = LapEditorMapService.resolveCursorTelemetry(
+          prepared: widget.prepared,
+          draftLaps: laps,
+          draftFilterState: widget.filterState,
+          distanceM: distM,
+        );
+        final phaseColor = _lapPhaseColor(t.lapPhase);
+        final phaseText =
+            s.lapPhaseLabel(t.lapPhase) ?? s.lapPhaseNeutral;
+        final paceStr = t.smoothed5sPaceSecPerKm != null
+            ? '${_formatPace(t.smoothed5sPaceSecPerKm!)} /km'
+            : s.lapModalPaceStopLabel;
+        final gapStr = t.smoothed5sGapSecPerKm != null
+            ? '${_formatPace(t.smoothed5sGapSecPerKm!)} /km'
+            : '—';
+        final altStr =
+            t.altitudeM != null ? '${t.altitudeM!.toStringAsFixed(1)} m' : '—';
+
+        return _telemetryStripShell(
+          constraints: containerConstraints,
+          isActive: true,
+          child: Wrap(
+            spacing: 10,
             runSpacing: 4,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              _legendItem(LabTheme.primaryCyan, s.trimLegendGapSpeed),
-              _legendItem(LabTheme.actionRed, s.trimLegendHeartRate),
-              if (hasPhases) ...[
-                _legendItem(LabTheme.monitorAmber, s.lapPhaseWarmup),
-                _legendItem(LabTheme.optimalGreen, s.lapPhaseActive),
-                _legendItem(LabTheme.accentIndigo, s.lapPhaseRest),
-                _legendItem(LabTheme.accentPurple, s.lapPhaseCooldown),
-              ],
-            ],
-          ),
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              const Icon(
-                Icons.touch_app,
-                size: 12,
-                color: LabTheme.textMuted,
-              ),
-              const SizedBox(width: 5),
-              Expanded(
-                child: Text(
-                  useTouch
-                      ? s.mobileLapFilterEditorHintBar
-                      : s.lapFilterEditorHintBar,
-                  key: const ValueKey('lap_editor_hint_bar'),
-                  style: const TextStyle(
-                    color: LabTheme.textMuted,
-                    fontSize: 10.5,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: t.lapPhase == LapPhase.unknown
+                          ? LabTheme.primaryCyan
+                          : phaseColor,
+                      shape: BoxShape.circle,
+                    ),
                   ),
-                ),
+                  const SizedBox(width: 5),
+                  Text(
+                    'L${t.lapIndex} ($phaseText)',
+                    style: const TextStyle(
+                      color: LabTheme.textPrimary,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (!t.isIncluded) ...[
+                    const SizedBox(width: 4),
+                    Text(
+                      '• ${s.lapExcludedBadge}',
+                      style: const TextStyle(
+                        color: LabTheme.textMuted,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ],
               ),
+              _telemetryReadoutChip(
+                label: '${_fmtKm(t.distanceM)} km',
+                accent: LabTheme.primaryCyan,
+              ),
+              _telemetryReadoutChip(
+                label:
+                    '${s.lapModalElapsedLabel} ${LapEditorService.formatClockDuration(t.elapsedSec)}',
+              ),
+              _telemetryReadoutChip(
+                label: '${s.lapModalAltitudeLabel} $altStr',
+              ),
+              _telemetryReadoutChip(
+                label:
+                    '${s.lapModalPaceLabel} $paceStr • ${s.lapModalGapLabel} $gapStr',
+              ),
+              if (t.heartRateBpm != null)
+                _telemetryReadoutChip(
+                  label: '${t.heartRateBpm!.round()} ${s.lapModalHrUnit}',
+                  accent: LabTheme.actionRed,
+                ),
             ],
           ),
-        ],
+        );
+      },
+    );
+  }
+
+  Widget _telemetryStripShell({
+    required BoxConstraints constraints,
+    required Widget child,
+    bool isActive = false,
+  }) {
+    return Container(
+      key: const ValueKey('lap_editor_hover_telemetry_strip'),
+      constraints: constraints,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      alignment: Alignment.centerLeft,
+      decoration: BoxDecoration(
+        color: isActive
+            ? LabTheme.cardSurfaceLight.withOpacity(0.75)
+            : LabTheme.background,
+        borderRadius: BorderRadius.circular(7),
+        border: Border.all(
+          color: isActive
+              ? LabTheme.primaryCyan.withOpacity(0.45)
+              : LabTheme.border,
+          width: 0.9,
+        ),
+      ),
+      child: child,
+    );
+  }
+
+  Widget _idleTelemetryHint(AppStrings s) {
+    return Row(
+      children: [
+        const Icon(
+          Icons.my_location_outlined,
+          size: 13,
+          color: LabTheme.textMuted,
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            s.lapMapHoverHint,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: LabTheme.textMuted,
+              fontSize: 11,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _telemetryReadoutChip({
+    required String label,
+    Color accent = LabTheme.textSecondary,
+  }) {
+    return Text(
+      label,
+      style: TextStyle(
+        color: accent,
+        fontSize: 11,
+        fontWeight: FontWeight.w600,
+      ),
     );
   }
 
   Widget _buildPinDragTooltip({
-    required String label,
+    required AppStrings s,
+    required EditableLap leftLap,
+    required EditableLap rightLap,
+    required double dragDist,
+    required bool isLeftClamped,
+    required bool isRightClamped,
     required double centerDx,
+    required double topOffset,
     required double maxWidth,
   }) {
-    final double pillMaxW = math.max(120.0, math.min(maxWidth - 8.0, 420.0));
-    final double estWidth = math.min(pillMaxW, label.length * 6.2 + 24.0);
+    final boundarySec =
+        widget.prepared.interpolateElapsedSecAtDistance(dragDist);
+    final leftStartSec = widget.prepared.interpolateElapsedSecAtDistance(
+      leftLap.startDistanceM,
+    );
+    final rightEndSec = widget.prepared.interpolateElapsedSecAtDistance(
+      rightLap.endDistanceM,
+    );
+    final leftDur = LapEditorService.formatClockDuration(
+      math.max(0.0, boundarySec - leftStartSec),
+    );
+    final rightDur = LapEditorService.formatClockDuration(
+      math.max(0.0, rightEndSec - boundarySec),
+    );
+    final leftKm = _fmtKm(dragDist - leftLap.startDistanceM);
+    final rightKm = _fmtKm(rightLap.endDistanceM - dragDist);
+    final leftSegmentText = 'L${leftLap.lapIndex}: $leftDur • $leftKm km';
+    final rightSegmentText = 'L${rightLap.lapIndex}: $rightDur • $rightKm km';
+    final contextLine = s.lapModalPinContextPrefix(
+      _fmtKm(dragDist),
+      LapEditorService.formatClockDuration(boundarySec),
+    );
+    final isAnyClamped = isLeftClamped || isRightClamped;
+
+    final primaryFull = s.lapDragAdjacentPrimary(
+      leftLap.lapIndex,
+      leftDur,
+      leftKm,
+      rightLap.lapIndex,
+      rightDur,
+      rightKm,
+    );
+    final double pillMaxW = math.max(140.0, math.min(maxWidth - 8.0, 380.0));
+    final double estWidth = math.min(pillMaxW, primaryFull.length * 6.3 + 28.0);
     final double left = (centerDx - estWidth / 2.0)
         .clamp(4.0, math.max(4.0, maxWidth - estWidth - 4.0))
         .toDouble();
-    final double availableRight = math.max(100.0, maxWidth - left - 4.0);
+    final double availableRight = math.max(120.0, maxWidth - left - 4.0);
+
     return Positioned(
-      top: -26,
+      top: topOffset,
       left: left,
       child: IgnorePointer(
         child: ConstrainedBox(
@@ -441,581 +826,330 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
           ),
           child: Container(
             key: const ValueKey('lap_pin_drag_tooltip'),
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
             decoration: BoxDecoration(
-              color: LabTheme.cardSurface,
-              borderRadius: BorderRadius.circular(5),
-              border: Border.all(color: LabTheme.primaryCyan),
+              color: LabTheme.cardSurface.withOpacity(0.96),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(
+                color:
+                    isAnyClamped ? LabTheme.monitorAmber : LabTheme.primaryCyan,
+                width: 1.1,
+              ),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.45),
-                  blurRadius: 6,
+                  color: Colors.black.withOpacity(0.55),
+                  blurRadius: 8,
                 ),
               ],
             ),
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: LabTheme.primaryCyan,
-                fontSize: 10.5,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _openTouchActionSheet({
-    required BuildContext context,
-    required double localDx,
-    required List<EditableLap> laps,
-    required LapFilterState filterState,
-    required double innerWidth,
-    required double hitRadius,
-  }) async {
-    if (laps.isEmpty || widget.rawTotalDist <= 0.0) return;
-
-    final s = AppStrings.of(widget.controller.locale);
-    final distanceM = _dxToDistance(localDx, innerWidth, widget.rawTotalDist);
-    final hitMarkerIdx = _findHitMarkerIndex(
-      localDx,
-      laps,
-      innerWidth,
-      widget.rawTotalDist,
-      hitRadius: hitRadius,
-    );
-
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: const Color(0xFF141923),
-      shape: RoundedRectangleBorder(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-        side: BorderSide(
-          color: LabTheme.primaryCyan.withOpacity(0.45),
-          width: 1.2,
-        ),
-      ),
-      builder: (ctx) {
-        final maxHeight = MediaQuery.sizeOf(ctx).height * 0.80;
-        return ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: maxHeight),
-          child: SafeArea(
-            top: false,
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text.rich(
+                  TextSpan(
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                    ),
                     children: [
-                      const Expanded(child: SizedBox.shrink()),
-                      Container(
-                        width: 36,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: LabTheme.borderLight,
-                          borderRadius: BorderRadius.circular(2),
+                      TextSpan(
+                        text: leftSegmentText,
+                        style: TextStyle(
+                          color: isLeftClamped
+                              ? LabTheme.monitorAmber
+                              : LabTheme.primaryCyan,
                         ),
                       ),
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: TextButton.icon(
-                            key: const ValueKey('touch_lap_sheet_close_btn'),
-                            onPressed: () => Navigator.of(ctx).pop(),
-                            icon: const Icon(
-                              Icons.close,
-                              size: 16,
-                              color: LabTheme.primaryCyan,
-                            ),
-                            label: Text(
-                              s.mobileSheetCloseBtn,
-                              style: const TextStyle(
-                                color: LabTheme.primaryCyan,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            style: TextButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 4,
-                              ),
-                              minimumSize: const Size(0, 32),
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
-                          ),
+                      const TextSpan(
+                        text: '  |  ',
+                        style: TextStyle(color: LabTheme.textMuted),
+                      ),
+                      TextSpan(
+                        text: rightSegmentText,
+                        style: TextStyle(
+                          color: isRightClamped
+                              ? LabTheme.monitorAmber
+                              : LabTheme.primaryCyan,
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  if (hitMarkerIdx != null) ...[
-                    OutlinedButton.icon(
-                      key: const ValueKey('touch_sheet_remove_marker_btn'),
-                      onPressed: () {
-                        Navigator.of(ctx).pop();
-                        widget.controller.removeLapBoundary(hitMarkerIdx);
-                      },
-                      icon: const Icon(
-                        Icons.delete_sweep,
-                        size: 17,
-                        color: LabTheme.actionRed,
-                      ),
-                      label: Text(
-                        s.lapCtxRemoveMarker(
-                          laps[hitMarkerIdx].lapIndex,
-                          laps[hitMarkerIdx + 1].lapIndex,
-                        ),
-                        style: const TextStyle(
-                          color: LabTheme.textPrimary,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        alignment: Alignment.centerLeft,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 12,
-                        ),
-                        side: BorderSide(
-                          color: LabTheme.actionRed.withOpacity(0.55),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    _buildTouchToggleIncludeButton(
-                      ctx: ctx,
-                      s: s,
-                      lap: laps[hitMarkerIdx],
-                      isIncluded: filterState.isIncluded(laps[hitMarkerIdx]),
-                    ),
-                    const SizedBox(height: 8),
-                    _buildTouchToggleIncludeButton(
-                      ctx: ctx,
-                      s: s,
-                      lap: laps[hitMarkerIdx + 1],
-                      isIncluded:
-                          filterState.isIncluded(laps[hitMarkerIdx + 1]),
-                    ),
-                    const SizedBox(height: 14),
-                    _buildTouchPhaseSection(
-                      ctx: ctx,
-                      s: s,
-                      header:
-                          s.lapCtxChangePhaseLeft(laps[hitMarkerIdx].lapIndex),
-                      lap: laps[hitMarkerIdx],
-                    ),
-                    const SizedBox(height: 14),
-                    _buildTouchPhaseSection(
-                      ctx: ctx,
-                      s: s,
-                      header: s.lapCtxChangePhaseRight(
-                        laps[hitMarkerIdx + 1].lapIndex,
-                      ),
-                      lap: laps[hitMarkerIdx + 1],
-                    ),
-                  ] else ...[
-                    Builder(
-                      builder: (_) {
-                        final canAdd = const LapEditorService()
-                            .canAddMarkerAt(laps, distanceM);
-                        final elapsedText =
-                            LapEditorService.formatClockDuration(
-                          widget.prepared
-                              .interpolateElapsedSecAtDistance(distanceM),
-                        );
-                        return OutlinedButton.icon(
-                          key: const ValueKey('touch_sheet_add_marker_btn'),
-                          onPressed: canAdd
-                              ? () {
-                                  Navigator.of(ctx).pop();
-                                  widget.controller.splitLapAt(distanceM);
-                                }
-                              : null,
-                          icon: Icon(
-                            canAdd
-                                ? Icons.add_location_alt_outlined
-                                : Icons.block,
-                            size: 17,
-                            color: canAdd
-                                ? LabTheme.primaryCyan
-                                : LabTheme.textMuted,
-                          ),
-                          label: Text(
-                            canAdd
-                                ? s.lapCtxAddMarker(
-                                    _fmtKm(distanceM),
-                                    elapsedText,
-                                  )
-                                : s.lapCtxAddMarkerDisabled,
-                            style: TextStyle(
-                              color: canAdd
-                                  ? LabTheme.textPrimary
-                                  : LabTheme.textMuted,
-                              fontSize: 12.5,
-                              fontWeight: canAdd
-                                  ? FontWeight.w600
-                                  : FontWeight.normal,
-                            ),
-                          ),
-                          style: OutlinedButton.styleFrom(
-                            alignment: Alignment.centerLeft,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 12,
-                            ),
-                            side: BorderSide(
-                              color: canAdd
-                                  ? LabTheme.primaryCyan.withOpacity(0.55)
-                                  : LabTheme.border,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                    if (_findContainingLap(laps, distanceM) != null) ...[
-                      const SizedBox(height: 10),
-                      _buildTouchToggleIncludeButton(
-                        ctx: ctx,
-                        s: s,
-                        lap: _findContainingLap(laps, distanceM)!,
-                        isIncluded: filterState.isIncluded(
-                          _findContainingLap(laps, distanceM)!,
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      _buildTouchPhaseSection(
-                        ctx: ctx,
-                        s: s,
-                        header: s.lapCtxChangePhaseHeader(
-                          _findContainingLap(laps, distanceM)!.lapIndex,
-                        ),
-                        lap: _findContainingLap(laps, distanceM)!,
-                      ),
-                    ],
-                  ],
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildTouchToggleIncludeButton({
-    required BuildContext ctx,
-    required AppStrings s,
-    required EditableLap lap,
-    required bool isIncluded,
-  }) {
-    final color = isIncluded ? LabTheme.monitorAmber : LabTheme.optimalGreen;
-    return OutlinedButton.icon(
-      key: ValueKey('touch_sheet_toggle_include_${lap.lapIndex}'),
-      onPressed: () {
-        Navigator.of(ctx).pop();
-        widget.controller.toggleLapInclusion(lap.lapIndex);
-      },
-      icon: Icon(
-        isIncluded ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-        size: 17,
-        color: color,
-      ),
-      label: Text(
-        isIncluded
-            ? s.lapCtxExcludeLap(lap.lapIndex)
-            : s.lapCtxIncludeLap(lap.lapIndex),
-        style: const TextStyle(
-          color: LabTheme.textPrimary,
-          fontSize: 12.5,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-      style: OutlinedButton.styleFrom(
-        alignment: Alignment.centerLeft,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-        side: BorderSide(color: color.withOpacity(0.55)),
-      ),
-    );
-  }
-
-  Widget _buildTouchPhaseSection({
-    required BuildContext ctx,
-    required AppStrings s,
-    required String header,
-    required EditableLap lap,
-  }) {
-    final options = <(LapPhase, String, Color)>[
-      (LapPhase.warmup, s.lapPhaseWarmup, LabTheme.monitorAmber),
-      (LapPhase.active, s.lapPhaseActive, LabTheme.optimalGreen),
-      (LapPhase.rest, s.lapPhaseRest, LabTheme.accentIndigo),
-      (LapPhase.cooldown, s.lapPhaseCooldown, LabTheme.accentPurple),
-      (LapPhase.unknown, s.lapPhaseNeutral, LabTheme.textSecondary),
-    ];
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          header,
-          style: const TextStyle(
-            color: LabTheme.textMuted,
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final (phase, label, color) in options)
-              InkWell(
-                key: ValueKey('touch_sheet_phase_${lap.lapIndex}_${phase.name}'),
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  widget.controller.updateLapPhase(lap.lapIndex, phase);
-                },
-                borderRadius: BorderRadius.circular(16),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 7,
-                  ),
-                  decoration: BoxDecoration(
-                    color: _isSamePhaseGroup(lap.phase, phase)
-                        ? color.withOpacity(0.22)
-                        : LabTheme.cardSurfaceLight,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: _isSamePhaseGroup(lap.phase, phase)
-                          ? color
-                          : LabTheme.border,
-                      width: _isSamePhaseGroup(lap.phase, phase) ? 1.2 : 0.8,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: color,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        label,
-                        style: const TextStyle(
-                          color: LabTheme.textPrimary,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      if (_isSamePhaseGroup(lap.phase, phase)) ...[
-                        const SizedBox(width: 5),
-                        Icon(Icons.check, size: 13, color: color),
-                      ],
-                    ],
-                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                 ),
-              ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Future<void> _openContextMenu({
-    required BuildContext context,
-    required Offset localPosition,
-    required Offset globalPosition,
-    required List<EditableLap> laps,
-    required LapFilterState filterState,
-    required double innerWidth,
-    double hitRadius = _kPinHitRadiusPx,
-  }) async {
-    if (laps.isEmpty || widget.rawTotalDist <= 0.0) return;
-
-    final s = AppStrings.of(widget.controller.locale);
-    final overlayBox =
-        Overlay.of(context).context.findRenderObject() as RenderBox?;
-    if (overlayBox == null) return;
-
-    final localDx = localPosition.dx;
-    final distanceM = _dxToDistance(localDx, innerWidth, widget.rawTotalDist);
-    final hitMarkerIdx = _findHitMarkerIndex(
-      localDx,
-      laps,
-      innerWidth,
-      widget.rawTotalDist,
-      hitRadius: hitRadius,
-    );
-
-    final items = <PopupMenuEntry<VoidCallback>>[];
-
-    if (hitMarkerIdx != null) {
-      final leftLap = laps[hitMarkerIdx];
-      final rightLap = laps[hitMarkerIdx + 1];
-      items.add(
-        PopupMenuItem<VoidCallback>(
-          key: const ValueKey('ctx_remove_marker_item'),
-          height: 36,
-          value: () => widget.controller.removeLapBoundary(hitMarkerIdx),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.delete_sweep, size: 16, color: LabTheme.actionRed),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  s.lapCtxRemoveMarker(leftLap.lapIndex, rightLap.lapIndex),
-                  style: const TextStyle(
-                    color: LabTheme.textPrimary,
-                    fontSize: 12,
+                const SizedBox(height: 2),
+                Text(
+                  isAnyClamped
+                      ? '$contextLine • ${s.lapEditMinDistanceGuard}'
+                      : contextLine,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: isAnyClamped
+                        ? LabTheme.monitorAmber
+                        : LabTheme.textSecondary,
+                    fontSize: 9.5,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-      );
-      items.add(_buildToggleIncludeMenuItem(
-        s: s,
-        lap: leftLap,
-        isIncluded: filterState.isIncluded(leftLap),
-      ));
-      items.add(_buildToggleIncludeMenuItem(
-        s: s,
-        lap: rightLap,
-        isIncluded: filterState.isIncluded(rightLap),
-      ));
-      items.add(const PopupMenuDivider(height: 8));
-      items.addAll(_buildPhaseMenuEntries(
-        s: s,
-        header: s.lapCtxChangePhaseLeft(leftLap.lapIndex),
-        lap: leftLap,
-      ));
-      items.add(const PopupMenuDivider(height: 8));
-      items.addAll(_buildPhaseMenuEntries(
-        s: s,
-        header: s.lapCtxChangePhaseRight(rightLap.lapIndex),
-        lap: rightLap,
-      ));
-    } else {
-      final canAdd = const LapEditorService().canAddMarkerAt(laps, distanceM);
-      final elapsedText = LapEditorService.formatClockDuration(
-        widget.prepared.interpolateElapsedSecAtDistance(distanceM),
-      );
-      items.add(
-        PopupMenuItem<VoidCallback>(
-          key: const ValueKey('ctx_add_marker_item'),
-          enabled: canAdd,
-          height: 36,
-          value: canAdd ? () => widget.controller.splitLapAt(distanceM) : null,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                canAdd ? Icons.add_location_alt_outlined : Icons.block,
-                size: 16,
-                color: canAdd ? LabTheme.primaryCyan : LabTheme.textMuted,
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  canAdd
-                      ? s.lapCtxAddMarker(_fmtKm(distanceM), elapsedText)
-                      : s.lapCtxAddMarkerDisabled,
-                  style: TextStyle(
-                    color: canAdd ? LabTheme.textPrimary : LabTheme.textMuted,
-                    fontSize: 12,
-                    fontWeight: canAdd ? FontWeight.w600 : FontWeight.normal,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-      final targetLap = _findContainingLap(laps, distanceM);
-      if (targetLap != null) {
-        items.add(_buildToggleIncludeMenuItem(
-          s: s,
-          lap: targetLap,
-          isIncluded: filterState.isIncluded(targetLap),
-        ));
-        items.add(const PopupMenuDivider(height: 8));
-        items.addAll(_buildPhaseMenuEntries(
-          s: s,
-          header: s.lapCtxChangePhaseHeader(targetLap.lapIndex),
-          lap: targetLap,
-        ));
-      }
-    }
-
-    final position = RelativeRect.fromRect(
-      globalPosition & const Size(1, 1),
-      Offset.zero & overlayBox.size,
-    );
-
-    final selectedAction = await showMenu<VoidCallback>(
-      context: context,
-      position: position,
-      constraints: const BoxConstraints(minWidth: 280, maxWidth: 460),
-      color: LabTheme.cardSurface,
-      elevation: 10,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: const BorderSide(color: LabTheme.borderLight),
       ),
-      items: items,
     );
-    selectedAction?.call();
   }
 
-  PopupMenuItem<VoidCallback> _buildToggleIncludeMenuItem({
-    required AppStrings s,
-    required EditableLap lap,
-    required bool isIncluded,
+  Widget _buildInteractiveLane({
+    required ValueKey<String> laneKey,
+    required double height,
+    required double verticalPadding,
+    required bool isTopLane,
+    required bool useTouch,
+    required List<EditableLap> baseLaps,
+    required double innerWidth,
+    required double viewStartM,
+    required double visibleSpanM,
+    required double pinHitRadius,
+    required int? dragIdx,
+    required MouseCursor cursor,
+    required CustomPainter painter,
   }) {
-    final color = isIncluded ? LabTheme.monitorAmber : LabTheme.optimalGreen;
-    return PopupMenuItem<VoidCallback>(
-      key: ValueKey('ctx_toggle_include_lap_${lap.lapIndex}'),
-      height: 36,
-      value: () => widget.controller.toggleLapInclusion(lap.lapIndex),
+    final gestures = <Type, GestureRecognizerFactory>{
+      _SinglePointerHorizontalDragGestureRecognizer:
+          GestureRecognizerFactoryWithHandlers<
+              _SinglePointerHorizontalDragGestureRecognizer>(
+        () => _SinglePointerHorizontalDragGestureRecognizer(debugOwner: this),
+        (_SinglePointerHorizontalDragGestureRecognizer instance) {
+          instance.onStart = (d) => _handleHorizontalDragStart(
+                d,
+                baseLaps,
+                innerWidth,
+                isTopLane: isTopLane,
+              );
+          instance.onUpdate =
+              (d) => _handleHorizontalDragUpdate(d, baseLaps, innerWidth);
+          instance.onEnd = (_) => _handleHorizontalDragEnd();
+          instance.onCancel = _clearGestureModes;
+        },
+      ),
+      _PinchScaleGestureRecognizer:
+          GestureRecognizerFactoryWithHandlers<_PinchScaleGestureRecognizer>(
+        () => _PinchScaleGestureRecognizer(debugOwner: this),
+        (_PinchScaleGestureRecognizer instance) {
+          instance.onStart = (d) => _handlePinchStart(d, innerWidth);
+          instance.onUpdate = (d) => _handlePinchUpdate(d, innerWidth);
+          instance.onEnd = (_) => _handlePinchEnd();
+        },
+      ),
+      TapGestureRecognizer:
+          GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
+        () => TapGestureRecognizer(debugOwner: this),
+        (TapGestureRecognizer instance) {
+          instance.onTapUp = (d) {
+            _pendingDragMarkerIndex = null;
+            if (_draggingMarkerIndex != null) return;
+            _handleTimelineTap(
+              localDx: d.localPosition.dx,
+              laps: baseLaps,
+              innerWidth: innerWidth,
+              viewStartM: viewStartM,
+              visibleSpanM: visibleSpanM,
+              hitRadius: pinHitRadius,
+            );
+          };
+        },
+      ),
+      if (useTouch)
+        LongPressGestureRecognizer:
+            GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
+          () => LongPressGestureRecognizer(debugOwner: this),
+          (LongPressGestureRecognizer instance) {
+            instance.onLongPressStart = (d) {
+              _pendingDragMarkerIndex = null;
+              _handleTimelineTap(
+                localDx: d.localPosition.dx,
+                laps: baseLaps,
+                innerWidth: innerWidth,
+                viewStartM: viewStartM,
+                visibleSpanM: visibleSpanM,
+                hitRadius: pinHitRadius,
+              );
+            };
+          },
+        ),
+    };
+
+    return SizedBox(
+      height: height,
+      child: Listener(
+        onPointerSignal: (e) => _handlePointerSignal(e, innerWidth),
+        onPointerDown: (e) {
+          _pendingDragMarkerIndex = isTopLane
+              ? _findHitMarkerIndex(
+                  e.localPosition.dx,
+                  baseLaps,
+                  innerWidth,
+                  viewStartM: viewStartM,
+                  visibleSpanM: visibleSpanM,
+                  hitRadius: pinHitRadius,
+                )
+              : null;
+        },
+        child: MouseRegion(
+          cursor: cursor,
+          onHover: (e) {
+            if (dragIdx != null) return;
+            if (isTopLane) {
+              final hit = _findHitMarkerIndex(
+                e.localPosition.dx,
+                baseLaps,
+                innerWidth,
+                viewStartM: viewStartM,
+                visibleSpanM: visibleSpanM,
+                hitRadius: pinHitRadius,
+              );
+              if (hit != _hoveredMarkerIndex) {
+                setState(() => _hoveredMarkerIndex = hit);
+              }
+            }
+            _updateCursorDistance(
+              _dxToDistance(
+                e.localPosition.dx,
+                innerWidth,
+                viewStartM: viewStartM,
+                visibleSpanM: visibleSpanM,
+              ),
+            );
+          },
+          onExit: (_) {
+            if (isTopLane && _hoveredMarkerIndex != null) {
+              setState(() => _hoveredMarkerIndex = null);
+            }
+            if (_draggingMarkerIndex == null) {
+              _updateCursorDistance(null);
+            }
+          },
+          child: RawGestureDetector(
+            key: laneKey,
+            behavior: HitTestBehavior.opaque,
+            gestures: gestures,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: _kTrackHorizontalInset,
+                vertical: verticalPadding,
+              ),
+              child: RepaintBoundary(
+                child: CustomPaint(painter: painter),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _handleTimelineTap({
+    required double localDx,
+    required List<EditableLap> laps,
+    required double innerWidth,
+    required double viewStartM,
+    required double visibleSpanM,
+    required double hitRadius,
+  }) {
+    if (laps.isEmpty || visibleSpanM <= 0.0) return;
+    final distanceM = _dxToDistance(
+      localDx,
+      innerWidth,
+      viewStartM: viewStartM,
+      visibleSpanM: visibleSpanM,
+    );
+    final hitMarkerIdx = _findHitMarkerIndex(
+      localDx,
+      laps,
+      innerWidth,
+      viewStartM: viewStartM,
+      visibleSpanM: visibleSpanM,
+      hitRadius: hitRadius,
+    );
+    _updateCursorDistance(
+      hitMarkerIdx != null ? laps[hitMarkerIdx].endDistanceM : distanceM,
+    );
+    widget.onTimelineTap(distanceM, hitMarkerIdx);
+  }
+
+  Widget _buildTimelineZoomControls(AppStrings s) {
+    final bool canZoomOut = _zoomFactor > 1.0001;
+    final bool canZoomIn = _zoomFactor < _kMaxZoom - 0.01;
+    return Container(
+      decoration: BoxDecoration(
+        color: LabTheme.cardSurfaceLight,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: LabTheme.borderLight),
+      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            isIncluded
-                ? Icons.visibility_off_outlined
-                : Icons.visibility_outlined,
-            size: 16,
-            color: color,
+          Tooltip(
+            message: s.lapTimelineZoomOutTooltip,
+            child: InkWell(
+              key: const ValueKey('lap_timeline_zoom_out_btn'),
+              borderRadius: const BorderRadius.horizontal(left: Radius.circular(6)),
+              onTap: canZoomOut
+                  ? () => _setZoomAtAnchor(nextZoom: _zoomFactor / 1.5)
+                  : null,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                child: Icon(
+                  Icons.remove,
+                  size: 13,
+                  color: canZoomOut
+                      ? LabTheme.textPrimary
+                      : LabTheme.textMuted.withOpacity(0.45),
+                ),
+              ),
+            ),
           ),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              isIncluded
-                  ? s.lapCtxExcludeLap(lap.lapIndex)
-                  : s.lapCtxIncludeLap(lap.lapIndex),
-              style: const TextStyle(
-                color: LabTheme.textPrimary,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
+          Container(width: 1, height: 14, color: LabTheme.border),
+          Tooltip(
+            message: s.lapTimelineZoomResetTooltip,
+            child: InkWell(
+              key: const ValueKey('lap_timeline_zoom_reset_btn'),
+              onTap: canZoomOut ? _resetZoom : null,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                child: Text(
+                  '${_zoomFactor.toStringAsFixed(1)}×',
+                  style: TextStyle(
+                    color: canZoomOut
+                        ? LabTheme.primaryCyan
+                        : LabTheme.textSecondary,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Container(width: 1, height: 14, color: LabTheme.border),
+          Tooltip(
+            message: s.lapTimelineZoomInTooltip,
+            child: InkWell(
+              key: const ValueKey('lap_timeline_zoom_in_btn'),
+              borderRadius: const BorderRadius.horizontal(right: Radius.circular(6)),
+              onTap: canZoomIn
+                  ? () => _setZoomAtAnchor(nextZoom: _zoomFactor * 1.5)
+                  : null,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                child: Icon(
+                  Icons.add,
+                  size: 13,
+                  color: canZoomIn
+                      ? LabTheme.textPrimary
+                      : LabTheme.textMuted.withOpacity(0.45),
+                ),
               ),
             ),
           ),
@@ -1024,127 +1158,51 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
     );
   }
 
-  List<PopupMenuEntry<VoidCallback>> _buildPhaseMenuEntries({
-    required AppStrings s,
-    required String header,
-    required EditableLap lap,
-  }) {
-    final options = <(LapPhase, String, Color)>[
-      (LapPhase.warmup, s.lapPhaseWarmup, LabTheme.monitorAmber),
-      (LapPhase.active, s.lapPhaseActive, LabTheme.optimalGreen),
-      (LapPhase.rest, s.lapPhaseRest, LabTheme.accentIndigo),
-      (LapPhase.cooldown, s.lapPhaseCooldown, LabTheme.accentPurple),
-      (LapPhase.unknown, s.lapPhaseNeutral, LabTheme.textSecondary),
-    ];
-
-    return [
-      PopupMenuItem<VoidCallback>(
-        enabled: false,
-        height: 24,
-        child: Text(
-          header,
-          style: const TextStyle(
-            color: LabTheme.textMuted,
-            fontSize: 10.5,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ),
-      for (final (phase, label, color) in options)
-        PopupMenuItem<VoidCallback>(
-          key: ValueKey('ctx_phase_${lap.lapIndex}_${phase.name}'),
-          height: 32,
-          value: () => widget.controller.updateLapPhase(lap.lapIndex, phase),
-          child: Row(
-            children: [
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(
-                  color: color,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  label,
-                  style: const TextStyle(
-                    color: LabTheme.textPrimary,
-                    fontSize: 12,
-                  ),
-                ),
-              ),
-              if (_isSamePhaseGroup(lap.phase, phase))
-                const Icon(
-                  Icons.check,
-                  size: 14,
-                  color: LabTheme.primaryCyan,
-                ),
-            ],
-          ),
-        ),
-    ];
-  }
-
-  static bool _isSamePhaseGroup(LapPhase current, LapPhase candidate) {
-    if (candidate == LapPhase.rest) {
-      return current == LapPhase.rest || current == LapPhase.recovery;
-    }
-    if (candidate == LapPhase.unknown) {
-      return current == LapPhase.unknown ||
-          current == LapPhase.interval ||
-          current == LapPhase.other;
-    }
-    return current == candidate;
-  }
-
-  static EditableLap? _findContainingLap(
-    List<EditableLap> laps,
-    double distanceM,
-  ) {
-    for (final lap in laps) {
-      if (distanceM >= lap.startDistanceM - 1e-6 &&
-          distanceM <= lap.endDistanceM + 1e-6) {
-        return lap;
-      }
-    }
-    return laps.isNotEmpty ? laps.last : null;
-  }
-
   static double _dxToDistance(
     double localDx,
-    double innerWidth,
-    double rawTotalDist,
-  ) {
-    return ((localDx - _kTrackHorizontalInset) / innerWidth)
-            .clamp(0.0, 1.0) *
-        rawTotalDist;
+    double innerWidth, {
+    required double viewStartM,
+    required double visibleSpanM,
+  }) {
+    if (visibleSpanM <= 0.0 || innerWidth <= 0.0) return viewStartM;
+    return viewStartM +
+        (((localDx - _kTrackHorizontalInset) / innerWidth).clamp(0.0, 1.0) *
+            visibleSpanM);
   }
 
   static double _distanceToDx(
     double distM,
-    double innerWidth,
-    double rawTotalDist,
-  ) {
-    if (rawTotalDist <= 0.0) return _kTrackHorizontalInset;
+    double innerWidth, {
+    required double viewStartM,
+    required double visibleSpanM,
+  }) {
+    if (visibleSpanM <= 0.0) return _kTrackHorizontalInset;
     return _kTrackHorizontalInset +
-        ((distM / rawTotalDist).clamp(0.0, 1.0) * innerWidth);
+        (((distM - viewStartM) / visibleSpanM) * innerWidth);
   }
 
   static int? _findHitMarkerIndex(
     double localDx,
     List<EditableLap> laps,
-    double innerWidth,
-    double rawTotalDist, {
+    double innerWidth, {
+    required double viewStartM,
+    required double visibleSpanM,
     double hitRadius = _kPinHitRadiusPx,
   }) {
-    if (laps.length < 2 || rawTotalDist <= 0.0) return null;
+    if (laps.length < 2 || visibleSpanM <= 0.0) return null;
     int? bestIdx;
     double bestDistPx = hitRadius + 0.01;
     for (int i = 0; i < laps.length - 1; i++) {
-      final pinDx =
-          _distanceToDx(laps[i].endDistanceM, innerWidth, rawTotalDist);
+      final pinDx = _distanceToDx(
+        laps[i].endDistanceM,
+        innerWidth,
+        viewStartM: viewStartM,
+        visibleSpanM: visibleSpanM,
+      );
+      if (pinDx < _kTrackHorizontalInset - hitRadius ||
+          pinDx > _kTrackHorizontalInset + innerWidth + hitRadius) {
+        continue;
+      }
       final delta = (localDx - pinDx).abs();
       if (delta < bestDistPx) {
         bestDistPx = delta;
@@ -1176,6 +1234,14 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
   }
 
   static String _fmtKm(double meters) => (meters / 1000.0).toStringAsFixed(2);
+
+  static String _formatPace(double secPerKm) {
+    if (secPerKm <= 0.0 || !secPerKm.isFinite) return '—';
+    final totalSec = secPerKm.round();
+    final m = totalSec ~/ 60;
+    final sec = totalSec % 60;
+    return '$m:${sec.toString().padLeft(2, '0')}';
+  }
 }
 
 Color _lapPhaseColor(LapPhase phase) {
@@ -1199,26 +1265,39 @@ Color _lapPhaseColor(LapPhase phase) {
 class _TopLapRibbonPainter extends CustomPainter {
   final List<EditableLap> laps;
   final LapFilterState filterState;
-  final double rawTotalDistanceM;
+  final double viewStartM;
+  final double viewEndM;
   final int? highlightedMarkerIndex;
+  final int? selectedLapIndex;
+  final int? clampedLapIndex;
 
   _TopLapRibbonPainter({
     required this.laps,
     required this.filterState,
-    required this.rawTotalDistanceM,
+    required this.viewStartM,
+    required this.viewEndM,
     this.highlightedMarkerIndex,
+    this.selectedLapIndex,
+    this.clampedLapIndex,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width;
     final h = size.height;
-    if (w <= 1 || h <= 4 || rawTotalDistanceM <= 0 || laps.isEmpty) return;
+    final viewSpan = viewEndM - viewStartM;
+    if (w <= 1 || h <= 4 || viewSpan <= 0 || laps.isEmpty) return;
+
+    canvas.save();
+    canvas.clipRect(Rect.fromLTWH(0, 0, w, h));
 
     // 1. Contiguous Phase-Colored Lap Segments with In-Place Dimmed/Hatched Exclusions
     for (final lap in laps) {
-      final x0 = (lap.startDistanceM / rawTotalDistanceM).clamp(0.0, 1.0) * w;
-      final x1 = (lap.endDistanceM / rawTotalDistanceM).clamp(0.0, 1.0) * w;
+      if (lap.endDistanceM < viewStartM || lap.startDistanceM > viewEndM) {
+        continue;
+      }
+      final x0 = ((lap.startDistanceM - viewStartM) / viewSpan) * w;
+      final x1 = ((lap.endDistanceM - viewStartM) / viewSpan) * w;
       final segW = x1 - x0;
       if (segW <= 0.5) continue;
 
@@ -1226,11 +1305,17 @@ class _TopLapRibbonPainter extends CustomPainter {
           lap.phase == LapPhase.interval ||
           lap.phase == LapPhase.other;
       final isExcluded = !filterState.isIncluded(lap);
+      final isSelected = lap.lapIndex == selectedLapIndex;
+      final isClamped = lap.lapIndex == clampedLapIndex;
 
-      final baseColor = _lapPhaseColor(lap.phase);
-      final double opacity = isNeutral
-          ? (isExcluded ? 0.28 : 0.90)
-          : (isExcluded ? 0.26 : 0.72);
+      final baseColor = isClamped
+          ? LabTheme.monitorAmber
+          : _lapPhaseColor(lap.phase);
+      final double opacity = isClamped
+          ? 0.42
+          : (isNeutral
+              ? (isExcluded ? 0.28 : 0.90)
+              : (isExcluded ? 0.26 : 0.72));
 
       final rect = RRect.fromRectAndRadius(
         Rect.fromLTRB(x0 + 0.5, 2, x1 - 0.5, h - 2),
@@ -1253,14 +1338,21 @@ class _TopLapRibbonPainter extends CustomPainter {
       canvas.drawRRect(
         rect,
         Paint()
-          ..color = isNeutral
-              ? LabTheme.borderLight.withOpacity(isExcluded ? 0.30 : 0.55)
-              : baseColor.withOpacity(isExcluded ? 0.40 : 0.90)
-          ..strokeWidth = 0.8
+          ..color = isClamped
+              ? LabTheme.monitorAmber
+              : (isSelected
+                  ? Colors.white.withOpacity(0.92)
+                  : (isNeutral
+                      ? LabTheme.borderLight.withOpacity(isExcluded ? 0.30 : 0.55)
+                      : baseColor.withOpacity(isExcluded ? 0.40 : 0.90)))
+          ..strokeWidth = (isSelected || isClamped) ? 1.5 : 0.8
           ..style = PaintingStyle.stroke,
       );
 
-      if (segW >= 24.0) {
+      final double visX0 = math.max(0.0, x0);
+      final double visX1 = math.min(w, x1);
+      final double visW = visX1 - visX0;
+      if (visW >= 24.0) {
         final tp = TextPainter(
           text: TextSpan(
             text: 'L${lap.lapIndex}',
@@ -1273,10 +1365,10 @@ class _TopLapRibbonPainter extends CustomPainter {
           ),
           textDirection: TextDirection.ltr,
         )..layout();
-        if (tp.width <= segW - 6.0) {
+        if (tp.width <= visW - 6.0) {
           tp.paint(
             canvas,
-            Offset(x0 + (segW - tp.width) / 2, (h - tp.height) / 2),
+            Offset(visX0 + (visW - tp.width) / 2, (h - tp.height) / 2),
           );
         }
       }
@@ -1284,8 +1376,9 @@ class _TopLapRibbonPainter extends CustomPainter {
 
     // 2. Interior Draggable Boundary Pins
     for (int i = 0; i < laps.length - 1; i++) {
-      final bx =
-          (laps[i].endDistanceM / rawTotalDistanceM).clamp(0.0, 1.0) * w;
+      final boundD = laps[i].endDistanceM;
+      if (boundD < viewStartM - 1e-6 || boundD > viewEndM + 1e-6) continue;
+      final bx = (((boundD - viewStartM) / viewSpan).clamp(0.0, 1.0)) * w;
       final isActive = highlightedMarkerIndex == i;
       final pinColor = isActive ? LabTheme.primaryCyan : Colors.white;
 
@@ -1317,14 +1410,19 @@ class _TopLapRibbonPainter extends CustomPainter {
           ..style = PaintingStyle.stroke,
       );
     }
+
+    canvas.restore();
   }
 
   @override
   bool shouldRepaint(covariant _TopLapRibbonPainter oldDelegate) {
     return oldDelegate.laps != laps ||
         oldDelegate.filterState != filterState ||
-        oldDelegate.rawTotalDistanceM != rawTotalDistanceM ||
-        oldDelegate.highlightedMarkerIndex != highlightedMarkerIndex;
+        oldDelegate.viewStartM != viewStartM ||
+        oldDelegate.viewEndM != viewEndM ||
+        oldDelegate.highlightedMarkerIndex != highlightedMarkerIndex ||
+        oldDelegate.selectedLapIndex != selectedLapIndex ||
+        oldDelegate.clampedLapIndex != clampedLapIndex;
   }
 }
 
@@ -1332,14 +1430,16 @@ class _MiddleSparklinePainter extends CustomPainter {
   final List<FullRunSparklinePoint> sparkline;
   final List<EditableLap> laps;
   final LapFilterState filterState;
-  final double rawTotalDistanceM;
+  final double viewStartM;
+  final double viewEndM;
   final int? highlightedMarkerIndex;
 
   _MiddleSparklinePainter({
     required this.sparkline,
     required this.laps,
     required this.filterState,
-    required this.rawTotalDistanceM,
+    required this.viewStartM,
+    required this.viewEndM,
     this.highlightedMarkerIndex,
   });
 
@@ -1347,12 +1447,17 @@ class _MiddleSparklinePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final w = size.width;
     final h = size.height;
-    if (w <= 1 || h <= 6 || rawTotalDistanceM <= 0) return;
+    final viewSpan = viewEndM - viewStartM;
+    if (w <= 1 || h <= 6 || viewSpan <= 0) return;
+
+    canvas.save();
+    canvas.clipRect(Rect.fromLTWH(0, 0, w, h));
 
     // 1. Synchronized Faint Dashed Lap Boundary Drop-Lines
     for (int i = 0; i < laps.length - 1; i++) {
-      final bx =
-          (laps[i].endDistanceM / rawTotalDistanceM).clamp(0.0, 1.0) * w;
+      final boundD = laps[i].endDistanceM;
+      if (boundD < viewStartM - 1e-6 || boundD > viewEndM + 1e-6) continue;
+      final bx = (((boundD - viewStartM) / viewSpan).clamp(0.0, 1.0)) * w;
       final isActive = highlightedMarkerIndex == i;
       final dropPaint = Paint()
         ..color = isActive
@@ -1382,25 +1487,32 @@ class _MiddleSparklinePainter extends CustomPainter {
       final maxGap = math.max(minGap + 0.5, gapVals.reduce(math.max) * 1.04);
 
       final gapPath = Path();
+      bool startedGap = false;
       for (int i = 0; i < sparkline.length; i++) {
         final p = sparkline[i];
-        final x = (p.distanceM / rawTotalDistanceM).clamp(0.0, 1.0) * w;
+        final nextDist = i + 1 < sparkline.length ? sparkline[i + 1].distanceM : p.distanceM;
+        final prevDist = i > 0 ? sparkline[i - 1].distanceM : p.distanceM;
+        if (nextDist < viewStartM || prevDist > viewEndM) continue;
+        final x = ((p.distanceM - viewStartM) / viewSpan) * w;
         final normY =
             ((p.gapSpeedMs - minGap) / (maxGap - minGap)).clamp(0.0, 1.0);
         final y = padY + plotH * (1.0 - normY);
-        if (i == 0) {
+        if (!startedGap) {
           gapPath.moveTo(x, y);
+          startedGap = true;
         } else {
           gapPath.lineTo(x, y);
         }
       }
-      canvas.drawPath(
-        gapPath,
-        Paint()
-          ..color = LabTheme.primaryCyan.withOpacity(0.92)
-          ..strokeWidth = 1.6
-          ..style = PaintingStyle.stroke,
-      );
+      if (startedGap) {
+        canvas.drawPath(
+          gapPath,
+          Paint()
+            ..color = LabTheme.primaryCyan.withOpacity(0.92)
+            ..strokeWidth = 1.6
+            ..style = PaintingStyle.stroke,
+        );
+      }
 
       final hrVals =
           sparkline.map((p) => p.heartRateBpm).whereType<double>().toList();
@@ -1409,9 +1521,13 @@ class _MiddleSparklinePainter extends CustomPainter {
         final maxHr = math.max(minHr + 10.0, hrVals.reduce(math.max) + 4.0);
         final hrPath = Path();
         bool started = false;
-        for (final p in sparkline) {
+        for (int i = 0; i < sparkline.length; i++) {
+          final p = sparkline[i];
           if (p.heartRateBpm == null) continue;
-          final x = (p.distanceM / rawTotalDistanceM).clamp(0.0, 1.0) * w;
+          final nextDist = i + 1 < sparkline.length ? sparkline[i + 1].distanceM : p.distanceM;
+          final prevDist = i > 0 ? sparkline[i - 1].distanceM : p.distanceM;
+          if (nextDist < viewStartM || prevDist > viewEndM) continue;
+          final x = ((p.distanceM - viewStartM) / viewSpan) * w;
           final normY =
               ((p.heartRateBpm! - minHr) / (maxHr - minHr)).clamp(0.0, 1.0);
           final y = padY + plotH * (1.0 - normY);
@@ -1422,13 +1538,15 @@ class _MiddleSparklinePainter extends CustomPainter {
             hrPath.lineTo(x, y);
           }
         }
-        canvas.drawPath(
-          hrPath,
-          Paint()
-            ..color = LabTheme.actionRed.withOpacity(0.85)
-            ..strokeWidth = 1.4
-            ..style = PaintingStyle.stroke,
-        );
+        if (started) {
+          canvas.drawPath(
+            hrPath,
+            Paint()
+              ..color = LabTheme.actionRed.withOpacity(0.85)
+              ..strokeWidth = 1.4
+              ..style = PaintingStyle.stroke,
+          );
+        }
       }
     }
 
@@ -1436,8 +1554,11 @@ class _MiddleSparklinePainter extends CustomPainter {
     final maskPaint = Paint()..color = Colors.black.withOpacity(0.55);
     for (final lap in laps) {
       if (filterState.isIncluded(lap)) continue;
-      final x0 = (lap.startDistanceM / rawTotalDistanceM).clamp(0.0, 1.0) * w;
-      final x1 = (lap.endDistanceM / rawTotalDistanceM).clamp(0.0, 1.0) * w;
+      if (lap.endDistanceM < viewStartM || lap.startDistanceM > viewEndM) {
+        continue;
+      }
+      final x0 = (((lap.startDistanceM - viewStartM) / viewSpan) * w).clamp(0.0, w);
+      final x1 = (((lap.endDistanceM - viewStartM) / viewSpan) * w).clamp(0.0, w);
       if (x1 - x0 <= 0.5) continue;
       final rect = Rect.fromLTRB(x0, 0, x1, h);
       canvas.drawRect(rect, maskPaint);
@@ -1448,6 +1569,8 @@ class _MiddleSparklinePainter extends CustomPainter {
         spacing: 7.0,
       );
     }
+
+    canvas.restore();
   }
 
   @override
@@ -1455,7 +1578,135 @@ class _MiddleSparklinePainter extends CustomPainter {
     return oldDelegate.sparkline != sparkline ||
         oldDelegate.laps != laps ||
         oldDelegate.filterState != filterState ||
-        oldDelegate.rawTotalDistanceM != rawTotalDistanceM ||
+        oldDelegate.viewStartM != viewStartM ||
+        oldDelegate.viewEndM != viewEndM ||
         oldDelegate.highlightedMarkerIndex != highlightedMarkerIndex;
+  }
+}
+
+class _ViewportIndicatorPainter extends CustomPainter {
+  final double startFraction;
+  final double widthFraction;
+
+  const _ViewportIndicatorPainter({
+    required this.startFraction,
+    required this.widthFraction,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
+    final left = (startFraction.clamp(0.0, 1.0)) * size.width;
+    final width = (widthFraction.clamp(0.02, 1.0)) * size.width;
+    final clampedLeft = math.min(left, math.max(0.0, size.width - width));
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(clampedLeft, 0, width, size.height),
+        const Radius.circular(2.0),
+      ),
+      Paint()..color = LabTheme.primaryCyan.withOpacity(0.85),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _ViewportIndicatorPainter oldDelegate) {
+    return oldDelegate.startFraction != startFraction ||
+        oldDelegate.widthFraction != widthFraction;
+  }
+}
+
+/// Horizontal drag recognizer with standard 18 px touch slop that yields cleanly
+/// when a second pointer arrives so 2-finger pinch-to-zoom can take over.
+class _SinglePointerHorizontalDragGestureRecognizer
+    extends HorizontalDragGestureRecognizer {
+  _SinglePointerHorizontalDragGestureRecognizer({super.debugOwner});
+
+  final Set<int> _tracked = <int>{};
+  bool _accepted = false;
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    if (_tracked.isNotEmpty) {
+      if (!_accepted) {
+        resolve(GestureDisposition.rejected);
+      }
+      return;
+    }
+    _tracked.add(event.pointer);
+    super.addAllowedPointer(event);
+  }
+
+  @override
+  void acceptGesture(int pointer) {
+    _accepted = true;
+    super.acceptGesture(pointer);
+  }
+
+  @override
+  void rejectGesture(int pointer) {
+    _tracked.remove(pointer);
+    super.rejectGesture(pointer);
+  }
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {
+    _tracked.clear();
+    _accepted = false;
+    super.didStopTrackingLastPointer(pointer);
+  }
+}
+
+/// Scale recognizer restricted to multi-finger pinch (or trackpad pan-zoom) so
+/// 1-finger pin dragging and vertical page scrolling keep normal touch slop.
+class _PinchScaleGestureRecognizer extends ScaleGestureRecognizer {
+  _PinchScaleGestureRecognizer({super.debugOwner});
+
+  final Set<int> _pointers = <int>{};
+  final Set<int> _panZoomPointers = <int>{};
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    _pointers.add(event.pointer);
+    super.addAllowedPointer(event);
+  }
+
+  @override
+  void addAllowedPointerPanZoom(PointerPanZoomStartEvent event) {
+    _panZoomPointers.add(event.pointer);
+    super.addAllowedPointerPanZoom(event);
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    if (event is PointerUpEvent || event is PointerCancelEvent) {
+      _pointers.remove(event.pointer);
+    } else if (event is PointerPanZoomEndEvent) {
+      _panZoomPointers.remove(event.pointer);
+    }
+    super.handleEvent(event);
+  }
+
+  @override
+  void rejectGesture(int pointer) {
+    _pointers.remove(pointer);
+    _panZoomPointers.remove(pointer);
+    super.rejectGesture(pointer);
+  }
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {
+    _pointers.clear();
+    _panZoomPointers.clear();
+    super.didStopTrackingLastPointer(pointer);
+  }
+
+  @override
+  void resolve(GestureDisposition disposition) {
+    if (disposition == GestureDisposition.accepted &&
+        _pointers.length < 2 &&
+        _panZoomPointers.isEmpty) {
+      return;
+    }
+    super.resolve(disposition);
   }
 }

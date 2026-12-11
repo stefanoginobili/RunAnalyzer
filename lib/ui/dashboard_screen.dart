@@ -5,7 +5,7 @@ import '../state/app_controller.dart';
 import 'common/responsive.dart';
 import 'common/section_card.dart';
 import 'header/activity_banner.dart';
-import 'header/activity_phase_filter_panel.dart';
+import 'header/activity_lap_summary_bar.dart';
 import 'header/hardware_details_sheet.dart';
 import 'header/placement_warning_banner.dart';
 import 'header/top_control_bar.dart';
@@ -122,8 +122,8 @@ class DashboardScreen extends StatelessWidget {
                                                 controller.errorMessage!,
                                               ),
 
-                                            // Sprint 7: Collapsible Lap & Phase Filter Editor directly above TIER 1
-                                            ActivityPhaseFilterPanel(
+                                            // Sprint 10: Compact Non-Expandable Lap Summary Bar directly above TIER 1
+                                            ActivityLapSummaryBar(
                                               controller: controller,
                                             ),
 

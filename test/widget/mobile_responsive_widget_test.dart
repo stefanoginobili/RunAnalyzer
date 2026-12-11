@@ -13,6 +13,7 @@ import 'package:run_analyzer/ui/dashboard_screen.dart';
 import 'package:run_analyzer/ui/header/activity_banner.dart';
 import 'package:run_analyzer/ui/header/profile_manager_modal.dart';
 import 'package:run_analyzer/ui/theme/lab_theme.dart';
+import 'package:run_analyzer/ui/tier4_splits/lap_inspector/map_tile_provider.dart';
 
 void main() {
   group('TASK-31: Sprint 6 Multi-Viewport Zero-Overflow & Mobile Interaction Tests', () {
@@ -64,10 +65,13 @@ void main() {
 
       try {
         await tester.pumpWidget(
-          MaterialApp(
-            debugShowCheckedModeBanner: false,
-            theme: LabTheme.darkTheme,
-            home: child,
+          LapMapTileProviderScope(
+            tileBuilder: offlineProceduralMapTileBuilder,
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: LabTheme.darkTheme,
+              home: child,
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -409,7 +413,7 @@ void main() {
     );
 
     testWidgets(
-      'EditLapsSheet toggles per-lap include switches, splits, enforces <100m guardrail, merges, labels phases & track long-press opens touch sheet',
+      'LapPhaseMapEditorModal toggles per-lap include switches, splits, enforces <100m guardrail, merges, labels phases & track long-press opens touch sheet',
       (tester) async {
         final controller = await createController(
           zipBytes: thresholdZipBytes,
@@ -425,95 +429,123 @@ void main() {
         );
         expect(errors, isEmpty);
 
-        // Dynamic touch hint bar is shown on <1024px
-        expect(find.text(en.mobileLapFilterEditorHintBar), findsOneWidget);
-
-        // Open Edit Laps sheet
-        final editLapsBtn = find.byKey(const ValueKey('edit_laps_btn'));
+        // Open dedicated Lap, Phase & Map Editor modal
+        final editLapsBtn = find.byKey(const ValueKey('open_lap_editor_modal_btn'));
         await tester.ensureVisible(editLapsBtn);
         await tester.pumpAndSettle();
         await tester.tap(editLapsBtn);
         await tester.pumpAndSettle();
-        expect(find.text(en.mobileEditLapsTitle), findsOneWidget);
+        expect(find.text(en.lapModalTitle), findsOneWidget);
+        expect(find.text(en.lapModalMobileHintBar), findsOneWidget);
 
-        // Toggle Lap 2 Include Switch (>= 44px touch target) -> excludes Lap 2 (3/10)
-        final lap2Switch = find.byKey(const ValueKey('edit_laps_include_switch_2'));
-        await tester.ensureVisible(lap2Switch);
-        await tester.pumpAndSettle();
-        expect(tester.getRect(lap2Switch).height, greaterThanOrEqualTo(44.0));
-        await tester.tap(lap2Switch);
-        await tester.pumpAndSettle();
-        expect(controller.analyzedActivity!.includedLapSummaries.length, equals(3));
-
-        // Re-include Lap 2 via Switch -> restores 4/10
-        await tester.tap(lap2Switch);
-        await tester.pumpAndSettle();
-        expect(controller.analyzedActivity!.includedLapSummaries.length, equals(4));
-
-        // Scroll ListView back to top so Lap 1's edit_laps_split_1 is mounted
-        final sheetScrollFinder = find.descendant(
-          of: find.byType(BottomSheet),
-          matching: find.byType(Scrollable),
-        );
-        if (sheetScrollFinder.evaluate().isNotEmpty) {
-          tester.state<ScrollableState>(sheetScrollFinder.first).position.jumpTo(0.0);
+        // Toggle Lap 2 Include Switch inside LapActionBottomSheet (>= 44px touch target) -> excludes Lap 2 in draft (3/10), dashboard unchanged until Apply
+        final totalM = controller.preparedActivity!.rawTotalDistanceM;
+        Future<void> tapTimelineAt(double dM) async {
+          final topLane = find.byKey(const ValueKey('lap_editor_top_lane'));
+          await tester.ensureVisible(topLane);
+          await tester.pumpAndSettle();
+          final rect = tester.getRect(topLane);
+          await tester.tapAt(Offset(
+            rect.left + 14.0 + ((dM / totalM) * (rect.width - 28.0)),
+            rect.center.dy,
+          ));
           await tester.pumpAndSettle();
         }
+
+        final lap2MidM =
+            (controller.editableLaps[1].startDistanceM + controller.editableLaps[1].endDistanceM) / 2.0;
+        await tapTimelineAt(lap2MidM);
+
+        final lap2Switch = find.byKey(const ValueKey('lap_sheet_include_switch_2'));
+        expect(lap2Switch, findsOneWidget);
+        expect(tester.getRect(lap2Switch).height, greaterThanOrEqualTo(44.0));
+        await tester.ensureVisible(lap2Switch);
+        await tester.pumpAndSettle();
+        await tester.tap(lap2Switch);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('lap_action_sheet_close_btn')));
+        await tester.pumpAndSettle();
+
+        final draftBadgeFinder = find.byKey(const ValueKey('lap_modal_draft_summary_badge'));
+        expect(
+          find.descendant(of: draftBadgeFinder, matching: find.textContaining('3/10 laps')),
+          findsOneWidget,
+        );
+        expect(controller.analyzedActivity!.includedLapSummaries.length, equals(4));
+
+        // Re-include Lap 2 via Switch -> restores 4/10 in draft
+        await tapTimelineAt(lap2MidM);
+        await tester.tap(find.byKey(const ValueKey('lap_sheet_include_switch_2')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('lap_action_sheet_close_btn')));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(of: draftBadgeFinder, matching: find.textContaining('4/10 laps')),
+          findsOneWidget,
+        );
 
         final initialLapCount = controller.editableLaps.length;
 
-        // 1. Split Lap 1 repeatedly until < 100.0 m -> counter-test verifies split button disables cleanly!
-        for (int k = 0; k < 5; k++) {
-          final splitLap1 = find.byKey(const ValueKey('edit_laps_split_1'));
-          await tester.ensureVisible(splitLap1);
-          await tester.pumpAndSettle();
-          await tester.tap(splitLap1);
-          await tester.pumpAndSettle();
-        }
-        expect(controller.editableLaps.length, equals(initialLapCount + 5));
-        expect(controller.editableLaps.first.distanceM, lessThan(100.0));
+        // 1. Tap inside Lap 1 -> Split at midpoint -> auto-closes & increments count by 1
+        await tapTimelineAt(955.0);
+        final firstSplitBtn = find.byKey(const ValueKey('lap_sheet_split_btn'));
+        await tester.ensureVisible(firstSplitBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(firstSplitBtn);
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(of: draftBadgeFinder, matching: find.textContaining('${initialLapCount + 1} laps')),
+          findsOneWidget,
+        );
 
-        // Counter-test: Split button for Lap 1 (< 100 m) is disabled & tapping does nothing
-        final disabledSplitFinder =
-            find.byKey(const ValueKey('edit_laps_split_1'));
+        // Re-open Lap 1 -> shrink Distance via Precision field to 0.08 km (< 100 m) -> Split disables LIVE!
+        await tapTimelineAt(300.0);
+        final distField = find.byKey(const ValueKey('lap_edit_distance_field'));
+        await tester.ensureVisible(distField);
+        await tester.pumpAndSettle();
+        await tester.enterText(distField, '0.08');
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+
+        final disabledSplitFinder = find.byKey(const ValueKey('lap_sheet_split_btn'));
+        await tester.ensureVisible(disabledSplitFinder);
+        await tester.pumpAndSettle();
         final OutlinedButton disabledBtn =
             tester.widget<OutlinedButton>(disabledSplitFinder);
         expect(disabledBtn.onPressed, isNull);
         await tester.tap(disabledSplitFinder);
         await tester.pumpAndSettle();
-        expect(controller.editableLaps.length, equals(initialLapCount + 5));
+        expect(find.byKey(const ValueKey('lap_action_bottom_sheet')), findsOneWidget);
 
-        // 2. Merge Lap 1 with Next -> count decreases by 1
-        final mergeLap1 = find.byKey(const ValueKey('edit_laps_merge_1'));
+        // 2. Merge Lap 1 with Next -> auto-closes sheet and restores count to initialLapCount
+        final mergeLap1 = find.byKey(const ValueKey('lap_sheet_merge_next_btn'));
         await tester.ensureVisible(mergeLap1);
         await tester.pumpAndSettle();
         await tester.tap(mergeLap1);
         await tester.pumpAndSettle();
-        expect(controller.editableLaps.length, equals(initialLapCount + 4));
-
-        // 3. Assign Rest phase to Lap 1 -> updates phase
-        final listFinder = find.descendant(
-          of: find.byType(BottomSheet),
-          matching: find.byType(Scrollable),
+        expect(
+          find.descendant(of: draftBadgeFinder, matching: find.textContaining('$initialLapCount laps')),
+          findsOneWidget,
         );
-        if (listFinder.evaluate().isNotEmpty) {
-          final scrollableState = tester.state<ScrollableState>(listFinder.first);
-          scrollableState.position.jumpTo(0.0);
-          await tester.pumpAndSettle();
-        }
-        final phaseBtn =
-            find.byKey(const ValueKey('edit_laps_phase_1_rest'));
+
+        // 3. Assign Rest phase to Lap 1, close sheet, then Apply Changes atomically
+        await tapTimelineAt(400.0);
+        final phaseBtn = find.byKey(const ValueKey('lap_sheet_phase_1_rest'));
         await tester.ensureVisible(phaseBtn);
         await tester.pumpAndSettle();
         await tester.tap(phaseBtn);
         await tester.pumpAndSettle();
-        expect(controller.editableLaps.first.phase, equals(LapPhase.rest));
-
-        // Close Edit Laps sheet
-        await tester.tap(find.byKey(const ValueKey('edit_laps_close_btn')));
+        await tester.tap(find.byKey(const ValueKey('lap_action_sheet_close_btn')));
         await tester.pumpAndSettle();
 
-        // 4. Long-press on LapEditorTrack inside longest lap midpoint opens touch bottom action sheet & splits lap
+        await tester.tap(find.byKey(const ValueKey('lap_modal_apply_btn')));
+        await tester.pumpAndSettle();
+        expect(controller.editableLaps.length, equals(initialLapCount));
+        expect(controller.editableLaps.first.phase, equals(LapPhase.rest));
+
+        // 4. Re-open modal & long-press on LapEditorTrack inside longest lap midpoint -> unified bottom sheet splits lap
+        await tester.tap(find.byKey(const ValueKey('open_lap_editor_modal_btn')));
+        await tester.pumpAndSettle();
         final countBeforeLongPress = controller.editableLaps.length;
         final middleBandFinder =
             find.byKey(const ValueKey('lap_editor_middle_band'));
@@ -525,7 +557,6 @@ void main() {
         );
         final lapMidM =
             (longestLap.startDistanceM + longestLap.endDistanceM) / 2.0;
-        final totalM = controller.preparedActivity!.rawTotalDistanceM;
         final tapX = middleRect.left +
             14.0 +
             ((lapMidM / totalM) * (middleRect.width - 28.0));
@@ -533,13 +564,15 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          find.byKey(ValueKey('touch_sheet_toggle_include_${longestLap.lapIndex}')),
+          find.byKey(ValueKey('lap_sheet_include_switch_${longestLap.lapIndex}')),
           findsOneWidget,
         );
-        final addMarkerBtn =
-            find.byKey(const ValueKey('touch_sheet_add_marker_btn'));
-        expect(addMarkerBtn, findsOneWidget);
-        await tester.tap(addMarkerBtn);
+        final splitBtn = find.byKey(const ValueKey('lap_sheet_split_btn'));
+        await tester.ensureVisible(splitBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(splitBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('lap_modal_apply_btn')));
         await tester.pumpAndSettle();
         expect(controller.editableLaps.length, equals(countBeforeLongPress + 1));
         expect(tester.takeException(), isNull);

@@ -5,12 +5,15 @@ import '../models/analyzed_activity.dart';
 import '../models/app_locale.dart';
 import '../models/coaching_insight.dart';
 import '../models/detected_hardware.dart';
+import '../models/editable_lap.dart';
 import '../models/heuristic_phase_detection.dart';
 import '../models/lap_inspector_data.dart';
 import '../models/raw_fit_activity.dart';
 import '../models/split_summary.dart';
 import 'activity_analyzer.dart';
 import 'hardware_detection_service.dart';
+import 'lap_editor_map_service.dart';
+import 'lap_editor_service.dart';
 import 'lap_inspector_service.dart';
 import 'signal_cleaner.dart';
 import 'threshold_evaluator.dart';
@@ -56,6 +59,11 @@ class DiagnosticExporter {
     );
     map['sprint9HardwareAndTcxAudit'] = _buildSprint9AuditJson(
       baseline: baseline,
+      scenarios: scenarios,
+    );
+    map['sprint10PrecisionEditor'] = _buildSprint10AuditJson(
+      baseline: baseline,
+      baselinePrepared: baselinePrepared,
       scenarios: scenarios,
     );
     return encoder.convert(map);
@@ -906,6 +914,13 @@ class DiagnosticExporter {
       scenarios: scenarios,
     );
 
+    _appendSprint10MarkdownSection(
+      buf,
+      baseline: baseline,
+      baselinePrepared: baselinePrepared,
+      scenarios: scenarios,
+    );
+
     return buf.toString();
   }
 
@@ -1574,6 +1589,250 @@ class DiagnosticExporter {
     );
     buf.writeln(
       '- **Cadence-Less TCX/FIT Active Gate**: retained=${cadLess['activeRecordsRetained']}/${cadLess['totalRecords']} active samples',
+    );
+  }
+
+  Map<String, dynamic> _buildSprint10AuditJson({
+    required AnalyzedActivity baseline,
+    PreparedRawActivity? baselinePrepared,
+    required List<DiagnosticScenarioReport> scenarios,
+  }) {
+    const analyzer = ActivityAnalyzer();
+    const lapEditor = LapEditorService();
+    const mapService = LapEditorMapService();
+
+    final longPrep = baselinePrepared ?? analyzer.prepare(baseline.rawActivity);
+    final longMap = mapService.buildFullRunSnapshot(
+      prepared: longPrep,
+      draftLaps: baseline.editableLaps,
+      draftFilterState: baseline.filterState,
+    );
+
+    AnalyzedActivity? activeThresh;
+    PreparedRawActivity? threshPrep;
+    AnalyzedActivity? tcxAct;
+    for (final s in scenarios) {
+      if (s.key == '25271317917_defaultActiveOnly') {
+        activeThresh = s.activity;
+        threshPrep = s.prepared;
+      } else if (s.key == '25136401457_tcxTrackRun') {
+        tcxAct = s.activity;
+      }
+    }
+
+    final Map<String, dynamic> triFixtureInvariance = {
+      '24915433799_zip': {
+        'includedLaps': baseline.includedLaps.length,
+        'totalLaps': baseline.editableLaps.length,
+        'overallScore': baseline.healthScores.overallScore,
+        'pillars': [
+          baseline.healthScores.springMassElasticity,
+          baseline.healthScores.gaitPropulsionEconomy,
+          baseline.healthScores.bilateralSymmetry,
+          baseline.healthScores.cardiovascularNeuromuscularDurability,
+        ],
+        'totalDistanceM': baseline.totalDistanceM,
+        'paHrPercent': baseline.aerobicDecouplingPaHrPercent,
+        'bfdi': baseline.biomechanicalFatigueDriftIndex,
+        'fullRunRawVertices': longMap.totalRawVertices,
+        'fullRunRenderedVertices': longMap.totalRenderedVertices,
+        'rdpApplied': longMap.rdpApplied,
+      },
+    };
+
+    Map<String, dynamic> localShiftAudit = {};
+    if (activeThresh != null) {
+      final prep = threshPrep ?? analyzer.prepare(activeThresh.rawActivity);
+      final threshMap = mapService.buildFullRunSnapshot(
+        prepared: prep,
+        draftLaps: activeThresh.editableLaps,
+        draftFilterState: activeThresh.filterState,
+      );
+      triFixtureInvariance['25271317917_zip'] = {
+        'includedLaps': activeThresh.includedLaps.length,
+        'totalLaps': activeThresh.editableLaps.length,
+        'includedLapIndices':
+            activeThresh.includedLaps.map((l) => l.lapIndex).toList(),
+        'overallScore': activeThresh.healthScores.overallScore,
+        'totalDistanceM': activeThresh.totalDistanceM,
+        'avgPace': _formatPace(activeThresh.avgPaceSecPerKm),
+        'avgGapPace': _formatPace(activeThresh.avgGapPaceSecPerKm),
+        'avgHrBpm': activeThresh.avgHeartRateBpm,
+        'paHrPercent': activeThresh.aerobicDecouplingPaHrPercent,
+        'fullRunRawVertices': threshMap.totalRawVertices,
+        'fullRunRenderedVertices': threshMap.totalRenderedVertices,
+        'rdpApplied': threshMap.rdpApplied,
+      };
+
+      // Case A (Lap 2 -> 1.80 km): verify ONLY boundary b_2 shifts & total distance conserved
+      final baseLaps = activeThresh.editableLaps;
+      final caseA = lapEditor.setLapDistanceM(
+        laps: baseLaps,
+        lapIndex: 2,
+        targetDistanceM: 1800.0,
+      );
+      final sumA = caseA.fold<double>(0.0, (s, l) => s + l.distanceM);
+      bool caseANonAdjacentInvariant = caseA[0] == baseLaps[0];
+      for (int k = 3; k < baseLaps.length; k++) {
+        if (caseA[k] != baseLaps[k]) caseANonAdjacentInvariant = false;
+      }
+
+      // Case B (Last Lap N -> 0.90 km): verify ONLY b_{N-1} shifts + 50 m clamp
+      final n = baseLaps.length;
+      final caseB = lapEditor.setLapDistanceM(
+        laps: baseLaps,
+        lapIndex: n,
+        targetDistanceM: 900.0,
+      );
+      bool caseBNonAdjacentInvariant = true;
+      for (int k = 0; k < n - 2; k++) {
+        if (caseB[k] != baseLaps[k]) caseBNonAdjacentInvariant = false;
+      }
+      final clamped50 = lapEditor.setLapDistanceM(
+        laps: baseLaps,
+        lapIndex: n,
+        targetDistanceM: 10.0,
+      );
+
+      localShiftAudit = {
+        'caseA_lap2Target1800m': {
+          'lapCountUnchanged': caseA.length == baseLaps.length,
+          'sumConservationDiffM': (sumA - prep.rawTotalDistanceM).abs(),
+          'nonAdjacentLapsBitInvariant': caseANonAdjacentInvariant,
+          'lap2DistanceM': caseA[1].distanceM,
+          'lap3DistanceM': caseA[2].distanceM,
+        },
+        'caseB_lastLapTarget900m': {
+          'lapCountUnchanged': caseB.length == baseLaps.length,
+          'nonAdjacentLapsBitInvariant': caseBNonAdjacentInvariant,
+          'lastLapDistanceM': caseB[n - 1].distanceM,
+          'min50mFloorClampedDistanceM': clamped50[n - 1].distanceM,
+        },
+      };
+    }
+
+    if (tcxAct != null) {
+      triFixtureInvariance['25136401457_zip'] = {
+        'includedLaps': tcxAct.includedLaps.length,
+        'totalLaps': tcxAct.editableLaps.length,
+        'overallScore': tcxAct.healthScores.overallScore,
+        'availablePillarCount': tcxAct.healthScores.availablePillarCount,
+        'isPartialTelemetry': tcxAct.healthScores.isPartialTelemetry,
+        'spring': tcxAct.healthScores.springMassElasticity,
+        'symmetry': tcxAct.healthScores.bilateralSymmetry,
+        'totalDistanceM': tcxAct.totalDistanceM,
+      };
+    }
+
+    // Stopped-plateau deterministic escape counter-test
+    final t0 = DateTime.utc(2026, 12, 11, 8, 0, 0);
+    final plateauRecords = <CleanedRecordData>[
+      for (int t = 0; t < 60; t++)
+        CleanedRecordData(
+          index: t,
+          timestamp: t0.add(Duration(seconds: t)),
+          elapsedSec: t.toDouble(),
+          distanceM: t <= 20 ? t * 4.0 : (t <= 40 ? 80.0 : 80.0 + (t - 40) * 4.0),
+          speedMs: (t >= 20 && t <= 40) ? 0.0 : 4.0,
+          paceSecPerKm: 250.0,
+          altitudeM: 100.0,
+          gradePercent: 0.0,
+          isValidSample: true,
+          isRunningActive: !(t >= 20 && t <= 40),
+          isSteadyCardioValid: false,
+        ),
+    ];
+    final dPlateauDirect =
+        LapEditorService.interpolateDistanceAtElapsedSec(plateauRecords, 30.0);
+    final plateauLaps = [
+      const EditableLap(lapIndex: 1, startDistanceM: 0.0, endDistanceM: 80.0),
+      const EditableLap(lapIndex: 2, startDistanceM: 80.0, endDistanceM: 156.0),
+    ];
+    final escapedRight = lapEditor.setLapDurationSec(
+      laps: plateauLaps,
+      records: plateauRecords,
+      lapIndex: 1,
+      targetDurationSec: 25.0,
+      stepperDeltaSign: 1,
+    );
+    final escapedLeft = lapEditor.setLapDurationSec(
+      laps: plateauLaps,
+      records: plateauRecords,
+      lapIndex: 1,
+      targetDurationSec: 25.0,
+      stepperDeltaSign: -1,
+    );
+
+    return {
+      'triFixtureInvariance': triFixtureInvariance,
+      'localBoundaryShiftVerification': localShiftAudit,
+      'stoppedPlateauEscapeCounterTest': {
+        'plateauDistanceM': 80.0,
+        'directLookupAtMidPlateauM': dPlateauDirect,
+        'rightwardEscapeBoundaryM': escapedRight.first.endDistanceM,
+        'leftwardEscapeBoundaryM': escapedLeft.first.endDistanceM,
+      },
+      'inputParsers': {
+        'parseDuration_04_55': LapEditorService.parseDurationSec('04:55'),
+        'parseDistance_1_comma_02':
+            LapEditorService.parseDistanceKmToMeters('1,02'),
+        'rejectMalformedDuration':
+            LapEditorService.parseDurationSec('04:60') == null,
+      },
+    };
+  }
+
+  void _appendSprint10MarkdownSection(
+    StringBuffer buf, {
+    required AnalyzedActivity baseline,
+    PreparedRawActivity? baselinePrepared,
+    required List<DiagnosticScenarioReport> scenarios,
+  }) {
+    final audit = _buildSprint10AuditJson(
+      baseline: baseline,
+      baselinePrepared: baselinePrepared,
+      scenarios: scenarios,
+    );
+    final tri = audit['triFixtureInvariance'] as Map<String, dynamic>;
+    final shift =
+        audit['localBoundaryShiftVerification'] as Map<String, dynamic>;
+    final plateau =
+        audit['stoppedPlateauEscapeCounterTest'] as Map<String, dynamic>;
+
+    buf.writeln();
+    buf.writeln('---');
+    buf.writeln(
+      '## 11. Sprint 10 Precision Boundary Editing, Full-Run Map & Tri-Fixture Invariance Audit',
+    );
+    buf.writeln();
+    buf.writeln(
+      '| Fixture | Included / Total | Score | Distance (m) | Full-Run GPS Vertices (Raw -> Rendered) | RDP Applied |',
+    );
+    buf.writeln('| :--- | :---: | :---: | :---: | :---: | :---: |');
+    for (final entry in tri.entries) {
+      final m = entry.value as Map<String, dynamic>;
+      final rawV = m['fullRunRawVertices'];
+      final renV = m['fullRunRenderedVertices'];
+      final vCol = rawV != null ? '$rawV -> $renV' : 'TCX (2/4 Pillars)';
+      final rdpCol = m['rdpApplied'] ?? 'N/A';
+      buf.writeln(
+        '| `${entry.key}` | ${m['includedLaps']}/${m['totalLaps']} | ${m['overallScore']}/100 | ${(m['totalDistanceM'] as double).toStringAsFixed(2)} | $vCol | $rdpCol |',
+      );
+    }
+    buf.writeln();
+    if (shift.isNotEmpty) {
+      final caseA = shift['caseA_lap2Target1800m'] as Map<String, dynamic>;
+      final caseB = shift['caseB_lastLapTarget900m'] as Map<String, dynamic>;
+      buf.writeln('### Local Boundary Shift & Stopped-Plateau Verification:');
+      buf.writeln(
+        '- **Case A (Lap 2 -> 1.80 km)**: `lapCountUnchanged=${caseA['lapCountUnchanged']}`, `nonAdjacentBitInvariant=${caseA['nonAdjacentLapsBitInvariant']}`, `conservationDiff=${(caseA['sumConservationDiffM'] as double).toStringAsFixed(4)} m`, `L2=${(caseA['lap2DistanceM'] as double).toStringAsFixed(1)} m`, `L3=${(caseA['lap3DistanceM'] as double).toStringAsFixed(1)} m`',
+      );
+      buf.writeln(
+        '- **Case B (Last Lap N -> 0.90 km)**: `lapCountUnchanged=${caseB['lapCountUnchanged']}`, `nonAdjacentBitInvariant=${caseB['nonAdjacentLapsBitInvariant']}`, `LN=${(caseB['lastLapDistanceM'] as double).toStringAsFixed(1)} m`, `min50mFloor=${(caseB['min50mFloorClampedDistanceM'] as double).toStringAsFixed(1)} m`',
+      );
+    }
+    buf.writeln(
+      '- **Stopped-Plateau Counter-Test**: `directMidPlateau=${plateau['directLookupAtMidPlateauM']} m`, `rightwardEscape=${plateau['rightwardEscapeBoundaryM']} m`, `leftwardEscape=${plateau['leftwardEscapeBoundaryM']} m`',
     );
   }
 

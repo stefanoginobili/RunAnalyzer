@@ -12,9 +12,10 @@ import 'package:run_analyzer/platform/storage_adapter_stub.dart';
 import 'package:run_analyzer/state/app_controller.dart';
 import 'package:run_analyzer/ui/dashboard_screen.dart';
 import 'package:run_analyzer/ui/theme/lab_theme.dart';
+import 'package:run_analyzer/ui/tier4_splits/lap_inspector/map_tile_provider.dart';
 
 void main() {
-  group('TASK-25 -> Sprint 7 Migrated: Lap & Phase Filter Editor Widget Tests', () {
+  group('TASK-25 -> Sprint 10 Migrated: Lap, Phase & Map Editor Widget Tests', () {
     late Uint8List thresholdZipBytes;
     late Uint8List longRunZipBytes;
 
@@ -34,6 +35,16 @@ void main() {
       return controller;
     }
 
+    Widget wrapDashboard(AppController controller) {
+      return LapMapTileProviderScope(
+        tileBuilder: offlineProceduralMapTileBuilder,
+        child: MaterialApp(
+          theme: LabTheme.darkTheme,
+          home: DashboardScreen(controller: controller),
+        ),
+      );
+    }
+
     Offset dxForDistance(Rect laneRect, double distM, double rawTotalDistM) {
       const inset = 14.0;
       final innerW = laneRect.width - (2.0 * inset);
@@ -41,7 +52,7 @@ void main() {
       return Offset(dx, laneRect.center.dy);
     }
 
-    testWidgets('2-Lane editor (zero RangeSlider), FIT Laps / Auto 1 km resets & Tier 4 sync pill', (tester) async {
+    testWidgets('2-Lane editor inside Modal (zero RangeSlider), FIT Laps / Auto 1 km resets & Tier 4 sync pill', (tester) async {
       tester.view.physicalSize = const Size(1600, 1200);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -53,29 +64,34 @@ void main() {
         SampleFixtureId.threshold4x1600m25271317917,
       );
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: LabTheme.darkTheme,
-          home: DashboardScreen(controller: controller),
-        ),
-      );
+      await tester.pumpWidget(wrapDashboard(controller));
       await tester.pumpAndSettle();
 
-      expect(find.text('Lap & Phase Filter Editor'), findsOneWidget);
+      // Summary bar replaces inline editor on dashboard
+      expect(find.byKey(const ValueKey('activity_lap_summary_bar')), findsOneWidget);
+      expect(find.byKey(const ValueKey('lap_summary_phase_strip')), findsOneWidget);
+      expect(find.byType(RangeSlider), findsNothing);
+      expect(find.text('Synced with Lap & Phase Filter Editor'), findsOneWidget);
+      expect(find.text('FIT Laps (4/10)'), findsAtLeastNWidgets(1));
+
+      // Open dedicated Lap, Phase & Map Editor modal
+      await tester.tap(find.byKey(const ValueKey('open_lap_editor_modal_btn')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('lap_phase_map_editor_modal')), findsOneWidget);
       expect(find.byKey(const ValueKey('lap_editor_top_lane')), findsOneWidget);
       expect(find.byKey(const ValueKey('lap_editor_middle_band')), findsOneWidget);
-      expect(find.byType(RangeSlider), findsNothing);
+      expect(find.byKey(const ValueKey('lap_editor_hover_telemetry_strip')), findsOneWidget);
       expect(find.text('GAP Speed'), findsOneWidget);
       expect(find.text('Heart Rate'), findsOneWidget);
       expect(find.byKey(const ValueKey('lap_editor_hint_bar')), findsOneWidget);
 
-      // Tier 4 read-only filtered sync pill + hint
-      expect(find.text('Auto 1 km Splits'), findsNothing);
-      expect(find.text('Synced with Lap & Phase Filter Editor'), findsOneWidget);
-      expect(find.text('FIT Laps (4/10)'), findsAtLeastNWidgets(1));
+      // Reset to Auto 1 km in draft + Apply -> neutral Unstructured phases keep all 13/13 laps included
+      await tester.tap(find.byKey(const ValueKey('lap_modal_auto1km_btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('lap_modal_unsaved_badge')), findsOneWidget);
 
-      // Reset to Auto 1 km -> neutral Unstructured phases keep all 13/13 laps included & deactivate Work-Bout Pa:Hr
-      await tester.tap(find.byKey(const ValueKey('lap_source_auto1km_btn')));
+      await tester.tap(find.byKey(const ValueKey('lap_modal_apply_btn')));
       await tester.pumpAndSettle();
 
       expect(controller.lapSource, equals(LapSource.auto1Km));
@@ -83,8 +99,12 @@ void main() {
       expect(find.text('Auto 1 km (13)'), findsAtLeastNWidgets(1));
       expect(find.text('Work-Bout Pa:Hr'), findsNothing);
 
-      // Restore to FIT Laps -> Work-Bout Pa:Hr & FIT Laps (4/10) restored
-      await tester.tap(find.byKey(const ValueKey('lap_source_fit_btn')));
+      // Re-open modal & restore to FIT Laps -> Work-Bout Pa:Hr & FIT Laps (4/10) restored
+      await tester.tap(find.byKey(const ValueKey('open_lap_editor_modal_btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('lap_modal_fit_btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('lap_modal_apply_btn')));
       await tester.pumpAndSettle();
 
       expect(controller.lapSource, equals(LapSource.fitOriginal));
@@ -94,7 +114,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Segment right-click splits Lap 2 at 2.71 km, supports Exclude Lap 2 & disables < 50 m edge splits', (tester) async {
+    testWidgets('Segment click splits Lap 2 at 2.71 km, supports Exclude Lap 2 & disables < 50 m edge splits', (tester) async {
       tester.view.physicalSize = const Size(1600, 1200);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -106,36 +126,38 @@ void main() {
         SampleFixtureId.threshold4x1600m25271317917,
       );
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: LabTheme.darkTheme,
-          home: DashboardScreen(controller: controller),
-        ),
-      );
+      await tester.pumpWidget(wrapDashboard(controller));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('open_lap_editor_modal_btn')));
       await tester.pumpAndSettle();
 
       final topLaneRect = tester.getRect(find.byKey(const ValueKey('lap_editor_top_lane')));
       final rawTotal = controller.preparedActivity!.rawTotalDistanceM;
 
-      // 1. Left-click too close (< 50 m) to outer boundary -> Add disabled
+      // 1. Click too close (< 50 m) to outer boundary -> exact click invalid, sheet gracefully falls back to Split at midpoint
       final nearEdgePt = dxForDistance(topLaneRect, 25.0, rawTotal);
       await tester.tapAt(nearEdgePt);
       await tester.pumpAndSettle();
 
-      expect(find.text('Too close to boundary (min 50 m lap)'), findsOneWidget);
-      await tester.tapAt(const Offset(10, 10));
+      expect(find.text('Split at midpoint'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('lap_action_sheet_close_btn')));
       await tester.pumpAndSettle();
 
-      // 2. Left-click at 2.71 km inside Lap 2 -> Exclude Lap 2 option, Add Lap Marker, Set Phase
+      // 2. Click at 2.71 km inside Lap 2 -> unified sheet shows Include switch, Split at 2.71 km • MM:SS, Phase pills & Precision editor
       final midLapPt = dxForDistance(topLaneRect, 2710.0, rawTotal);
       await tester.tapAt(midLapPt);
       await tester.pumpAndSettle();
 
-      expect(find.text('Exclude Lap 2 from Analysis'), findsOneWidget);
-      expect(find.textContaining('Add Lap Marker Here (2.71 km • '), findsOneWidget);
-      expect(find.text('Set Phase for Lap 2'), findsOneWidget);
+      expect(find.text('Include in Analysis'), findsOneWidget);
+      expect(find.textContaining('Split at 2.71 km • '), findsOneWidget);
+      expect(find.text('Lap Phase'), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('ctx_add_marker_item')));
+      await tester.tap(find.byKey(const ValueKey('lap_sheet_split_btn')));
+      await tester.pumpAndSettle();
+      // Auto-closed after split -> now Apply Changes
+      expect(find.byKey(const ValueKey('lap_action_bottom_sheet')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('lap_modal_apply_btn')));
       await tester.pumpAndSettle();
 
       expect(controller.lapSource, equals(LapSource.custom));
@@ -146,7 +168,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Scenario B UI: Marker right-click merges Lap 1+2 & tagging Warm-Up auto-excludes Warm-Up group cleanly', (tester) async {
+    testWidgets('Scenario B UI: Marker click focuses map only, Lap sheet merges Lap 1+2 & tagging Warm-Up auto-excludes Warm-Up group cleanly', (tester) async {
       tester.view.physicalSize = const Size(1600, 1200);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -158,12 +180,10 @@ void main() {
         SampleFixtureId.longRun24915433799,
       );
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: LabTheme.darkTheme,
-          home: DashboardScreen(controller: controller),
-        ),
-      );
+      await tester.pumpWidget(wrapDashboard(controller));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('open_lap_editor_modal_btn')));
       await tester.pumpAndSettle();
 
       final topLaneRect = tester.getRect(find.byKey(const ValueKey('lap_editor_top_lane')));
@@ -174,26 +194,38 @@ void main() {
         rawTotal,
       );
 
-      // Left-click boundary b_1 (1.00 km) -> Remove Marker + Left/Right phase menus
+      // Click boundary b_1 (1.00 km) -> focuses map only without opening a bottom sheet
       await tester.tapAt(marker0Pt);
       await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('lap_action_bottom_sheet')), findsNothing);
 
-      expect(find.text('Remove Marker (Merge Lap 1 & Lap 2)'), findsOneWidget);
-      expect(find.text('Set Phase for Lap 1 (Left)'), findsOneWidget);
-      expect(find.text('Set Phase for Lap 2 (Right)'), findsOneWidget);
-
-      await tester.tap(find.byKey(const ValueKey('ctx_remove_marker_item')));
+      // Click inside Lap 1 -> open unified Lap Bottom Sheet & tap Merge with Lap 2
+      final lap1MidBeforePt = dxForDistance(
+        topLaneRect,
+        controller.editableLaps[0].endDistanceM * 0.5,
+        rawTotal,
+      );
+      await tester.tapAt(lap1MidBeforePt);
       await tester.pumpAndSettle();
 
-      expect(controller.editableLaps.length, equals(28));
+      expect(find.text('Merge with Lap 2'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('lap_sheet_merge_next_btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('lap_action_bottom_sheet')), findsNothing);
 
-      // Left-click inside merged Lap 1 -> assign Warm-Up -> §10.1.4 auto-excludes Warm-Up & zeroes G_eff
+      // Click inside merged Lap 1 -> assign Warm-Up -> §10.1.4 auto-excludes Warm-Up & zeroes G_eff
       final lap1MidPt = dxForDistance(topLaneRect, 950.0, rawTotal);
       await tester.tapAt(lap1MidPt);
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('ctx_phase_1_warmup')));
+      await tester.tap(find.byKey(const ValueKey('lap_sheet_phase_1_warmup')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('lap_action_sheet_close_btn')));
       await tester.pumpAndSettle();
 
+      await tester.tap(find.byKey(const ValueKey('lap_modal_apply_btn')));
+      await tester.pumpAndSettle();
+
+      expect(controller.editableLaps.length, equals(28));
       expect(controller.editableLaps.first.phase, equals(LapPhase.warmup));
       expect(controller.analyzedActivity!.isFiltered, isTrue);
       expect(controller.filterState.selectedPhases.contains(PhaseFilterGroup.warmup), isFalse);
@@ -202,7 +234,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Top pin drag updates live tooltip & commits clamped move, preserving US-13 vertical wheel scroll', (tester) async {
+    testWidgets('Top pin drag shows adjacent Duration+Distance tooltip & commits clamped move, preserving US-13 vertical wheel scroll', (tester) async {
       tester.view.physicalSize = const Size(1600, 1200);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -214,12 +246,30 @@ void main() {
         SampleFixtureId.threshold4x1600m25271317917,
       );
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: LabTheme.darkTheme,
-          home: DashboardScreen(controller: controller),
-        ),
+      await tester.pumpWidget(wrapDashboard(controller));
+      await tester.pumpAndSettle();
+
+      // 1. Verify US-13 wheel scroll over ActivityLapSummaryBar scrolls main dashboard
+      final summaryBar = find.byKey(const ValueKey('activity_lap_summary_bar'));
+      final barCenter = tester.getCenter(summaryBar);
+      final scrollableState = tester.state<ScrollableState>(
+        find.descendant(
+          of: find.byKey(const ValueKey('dashboard_main_scroll_view')),
+          matching: find.byType(Scrollable),
+        ).first,
       );
+      final beforeScroll = scrollableState.position.pixels;
+      final scrollPointer = TestPointer(3, PointerDeviceKind.mouse);
+      scrollPointer.hover(barCenter);
+      await tester.sendEventToBinding(scrollPointer.scroll(const Offset(0, 250)));
+      await tester.pumpAndSettle();
+      expect(scrollableState.position.pixels, greaterThan(beforeScroll));
+
+      // 2. Scroll back to summary bar, open modal & drag top pin -> verify upgraded adjacent-lap tooltip & Apply commit
+      final openModalBtn = find.byKey(const ValueKey('open_lap_editor_modal_btn'));
+      await tester.ensureVisible(openModalBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(openModalBtn);
       await tester.pumpAndSettle();
 
       final topLaneRect = tester.getRect(find.byKey(const ValueKey('lap_editor_top_lane')));
@@ -235,35 +285,21 @@ void main() {
       await tester.pump();
       final tooltipFinder = find.byKey(const ValueKey('lap_pin_drag_tooltip'));
       expect(tooltipFinder, findsOneWidget);
-      final tooltipText = tester.widget<Text>(
-        find.descendant(of: tooltipFinder, matching: find.byType(Text)),
-      );
-      expect(tooltipText.data, contains('km • '));
-      expect(tooltipText.data, contains('(L1:'));
-      expect(tooltipText.data, contains('| L2:'));
+      expect(find.textContaining('L1:'), findsAtLeastNWidgets(1));
+      expect(find.textContaining('L2:'), findsAtLeastNWidgets(1));
+      expect(find.textContaining('km'), findsAtLeastNWidgets(1));
       await dragGesture.up();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('lap_modal_apply_btn')));
       await tester.pumpAndSettle();
 
       expect(controller.lapSource, equals(LapSource.custom));
       expect(controller.editableLaps[0].endDistanceM, greaterThan(beforeDist + 50.0));
-
-      final scrollableState = tester.state<ScrollableState>(
-        find.descendant(
-          of: find.byType(SingleChildScrollView).first,
-          matching: find.byType(Scrollable),
-        ).first,
-      );
-      final beforeScroll = scrollableState.position.pixels;
-      final scrollPointer = TestPointer(3, PointerDeviceKind.mouse);
-      scrollPointer.hover(topLaneRect.center);
-      await tester.sendEventToBinding(scrollPointer.scroll(const Offset(0, 250)));
-      await tester.pumpAndSettle();
-
-      expect(scrollableState.position.pixels, greaterThan(beforeScroll));
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Full Italian (IT) localization renders all Sprint 7 Filter Editor & Tier 4 labels', (tester) async {
+    testWidgets('Full Italian (IT) localization renders all Sprint 10 Summary Bar, Modal & Tier 4 labels', (tester) async {
       tester.view.physicalSize = const Size(1600, 1200);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -276,27 +312,24 @@ void main() {
       );
       await controller.setLocale(AppLocale.it);
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: LabTheme.darkTheme,
-          home: DashboardScreen(controller: controller),
-        ),
-      );
+      await tester.pumpWidget(wrapDashboard(controller));
       await tester.pumpAndSettle();
 
-      expect(find.text('Editor Lap e Filtro Fasi'), findsOneWidget);
+      expect(find.text('Modifica Lap e Mappa'), findsOneWidget);
+      expect(find.text('Lap FIT (4/10)'), findsAtLeastNWidgets(1));
+      expect(find.text('Sincronizzato con Editor Lap e Filtro Fasi'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('open_lap_editor_modal_btn')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Editor Lap, Fasi e Mappa'), findsOneWidget);
       expect(find.text('Lap FIT'), findsOneWidget);
       expect(find.text('Auto 1 km'), findsOneWidget);
       expect(find.text('Passo GAP'), findsOneWidget);
       expect(find.text('Freq. Cardiaca'), findsOneWidget);
-      expect(find.text('Lap FIT (4/10)'), findsAtLeastNWidgets(1));
-      expect(find.text('Sincronizzato con Editor Lap e Filtro Fasi'), findsOneWidget);
-      expect(
-        find.text(
-          'Trascina i pin in alto per spostare i lap • Clicca sul tracciato per dividere, unire, cambiare fase o escludere un lap',
-        ),
-        findsOneWidget,
-      );
+      expect(find.text('Applica Modifiche'), findsOneWidget);
+      expect(find.text('Annulla'), findsOneWidget);
+      expect(find.byKey(const ValueKey('lap_editor_hint_bar')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

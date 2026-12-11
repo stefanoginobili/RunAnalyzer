@@ -2429,3 +2429,176 @@ Replace fixed `null -> 80.0` defaults and `bLPct == null -> devBal = 0.0` with *
 | `telemetry_requires_rd` | `Requires Running Dynamics Sensor` | `Richiede Sensore Running Dynamics` |
 | `telemetry_requires_power` | `Requires Power Sensor` | `Richiede Sensore Potenza` |
 | `coach_partial_scope_note` | `Biomechanical rules (Stiffness, Vertical Bounce, L/R Symmetry) require a Running Dynamics sensor. Evaluating Cadence & Cardiovascular Durability (Pa:Hr).` | `Le regole biomeccaniche (Rigidezza, Rimbalzo Verticale, Simmetria S/D) richiedono un sensore Running Dynamics. Valutazione attiva su Cadenza e Tenuta Cardiovascolare (Pa:Hr).` |
+
+---
+
+## 13. Sprint 10 (v1.9) — Precision Single-Lap Duration/Distance Boundary Editing & Full-Run Synchronized Map Specification
+
+To keep the main RunAnalyzer dashboard lightweight while giving runners and coaches surgical control over lap boundaries, Sprint 10 replaces the expanded inline editor with a **Compact Dashboard Summary Bar** plus a **Dedicated Lap, Phase & Map Editor Modal** operating on an isolated local draft (`Apply` / `Cancel`). Section 13 establishes the exact mathematical contracts for inverse elapsed-time-to-distance lookup, local single-lap duration/distance boundary shifting, pin-drag and hover telemetry readouts, 60 FPS full-run GPS map synchronization, and strict Sprint 1–9 biomechanical invariance.
+
+---
+
+### 13.1 Deterministic Inverse Lookup (`elapsedSec -> distanceM`) & Stopped-Plateau Handling
+
+Let the full-run cleaned sample stream (`fullCleaned`) be $\mathcal{R} = (r_0, r_1, \dots, r_{M-1})$ ordered by non-decreasing elapsed time $0.0 = t_0 \le t_1 \le \dots \le t_{M-1} = T_{\text{raw,total}}$ (`elapsedSec`) and monotonically non-decreasing cumulative distance $0.0 = d_0 \le d_1 \le \dots \le d_{M-1} = D_{\text{raw,total}}$ (`rawDistanceM`).
+
+#### 13.1.1 Canonical Forward & Inverse Mapping Pair
+
+1. **Forward Lookup — `interpolateElapsedSecAtDistance(targetDistM)` ($T(d)$)**:
+   - Given $d \in [d_0, d_{M-1}]$, binary-search $\mathcal{R}$ (`O(log M)`) for the first (leftmost) index $j \in \{0, \dots, M-2\}$ with $d_{j+1} \ge d$ (so on any constant-distance stopped plateau $d_a = d_{a+1} = \dots = d_b = d_{\text{stop}}$, $T(d_{\text{stop}}) = t_a$, the deterministic first-arrival timestamp).
+   - If $d_{j+1} > d_j$: return $t_j + \frac{d - d_j}{d_{j+1} - d_j} \cdot (t_{j+1} - t_j)$; else return $t_j$.
+2. **Inverse Lookup — `interpolateDistanceAtElapsedSec(targetElapsedSec)` ($D(t)$)**:
+   - **Boundary Clamps**:
+     - If $M = 0$: return `0.0`.
+     - If $t \le t_0$: return $d_0$.
+     - If $t \ge t_{M-1}$: return $d_{M-1}$.
+   - **Binary Search (`O(log M)`)**: Find the greatest index $j \in \{0, \dots, M-2\}$ such that $t_j \le t \le t_{j+1}$ (if duplicate timestamps $t_j = t_{j+1} = t$ exist, advance to the rightmost index with $t_j \le t$ so $t_{j+1} > t$, or return $d_{M-1}$ at the tail).
+   - **Linear Interpolation**:
+     $$D(t) = \begin{cases} d_j + \dfrac{t - t_j}{t_{j+1} - t_j} \cdot (d_{j+1} - d_j) & \text{if } t_{j+1} > t_j \\[6pt] d_{j+1} & \text{if } t_{j+1} = t_j \end{cases}$$
+   - **Monotonicity Guarantee**: Because $d_j \le d_{j+1}$ everywhere, $D(t)$ is guaranteed continuous, finite (zero `NaN`/`Infinity`), and monotonically non-decreasing across $[0.0,\; T_{\text{raw,total}}]$.
+
+#### 13.1.2 Deterministic Stopped / Paused Plateau Handling
+
+During traffic-light stops, water breaks, or auto-pause segments, elapsed time advances while cumulative distance remains flat: $d_a = d_{a+1} = \dots = d_b = d_{\text{stop}}$ for $t_a < t_{a+1} < \dots < t_b$.
+
+1. **Direct Numeric Duration Entry (`T_target`)**:
+   - For any $t \in [t_a, t_b]$, $D(t) = d_{\text{stop}}$ deterministically.
+   - Because `EditableLap` boundaries are canonically stored in raw cumulative meters ($b_k$, §8.1.1), immediately after updating $b'_k$ the displayed duration re-reads $T(b'_k)$ so Distance and Duration inputs remain 100% mutually consistent with the physical distance boundary.
+2. **Duration Stepper (`+Δt` / `-Δt`) Plateau-Escape Rule**:
+   - If a stepper click requests a signed time shift $\Delta t \ne 0$ that lands inside a flat stopped plateau where $D(\tau_{\text{raw}}) == b_k$ (zero distance advance) while $b_k$ is not already at its legal clamp limit ($b_{k,\max}$ for rightward shift, $b_{k,\min}$ for leftward shift):
+     - **Rightward Escape** (increasing boundary distance): scan forward from $b$ to the first sample $q > b$ with $d_q > d_{\text{stop}}$ and set $d_{\text{escaped}} = d_q$ (clamped to $[b_{k,\min}, b_{k,\max}]$).
+     - **Leftward Escape** (decreasing boundary distance): scan backward from $a$ to the last sample $q < a$ with $d_q < d_{\text{stop}}$ and set $d_{\text{escaped}} = d_q$ (clamped to $[b_{k,\min}, b_{k,\max}]$).
+   - *Rationale*: Prevents duration stepper buttons from appearing "frozen" when a lap boundary touches a 30–60 s traffic-light stop, while preserving strict determinism and zero phantom distance invention.
+3. **Timer-Pause Gap (`Δt > 3.0 s` with `Δd > 0`)**: Linear interpolation over $(t_j, d_j) \to (t_{j+1}, d_{j+1})$ stays strictly bounded inside $[d_j, d_{j+1}]$ with zero extrapolation.
+
+---
+
+### 13.2 Local Boundary Shift Equations & Clamping Guardrails
+
+Let the modal's local draft partition be $\mathcal{L}_{\text{draft}} = (E_1, \dots, E_N)$ ($N \ge 1$) with raw cumulative distance boundaries $0.0 = b_0 < b_1 < \dots < b_{N-1} < b_N = D_{\text{raw,total}}$ and boundary elapsed times $\tau_k = T(b_k)$ ($\tau_0 = 0.0$, $\tau_N = T_{\text{raw,total}}$). Every lap $E_i$ has individual distance $D_i = b_i - b_{i-1}$ (m) and individual duration $T_i = \tau_i - \tau_{i-1}$ (s). The minimum lap separation guardrail from §8.1.3 remains strictly $\Delta d_{\min} = \texttt{minLapDistanceM} = 50.0\text{ m}$.
+
+- **Single-Lap Degenerate Guard ($N = 1$)**: Both $b_0 = 0.0$ and $b_1 = D_{\text{raw,total}}$ are immutable activity anchors. Duration and Distance numeric inputs and steppers MUST be disabled/read-only with an explanatory hint (`"Split lap first to edit length"`).
+
+#### 13.2.1 Case A — Interior or First Lap ($1 \le i < N$, $N \ge 2$)
+
+Editing Lap $i$ moves **ONLY its end boundary $b_i$** (shared between $E_i$ and $E_{i+1}$). Lap $E_{i+1}$ absorbs the exact opposite delta ($\Delta D_{i+1} = -\Delta D_i$, $\Delta T_{i+1} = -\Delta T_i$); all other laps ($E_1 \dots E_{i-1}$ and $E_{i+2} \dots E_N$) remain **strictly untouched**.
+
+- **Legal Boundary Corridor**:
+  $$b_{i,\min} = b_{i-1} + 50.0\text{ m}, \qquad b_{i,\max} = b_{i+1} - 50.0\text{ m}$$
+- **Legal Individual Distance & Duration Bounds**:
+  $$D_{i,\min} = 50.0\text{ m}, \qquad D_{i,\max} = (b_{i+1} - b_{i-1}) - 50.0\text{ m} = D_i + D_{i+1} - 50.0\text{ m}$$
+  $$T_{i,\min} = \max\big(1.0\text{ s},\; T(b_{i,\min}) - \tau_{i-1}\big), \qquad T_{i,\max} = T(b_{i,\max}) - \tau_{i-1}$$
+- **Distance Target Edit** ($D_{\text{target,km}} \implies D_{\text{target,m}} = 1000.0 \cdot D_{\text{target,km}}$, or stepper $D_i + \Delta D$):
+  $$b'_i = \text{clamp}\big(b_{i-1} + D_{\text{target,m}},\; b_{i,\min},\; b_{i,\max}\big)$$
+- **Duration Target Edit** ($T_{\text{target}}$ in seconds, or stepper $T_i + \Delta t$):
+  $$\tau'_{i,\text{raw}} = \tau_{i-1} + T_{\text{target}} \quad (\text{or } \tau_i + \Delta t)$$
+  $$b'_i = \text{clamp}\big(D(\tau'_{i,\text{raw}}),\; b_{i,\min},\; b_{i,\max}\big)$$
+  *(applying §13.1.2's Plateau-Escape Rule rightward for $\Delta t > 0$ and leftward for $\Delta t < 0$ if $D(\tau'_{i,\text{raw}}) == b_i$).*
+- **Bidirectional Sync Post-Update**:
+  $$D'_i = b'_i - b_{i-1}, \quad D'_{i+1} = b_{i+1} - b'_i, \qquad \tau'_i = T(b'_i), \quad T'_i = \tau'_i - \tau_{i-1}, \quad T'_{i+1} = \tau_{i+1} - \tau'_i$$
+
+#### 13.2.2 Case B — Last Lap ($i = N$, $N \ge 2$)
+
+Because the activity's end anchor $b_N = D_{\text{raw,total}}$ is immutable, editing Lap $N$ moves **ONLY its start boundary $b_{N-1}$** (shared between $E_{N-1}$ and $E_N$). Lap $E_N$ expands/contracts leftward, Lap $E_{N-1}$ absorbs the exact opposite delta ($\Delta D_{N-1} = -\Delta D_N$, $\Delta T_{N-1} = -\Delta T_N$), and Laps $E_1 \dots E_{N-2}$ remain **strictly untouched**.
+
+- **Legal Boundary Corridor**:
+  $$b_{N-1,\min} = b_{N-2} + 50.0\text{ m}, \qquad b_{N-1,\max} = b_N - 50.0\text{ m}$$
+- **Legal Individual Distance & Duration Bounds**:
+  $$D_{N,\min} = 50.0\text{ m}, \qquad D_{N,\max} = (b_N - b_{N-2}) - 50.0\text{ m} = D_{N-1} + D_N - 50.0\text{ m}$$
+  $$T_{N,\min} = \max\big(1.0\text{ s},\; \tau_N - T(b_{N-1,\max})\big), \qquad T_{N,\max} = \tau_N - T(b_{N-1,\min})$$
+- **Distance Target Edit** ($D_{\text{target,m}} = 1000.0 \cdot D_{\text{target,km}}$, or stepper $D_N + \Delta D$):
+  $$b'_{N-1} = \text{clamp}\big(b_N - D_{\text{target,m}},\; b_{N-1,\min},\; b_{N-1,\max}\big)$$
+- **Duration Target Edit** ($T_{\text{target}}$ in seconds, or stepper $T_N + \Delta t$):
+  $$\tau'_{N-1,\text{raw}} = \tau_N - T_{\text{target}} \quad (\text{or } \tau_{N-1} - \Delta t)$$
+  $$b'_{N-1} = \text{clamp}\big(D(\tau'_{N-1,\text{raw}}),\; b_{N-1,\min},\; b_{N-1,\max}\big)$$
+  *(applying §13.1.2's Plateau-Escape Rule **leftward** for $\Delta t > 0$ [growing Lap $N$] and **rightward** for $\Delta t < 0$ [shrinking Lap $N$] if $D(\tau'_{N-1,\text{raw}}) == b_{N-1}$).*
+- **Bidirectional Sync Post-Update**:
+  $$D'_N = b_N - b'_{N-1}, \quad D'_{N-1} = b'_{N-1} - b_{N-2}, \qquad \tau'_{N-1} = T(b'_{N-1}), \quad T'_N = \tau_N - \tau'_{N-1}, \quad T'_{N-1} = \tau'_{N-1} - \tau_{N-2}$$
+
+#### 13.2.3 Input Validation, Stepper Precision & Atomic Draft Isolation
+
+1. **Duration Format**: Accept `MM:SS` (`04:55`), `H:MM:SS` (`1:02:15`), or non-negative integer seconds (`295`); display `MM:SS` for `< 3600 s` and `H:MM:SS` for `>= 3600 s`. Malformed inputs revert cleanly to the current draft value on submit/blur.
+2. **Distance Format**: Accept decimal km with `.` or `,` separator (`1.02` or `1,02`), formatted to `2` decimal places (`0.01 km`) in the input while storing exact floating-point meters in `EditableLap`.
+3. **Steppers**: Default discrete increments of `±5 s` (duration) and `±0.05 km` (`50 m`, distance) — or fine `±1 s` / `±0.01 km` alongside `±5 s` / `±0.05 km`; automatically disable `-` when at `minAllowed` and `+` when at `maxAllowed`.
+4. **Atomic Draft State (`Apply` / `Cancel`)**: All modal edits (pin drags, numeric inputs, splits, merges, phase re-tags, phase chips, per-lap overrides) mutate **only** the local modal draft. **Cancel** discards all draft changes with zero dashboard recalculations; **Apply** commits the entire draft atomically in **one single recalculation pass**, enforcing §10.8.1's non-empty active selection invariant (`>= 1` included active lap).
+
+---
+
+### 13.3 Pin-Drag Tooltip & Live Timeline Hover Telemetry Specification
+
+#### 13.3.1 Pin-Drag Tooltip (Adjacent Individual Lap Lengths)
+
+While dragging interior boundary pin $b_k$ ($1 \le k < N$) on the 2-lane timeline, the floating drag tooltip MUST prioritize **both adjacent laps' individual lengths** (Duration AND Distance in km):
+
+- **Primary Line (Mandatory)**:
+  $$\texttt{L\{k\}: \{MM:SS\} • \{D\_k\} km  |  L\{k+1\}: \{MM:SS\} • \{D\_\{k+1\}\} km}$$
+  *(Example: `L2: 04:55 • 1.02 km | L3: 05:05 • 0.98 km`)*
+- **Secondary Context Line**: Compact cumulative pin position `@ {b_k_km} km ({tau_k_fmt})` so macro run position stays visible without cluttering the primary individual-lap comparison.
+- **Guardrail Visual Cue**: When $b'_k$ reaches $b_{k,\min}$ or $b_{k,\max}$ (`50.0 m` floor on either adjacent lap), highlight the clamped lap's segment in Amber (`#F59E0B`) to communicate the physical guardrail immediately.
+
+#### 13.3.2 Live Timeline Hover / Scrub Telemetry Strip
+
+Hovering over the 2-lane timeline (desktop) or scrubbing horizontally (mobile), or actively dragging pin $b_k$, displays a compact non-overflowing live telemetry readout at $d_{\text{cursor}} \in [0.0,\; D_{\text{raw,total}}]$:
+
+- **Lap & Phase**: `L{k} ({PhaseLabel})` (+ muted `Excluded` tag if excluded in draft)
+- **Distance**: `{d_raw_km} km` (`2` decimals)
+- **Elapsed Time**: `{MM:SS}` (or `H:MM:SS`)
+- **Altitude**: `{z_m} m` (`1` decimal; `—` if unavailable)
+- **Pace & GAP**: `Pace {mm:ss}/km` • `GAP {mm:ss}/km` (5 s smoothed local speed per §11.4.2; `Stop` / `—` when $v < 1.80\text{ m/s}$)
+- **Heart Rate**: `{hr} bpm` (omitted or `—` when activity has no HR telemetry)
+
+---
+
+### 13.4 Full-Run Synchronized Map Beacon Resolution & Strict Sprint 1–9 Invariance
+
+#### 13.4.1 Draft-Reactive Full-Run Read-Only Map Styling
+
+The modal's read-only GPS map renders the entire raw route $[0.0,\; D_{\text{raw,total}}]$ using §11.1.1's cleaned WGS-84 coordinates (`isGpsValid`, `isGpsTrackBreak`) and §11.1.4's RDP simplification ($\varepsilon = 3.0\text{ m}$ when total valid vertices $> 2{,}500$; un-simplified when $\le 2{,}500$):
+
+1. **Included Draft Laps**: `3.5–4.0 px` solid polyline over a `6.0–6.5 px` dark casing (`#0B0F19`, `~85%` opacity), colored by each lap's **draft phase** using the canonical §10.1.1 / §11.3.1 palette (`Active` `#10B981`, `Warm-Up` `#F59E0B`, `Rest` `#6366F1`, `Cool-Down` `#8B5CF6`, `Unstructured` `#0EA5E9`).
+2. **Excluded Draft Laps**: Muted slate (`#64748B`, `~38%` opacity, `2.0–2.5 px`, dashed `[6, 4]`), reacting instantaneously to draft phase-chip or per-lap inclusion toggles.
+3. **Lap Boundary Markers**: Start (`A`), Finish (`B`), and compact interior boundary markers at each $b_k$ (`1 <= k < N`), updating live as pins are dragged or numeric lap lengths are adjusted.
+4. **Focused Lap Spotlight**: When a lap is selected for numeric editing, optionally emphasize its polyline (`+1.0 px` core stroke) so the runner immediately sees which segment on the route is growing or shrinking.
+
+#### 13.4.2 60 FPS Beacon Resolution (`O(log M)` + `±15.0 s / ±75.0 m` Fallback) & Indoor Degradation
+
+Given timeline cursor distance $d_{\text{cursor}} \in [0.0,\; D_{\text{raw,total}}]$ (mouse hover OR dragged pin position $b'_k$):
+
+1. **Binary Search (`O(log M)`)**: Search `fullCleaned` on `rawDistanceM` for bounding samples $(r_j, r_{j+1})$ and nearest sample $j^* = \arg\min_{q \in \{j, j+1\}} |d_q - d_{\text{cursor}}|$.
+2. **Sub-Second Linear Interpolation**: If both $r_j$ and $r_{j+1}$ satisfy `isGpsValid == true`, `!r_{j+1}.isGpsTrackBreak`, $(t_{j+1} - t_j) \le 4.0\text{ s}$, and $d_{j+1} > d_j$, interpolate $(\phi_{\text{beacon}}, \lambda_{\text{beacon}})$ with $\alpha = \text{clamp}((d_{\text{cursor}} - d_j)/(d_{j+1} - d_j),\; 0.0,\; 1.0)$.
+3. **Nearest-Valid GPS Fallback (`±15.0 s / ±75.0 m`)**: Else if $r_{j^*}.\text{isGpsValid}$, use $(\phi_{j^*}, \lambda_{j^*})$; else scan outward in `fullCleaned` for the nearest `isGpsValid == true` sample satisfying $|t_q - t_{j^*}| \le 15.0\text{ s}$ **or** $|d_q - d_{\text{cursor}}| \le 75.0\text{ m}$. If none exists (e.g., long tunnel), hide the map beacon cleanly while continuing to update the timeline crosshair and hover telemetry strip.
+4. **60 FPS Decoupling Contract**: Propagate `hoveredDistanceM` via a lightweight `ValueNotifier<double?>` so only the beacon marker layer and compact telemetry strip repaint on pointer move—never re-simplifying polylines or rebuilding the full modal tree.
+5. **Graceful Indoor / No-GPS Fallback**: Reuse §11.1.2's exact `hasValidGpsTrack` predicate ($N_{\text{gps,valid}} \ge 10 \land d_{\text{bbox}} \ge 25.0\text{ m} \land L_{\text{gps}} \ge 50.0\text{ m}$). When `false`, render the clean bilingual `"Indoor / No GPS Track"` fallback pane (zero Null-Island tiles) while preserving 100% of timeline, pin-drag, and numeric editing functionality.
+
+#### 13.4.3 Strict Sprint 1–9 Biomechanical Invariance & Pre-Demo Validation (`DREV-10`)
+
+Sprint 10 MUST NOT modify any biomechanical, physiological, signal-cleaning, threshold, or scoring equation from Sections 1–12. Before `APPROVED_FOR_DEMO`, `DREV-10` will audit:
+
+1. **Bit-for-Bit Default Invariance on All 3 Real Fixtures**:
+   - `24915433799.zip` (`29/29`): `84 / 100` (`81/85/84/86`), `28.90 km`, `Pa:Hr 4.20%`, `BFDI 0.9 / 100`.
+   - `25271317917.zip` (`Active`-Only `L2, L4, L6, L8`): `71 / 100`, `6.38 km`, `Avg Pace / GAP 4:26 /km`, `Avg HR 160.7 bpm`, `Work-Bout Pa:Hr 0.80%`.
+   - `25136401457.zip` (TCX `27/27`, `No Running Dynamics`): `Partial Telemetry (2/4 Pillars)`, `~10.08 km`, `Spring = N/A`, `Symmetry = N/A`.
+2. **Local Boundary Shift & Conservation Invariants**:
+   - Editing Lap $i$ ($1 \le i < N$) via Distance or Duration mutates **only** $b_i$; $\sum_{k=1}^N D_k \equiv D_{\text{raw,total}}$ (`±0.01 m`), lap count $N$ is unchanged, $E_k$ ($k \notin \{i, i+1\}$) are bit-for-bit invariant, and $D'_i, D'_{i+1} \ge 50.0\text{ m}$.
+   - Editing Last Lap $N$ ($N \ge 2$) mutates **only** $b_{N-1}$; $E_1 \dots E_{N-2}$ are invariant, and $D'_{N-1}, D'_N \ge 50.0\text{ m}$.
+   - Stopped-plateau counter-test verifies `interpolateDistanceAtElapsedSec` returns constant $d_{\text{stop}}$ without NaN and duration steppers escape plateaus cleanly.
+   - **Cancel** leaves dashboard state 100% unchanged; **Apply** updates all charts/KPIs/table in one atomic recalculation.
+3. **Visual & Responsive Audit (`1440 px` Desktop & `375 px` Mobile)**:
+   - Compact Dashboard Summary Bar displays source badge, included/total laps, distance/percentage, duration, compact phase strip, quick `Active Only`/`All Laps` actions, and primary CTA button.
+   - Modal displays synchronized phase-colored full-run map + live beacon, adjacent-lap pin-drag tooltip (`L{k}: MM:SS • X.XX km | L{k+1}: MM:SS • X.XX km`), numeric Duration/Distance inputs with bidirectional sync, and clean indoor fallback on GPS-less fixtures.
+
+#### 13.4.4 Canonical Bilingual (`en` / `it`) Sprint 10 Modal & Precision Editor Glossary
+
+| Localization Key | English (`en`) | Italian (`it`) |
+| :--- | :--- | :--- |
+| `lap_summary_edit_cta` | `Edit Laps & Map` | `Modifica Lap e Mappa` |
+| `lap_modal_title` | `Lap, Phase & Map Editor` | `Editor Lap, Fasi e Mappa` |
+| `lap_modal_apply_btn` | `Apply Changes` | `Applica Modifiche` |
+| `lap_modal_cancel_btn` | `Cancel` | `Annulla` |
+| `lap_edit_duration_label` | `Duration` | `Durata` |
+| `lap_edit_distance_label` | `Distance (km)` | `Distanza (km)` |
+| `lap_edit_single_lap_hint` | `Split this lap first to adjust individual length` | `Dividi prima questo lap per modificarne la lunghezza` |
+| `lap_edit_local_shift_hint` | `Adjusts boundary with next lap (last lap adjusts start boundary)` | `Sposta il confine col lap successivo (l'ultimo lap sposta l'inizio)` |
+| `lap_edit_min_distance_guard` | `Minimum lap length is 50 m (0.05 km)` | `La lunghezza minima di un lap è 50 m (0,05 km)` |
+| `lap_map_hover_hint` | `Hover timeline or drag a pin to inspect GPS position` | `Passa sulla timeline o trascina un pin per vedere la posizione GPS` |
+| `lap_modal_unsaved_badge` | `Unsaved Draft` | `Bozza Non Salvata` |

@@ -11,6 +11,7 @@ import 'package:run_analyzer/platform/storage_adapter_stub.dart';
 import 'package:run_analyzer/state/app_controller.dart';
 import 'package:run_analyzer/ui/dashboard_screen.dart';
 import 'package:run_analyzer/ui/theme/lab_theme.dart';
+import 'package:run_analyzer/ui/tier4_splits/lap_inspector/map_tile_provider.dart';
 
 void main() {
   group('TASK-20 -> Sprint 7 Migrated: Activity Phase Filtering Widget & UX Tests', () {
@@ -50,9 +51,12 @@ void main() {
       );
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: LabTheme.darkTheme,
-          home: DashboardScreen(controller: controller),
+        LapMapTileProviderScope(
+          tileBuilder: offlineProceduralMapTileBuilder,
+          child: MaterialApp(
+            theme: LabTheme.darkTheme,
+            home: DashboardScreen(controller: controller),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -62,9 +66,9 @@ void main() {
       expect(find.text('Partial'), findsNothing);
       expect(find.text('Parziale'), findsNothing);
 
-      // Panel & Banner checks
-      expect(find.byKey(const ValueKey('activity_phase_filter_panel')), findsOneWidget);
-      expect(find.text('Lap & Phase Filter Editor'), findsOneWidget);
+      // Compact Summary Bar & Banner checks
+      expect(find.byKey(const ValueKey('activity_lap_summary_bar')), findsOneWidget);
+      expect(find.text('Edit Laps & Map'), findsOneWidget);
       expect(find.text('4x1600m Threshold'), findsAtLeastNWidgets(1));
       expect(find.text('Pace Target'), findsOneWidget);
       expect(find.byKey(const ValueKey('activity_banner_filter_pill')), findsOneWidget);
@@ -135,8 +139,12 @@ void main() {
       expect(controller.analyzedActivity!.effectiveWarmupGateSec, equals(0.0));
       expect(find.byKey(const ValueKey('heuristic_suggestion_banner')), findsNothing);
 
-      // Reset to FIT Laps -> suggestion returns, then Dismiss hides it
-      await tester.tap(find.byKey(const ValueKey('lap_source_fit_btn')));
+      // Open modal -> reset to FIT Laps -> Apply -> suggestion returns, then Dismiss hides it
+      await tester.tap(find.byKey(const ValueKey('open_lap_editor_modal_btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('lap_modal_fit_btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('lap_modal_apply_btn')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('heuristic_suggestion_banner')), findsOneWidget);
 
@@ -176,7 +184,7 @@ void main() {
 
       expect(controller.rawActivity!.fileName, contains('25271317917'));
       expect(controller.filterState.selectedPhases, equals({PhaseFilterGroup.active}));
-      expect(find.text('Lap & Phase Filter Editor'), findsOneWidget);
+      expect(find.text('Edit Laps & Map'), findsOneWidget);
       expect(find.byKey(const ValueKey('samples_menu_button')), findsNothing);
       expect(tester.takeException(), isNull);
     });
@@ -232,7 +240,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Italian (IT) translation renders all Sprint 7 ActivityPhaseFilterPanel & Chart 5 labels', (tester) async {
+    testWidgets('Italian (IT) translation renders all Sprint 10 ActivityLapSummaryBar & Chart 5 labels', (tester) async {
       tester.view.physicalSize = const Size(1600, 1200);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -246,24 +254,24 @@ void main() {
       await controller.setLocale(AppLocale.it);
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: LabTheme.darkTheme,
-          home: DashboardScreen(controller: controller),
+        LapMapTileProviderScope(
+          tileBuilder: offlineProceduralMapTileBuilder,
+          child: MaterialApp(
+            theme: LabTheme.darkTheme,
+            home: DashboardScreen(controller: controller),
+          ),
         ),
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Editor Lap e Filtro Fasi'), findsOneWidget);
-      expect(find.text('Fasi Analizzate:'), findsOneWidget);
+      expect(find.text('Modifica Lap e Mappa'), findsOneWidget);
+      expect(find.text('4 / 10 lap'), findsOneWidget);
       expect(find.text('Target Passo'), findsOneWidget);
       expect(find.text('Tutti i Lap'), findsOneWidget);
       expect(find.text('Soglia Riscaldamento: 0 min (Lap Riscaldamento Escluso)'), findsOneWidget);
       expect(find.text('Pa:Hr Frazioni Attive'), findsAtLeastNWidgets(1));
-      expect(find.text('Attivo'), findsAtLeastNWidgets(1));
-      expect(find.text('Recupero'), findsAtLeastNWidgets(1));
       expect(find.text('Parziale'), findsNothing);
-      // Verify Italian summary tiles use "lap" (no hardcoded English "laps") and Tier 4 divider uses Roboto dash without tofu
-      expect(find.textContaining('4/10 lap • '), findsAtLeastNWidgets(1));
+      // Verify Italian summary uses "lap" (no hardcoded English "laps") and Tier 4 divider uses Roboto dash without tofu
       expect(find.textContaining('laps'), findsNothing);
       expect(find.textContaining('1 lap escluso • '), findsAtLeastNWidgets(1));
       expect(find.textContaining('⋯'), findsNothing);
@@ -272,6 +280,31 @@ void main() {
       await tester.tap(find.text('Tutti i Lap'));
       await tester.pumpAndSettle();
       expect(find.text('Solo Attivi'), findsOneWidget);
+
+      // Open modal to verify Italian phase chips & open Bottom Sheet for precision labels
+      await tester.tap(find.byKey(const ValueKey('open_lap_editor_modal_btn')));
+      await tester.pumpAndSettle();
+      expect(find.text('Editor Lap, Fasi e Mappa'), findsOneWidget);
+      expect(find.textContaining('Attivo'), findsAtLeastNWidgets(1));
+      expect(find.textContaining('Recupero'), findsAtLeastNWidgets(1));
+
+      final topLaneRect =
+          tester.getRect(find.byKey(const ValueKey('lap_editor_top_lane')));
+      final rawTotal = controller.preparedActivity!.rawTotalDistanceM;
+      final lap2MidM =
+          (controller.editableLaps[1].startDistanceM +
+                  controller.editableLaps[1].endDistanceM) /
+              2.0;
+      await tester.tapAt(
+        Offset(
+          topLaneRect.left + 14.0 + ((lap2MidM / rawTotal) * (topLaneRect.width - 28.0)),
+          topLaneRect.center.dy,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Durata'), findsOneWidget);
+      expect(find.text('Distanza (km)'), findsOneWidget);
+      expect(find.text("Includi nell'Analisi"), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

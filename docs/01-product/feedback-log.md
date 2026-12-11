@@ -424,3 +424,71 @@ This document tracks all alignment, discovery, and milestone validation sessions
   4. **Italian Localization & Mobile Usability (`41`, `42`)**: Confirmed authentic Italian translations and zero-overflow `390×844` mobile portrait layout. *(Minor non-blocking polish note for future: shorten Italian `Passo Soglia (mm:ss o s/k...` label in profile modal to avoid ellipsis.)*
 - **Validation Outcome**: **`VALIDATED`** (`SPRINT_9_VALIDATED`)
 - **Next Actions**: Sprint 9 (`RunAnalyzer v1.8`) is 100% complete and validated across all 5 agents (`181 / 181` passing Docker tests, `0` `dart analyze` warnings, `42 / 42` Golden PNGs). Ready to test live via `./scripts/build-and-serve.sh` or sync via `git-sync` upon human request.
+
+---
+
+### 2026-12-11 — Sprint 10 (v1.9 Evolution) Incoming Client Feedback — Dedicated Lap, Phase & Map Editor Modal + Compact Dashboard Summary
+
+- **Initiated By**: `user` (via Physical Human)
+- **Problem Statement**:
+  - The inline expandable `ActivityPhaseFilterPanel` occupied substantial vertical space above Tier 1 on the main dashboard, while editing lap boundaries by distance/duration lacked a simultaneous full-run GPS map view and precision numeric controls for adjusting individual lap length.
+- **Confirmed Client Scope Decisions**:
+  1. **Compact Non-Expandable Dashboard Summary Bar**: Replace the expandable inline `ActivityPhaseFilterPanel` with a sleek, non-expandable summary card on the main dashboard showing source badge, included/total laps, distance/percentage, duration, compact visual phase strip (excluded laps hatched), quick `Active Only` / `All Laps` buttons, and a primary CTA button (`Edit Laps & Map` / `Modifica Lap e Mappa`) to open the dedicated modal.
+  2. **Dedicated Lap, Phase & Map Editor Modal** (unifying/replacing `EditLapsSheet` across Desktop, Tablet & Mobile):
+     - Local draft state with explicit **`Apply Changes`** (atomic single recalculation) and **`Cancel`** buttons.
+     - Read-only full-run GPS map synchronized at 60 FPS with mouse hover & pin drag on the timeline (phase-colored included laps, dashed muted excluded laps, boundary markers, live cursor beacon, Dark/OSM/Topo basemap toggle, Zoom +/- & Fit All; graceful indoor fallback when no valid GPS track).
+     - Full 2-lane interactive timeline (`LapEditorTrack`) preserving all existing drag & left-click context-menu interactions, plus live hover crosshair & telemetry readout strip.
+     - Updated pin-drag tooltip showing BOTH adjacent laps' individual duration AND distance in km (`L2: 04:55 • 1.02 km | L3: 05:05 • 0.98 km`), plus subtle cumulative position context.
+     - Precision numeric text inputs + steppers (`±1s`/`±5s` and `±0.01`/`±0.05 km`) for editing the **individual length (Duration or Distance in km)** of a single lap (NOT cumulative from start), using **local boundary shift** (Lap `1..N-1` moves its end boundary; Lap `N` moves its start boundary; `minLapDistanceM = 50 m`), with bidirectional Duration ↔ Distance sync and an integrated scrollable lap list for quick selection, inclusion toggles, phase tagging, split & merge.
+  3. **Bilingual & Responsive Parity**: 100% localized in `EN` and `IT`, verified with zero overflow across `375×812`, `812×375`, `768×1024`, and `1440×900`, preserving exact Sprint 1–9 biomechanical invariance.
+- **Status**: `CONFIRMED_FOR_SPRINT_10` (Formalized in [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md) §13 and [`docs/01-product/prd.md`](./prd.md) §14; ready for `tech-lead` Phase 2).
+
+---
+
+### 2026-12-11 — Sprint 10 (RunAnalyzer v1.9) Client Demo & Validation Sign-Off
+
+- **Reviewed By**: `user` (Client / Stakeholder)
+- **Evidence Inspected**: Golden PNGs `43`–`48` (`43-sprint10-compact-dashboard-summary-bar.png` through `48-sprint10-mobile-portrait-summary-and-modal.png`), verified by `CREV-11: APPROVED` (`204/204` Docker tests, `0` warnings) and `DREV-10: APPROVED_FOR_DEMO`.
+- **Feedback Highlights**:
+  - Compact Dashboard Summary Bar cleanly frees up vertical space for Tier 1 while showing source badge, selection stats, slim visual phase strip, quick presets, and `Edit Laps & Map` CTA.
+  - Dedicated `Lap, Phase & Map Editor` modal delivers synchronized read-only full-run GPS map + live 60 FPS cursor beacon, upgraded 2-lane timeline with adjacent-lap Duration + Distance pin-drag tooltip (`L2: 07:32 • 1.41 km | L3: 03:14 • 0.59 km`), single-lap Precision Length (`Duration` ±1s/±5s & `Distance km` ±0.01/±0.05) local boundary shifting, unified lap list, `Unsaved Draft` badge, and atomic `Cancel` / `Apply Changes` footer.
+  - Indoor GPS-less fallback (`Indoor / No GPS Track`), Italian (`IT`) localization, and `390×844` mobile portrait layout all validated with zero issues.
+- **Verdict**: **`SPRINT_10_VALIDATED`** (`VALIDATED` — Milestone Complete).
+
+---
+
+### 2026-12-11 — Sprint 10 v1.9.1 Post-Review Refinement Request — Streamlined Map+Timeline Modal & Unified Centered Bottom Sheet
+
+- **Initiated By**: `user` (Physical Human)
+- **Feedback**:
+  - On long runs (e.g., 28–30+ laps), displaying a persistent scrollable lap list side-by-side inside `LapPhaseMapEditorModal` adds visual weight and reduces horizontal width for the GPS map and 2-lane timeline.
+- **Confirmed v1.9.1 UX Decisions**:
+  1. **Clean Full-Width Map + Timeline Modal**: Remove the persistent scrollable lap list and side panel from `LapPhaseMapEditorModal` so the modal showcases **full-width Read-Only Synchronized GPS Map + full-width 2-Lane Interactive Timeline + Live Hover Telemetry Strip** (plus header/phase filter chips/quick resets and sticky `Cancel` / `Apply Changes` footer).
+  2. **Unified Centered Bottom Sheet (Desktop & Mobile Parity)**: Clicking anywhere on either lane of the 2-lane timeline (`onTapUp`) opens a single unified centered dark-lab **Bottom Sheet** (`maxWidth: 620 px` on desktop, full-width on mobile — matching `v1.8.1` scientific tooltips and leaving the upper GPS map visible while adjusting controls):
+     - **Immediate Draft Sync (No Apply/Cancel inside the sheet)**: Edits inside the bottom sheet mutate the modal's local draft immediately (moving the boundary marker and live map beacon in real time behind the sheet) with a single **`Close`** button; the main modal's **`Cancel` / `Apply Changes`** footer remains the atomic commit/discard barrier.
+     - **Tap on a Lap (`Lap N`)**: Include/Exclude toggle switch, 5-Phase selector pills, **Precision Length** editor (`Duration` `MM:SS`/`H:MM:SS` + `±1s`/`±5s` steppers & `Distance (km)` + `±0.01`/`±0.05 km` steppers, local boundary shift, `N == 1` guard), **Split** at exact clicked position (`Split at X.XX km (MM:SS)`) with fallback to midpoint if `< 50 m` from an edge, and **Merge with next lap** (when `N > lapIndex`).
+     - **Tap on a Boundary Separator (`Lap k ↔ Lap k+1`)**: **Remove boundary / Merge `Lap k` + `Lap k+1`**, **Precision Boundary Adjustment** (Duration/Distance inputs & steppers showing both `Lap k` and `Lap k+1` live lengths), and quick Include/Exclude + Phase selectors for both adjacent laps.
+- **Status**: `CONFIRMED_FOR_V1_9_1`
+
+---
+
+### 2026-12-11 — Sprint 10 v1.9.2 Enhancements — Auto-Zoom Map Focus, Merge Previous Lap & Zoomable/Pannable Timeline
+
+- **Initiated By**: `user` (Physical Human)
+- **Confirmed v1.9.2 Decisions**:
+  1. **Map Auto-Zoom on Lap Tap**: Tapping a lap (`Lap N`) on the editor timeline automatically zooms and centers the read-only GPS map on that lap's geographic bounds (keeping the camera there after closing the sheet; user can return anytime via `Fit All` / `Centra Tutto`).
+  2. **Map Auto-Zoom on Boundary Marker Tap**: Tapping a boundary separator (`Lap k / Lap k+1`) automatically zooms and centers the GPS map on the combined geographic bounds of both adjacent laps (`Lap k` ∪ `Lap k+1`).
+  3. **Merge with Previous Lap**: Mode A (`Lap N`) of `LapActionBottomSheet` includes **`Merge with Lap {N-1}`** (`Unisci con Lap {N-1}`, when `N > 1`) symmetrically alongside **`Merge with Lap {N+1}`** (`Unisci con Lap {N+1}`, when `N < totalLaps`) and **Split**.
+  4. **Zoomable & Pannable Timeline (`1.0×` – `10.0×`)**: `LapEditorTrack` supports mouse-wheel zoom (anchored at cursor), 2-finger pinch-to-zoom, horizontal pan dragging (outside boundary pins when `zoom > 1.0×`, while dragging on a pin always moves the boundary), explicit `-` / `1.0×` / `+` zoom controls, and a subtle viewport window indicator bar whenever `zoom > 1.0×`.
+- **Status**: `CONFIRMED_FOR_V1_9_2`
+
+---
+
+### 2026-12-11 — Sprint 10 v1.9.3 Simplification — Single Lap Bottom Sheet Only (Marker Click = Map Focus Only)
+
+- **Initiated By**: `user` (Physical Human)
+- **Confirmed Decision**:
+  - Remove the boundary-marker bottom sheet (Mode B) completely because 100% of its actions (merge, precision boundary adjustment, include/exclude, phase) are already covered symmetrically in the Lap Bottom Sheet (`Unisci con Lap {N-1}` • `Dividi` • `Unisci con Lap {N+1}`).
+  - Clicking a **boundary marker** now solely focuses/zooms the GPS map on the 2 adjacent laps (`Lap k` ∪ `Lap k+1`) and places the live cursor beacon on that boundary without opening a sheet.
+  - Clicking a **lap** focuses/zooms the GPS map on that lap and opens the single unified Lap Bottom Sheet.
+- **Status**: `CONFIRMED_FOR_V1_9_3`

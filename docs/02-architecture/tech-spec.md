@@ -1820,3 +1820,262 @@ All checks execute strictly inside Docker (`./scripts/analyze.sh`, `./scripts/te
      - `40-sprint9-tcx-charts-table-and-gps-inspector.png` (`1440×900`)
      - `41-sprint9-italian-hardware-profile-and-tcx.png` (`1440×900`)
      - `42-sprint9-mobile-portrait-hardware-and-tcx.png` (`390×844`)
+
+---
+
+## 14. Sprint 10 (`v1.9 Evolution`) Architecture — Dedicated Lap, Phase & Map Editor Modal + Compact Dashboard Summary (`US-57` – `US-62`)
+
+> **Author**: `tech-lead`  
+> **Status**: `APPROVED_FOR_DEVELOPMENT`  
+> **Scope**: `US-57` (`LapEditorService` `O(log M)` inverse lookup, deterministic stopped-plateau escape, local single-lap boundary shift engine & strict duration/distance parsers), `US-58` (compact non-expandable `ActivityLapSummaryBar` replacing inline `ActivityPhaseFilterPanel`), `US-59` (`LapEditorDraftController` + responsive `LapPhaseMapEditorModal` with atomic `Apply Changes` / `Cancel` & `AppController.applyLapEditorDraft`, retiring `EditLapsSheet`), `US-60` (shared `SlippyTileCanvas` + draft-reactive full-run read-only GPS map with 60 FPS `ValueNotifier<double?>` cursor beacon & indoor fallback), `US-61` (upgraded callback-driven `LapEditorTrack` with adjacent-lap Duration + Distance pin-drag tooltip + fixed-height hover telemetry strip + `LapPrecisionListPane`), `US-62` (bilingual `EN`/`IT` localization, tri-fixture invariance audit, legacy widget/golden migration, 4-viewport Docker test suite & Golden PNGs `43`–`48`).
+
+---
+
+### 14.1 Architectural Philosophy & Non-Negotiable Constraints
+
+1. **Zero New `pubspec.yaml` Dependencies**: Remains strictly `flutter` + `archive`. All map rendering, RDP simplification, binary-search interpolation, and numeric parsing use existing Pure-Dart and Flutter primitives.
+2. **Zero Flutter UI Imports in `lib/domain/`**: Every new mathematical, geospatial, and input-parsing API lives in Pure Dart inside `lib/domain/`.
+3. **100% Dockerized Execution**: All static analysis (`./scripts/analyze.sh`), unit/widget tests (`./scripts/test.sh`), diagnostic exports, and Golden PNGs (`./scripts/generate-reports.sh`) execute strictly inside Docker with zero external network I/O.
+4. **KISS / YAGNI + Strategic Foresight**:
+   - *KISS*: Keep draft editing strictly in-memory inside `LapEditorDraftController` (created on modal open, disposed on close) and reuse existing `LapEditorService` and `ActivityPhaseFilterService` rules with zero duplicated filter logic.
+   - *Strategic Foresight*: Extract a thin reusable **`SlippyTileCanvas`** (`lib/ui/common/slippy_tile_canvas.dart`) from `SlippyMapViewport` so both Sprint 8's On-Demand Lap Inspector and Sprint 10's Full-Run Editor Map share one Web Mercator tile grid, HiDPI `selectTileZoom`, Topo over-zoom, `US-13` scroll-safety, and `LapMapTileProviderScope` offline test tile injection—zero duplicated slippy-map plumbing.
+   - *60 FPS Decoupling*: Propagate timeline cursor/drag position (`double? cursorDistanceM`) strictly through a `ValueNotifier<double?>` so pointer hover and pin dragging repaint **only** the map beacon `CustomPainter` and the compact telemetry strip—never rebuilding polylines or the modal widget tree.
+   - *Strict Sprint 1–9 Invariance*: Zero modifications to `SignalCleaner`, `BiomechanicsEngine`, `ThresholdEvaluator`, `DurabilityEngine`, `RunTypeDetector`, or `VirtualCoach`.
+
+---
+
+### 14.2 Pure-Dart Domain APIs (`US-57`, `US-60`)
+
+#### 14.2.1 `LapEditorService` Extensions (`lib/domain/services/lap_editor_service.dart`)
+
+Add the following Pure-Dart data models and methods (reusing `minLapDistanceM = 50.0`):
+
+1. **Value Objects**:
+   ```dart
+   class LapLengthBounds {
+     final bool canEditLength; // false when laps.length < 2
+     final bool isLastLap;
+     final int markerIndex; // i-1 for Case A (1..N-1), N-2 for Case B (i==N), -1 if N<2
+     final double minBoundaryM;
+     final double maxBoundaryM;
+     final double minDistanceM; // 50.0
+     final double maxDistanceM;
+     final double minDurationSec; // max(1.0, ...)
+     final double maxDurationSec;
+     final double currentDistanceM;
+     final double currentDurationSec;
+     final double startElapsedSec;
+     final double endElapsedSec;
+     const LapLengthBounds({...});
+   }
+   ```
+2. **Inverse Time-to-Distance Lookup (`O(log M)`, §13.1.1)**:
+   ```dart
+   static double interpolateDistanceAtElapsedSec(
+     List<CleanedRecordData> records,
+     double targetElapsedSec,
+   )
+   ```
+   - Clamps cleanly: `0.0` if `records.isEmpty`; `records.first.distanceM` if `targetElapsedSec <= records.first.elapsedSec`; `records.last.distanceM` if `targetElapsedSec >= records.last.elapsedSec`.
+   - Binary-searches for the greatest index `j` (`0 <= j <= M - 2`) with `records[j].elapsedSec <= targetElapsedSec` (advancing past duplicate timestamps so `t_{j+1} > t_j` whenever possible).
+   - Linearly interpolates `d_j + ((t - t_j) / (t_{j+1} - t_j)) * (d_{j+1} - d_j)` when `t_{j+1} > t_j`, else `d_{j+1}`. Guaranteed continuous, finite, and monotonically non-decreasing.
+   - Expose convenience wrapper `PreparedRawActivity.interpolateDistanceAtElapsedSec(double elapsedSec)` in `lib/domain/models/heuristic_phase_detection.dart`.
+3. **Deterministic Stopped-Plateau Escape (`§13.1.2`)**:
+   ```dart
+   static double resolveDurationStepBoundaryM({
+     required List<CleanedRecordData> records,
+     required double currentBoundaryM,
+     required double targetRawElapsedSec,
+     required int escapeDirection, // +1 rightward, -1 leftward, 0 direct entry
+     required double minBoundaryM,
+     required double maxBoundaryM,
+   })
+   ```
+   - Evaluates `d = interpolateDistanceAtElapsedSec(records, targetRawElapsedSec)`.
+   - If `escapeDirection != 0` AND `(d - currentBoundaryM).abs() <= 1e-6`:
+     - If `escapeDirection > 0` and `currentBoundaryM < maxBoundaryM - 1e-6`: scan forward to the first `r` with `r.distanceM > currentBoundaryM + 1e-6`, returning `r.distanceM.clamp(minBoundaryM, maxBoundaryM)`.
+     - If `escapeDirection < 0` and `currentBoundaryM > minBoundaryM + 1e-6`: scan backward to the last `r` with `r.distanceM < currentBoundaryM - 1e-6`, returning `r.distanceM.clamp(minBoundaryM, maxBoundaryM)`.
+   - Otherwise returns `d.clamp(minBoundaryM, maxBoundaryM)`.
+4. **Local Single-Lap Boundary Shift (`§13.2.1–13.2.2`)**:
+   - `LapLengthBounds computeLapLengthBounds({required List<EditableLap> laps, required List<CleanedRecordData> records, required int lapIndex})`
+   - `List<EditableLap> setLapDistanceM({required List<EditableLap> laps, required int lapIndex, required double targetDistanceM})`:
+     - If `laps.length < 2` or invalid `lapIndex` or `!targetDistanceM.isFinite`: returns `laps` unchanged.
+     - **Case A (`1 <= lapIndex < N`)**: `markerIndex = lapIndex - 1`, `newBoundary = b_{i-1} + targetDistanceM`, delegates to `moveMarkerTo(laps, markerIndex, newBoundary)`.
+     - **Case B (`lapIndex == N`)**: `markerIndex = N - 2`, `newBoundary = b_N - targetDistanceM`, delegates to `moveMarkerTo(laps, markerIndex, newBoundary)`.
+   - `List<EditableLap> setLapDurationSec({required List<EditableLap> laps, required List<CleanedRecordData> records, required int lapIndex, required double targetDurationSec, int stepperDeltaSign = 0})`:
+     - **Case A (`1 <= lapIndex < N`)**: `tauRaw = tau_{i-1} + targetDurationSec`, `escapeDir = stepperDeltaSign`.
+     - **Case B (`lapIndex == N`)**: `tauRaw = tau_N - targetDurationSec`, `escapeDir = -stepperDeltaSign` (growing Lap `N` shifts `b_{N-1}` leftward; shrinking shifts `b_{N-1}` rightward).
+     - Resolves `newBoundary` via `resolveDurationStepBoundaryM` and delegates to `moveMarkerTo`.
+5. **Strict Input Parsers (`§13.2.3`)**:
+   - `static double? parseDurationSec(String raw)`: accepts trimmed `MM:SS`, `H:MM:SS`, or non-negative integer seconds (`295`); rejects negative values, seconds `>= 60` in colon form, minutes `>= 60` in `H:MM:SS`, or non-numeric garbage (returns `null`).
+   - `static double? parseDistanceKmToMeters(String raw)`: trims whitespace, normalizes `,` → `.`, parses `double.tryParse`; returns `km * 1000.0` iff finite and `> 0.0`, else `null`.
+
+#### 14.2.2 Full-Run Editor Map Snapshot & `O(log M)` Cursor Telemetry (`lib/domain/models/lap_editor_map_data.dart` + `lib/domain/services/lap_editor_map_service.dart`)
+
+Dedicated lightweight models decoupled from `LapInspectorData` so draft polylines rebuild in `< 2 ms` on any lap/phase mutation:
+
+1. **Models (`lib/domain/models/lap_editor_map_data.dart`)**:
+   - `LapEditorBoundaryPin`: `markerIndex`, `leftLapIndex`, `rightLapIndex`, `distanceM`, `latDeg`, `lonDeg`.
+   - `LapEditorPhaseSegment`: `lapIndex`, `phase`, `isIncluded`, `List<List<GpsVertex>> subSegments`.
+   - `LapEditorMapSnapshot`: `hasValidGpsTrack`, `GeoBounds fullRunBounds`, `List<LapEditorPhaseSegment> segments`, `GpsVertex? startPin`, `GpsVertex? endPin`, `List<LapEditorBoundaryPin> interiorBoundaryPins`, `bool rdpApplied`, `int totalRawVertices`, `int totalRenderedVertices`.
+   - `LapEditorCursorTelemetry`: `distanceM`, `elapsedSec`, `lapIndex`, `LapPhase lapPhase`, `bool isIncluded`, `double? altitudeM`, `double? smoothed5sPaceSecPerKm`, `double? smoothed5sGapSecPerKm`, `double? heartRateBpm`, `bool hasBeacon`, `double? beaconLatDeg`, `double? beaconLonDeg`.
+2. **Service (`lib/domain/services/lap_editor_map_service.dart`)**:
+   - `LapEditorMapSnapshot buildFullRunSnapshot({required PreparedRawActivity prepared, required List<EditableLap> draftLaps, required LapFilterState draftFilterState})`:
+     - Uses `prepared.gpsTrackQuality.hasValidGpsTrack` (§11.1.2). When `false`, returns an empty indoor snapshot immediately.
+     - Assigns cleaned records to `draftLaps` in `O(N + K)` via `ActivityPhaseFilterService.assignRecordsToLaps`.
+     - Applies §11.1.4 RDP simplification (`ε = 3.0 m` via `LapInspectorService.simplifyPolylineRdp`) when total valid GPS vertices `> 2500`; un-simplified when `<= 2500`.
+     - Stitches consecutive included/excluded lap endpoints for render-only visual continuity without mutating ownership.
+     - Resolves `startPin`, `endPin`, and each interior boundary pin `b_k` (`1 <= k < N`) via `resolveGpsAtDistance`.
+   - `static ({double latDeg, double lonDeg})? resolveGpsAtDistance(List<CleanedRecordData> records, double distanceM)`:
+     - `O(log M)` binary search on `distanceM` for bounding indices `(j, j + 1)` and nearest index `j*`.
+     - Sub-second linear interpolation when both `r_j` and `r_{j+1}` have `isGpsValid == true`, `!r_{j+1}.isGpsTrackBreak`, `(t_{j+1} - t_j) <= 4.0`, and `d_{j+1} > d_j`.
+     - Else if `r_{j*}.isGpsValid`, returns `(r_{j*}.latitudeDeg!, r_{j*}.longitudeDeg!)`.
+     - Else scans outward from `j*` for the nearest `isGpsValid == true` sample satisfying `|t_q - t_{j*}| <= 15.0` OR `|d_q - distanceM| <= 75.0`. Returns `null` if none exists (long tunnel → hide beacon cleanly).
+   - `static LapEditorCursorTelemetry resolveCursorTelemetry({required PreparedRawActivity prepared, required List<EditableLap> draftLaps, required LapFilterState draftFilterState, required double distanceM})`:
+     - Resolves containing `EditableLap`, `elapsedSec`, interpolated `altitudeM`, `heartRateBpm`, 5-second centered smoothed `Pace` & `GAP` (`null` when `v < 1.80 m/s`), and beacon coordinates from `resolveGpsAtDistance` in `O(log M)`.
+
+---
+
+### 14.3 `AppController` Atomic Commit API (`lib/state/app_controller.dart`)
+
+Add a single atomic commit method while preserving all existing single-action mutators (used by `ActivityLapSummaryBar` quick presets and existing unit tests):
+
+```dart
+/// Atomically commits a validated modal draft in ONE recalculation pass.
+/// Returns true if accepted, false if rejected by §10.8.1 guardrail.
+bool applyLapEditorDraft({
+  required List<EditableLap> editableLaps,
+  required LapSource lapSource,
+  required LapFilterState filterState,
+  MapTileStyle? mapTileStyle,
+})
+```
+
+- Validates `activityAnalyzer.phaseFilter.validateFilterState(candidate: filterState, editableLaps: editableLaps, fullCleaned: prepared.fullCleanedRecords)`. If non-`none`, sets `_filterFeedbackReason` and returns `false` without mutating committed state.
+- Otherwise sets `_editableLaps = List.unmodifiable(editableLaps)`, `_lapSource = lapSource`, `_filterState = filterState`, updates `_mapTileStyle` if provided, clears `_filterFeedbackReason` and `_hoveredSampleIndex`, invokes `_runAnalyzePrepared()` **exactly once** (incrementing `analysisRevision` once), and calls `notifyListeners()` **once**.
+- `DashboardScreen` never rebuilds or recalculates while the modal is open; `Cancel` never touches `AppController` (`0` recalculations, unchanged `analysisRevision`, preserved `US-43` scroll offset).
+
+---
+
+### 14.4 Shared Slippy Map Architecture (`US-60`)
+
+1. **Extract `SlippyTileCanvas` (`lib/ui/common/slippy_tile_canvas.dart`)**:
+   - Houses the Web Mercator XYZ tile viewport, `AnimationController` `fitBounds` / `zoomDelta` camera handling, HiDPI `selectTileZoom`, `Topo` over-zoom (`maxNativeZoom = 17` → `19`), `US-13` scroll-safe `Listener` (modifier-gated wheel zoom; raw wheel bubbles to parent scrollable), scale/pan gesture anchoring, and `LapMapTileProviderScope.of(context)`.
+   - Exposes `SlippyMapController` (shared between Sprint 8 and Sprint 10) and two `RepaintBoundary`-wrapped painter callbacks:
+     - `CustomPainter Function(double zoom, double topLeftWorldX, double topLeftWorldY) routePainterBuilder`
+     - `CustomPainter Function(double zoom, double topLeftWorldX, double topLeftWorldY)? beaconPainterBuilder`
+2. **Sprint 8 `SlippyMapViewport` (`lib/ui/tier4_splits/lap_inspector/slippy_map_viewport.dart`)**:
+   - Thin wrapper over `SlippyTileCanvas` supplying `_LapRoutePainter` and `_ScrubBeaconPainter` — 100% behavior & pixel parity with Sprint 8.
+3. **Sprint 10 `FullRunEditorMapView` (`lib/ui/header/lap_editor/full_run_editor_map_view.dart`)**:
+   - Renders `Indoor / No GPS Track` fallback pane (`ValueKey('lap_editor_map_indoor_fallback')`, zero tile requests) when `!snapshot.hasValidGpsTrack`.
+   - When outdoor GPS is valid, mounts `SlippyTileCanvas` (`initialBounds: snapshot.fullRunBounds`) with:
+     - `_FullRunDraftRoutePainter`: draws excluded segments dashed slate (`#64748B`, `0.38` opacity, `2.2 px`, `[6, 4]`), included segments solid phase-colored (`3.8 px` core over `6.4 px` `#0B0F19` casing; `+1.0 px` core spotlight when `seg.lapIndex == selectedLapIndex`), Start (`A`) / Finish (`B`) circular pins, and compact interior lap boundary dots (`b_k`).
+     - `_FullRunCursorBeaconPainter(repaint: cursorDistanceM)`: resolves `LapEditorMapService.resolveGpsAtDistance` on `cursorDistanceM.value` and paints the glowing concentric cyan/white beacon at 60 FPS without rebuilding the route layer.
+   - Floating dark-lab overlay controls: 3-way basemap selector (`Dark Matter` / `OSM` / `Topo`, `ValueKey('lap_editor_map_style_${style.name}')`), `+` / `-` Zoom (`lap_editor_map_zoom_in` / `lap_editor_map_zoom_out`), `Fit All` (`lap_editor_map_fit_all`), and compact local-processing attribution pill.
+
+---
+
+### 14.5 Compact Dashboard Summary Bar & Dedicated Modal UI Architecture (`US-58`, `US-59`, `US-61`)
+
+#### 14.5.1 `ActivityLapSummaryBar` (`lib/ui/header/activity_lap_summary_bar.dart`, replacing `ActivityPhaseFilterPanel`)
+
+- Mounted on `DashboardScreen` directly below `ActivityBanner` / `PlacementWarningBanner` (`ValueKey('activity_lap_summary_bar')`).
+- **Strictly Non-Expandable** (no collapse chevron, no inline `LapEditorTrack`).
+- **Top Row / Compact Responsive Layout** (`Row` on `>= 860 px`; stacked `Column` on `< 860 px`):
+  - Source badge (`ValueKey('lap_source_badge')`), optional `workoutName` & `workoutTargetModality` pills, included/total laps (`4 / 10 laps`), analyzed distance & percentage (`6.38 / 12.10 km • 53%`), analyzed duration (`28:18`).
+  - Action cluster: conditional **`Active Only`** (`ValueKey('phase_filter_active_only_btn')`), conditional **`All Laps`** (`ValueKey('phase_filter_all_laps_btn')`), and prominent cyan primary button **`Edit Laps & Map`** / **`Modifica Lap e Mappa`** (`ValueKey('open_lap_editor_modal_btn')`) invoking `showLapPhaseMapEditorModal(context, controller)`.
+- **Slim Proportional Visual Phase Strip** (`ValueKey('lap_summary_phase_strip')`, height `12 px`): `CustomPaint` spanning `[0.0, D_raw_total]` colored by each lap's canonical §10.1.1 phase color with excluded laps dimmed (`0.28` opacity) + `paintDiagonalHatch`.
+- **Integrated Heuristic Warm-Up / Cool-Down Banner** (`ValueKey('heuristic_suggestion_banner')`): rendered cleanly inside the card footer when `controller.showHeuristicSuggestionBanner == true` (`apply_heuristic_phase_laps_btn` + `dismiss_heuristic_suggestion_btn`), preserving 1-click heuristic lap creation without expanding an inline editor.
+
+#### 14.5.2 `LapEditorDraftController` & `LapPhaseMapEditorModal` (`lib/ui/header/lap_editor/`)
+
+| File | Responsibility |
+| :--- | :--- |
+| `lib/ui/header/lap_editor/lap_editor_draft_controller.dart` | Isolated `ChangeNotifier` owning cloned `draftLaps`, `draftSource`, `draftFilterState`, `selectedLapIndex`, `mapTileStyle`, `guardrailReason`, `isDirty`, `canApply`, memoized `phaseSummaries`, memoized `LapEditorMapSnapshot`, and `ValueNotifier<double?> cursorDistanceM`. |
+| `lib/ui/header/lap_editor/lap_phase_map_editor_modal.dart` | `showLapPhaseMapEditorModal(context, controller)` + responsive modal shell (`ValueKey('lap_phase_map_editor_modal')`). Desktop (`>= 1024 px`): centered `Dialog` (`maxWidth: 1280`, `height: 90%` viewport) with 2-column split workspace (`flex: 6` Map + Timeline+Telemetry \| `flex: 4` Precision Editor + Lap List). Tablet/Mobile (`< 1024 px`): full-screen dark-lab modal stacking Map (`220 px` portrait / `150 px` landscape) → Timeline+Telemetry → Precision Editor → Lap List. Sticky header (title, live draft summary, `Unsaved Draft` badge when dirty, `×`) + Present-Only Phase Chips + quick resets (`FIT`/`TCX Laps`, `Auto 1 km`, `Active Only`, `All Laps`) + guardrail banner + sticky footer (`Cancel` `lap_modal_cancel_btn` & `Apply Changes` `lap_modal_apply_btn`). |
+| `lib/ui/header/lap_editor/full_run_editor_map_view.dart` | Draft-reactive full-run GPS map over `SlippyTileCanvas` + 60 FPS beacon + basemap/zoom/`Fit All` + indoor fallback. |
+| `lib/ui/header/lap_editor/lap_precision_list_pane.dart` | Pinned Precision Single-Lap Numeric Editor (`Duration` `TextField` + `±1s`/`±5s` steppers; `Distance (km)` `TextField` + `±0.01`/`±0.05 km` steppers; bidirectional sync; `N == 1` disabled guard; auto-disabled bound steppers) + scrollable integrated Lap List (`1..N`, tap-to-select highlight, phase pills, `Split`, `Merge ↓`, thumb-friendly `>= 44 px` Include/Exclude `Switch.adaptive`). |
+
+#### 14.5.3 Upgraded Callback-Driven `LapEditorTrack` (`lib/ui/header/lap_editor_track.dart`)
+
+- Decoupled from direct `AppController` mutations: accepts `locale`, `prepared`, `rawTotalDist`, `laps`, `filterState`, `selectedLapIndex`, `ValueNotifier<double?>? cursorDistanceM`, and typed callbacks (`onSplitLapAt`, `onMoveLapBoundary`, `onRemoveLapBoundary`, `onUpdateLapPhase`, `onToggleLapInclusion`, `onSelectLap`).
+- **Upgraded Pin-Drag Tooltip (`ValueKey('lap_pin_drag_tooltip')`, §13.3.1)**:
+  - Two-line dark-lab floating pill clamped inside track width:
+    - Line 1 (primary): `L{k}: {MM:SS} • {D_k} km  |  L{k+1}: {MM:SS} • {D_{k+1}} km` (clamped adjacent lap highlighted in Amber `#F59E0B` when within `0.1 m` of `50.0 m` floor).
+    - Line 2 (context): `@ {b_k_km} km ({tau_k_fmt})`.
+  - Updates `cursorDistanceM.value = clamped` continuously during horizontal drag so the GPS map beacon moves in lockstep with the pin.
+- **Hover / Scrub Propagation & Fixed-Height Live Telemetry Strip (`ValueKey('lap_editor_hover_telemetry_strip')`, §13.3.2)**:
+  - `MouseRegion.onHover` / `onExit` on both Top and Middle lanes (plus horizontal scrub on Middle lane for touch) updates `cursorDistanceM.value` without calling `setState` on the parent modal.
+  - `ValueListenableBuilder<double?>` beneath the track renders a fixed-min-height (`minHeight: 34 px` desktop / `48 px` mobile) readout strip displaying `L{k} ({Phase})` (+ `Excluded`), `{km} km`, `{elapsed}`, `Alt {z} m`, `Pace` & `GAP`, `HR` (`bpm` when available), or `s.lapMapHoverHint` when `null`.
+
+---
+
+### 14.6 Legacy File Retirement, Test Migration & Verification Plan (`US-62`, Docker-Only)
+
+1. **Retired Files**:
+   - Delete `lib/ui/header/activity_phase_filter_panel.dart` (replaced by `lib/ui/header/activity_lap_summary_bar.dart`).
+   - Delete `lib/ui/header/edit_laps_sheet.dart` (replaced by `lib/ui/header/lap_editor/lap_phase_map_editor_modal.dart`).
+2. **Legacy Widget & Golden Test Migration Matrix**:
+   - `test/widget/phase_filter_widget_test.dart`, `test/widget/lap_editor_widget_test.dart`, `test/widget/activity_trimming_widget_test.dart`, `test/widget/mobile_responsive_widget_test.dart`: update assertions targeting inline `ActivityPhaseFilterPanel` / `EditLapsSheet` to interact via `ActivityLapSummaryBar` (`open_lap_editor_modal_btn` → `LapPhaseMapEditorModal` → `lap_modal_apply_btn` / `lap_modal_cancel_btn`) while preserving 100% of Sprint 4–9 behavioral coverage.
+   - `test/goldens/dashboard_screenshots_test.dart`: migrate Goldens `15`–`18`, `20`, `23`, `25`, `28`–`30` off removed `ActivityPhaseFilterPanel` / `EditLapsSheet` keys so all `01`–`42` remain green and regression-free, wrapped in `LapMapTileProviderScope(tileBuilder: offlineProceduralMapTileBuilder, ...)` wherever the new modal opens.
+3. **New Sprint 10 Unit & Counter-Test Suite (`test/unit/lap_precision_editor_test.dart`)**:
+   - `interpolateDistanceAtElapsedSec`: monotonicity, clamping, duplicate-timestamp handling, zero NaN/Infinity.
+   - Stopped-plateau counter-test: constant `d_stop` on direct time entry; rightward and leftward stepper escape on `±1s` / `±5s`.
+   - Case A (`1..N-1` end boundary shift) & Case B (`N` start boundary shift): exact conservation `sum(D_k) == D_raw_total` (`±0.01 m`), non-adjacent lap bit-for-bit invariance, `50.0 m` clamping, `N == 1` disabled guard.
+   - Input parsers (`MM:SS`, `H:MM:SS`, integer seconds, `.` & `,` km, malformed rejection).
+   - `LapEditorMapService`: RDP threshold (`> 2500` vs `<= 2500`), `O(log M)` `resolveGpsAtDistance` sub-second interpolation, `±15 s / ±75 m` fallback, long-tunnel `null` hide, indoor `hasValidGpsTrack == false`.
+   - `AppController.applyLapEditorDraft`: single `analysisRevision` increment, §10.8.1 rejection invariance.
+4. **New Sprint 10 4-Viewport Widget Suite (`test/widget/lap_editor_modal_widget_test.dart`)**:
+   - Zero `RenderFlex` overflows across `375×812`, `812×375`, `768×1024`, and `1440×900` in `EN` and `IT`.
+   - Verifies `ActivityLapSummaryBar` renders non-expandable with visual phase strip, `Active Only`/`All Laps`, heuristic banner, and `Edit Laps & Map` CTA.
+   - Verifies `Cancel` produces `0` dashboard recalculations (`analysisRevision` unchanged) and preserves `US-43` scroll offset; `Apply Changes` commits in `1` recalculation.
+   - Verifies numeric Duration/Distance inputs + steppers bidirectional sync, malformed-input revert, `N == 1` disabled guard, pin-drag tooltip displaying adjacent `Duration • Distance km`, hover telemetry strip updates, and `"Indoor / No GPS Track"` fallback on GPS-less fixture.
+5. **Tri-Fixture Diagnostic Invariance (`lib/domain/services/diagnostic_exporter.dart` & `test/reports/diagnostic_report_generator_test.dart`)**:
+   - Adds `sprint10PrecisionEditor` audit block confirming bit-for-bit Sprint 1–9 invariance across `24915433799.zip` (`84/100`), `25271317917.zip` (`71/100`), and `25136401457.zip` (`2/4` pillars, `83/100`) plus local boundary shift & stopped-plateau verification metrics.
+6. **Sprint 10 Golden Visual Evidence Suite (`docs/04-reviews/screenshots/43`–`48`)**:
+   - `43-sprint10-compact-dashboard-summary-bar.png` (`1440×900`)
+   - `44-sprint10-desktop-modal-map-timeline-and-numeric.png` (`1440×900`)
+   - `45-sprint10-pin-drag-tooltip-and-local-shift.png` (`1440×900`)
+   - `46-sprint10-indoor-no-gps-modal-fallback.png` (`1440×900`)
+   - `47-sprint10-italian-modal-and-summary-bar.png` (`1440×900`)
+   - `48-sprint10-mobile-portrait-summary-and-modal.png` (`390×844`)
+
+---
+
+### 14.7 `v1.9.1` Architectural Refinement — Full-Width Map + Timeline Modal & Unified `LapActionBottomSheet` (`2026-12-11`)
+
+1. **Retired Component**: Delete `lib/ui/header/lap_editor/lap_precision_list_pane.dart` (the persistent 30-lap list sidebar).
+2. **Streamlined `LapPhaseMapEditorModal` (`lib/ui/header/lap_editor/lap_phase_map_editor_modal.dart`)**:
+   - Single-column full-width layout across Desktop (`maxWidth: 1180 px`, `maxHeight: 90%` viewport) and Tablet/Mobile (full-screen): Sticky Header + Phase Chips & Quick Resets → **Full-Width `FullRunEditorMapView`** (`Expanded` on desktop, responsive height on mobile) → **Full-Width `LapEditorTrack` + Live Hover Telemetry Strip** → Sticky Footer (`Cancel` / `Apply Changes`).
+3. **Unified Centered `LapActionBottomSheet` (`lib/ui/header/lap_editor/lap_action_bottom_sheet.dart`)**:
+   - Invoked identically on Desktop, Tablet, and Mobile via `showModalBottomSheet(..., isScrollControlled: true, useRootNavigator: false, constraints: const BoxConstraints(maxWidth: 620))` whenever the user clicks/taps either lane of `LapEditorTrack`.
+   - Wraps its body in `ListenableBuilder(listenable: draft, ...)` so precision steppers (`±1s`/`±5s`, `±0.01`/`±0.05 km`), phase pills, and include/exclude switches update the draft, timeline, and background GPS map live (also updating `draft.setCursorDistance(boundaryM)` on boundary edits so the beacon tracks the edited cut).
+   - **Lap Mode (`hitMarkerIndex == null`)**: Include/Exclude `Switch.adaptive`, 5-Phase pills, Precision Length editor (`Duration` + `Distance (km)` + steppers, local boundary shift, `N == 1` guard), Split button (exact clicked `distanceM` when `canAddMarkerAt` holds, else midpoint fallback when `lap.distanceM >= 2 * minLapDistanceM`), and Merge-with-next button (when `lapIndex < laps.length`).
+   - **Separator Mode (`hitMarkerIndex != null`)**: Remove Separator / Merge `Lap k` + `Lap k+1` button (auto-pops sheet), Precision Boundary editor adjusting `Lap k` (moving `b_k`) while displaying live `L{k}` & `L{k+1}` Duration + Distance, and compact Include/Exclude + Phase controls for both `Lap k` and `Lap k+1`.
+4. **Simplified `LapEditorTrack` (`lib/ui/header/lap_editor_track.dart`)**:
+   - Replaces its internal desktop `showMenu` + mobile `_openTouchActionSheet` branches with a single clean callback `onTimelineTap(double distanceM, int? hitMarkerIndex)` wired by `LapPhaseMapEditorModal` to `showLapActionBottomSheet(...)`.
+
+---
+
+### 14.8 `v1.9.2` Technical Refinement — Map Focus Bounds, Merge Previous & Timeline Zoom/Pan (`2026-12-11`)
+
+1. **`SlippyMapController.requestFitBounds(GeoBounds bounds)` (`lib/ui/common/slippy_tile_canvas.dart`)**:
+   - Adds `GeoBounds? _pendingFitBounds` + `int _fitBoundsRequestCount` and `requestFitBounds(GeoBounds bounds)` so `SlippyTileCanvas` smoothly animates (`_animateFitBounds`) to any arbitrary geographic bounding box (single lap or adjacent lap pair), without resetting camera state when the bottom sheet closes.
+2. **`LapEditorMapService.boundsForLaps(LapEditorMapSnapshot snapshot, Set<int> lapIndices)` (`lib/domain/services/lap_editor_map_service.dart`)**:
+   - Pure-Dart helper computing the tight WGS-84 `GeoBounds` across all vertices of the requested lap indices (returning `null` if no valid GPS vertices exist in those laps, falling back safely to no camera move).
+   - `LapPhaseMapEditorModal` passes a shared `SlippyMapController` to `FullRunEditorMapView` and triggers `_mapController.requestFitBounds(bounds)` in `_handleTimelineTap` for `{lap.lapIndex}` (Lap tap) or `{leftLap.lapIndex, rightLap.lapIndex}` (Boundary marker tap).
+3. **Merge Previous in `LapActionBottomSheet` (`lib/ui/header/lap_editor/lap_action_bottom_sheet.dart`)**:
+   - Adds `lap_sheet_merge_prev_btn` (when `lap.lapIndex > 1`, calling `draft.removeLapBoundary(lap.lapIndex - 2)` and closing the sheet) alongside `lap_sheet_merge_next_btn` and `lap_sheet_split_btn`.
+4. **Zoomable & Pannable `LapEditorTrack` (`lib/ui/header/lap_editor_track.dart`)**:
+   - Tracks `_zoomFactor` (`1.0` to `10.0`) and `_viewStartM` (`0.0` to `rawTotalDist - visibleSpanM`), mapping `[viewStartM, viewStartM + visibleSpanM]` cleanly to `[0, innerWidth]` across both `_TopLapRibbonPainter` and `_MiddleSparklinePainter` (with clipping to the visible window so off-screen laps/sparklines render cleanly).
+   - **Mouse-Wheel Zoom**: `Listener.onPointerSignal` (`PointerScrollEvent`) anchored at `localPosition.dx` adjusts `_zoomFactor` and `_viewStartM` smoothly; registers with `pointerSignalResolver` when consuming zoom so it doesn't scroll the modal behind.
+   - **Touch Pinch-to-Zoom & Pan**: Uses scale/drag gesture handling so 2-finger pinch zooms anchored at focal point, single-pointer drag on a pin moves the boundary pin, and single-pointer horizontal drag outside pins pans `_viewStartM` when `_zoomFactor > 1.0`.
+   - **Compact Zoom Toolbar + Viewport Indicator**: Adds `-` (`lap_timeline_zoom_out_btn`), `1.0×` reset pill (`lap_timeline_zoom_reset_btn`), and `+` (`lap_timeline_zoom_in_btn`) plus a slim `4 px` horizontal position bar when `_zoomFactor > 1.0`.
+
+---
+
+### 14.9 `v1.9.3` Simplification — Single-Mode `LapActionBottomSheet` & Marker Focus-Only Tap (`2026-12-11`)
+
+- **`LapPhaseMapEditorModal._handleTimelineTap`**: When `hitMarkerIndex != null`, computes `LapEditorMapService.boundsForLaps(snapshot, {leftLap.lapIndex, rightLap.lapIndex})`, calls `_mapController.requestFitBounds(bounds)`, updates `_draft.setCursorDistance(leftLap.endDistanceM)`, and returns without opening a bottom sheet.
+- **`LapActionBottomSheet`**: Simplified to single-mode (Lap-only), removing Mode B (`hitMarkerIndex`, `_buildBoundaryModeBody`, `_buildCompactLapControls`) and rendering centered symmetric `Merge Prev` • `Split` • `Merge Next` buttons.
+- **`LapEditorTrack`**: Permanently reserves the `4 px` viewport indicator height slot and applies smooth delta-proportional wheel zoom (`math.exp(-clampedDy * 0.0012)`).

@@ -316,3 +316,38 @@
 - **Diagnostic & Visual Evidence (`./scripts/generate-reports.sh` in Docker)**: Tri-fixture `diagnostic-report.json` & `diagnostic-report.md` (Section 10 auditing all 3 real fixtures + 5 synthetic placement/active-gate counter-tests) and all `42 / 42` Golden PNGs (`01`–`42`) regenerated cleanly inside Docker.
 - **Backlog Status**: `TASK-44`, `TASK-45`, `TASK-46`, `TASK-47`, `TASK-48`, `TASK-49`, and `TASK-50` are `DONE`.
 - **Final Verdict (`CREV-10`)**: **`APPROVED`** — Ready for Pre-Demo Domain Validation (`DREV-09`).
+
+---
+
+## `CREV-11` — Sprint 10 (`RunAnalyzer v1.9` — Dedicated Lap, Phase & Map Editor Modal + Compact Dashboard Summary, `TASK-51` – `TASK-57`)
+
+- **Reviewer**: `tech-lead`
+- **Date**: 2026-12-11
+- **Scope**: `TASK-51` (`LapEditorService` inverse lookup, stopped-plateau escape, local single-lap shift, parsers & `LapEditorMapService`), `TASK-52` (`AppController.applyLapEditorDraft`, Sprint 10 `EN`/`IT` localization & compact `ActivityLapSummaryBar`), `TASK-53` (`LapEditorDraftController` & responsive `LapPhaseMapEditorModal`, retiring `EditLapsSheet`), `TASK-54` (shared `SlippyTileCanvas` + `MapRoutePainting` & `FullRunEditorMapView`), `TASK-55` (callback-driven `LapEditorTrack` adjacent-lap tooltip + hover telemetry strip & `LapPrecisionListPane`), `TASK-56` (legacy widget test migration + Sprint 10 unit/counter & 4-viewport widget suite), `TASK-57` (tri-fixture invariance diagnostic audit & Golden PNGs `43`–`48`).
+- **Docker Verification**:
+  - `./scripts/analyze.sh`: **`0` errors, `0` warnings**.
+  - `./scripts/test.sh`: **`204 / 204` passing tests** (100% offline inside Docker; includes `test/unit/lap_precision_editor_test.dart`, `test/widget/lap_editor_modal_widget_test.dart` across `375×812`, `812×375`, `768×1024`, `1440×900` in `EN` & `IT`, and migrated legacy widget suites).
+  - `./scripts/generate-reports.sh`: updated `diagnostic-report.{json,md}` and emitted all **`48 / 48` Golden PNGs (`01`–`48`)** cleanly inside Docker.
+
+### Architectural & Clean Code Inspection
+
+1. **Zero New Dependencies & Strict Domain Purity (`PASS`)**:
+   - `pubspec.yaml` remains strictly `flutter` + `archive: ^3.6.1`.
+   - Zero `package:flutter` imports in `lib/domain/` (`lap_editor_service.dart`, `heuristic_phase_detection.dart`, `lap_editor_map_data.dart`, `lap_editor_map_service.dart`).
+   - Zero modifications to Sprint 1–9 biomechanical, physiological, threshold, or scoring engines (`24915433799.zip` `84/100`, `25271317917.zip` `71/100`, `25136401457.zip` `2/4` pillars `83/100` bit-for-bit invariant).
+2. **Precision Boundary Engine & Stopped-Plateau Escape (`PASS`)**:
+   - `LapEditorService.interpolateDistanceAtElapsedSec` implements clean `O(log M)` binary search with NaN/boundary clamps and duplicate-timestamp safety.
+   - `resolveDurationStepBoundaryM` handles direct entry vs. signed stepper escape cleanly; `setLapDistanceM` and `setLapDurationSec` delegate to `moveMarkerTo` so the `50.0 m` guardrail, Case A/B locality, and exact distance conservation live in a single canonical path.
+   - `parseDurationSec` and `parseDistanceKmToMeters` enforce strict regex/range validation and return `null` on malformed input for clean UI revert.
+3. **Atomic Draft Isolation & 60 FPS Beacon Decoupling (`PASS`)**:
+   - `AppController.applyLapEditorDraft` validates §10.8.1 guardrails first and commits `_editableLaps`, `_lapSource`, `_filterState`, and `_mapTileStyle` in a single `_runAnalyzePrepared()` + `notifyListeners()` pass.
+   - `LapEditorDraftController` isolates all in-modal mutations cleanly (`0` dashboard recalculations while open; `Cancel` discards without touching `AppController`), memoizes `phaseSummaries` and `LapEditorMapSnapshot` only on structural/filter mutations, and exposes `ValueNotifier<double?> cursorDistanceM` for zero-rebuild 60 FPS beacon & telemetry-strip updates.
+4. **DRY Shared Slippy Map & Responsive UI Craft (`PASS`)**:
+   - Extracting `lib/ui/common/slippy_tile_canvas.dart` and `lib/ui/common/map_route_painting.dart` eliminates duplication between Sprint 8's `SlippyMapViewport` and Sprint 10's `FullRunEditorMapView` while preserving `US-13` scroll-safety, HiDPI `selectTileZoom`, Topo over-zoom, `RepaintBoundary` layer isolation, and `LapMapTileProviderScope` offline test tile injection.
+   - `ActivityLapSummaryBar` replaces `ActivityPhaseFilterPanel` cleanly as a non-expandable summary bar with a slim `12 px` hatched phase strip, quick presets, integrated heuristic banner, and `Edit Laps & Map` CTA.
+   - Legacy `lib/ui/header/activity_phase_filter_panel.dart` and `lib/ui/header/edit_laps_sheet.dart` are cleanly retired with zero dead references.
+5. **Visual Evidence Inspection (`43`–`48`, `PASS`)**:
+   - Visually inspected all 6 Sprint 10 Golden PNGs (`43`–`48`): crisp typography, dark-lab hierarchy, clear adjacent-lap pin-drag tooltip (`L2: 07:32 • 1.41 km | L3: 03:14 • 0.59 km` + `@ 2.41 km (13:05)`), synchronized glowing GPS beacon & boundary markers, clean `"Indoor / No GPS Track"` fallback, complete `IT` localization, and zero-overflow `390×844` mobile portrait ergonomics.
+
+### Final Verdict (`CREV-11`)
+- **Final Verdict (`CREV-11`)**: **`APPROVED`** — Ready for Pre-Demo Domain Validation (`DREV-10`).

@@ -1273,3 +1273,215 @@ Implements 100% of the canonical localization keys defined in [`docs/01-product/
 | `chartUnavailableTitle` | `Telemetry Unavailable for This File` | `Telemetria Non Disponibile per Questo File` |
 | `chartUnavailableRdBody` | `This chart requires Running Dynamics telemetry (Ground Contact Time, Vertical Oscillation, or L/R Balance) from a compatible pod, chest strap, or watch.` | `Questo grafico richiede telemetria Running Dynamics (Tempo di Contatto, Oscillazione Verticale o Bilanciamento S/D) da un pod, fascia o orologio compatibile.` |
 | `lapInspectorLocalPrivacyNote` | `Activity parsed locally • Map tiles loaded on demand` | `Attività elaborata in locale • Mappe caricate su richiesta` |
+
+---
+
+## 14. Sprint 10 (v1.9 Evolution) — Dedicated Lap, Phase & Map Editor Modal + Compact Dashboard Summary (`US-57` through `US-62`)
+
+Following client feedback (`docs/01-product/feedback-log.md`, 2026-12-11) and Domain Expert mathematical formalization (§13 of [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md)), **Sprint 10 (v1.9 Evolution)** streamlines the main dashboard by replacing the expandable inline `ActivityPhaseFilterPanel` with a **Compact Non-Expandable Dashboard Summary Bar** and introduces a unified **Dedicated Lap, Phase & Map Editor Modal** (replacing the legacy `EditLapsSheet` across Desktop, Tablet, and Mobile). The modal operates on an isolated local draft (`Apply Changes` / `Cancel`) combining a **60 FPS timeline-synchronized read-only full-run GPS map**, the upgraded **2-lane interactive timeline (`LapEditorTrack`)** with adjacent-lap Duration + Distance pin-drag tooltips and a live hover telemetry strip, an **integrated scrollable lap list**, and **precision numeric Duration & Distance (`km`) editors with steppers** using deterministic local boundary shifting—preserving 100% Sprint 1–9 biomechanical invariance, scroll-position anchoring (`US-43`), scroll safety (`US-13`), indoor fallback, and full `EN`/`IT` responsive parity across `375×812`, `812×375`, `768×1024`, and `1440×900`.
+
+### 14.1 Sprint 10 UX Architecture & Interaction Blueprint
+
+1. **Compact Non-Expandable Dashboard Summary Bar (`ActivityLapSummaryBar`, replacing `ActivityPhaseFilterPanel`)**:
+   - **Zero Inline Clutter**: Replaces the bulky inline expandable lap/phase editor on the main dashboard with a sleek, non-expandable single-card dark-lab summary bar positioned directly beneath `ActivityBanner` (and below `PlacementWarningBanner` when present).
+   - **At-a-Glance Telemetry & Compact Visual Phase Strip**:
+     - Left/Top Metadata: Source badge (`FIT Laps` / `TCX Laps` / `Auto 1 km` / `Custom Laps`), included/total lap count (`4 / 10 laps`), analyzed distance & percentage (`6.38 / 12.10 km • 53%`), and analyzed duration (`28:18`).
+     - Center Visual Phase Strip: Slim (`10–14 px` tall) proportional horizontal ribbon spanning the full raw run `[0.0, D_raw_total]`, color-coded by each lap's canonical §10.1.1 phase color with excluded laps visibly dimmed and diagonally hatched (`~28%` opacity) so workout structure and active exclusions remain legible in a single glance.
+     - Right/Bottom Action Cluster: Quick one-click preset buttons (**`Active Only`** / **`All Laps`**, applying immediately with `US-43` scroll-position preservation) alongside the prominent primary CTA button (**`Edit Laps & Map`** / **`Modifica Lap e Mappa`**) that opens the dedicated modal.
+   - **Integrated Heuristic Suggestion Banner Preservation**: When eligible per §10.2.2 (unstructured run with `0` `Warm-Up` and `0` `Cool-Down` laps and valid §7.2 detection), renders the compact dismissible Heuristic Warm-Up / Cool-Down Suggestion strip cleanly inside or directly attached to the summary card so 1-click `Create & Exclude Phase Laps` remains effortlessly accessible.
+
+2. **Dedicated Lap, Phase & Map Editor Modal (`LapPhaseMapEditorModal`, unifying & replacing `EditLapsSheet`)**:
+   - **Responsive Container Across All Form Factors**:
+     - **Desktop (`>= 1024 px`)**: Spacious centered dark-lab modal dialog (`maxWidth: ~1280 px`, `height: ~90%` viewport height, `#0F172A` surface with crisp border) presenting a balanced top-to-bottom / split-workspace layout where the GPS map, 2-lane timeline, and lap list + precision numeric editor are comfortably visible without cramped controls.
+     - **Tablet (`768–1023 px`) & Mobile (`< 1024 px`)**: Full-screen responsive dark-lab modal with cleanly stacked sections (collapsible/compact map height on short landscape viewports `812×375`) and `>= 44 px` touch targets, guaranteeing zero RenderFlex overflow across `375×812`, `812×375`, `768×1024`, and `1440×900` in both `EN` and `IT`.
+   - **Isolated Local Draft State & Atomic Footer (`Apply Changes` / `Cancel`)**:
+     - Opening the modal clones the current `LapFilterState` (`editableLaps`, `selectedPhases`, `lapInclusionOverrides`, `lapSource`) into a local modal draft.
+     - Every edit inside the modal (pin drag, split, merge, phase re-tag, phase filter chip toggle, per-lap inclusion switch, quick reset `FIT`/`TCX Laps` or `Auto 1 km`, or precision numeric Duration/Distance adjustment) mutates **only** the local draft—triggering **zero** main-dashboard recalculations while editing.
+     - Header displays live draft status (`{Included}/{Total} laps • {AnalyzedKm} / {RawKm} km`) and an amber **`Unsaved Draft`** (`Bozza Non Salvata`) pill whenever the draft diverges from committed state.
+     - Sticky Footer provides:
+       - **`Cancel`** (`Annulla`): Discards all draft edits immediately with zero dashboard recalculations and preserves main-dashboard scroll position (`US-43`).
+       - **`Apply Changes`** (`Applica Modifiche`): Commits the entire draft atomically in **one single `ActivityAnalyzer` recalculation pass**, enforcing §10.8.1's non-empty active selection invariant (`>= 1` included active lap; displays guardrail message and disables Apply if violated).
+   - **Header Filter & Reset Controls**:
+     - Hosts Present-Only Phase Filter Chips with Sprint 7 §10.3 tri-state semantics (`Warm-Up`, `Active`, `Rest`, `Cool-Down`, `Unstructured`), plus quick draft resets (`FIT Laps` / `TCX Laps`, `Auto 1 km`, `Active Only`, `All Laps`).
+
+3. **Read-Only Full-Run Synchronized GPS Map Pane**:
+   - **Draft-Reactive Full-Run Visualization (§13.4.1)**:
+     - Renders the entire raw route `[0.0, D_raw_total]` using §11.1.1 cleaned coordinates and §11.1.4 RDP simplification (`ε = 3.0 m` when `> 2,500` vertices).
+     - Included draft laps render as `3.5–4.0 px` phase-colored solid polylines over a `6.0–6.5 px` dark `#0B0F19` casing; excluded draft laps render as muted dashed slate (`#64748B`, `~38%` opacity, `[6, 4]`).
+     - Displays Start (`A`), Finish (`B`), and compact interior lap boundary markers updating live as boundaries move, plus an optional `+1.0 px` spotlight emphasis on the currently selected lap in the numeric editor.
+   - **60 FPS Timeline-to-Map Cursor Beacon (§13.4.2)**:
+     - Hovering/scrubbing over the 2-lane timeline OR dragging any boundary pin updates a lightweight `ValueNotifier<double?>` (`hoveredDistanceM`), driving a glowing live GPS beacon at 60 FPS via `O(log M)` linear interpolation with `±15.0 s / ±75.0 m` nearest-valid fallback (hiding cleanly during long GPS tunnels without interrupting timeline readouts).
+   - **Map Controls & Privacy**:
+     - Compact overlay controls: 3-way basemap switcher (**`Dark Matter`** default / **`OSM`** / **`Topo`**), explicit **`+` / `-` Zoom** buttons, **`Fit All`** camera reset button, scroll-safe map ergonomics (`US-13`), and compact local-processing privacy attribution.
+   - **Graceful Indoor / No-GPS Fallback**:
+     - When `hasValidGpsTrack == false` (§11.1.2), replaces the map canvas with the clean bilingual `"Indoor / No GPS Track"` fallback card (zero external tile requests, zero Null-Island ocean) while keeping the timeline, pin drag, lap list, and precision numeric editor 100% operational.
+
+4. **Upgraded 2-Lane Interactive Timeline (`LapEditorTrack`) & Live Hover Telemetry Strip**:
+   - **Preserved Interactions**: Retains the full 2-lane timeline (Top Lane phase ribbon + draggable interior boundary pins + Bottom/Middle `GAP + HR` sparkline with dimmed/hatched excluded lanes) and all left-click (`onTapUp`) context-menu / mobile touch-sheet actions (Split, Merge, Set Phase, Include/Exclude Lap).
+   - **Upgraded Adjacent-Lap Pin-Drag Tooltip (§13.3.1)**:
+     - Primary line highlights BOTH adjacent laps' individual Duration AND Distance in km:
+       `L2: 04:55 • 1.02 km | L3: 05:05 • 0.98 km`
+     - Secondary subtle context line shows cumulative pin position: `@ 2.04 km (09:50)`.
+     - Highlights a clamped adjacent lap in Amber (`#F59E0B`) whenever a drag hits the `50.0 m` minimum lap separation floor.
+   - **Fixed-Height Live Hover / Scrub Telemetry Strip (§13.3.2)**:
+     - Directly beneath the timeline (fixed min-height to guarantee zero vertical layout flicker), displays live interpolated telemetry at `hoveredDistanceM` / dragged pin position: **Lap & Phase** (`L2 (Active)` + `Excluded` tag if excluded), **Raw Distance** (`2.04 km`), **Elapsed Time** (`09:50`), **Altitude** (`128.4 m` or `—`), **5 s Smoothed Pace & GAP** (`4:26 /km • GAP 4:24 /km`), and **HR** (`161 bpm` when available); shows localized hover prompt (`Hover timeline or drag a pin to inspect GPS position`) when idle.
+
+5. **Precision Single-Lap Numeric Editor & Integrated Scrollable Lap List**:
+   - **Integrated Scrollable Lap List**:
+     - Lists every draft lap `1..N` with: tap-to-select active highlight, `Lap N` label, phase pill with quick phase switcher, individual Duration & Distance (`04:55 • 1.02 km`), raw span (`1.91 – 2.93 km`), thumb-friendly Include/Exclude toggle switch (enforcing §10.8.1), and quick **`Split`** (`Dividi`) / **`Merge ↓`** (`Unisci ↓`) actions.
+   - **Precision Numeric Length Controls (Selected Lap)**:
+     - Edits the **individual length** (Duration OR Distance in km) of the selected lap—**never** cumulative distance/time from run start—using **strict local boundary shifting** (§13.2):
+       - **Lap `1..N-1`**: Moves **only** its end boundary $b_i$ (Lap $i+1$ absorbs the exact inverse delta; all non-adjacent laps stay bit-for-bit invariant).
+       - **Last Lap `N`**: Moves **only** its start boundary $b_{N-1}$ (Lap $N-1$ absorbs the exact inverse delta; Laps `1..N-2` stay bit-for-bit invariant).
+       - **Minimum Separation Guardrail**: Strictly enforces `minLapDistanceM = 50.0 m` (`0.05 km`) on both affected laps; disables `-` / `+` steppers automatically when at min/max bounds and shows concise helper copy (`Adjusts boundary with next lap (last lap adjusts start boundary)`).
+     - **Duration Field & Steppers**: Accepts `MM:SS`, `H:MM:SS`, or non-negative integer seconds (reverts cleanly on malformed input); paired with fine (`±1 s`) and coarse (`±5 s`) stepper buttons using §13.1.2's deterministic stopped-plateau escape rule.
+     - **Distance (`km`) Field & Steppers**: Accepts `.` or `,` decimal separator (`1.02` / `1,02`), displays `2` decimals, paired with fine (`±0.01 km`) and coarse (`±0.05 km`) stepper buttons.
+     - **Bidirectional Duration ↔ Distance Sync**: Changing Duration immediately recalculates Distance (`km`), boundary $b_k$, adjacent lap length, timeline pin, and map boundary marker—and vice versa.
+     - **Single-Lap Degenerate Guard (`N == 1`)**: Disables Duration & Distance inputs and steppers with the clear localized hint (`Split this lap first to adjust individual length`).
+
+---
+
+### 14.2 Sprint 10 Prioritized Backlog Summary (`US-57` – `US-62`)
+
+| ID | User Story / Functional Requirement | Priority | Status |
+| :--- | :--- | :---: | :---: |
+| `US-57` | **Inverse Time-to-Distance Lookup (`elapsedSec -> distanceM`), Stopped-Plateau Escape & Local Single-Lap Boundary Shift Domain Engine** | `P0 - Critical` | `READY` |
+| `US-58` | **Compact Non-Expandable Dashboard Summary Bar (Visual Phase Strip, Quick Filters, Heuristic Banner & `Edit Laps & Map` CTA)** | `P0 - Critical` | `READY` |
+| `US-59` | **Dedicated Lap, Phase & Map Editor Modal Shell with Atomic Local Draft State (`Apply Changes` / `Cancel`) & Unified Responsive Layout** | `P0 - Critical` | `READY` |
+| `US-60` | **Read-Only Full-Run Synchronized GPS Map (60 FPS Cursor Beacon, Draft Phase Polylines, Basemap/Zoom Controls & Indoor Fallback)** | `P0 - Critical` | `READY` |
+| `US-61` | **Upgraded 2-Lane Timeline (`LapEditorTrack` Adjacent-Lap Duration+Distance Tooltip & Live Hover Telemetry Strip) + Precision Single-Lap Numeric Editor & Integrated Lap List** | `P0 - Critical` | `READY` |
+| `US-62` | **Sprint 10 Bilingual Localization (`EN`/`IT`), Tri-Fixture Invariance Verification, Automated 4-Viewport Docker Suite & Visual Evidence (`43`–`48`)** | `P0 - Critical` | `READY` |
+
+---
+
+### 14.3 Detailed User Stories & Acceptance Criteria (`US-57` – `US-62`)
+
+#### `US-57` — Inverse Time-to-Distance Lookup (`elapsedSec -> distanceM`), Stopped-Plateau Escape & Local Single-Lap Boundary Shift Domain Engine
+- **As a** runner adjusting an individual lap's exact duration or distance in kilometers,
+- **I want** deterministic, pure-Dart bidirectional conversion between elapsed time and raw distance with safe stopped-plateau handling and strict local boundary shifting,
+- **So that** editing Lap 2's length only shifts the shared boundary with Lap 3 (or Lap `N`'s start boundary for the final lap) while conserving total activity distance and enforcing the `50 m` minimum lap guardrail.
+- **Acceptance Criteria**:
+  1. **Canonical Forward & Inverse Lookup (§13.1.1)**: Implements `O(log M)` `interpolateDistanceAtElapsedSec(targetElapsedSec)` alongside `interpolateElapsedSecAtDistance(targetDistM)` over `fullCleaned`, guaranteeing monotonic, finite output across `[0.0, T_raw_total]` with exact boundary clamping and zero `NaN`/`Infinity`.
+  2. **Deterministic Stopped-Plateau Escape (§13.1.2)**: Returns constant $d_{\text{stop}}$ for direct numeric time entry inside a flat stopped plateau, and implements rightward/leftward plateau escape for signed duration stepper increments (`±1s`, `±5s`) so steppers never freeze at traffic-light stops.
+  3. **Local Boundary Shift Engine (§13.2.1–13.2.2)**:
+     - For `1 <= i < N` (`N >= 2`), editing Lap `i`'s Duration or Distance (`km`) moves **only** end boundary $b_i$ clamped to `[b_{i-1} + 50.0, b_{i+1} - 50.0]`; Lap `i+1` absorbs the exact inverse delta; all non-adjacent laps remain bit-for-bit invariant.
+     - For Last Lap `N` (`N >= 2`), editing Lap `N`'s Duration or Distance (`km`) moves **only** start boundary $b_{N-1}$ clamped to `[b_{N-2} + 50.0, b_N - 50.0]`; Lap `N-1` absorbs the exact inverse delta; Laps `1..N-2` remain bit-for-bit invariant.
+     - For `N == 1`, returns an immutable no-op guardrail state (`canEditLength == false`).
+     - Strictly conserves $\sum_{k=1}^N D_k \equiv D_{\text{raw,total}}$ (`±0.01 m`) and lap count $N$.
+  4. **Zero Sprint 1–9 Regression**: Pure-Dart (`0` Flutter imports in `lib/domain/`) with zero modifications to any Sprint 1–9 biomechanical, physiological, threshold, or scoring equation (`84/100`, `71/100`, `83/100` bit-for-bit invariant).
+
+#### `US-58` — Compact Non-Expandable Dashboard Summary Bar (Visual Phase Strip, Quick Filters, Heuristic Banner & `Edit Laps & Map` CTA)
+- **As a** runner inspecting my dashboard on desktop or smartphone,
+- **I want** the bulky inline lap editor replaced by a sleek, non-expandable summary bar showing my active lap selection, visual phase strip, quick `Active Only` / `All Laps` buttons, and a clear `Edit Laps & Map` button,
+- **So that** Tier 1 health scores, KPIs, and Virtual Coach sit immediately visible near the top of the screen while deep lap editing is one click away.
+- **Acceptance Criteria**:
+  1. **Inline Editor Replacement**: Replaces the expandable inline `ActivityPhaseFilterPanel` on `DashboardScreen` with the non-expandable `ActivityLapSummaryBar`.
+  2. **Complete At-a-Glance Summary**: Displays source badge (`FIT Laps` / `TCX Laps` / `Auto 1 km` / `Custom Laps`), included/total lap count, analyzed distance & percentage (`6.38 / 12.10 km • 53%`), analyzed duration (`28:18`), and a proportional compact visual phase strip colored by §10.1.1 with excluded laps dimmed/hatched.
+  3. **Quick Presets & Primary Modal CTA**: Provides 1-click `Active Only` / `All Laps` preset buttons (respecting workout structure and `US-43` scroll-position preservation) and a prominent primary **`Edit Laps & Map`** (`Modifica Lap e Mappa`) button opening the dedicated modal.
+  4. **Heuristic Suggestion Integration**: Preserves the non-intrusive Heuristic Warm-Up / Cool-Down Suggestion banner (§10.2.2) cleanly when eligible (e.g., `24915433799.zip`) without expanding the bar into an inline timeline editor.
+  5. **Responsive Zero-Overflow Layout**: Renders cleanly with zero RenderFlex overflow across `375×812`, `812×375`, `768×1024`, and `1440×900` in `EN` and `IT`.
+
+#### `US-59` — Dedicated Lap, Phase & Map Editor Modal Shell with Atomic Local Draft State (`Apply Changes` / `Cancel`) & Unified Responsive Layout
+- **As a** runner customizing multiple lap boundaries, phases, splits, and exclusions during a session,
+- **I want** a dedicated modal editor that isolates all my changes in a local draft until I explicitly click `Apply Changes` (or discard via `Cancel`),
+- **So that** I can refine my workout smoothly at 60 FPS without waiting for heavy dashboard recalculations on every intermediate adjustment.
+- **Acceptance Criteria**:
+  1. **Unified Modal Replacing `EditLapsSheet`**: Opens on Desktop (`>= 1024 px`) as a spacious centered dark-lab modal dialog and on Tablet/Mobile (`< 1024 px`) as a full-screen responsive dark-lab modal, retiring the legacy `EditLapsSheet`.
+  2. **Isolated Local Draft State**: Clones committed `LapFilterState` on open; all mutations inside the modal (pin drag, split, merge, phase change, phase chip toggle, per-lap override, numeric edit, `FIT`/`TCX Laps`, `Auto 1 km`, `Active Only`, `All Laps`) update only local draft state with **zero** main-dashboard `ActivityAnalyzer` recalculations while open, displaying an `Unsaved Draft` (`Bozza Non Salvata`) indicator when dirty.
+  3. **Explicit Atomic `Apply Changes` & `Cancel`**:
+     - **`Cancel`** (`Annulla`) / `Esc` / Close (`×`) discards draft changes cleanly with zero dashboard recalculations and unchanged `analysisRevision` / `ScrollPosition`.
+     - **`Apply Changes`** (`Applica Modifiche`) commits the draft in **one single atomic recalculation pass**, updating `ActivityLapSummaryBar`, `ActivityBanner`, Tiers 1–4, and preserving `US-43` scroll position while enforcing §10.8.1 (`>= 1` included active lap).
+  4. **Present-Only Phase Chips & Quick Resets**: Exposes §10.3 tri-state phase filter chips and quick resets (`FIT`/`TCX Laps`, `Auto 1 km`, `Active Only`, `All Laps`) operating on the local draft.
+
+#### `US-60` — Read-Only Full-Run Synchronized GPS Map (60 FPS Cursor Beacon, Draft Phase Polylines, Basemap/Zoom Controls & Indoor Fallback)
+- **As a** runner adjusting lap boundaries on a road or track run,
+- **I want** a full-run read-only GPS map inside the editor modal that updates lap colors/boundaries live with my draft and moves a glowing position beacon smoothly at 60 FPS as I hover the timeline or drag a pin,
+- **So that** I can visually align every lap cut with exact intersections, hill crests, or track corners.
+- **Acceptance Criteria**:
+  1. **Draft-Reactive Full-Run Polylines & Markers (§13.4.1)**: Renders full `[0.0, D_raw_total]` cleaned GPS track with phase-colored solid polylines for included draft laps, dashed muted slate (`#64748B`, `~38%` opacity) for excluded draft laps, optional `+1.0 px` spotlight on the currently selected lap, Start (`A`) / Finish (`B`) badges, and live interior lap boundary markers.
+  2. **60 FPS Synchronized Cursor Beacon (§13.4.2)**: Driven via `ValueNotifier<double?>` (`hoveredDistanceM`) on timeline hover/scrub AND boundary pin drag, resolving coordinates in `O(log M)` with `±15.0 s / ±75.0 m` nearest-valid fallback without rebuilding polylines or the modal tree.
+  3. **Basemap, Camera & Scroll-Safe Controls**: Provides 3-way basemap toggle (`Dark Matter` default / `OSM` / `Topo`), **`+` / `-` Zoom** buttons, **`Fit All`** camera reset, scroll-safe ergonomics (`US-13`), and compact local-processing privacy note.
+  4. **Graceful Indoor / No-GPS Fallback**: When `hasValidGpsTrack == false` (§11.1.2), displays the bilingual `"Indoor / No GPS Track"` fallback pane (zero tile requests, zero Null-Island ocean) while keeping timeline and numeric editing 100% functional.
+
+#### `US-61` — Upgraded 2-Lane Timeline (`LapEditorTrack` Adjacent-Lap Duration+Distance Tooltip & Live Hover Telemetry Strip) + Precision Single-Lap Numeric Editor & Integrated Lap List
+- **As a** runner fine-tuning exact lap splits by both visual dragging and keyboard/stepper precision,
+- **I want** pin-drag tooltips showing both adjacent laps' individual duration and distance, a live hover telemetry readout, and an integrated lap list with numeric Duration & Distance (`km`) inputs and steppers,
+- **So that** I can dial in exact splits (e.g., `1.00 km` or `05:00`) effortlessly on desktop or mobile.
+- **Acceptance Criteria**:
+  1. **Upgraded Pin-Drag Tooltip (§13.3.1)**: Displays both adjacent laps' individual Duration AND Distance in km on the primary line (`L2: 04:55 • 1.02 km | L3: 05:05 • 0.98 km`), subtle cumulative context (`@ 2.04 km (09:50)`), and Amber (`#F59E0B`) highlight when clamped at the `50.0 m` floor; clamped cleanly within track bounds.
+  2. **Zero-Flicker Live Hover / Scrub Telemetry Strip (§13.3.2)**: Displays `L{k} ({Phase})` (+ `Excluded` if excluded), raw distance (`km`), elapsed time (`MM:SS`/`H:MM:SS`), altitude (`m`), 5 s smoothed `Pace & GAP`, and `HR` (`bpm` when available), with locked min-height so idle ↔ active transitions never shift layout.
+  3. **Preserved Timeline Interactions**: Preserves horizontal pin dragging and left-click (`onTapUp`) / mobile touch-sheet menu actions (Split, Merge, Phase Re-Tag, Include/Exclude Lap) operating on the modal's local draft.
+  4. **Integrated Scrollable Lap List & Precision Single-Lap Numeric Editor (§13.2.3)**:
+     - Scrollable lap list lets the user select any lap, toggle inclusion (enforcing §10.8.1), change phase, Split, or Merge ↓.
+     - Precision editor displays the selected lap's **individual Duration** (`MM:SS` / `H:MM:SS` / seconds input + `±1s` & `±5s` steppers) and **individual Distance in km** (`.` or `,` decimal input + `±0.01` & `±0.05 km` steppers) with instant bidirectional sync, local boundary shifting (`Lap 1..N-1` end boundary; `Lap N` start boundary), automatic stepper disabling at legal bounds, malformed-input revert, and disabled single-lap guard (`N == 1`).
+
+#### `US-62` — Sprint 10 Bilingual Localization (`EN`/`IT`), Tri-Fixture Invariance Verification, Automated 4-Viewport Docker Suite & Visual Evidence (`43`–`48`)
+- **As a** sports scientist (`domain-expert`) and runner (`user`) validating Sprint 10,
+- **I want** 100% `EN`/`IT` localization, verified Sprint 1–9 tri-fixture invariance, automated Docker unit/widget tests across all 4 viewports, and 6 Golden PNG screenshots proving every summary-bar, modal-map, pin-drag, numeric-editor, indoor-fallback, and mobile scenario,
+- **So that** surgical lap editing precision and responsive quality are verified before release.
+- **Acceptance Criteria**:
+  1. **100% Bilingual Localization (`EN` / `IT`)**: Implements all §13.4.4 (`domain-guidelines.md`) and §14.4 (`prd.md`) keys across the summary bar, modal header/footer, map controls, indoor fallback, hover telemetry strip, pin-drag tooltip, precision numeric editor, and integrated lap list.
+  2. **Automated Docker Test Suite (`0` `dart analyze` warnings, 100% passing)**:
+     - **Pure-Dart Unit & Counter-Tests**: `interpolateDistanceAtElapsedSec` monotonicity & clamping, stopped-plateau direct entry & rightward/leftward stepper escape, Case A (`1..N-1` end shift) & Case B (`N` start shift) conservation & non-adjacent lap invariance, `50.0 m` min-distance clamping, `N == 1` single-lap guard, duration/distance input parsing (`.` & `,`, `MM:SS`, `H:MM:SS`, malformed revert), and `O(log M)` beacon + `±15 s / ±75 m` fallback.
+     - **Widget & 4-Viewport Regression Tests**: Zero RenderFlex overflows across `375×812`, `812×375`, `768×1024`, and `1440×900` in `EN` and `IT`; verifies Compact Summary Bar replaces inline editor, `Cancel` produces `0` dashboard recalculations, `Apply Changes` commits atomically in `1` recalculation, scroll position (`US-43`) stays preserved, precision numeric edits & steppers sync bidirectionally, pin-drag tooltip shows adjacent Duration + Distance, and indoor fixture renders `"Indoor / No GPS Track"`.
+  3. **Tri-Fixture Diagnostic Invariance (`diagnostic-report.md` & `diagnostic-report.json`)**: Confirms exact Sprint 1–9 bit-for-bit invariance across `24915433799.zip` (`84/100`), `25271317917.zip` (`71/100`), and `25136401457.zip` (`Partial Telemetry 2/4 Pillars`, `83/100`), plus Sprint 10 local-boundary-shift & stopped-plateau verification section.
+  4. **Sprint 10 Golden Visual Evidence Suite (`docs/04-reviews/screenshots/43`–`48`)**:
+     - `43-sprint10-compact-dashboard-summary-bar.png` (`1440×900` — Main dashboard on `25271317917.zip` showing the sleek non-expandable Compact Summary Bar with visual phase strip, `Active Only`/`All Laps` presets, `Edit Laps & Map` CTA, and Tier 1 immediately prominent).
+     - `44-sprint10-desktop-modal-map-timeline-and-numeric.png` (`1440×900` — Dedicated `Lap, Phase & Map Editor` modal open on `25271317917.zip` showing phase-colored full-run GPS map with live cursor beacon, 2-lane timeline + hover telemetry strip, integrated lap list, selected `Lap 2` precision Duration/Distance numeric editor + steppers, `Unsaved Draft` badge, and `Cancel`/`Apply Changes` footer).
+     - `45-sprint10-pin-drag-tooltip-and-local-shift.png` (`1440×900` — Active pin drag & local boundary shift on `24915433799.zip` showing adjacent-lap tooltip `L2: MM:SS • X.XX km | L3: MM:SS • X.XX km` + cumulative context + synchronized map beacon and updated boundary marker).
+     - `46-sprint10-indoor-no-gps-modal-fallback.png` (`1440×900` — Modal opened on a GPS-less indoor activity displaying clean `"Indoor / No GPS Track"` fallback pane alongside fully operational 2-lane timeline, lap list, and numeric length editor).
+     - `47-sprint10-italian-modal-and-summary-bar.png` (`1440×900` — Full Italian `IT` localization of `Modifica Lap e Mappa`, `Editor Lap, Fasi e Mappa`, `Durata`, `Distanza (km)`, `Bozza Non Salvata`, `Annulla`, `Applica Modifiche`, and live telemetry strip).
+     - `48-sprint10-mobile-portrait-summary-and-modal.png` (`390×844` — Smartphone Portrait verifying zero-overflow Compact Summary Bar and full-screen responsive `Lap, Phase & Map Editor` modal with stacked map, timeline, lap list, precision steppers, and sticky footer).
+
+### 14.4 Sprint 10 Bilingual Copy Keys (`en` / `it`)
+
+Implements 100% of the canonical localization keys defined in [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md) §13.4.4 (`lap_summary_edit_cta` through `lap_modal_unsaved_badge`), plus the following UI chrome, telemetry strip, and precision stepper keys:
+
+| Key | English (`en`) | Italian (`it`) |
+| :--- | :--- | :--- |
+| `lapSummaryIncludedCount` | `{Included} / {Total} laps` | `{Included} / {Total} lap` |
+| `lapModalDraftSummary` | `Draft: {Included}/{Total} laps • {AnalyzedKm} / {RawKm} km` | `Bozza: {Included}/{Total} lap • {AnalyzedKm} / {RawKm} km` |
+| `lapModalListTitle` | `Laps ({Count})` | `Lap ({Count})` |
+| `lapModalPrecisionEditorTitle` | `Precision Length — Lap {LapIndex}` | `Lunghezza di Precisione — Lap {LapIndex}` |
+| `lapModalSelectLapPrompt` | `Select a lap from the list to edit exact duration or distance` | `Seleziona un lap dalla lista per modificare durata o distanza` |
+| `lapModalFitAllBtn` | `Fit All` | `Centra Tutto` |
+| `lapModalResetSectionLabel` | `Reset` | `Ripristina` |
+| `lapModalApplyGuardrail` | `Keep at least 1 active lap included to apply changes` | `Mantieni almeno 1 lap attivo incluso per applicare le modifiche` |
+| `lapModalAltitudeLabel` | `Alt` | `Alt` |
+| `lapModalElapsedLabel` | `Time` | `Tempo` |
+| `lapModalPinContextPrefix` | `@ {Km} km ({Elapsed})` | `@ {Km} km ({Elapsed})` |
+
+---
+
+### 14.5 Sprint 10 `v1.9.1` UX Refinement — Full-Width Map + Timeline Modal & Unified Centered Bottom Sheet (`2026-12-11`)
+
+Following post-demo client feedback (`docs/01-product/feedback-log.md`, 2026-12-11), `LapPhaseMapEditorModal` is streamlined for long-run ergonomics (30+ laps):
+
+1. **Clean Full-Width Modal Canvas**: Removes the persistent `Laps (N)` sidebar/list from `LapPhaseMapEditorModal`, giving **100% horizontal width** to both the **Read-Only Synchronized GPS Map** and the **2-Lane Interactive Timeline (`LapEditorTrack`) + Live Hover Telemetry Strip** across Desktop, Tablet, and Mobile.
+2. **Unified Centered Bottom Sheet (`LapActionBottomSheet`)**: Replaces both the legacy desktop popup menu (`showMenu`) and separate mobile touch sheet with a single unified dark-lab centered bottom sheet (`maxWidth: 620 px` on desktop, full-width on mobile, `useRootNavigator: false`) triggered by left-click / tap on either lane of `LapEditorTrack`. Because the sheet rises from the bottom, the GPS map in the upper half of the modal remains visible for real-time visual feedback while clicking steppers.
+3. **Immediate Draft Updates Inside Sheet (`Close` Only)**: All controls inside `LapActionBottomSheet` mutate `LapEditorDraftController` immediately (updating the timeline, boundary markers, and map beacon live) with a single **`Close`** (`Chiudi`) button; atomic **`Cancel`** / **`Apply Changes`** remains in the main modal footer.
+4. **Context-Sensitive Sheet Modes**:
+   - **Lap Tap (`Lap N`)**: Include/Exclude switch, 5-Phase pill selector, Precision Length (`Duration` `±1s`/`±5s` + `Distance (km)` `±0.01`/`±0.05` with local boundary shift & `N == 1` guard), **Split** at exact clicked position (`Split at X.XX km • MM:SS`, falling back to midpoint if within `50 m` of an edge), and **Merge with next lap** (when `lapIndex < N`).
+   - **Boundary Separator Tap (`Lap k ↔ Lap k+1`)**: **Remove separator / Merge `Lap k` + `Lap k+1`**, Precision Boundary adjustment showing live lengths of both `Lap k` and `Lap k+1`, and quick Include/Exclude + Phase controls for both adjacent laps.
+
+---
+
+### 14.6 Sprint 10 `v1.9.2` Enhancements — Map Auto-Zoom Focus, Merge Previous Lap & Zoomable/Pannable Timeline (`2026-12-11`)
+
+1. **Map Auto-Zoom on Timeline Selection**:
+   - Clicking/tapping a **Lap (`Lap N`)** on `LapEditorTrack` automatically animates the GPS map camera to fit `Lap N`'s GPS bounds (`computeBoundsForLaps({lapIndex})`).
+   - Clicking/tapping a **Boundary Separator (`Lap k / Lap k+1`)** automatically animates the GPS map camera to fit the combined GPS bounds of both adjacent laps (`computeBoundsForLaps({k, k + 1})`).
+   - Closing `LapActionBottomSheet` preserves the zoomed map camera; users can tap **`Fit All`** (`Centra Tutto`) anytime to reset to the full-run bounds.
+2. **Symmetric Merge Controls in Lap Bottom Sheet**:
+   - Mode A (`Lap N`) provides **`Merge with Lap {N-1}`** (`Unisci con Lap {N-1}`, when `lapIndex > 1`) alongside **`Merge with Lap {N+1}`** (`Unisci con Lap {N+1}`, when `lapIndex < totalLaps`) and **Split**.
+3. **Zoomable & Pannable 2-Lane Timeline (`1.0×` – `10.0×`)**:
+   - Supports cursor-anchored **mouse-wheel zoom**, **2-finger pinch-to-zoom**, and explicit compact **`-` / `1.0×` / `+`** zoom buttons (clicking the zoom readout resets to `1.0×`).
+   - When `zoom > 1.0×`: dragging on a boundary pin still moves that boundary pin; dragging anywhere else on the top or middle lane pans the visible distance window `[viewStartM, viewEndM]` smoothly; a slim horizontal viewport indicator bar shows the active window position along `[0.0, D_raw_total]`.
+
+---
+
+### 14.7 Sprint 10 `v1.9.3` Simplification — Single Lap Bottom Sheet (Marker Click Focuses Map Only) (`2026-12-11`)
+
+- **Boundary Marker Click**: Tapping a boundary marker (`Lap k / Lap k+1`) zooms and centers the GPS map on the 2 adjacent laps (`{k, k + 1}`) and places the live cursor beacon on the boundary **without** opening a bottom sheet (all merge/precision/phase controls live symmetrically inside the adjacent laps' bottom sheet: `Merge with Lap {N-1}` • `Split` • `Merge with Lap {N+1}`).
+- **Lap Click**: Tapping a lap zooms and centers the GPS map on that lap and opens the single unified `LapActionBottomSheet`.
+- **Zero-Flicker Timeline Scrollbar & Smooth Wheel Zoom**: The `4 px` timeline viewport indicator slot is permanently reserved (zero layout flicker between `1.0×` and `> 1.0×`), and mouse-wheel zoom uses smooth delta-proportional exponential scaling (`exp(-clampedDy * 0.0012)`).

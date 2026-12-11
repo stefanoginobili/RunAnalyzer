@@ -181,6 +181,7 @@ void main() {
     expect(jsonStr, contains('lapPhaseFiltering'));
     expect(jsonStr, contains('detectedHardware'));
     expect(jsonStr, contains('sprint9HardwareAndTcxAudit'));
+    expect(jsonStr, contains('sprint10PrecisionEditor'));
 
     // Verify zero (orig) anywhere in report and zero Partial telemetry on full-RD FIT runs
     expect(mdStr, isNot(contains('(orig)')));
@@ -357,5 +358,48 @@ void main() {
       (s9Synth['strippedDeviceInfoWithRd'] as Map<String, dynamic>)['showPlacementUnknownWarning'],
       isTrue,
     );
+
+    // Sprint 10 tri-fixture invariance, local boundary shift & stopped-plateau audit assertions
+    expect(mdStr, contains('Sprint 10 Precision Boundary Editing'));
+    final sprint10 = decoded['sprint10PrecisionEditor'] as Map<String, dynamic>;
+    final s10Tri = sprint10['triFixtureInvariance'] as Map<String, dynamic>;
+    expect(
+      s10Tri.keys,
+      containsAll(['24915433799_zip', '25271317917_zip', '25136401457_zip']),
+    );
+    final s10Long = s10Tri['24915433799_zip'] as Map<String, dynamic>;
+    expect(s10Long['overallScore'], equals(84));
+    expect(s10Long['pillars'], equals([81, 85, 84, 86]));
+    expect(s10Long['rdpApplied'], isTrue);
+
+    final s10Thresh = s10Tri['25271317917_zip'] as Map<String, dynamic>;
+    expect(s10Thresh['overallScore'], equals(71));
+    expect(s10Thresh['includedLapIndices'], equals([2, 4, 6, 8]));
+    expect(s10Thresh['avgPace'], equals('4:26 /km'));
+    expect(s10Thresh['avgGapPace'], equals('4:26 /km'));
+    expect(s10Thresh['avgHrBpm'] as double, closeTo(160.7, 0.2));
+
+    final s10Tcx = s10Tri['25136401457_zip'] as Map<String, dynamic>;
+    expect(s10Tcx['overallScore'], equals(83));
+    expect(s10Tcx['availablePillarCount'], equals(2));
+    expect(s10Tcx['isPartialTelemetry'], isTrue);
+
+    final s10Shift =
+        sprint10['localBoundaryShiftVerification'] as Map<String, dynamic>;
+    final s10CaseA = s10Shift['caseA_lap2Target1800m'] as Map<String, dynamic>;
+    expect(s10CaseA['lapCountUnchanged'], isTrue);
+    expect(s10CaseA['nonAdjacentLapsBitInvariant'], isTrue);
+    expect(s10CaseA['sumConservationDiffM'] as double, lessThan(0.01));
+
+    final s10CaseB =
+        s10Shift['caseB_lastLapTarget900m'] as Map<String, dynamic>;
+    expect(s10CaseB['nonAdjacentLapsBitInvariant'], isTrue);
+    expect(s10CaseB['min50mFloorClampedDistanceM'] as double, closeTo(50.0, 0.01));
+
+    final s10Plateau =
+        sprint10['stoppedPlateauEscapeCounterTest'] as Map<String, dynamic>;
+    expect(s10Plateau['directLookupAtMidPlateauM'], equals(80.0));
+    expect(s10Plateau['rightwardEscapeBoundaryM'] as double, greaterThan(80.0));
+    expect(s10Plateau['leftwardEscapeBoundaryM'] as double, lessThan(80.0));
   });
 }

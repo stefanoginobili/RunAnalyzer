@@ -969,7 +969,7 @@ class LapInspectorService {
 
     for (final lap in editableLaps) {
       final indices = cleanedIndicesByLap[lap.lapIndex] ?? const <int>[];
-      final rawVertices = _extractLapVertices(indices, fullCleaned);
+      final rawVertices = extractLapVertices(indices, fullCleaned);
       rawVerticesByLap[lap.lapIndex] = rawVertices;
       if (lap.lapIndex != selectedLapIndex) {
         totalRawBgVertices += rawVertices.length;
@@ -1031,36 +1031,18 @@ class LapInspectorService {
       final endPin = rawVerts.isNotEmpty ? rawVerts.last : null;
 
       // Render-only leading boundary stitch with E_{k-1} (§11.1.3)
-      final stitched = List<GpsVertex>.from(rawVerts);
-      if (i > 0 && rawVerts.isNotEmpty) {
-        final prevRaw =
-            rawVerticesByLap[editableLaps[i - 1].lapIndex] ?? const <GpsVertex>[];
-        if (prevRaw.isNotEmpty) {
-          final prevLast = prevRaw.last;
-          final currFirst = rawVerts.first;
-          final dt = currFirst.rawElapsedSec - prevLast.rawElapsedSec;
-          final d = SignalCleaner.haversineDistanceM(
-            prevLast.latitudeDeg,
-            prevLast.longitudeDeg,
-            currFirst.latitudeDeg,
-            currFirst.longitudeDeg,
-          );
-          if (!currFirst.isGpsTrackBreak && dt <= 3.0 && d <= 45.0) {
-            stitched.insert(
-              0,
-              prevLast.copyWith(isRenderStitch: true, isGpsTrackBreak: false),
-            );
-          }
-        }
-      }
+      final stitched = stitchLeadingLapVertex(
+        rawVerts,
+        i > 0 ? rawVerticesByLap[editableLaps[i - 1].lapIndex] : null,
+      );
 
-      final rawSubSegments = _splitOnTrackBreaks(stitched);
+      final rawSubSegments = splitOnTrackBreaks(stitched);
       final List<DirectionalChevron> chevrons;
       final bool isClosedLoopOverlap;
       final double endBackwardTangentRad;
 
       if (isSelected) {
-        final unsimplifiedNoStitch = _splitOnTrackBreaks(rawVerts);
+        final unsimplifiedNoStitch = splitOnTrackBreaks(rawVerts);
         chevrons = _buildDirectionalChevrons(
           unsimplifiedNoStitch,
           selectedLapDistanceM,
@@ -1174,7 +1156,8 @@ class LapInspectorService {
     );
   }
 
-  static List<GpsVertex> _extractLapVertices(
+  /// Extracts valid WGS-84 polyline vertices with 5s smoothed speed for a lap's record indices.
+  static List<GpsVertex> extractLapVertices(
     List<int> indices,
     List<CleanedRecordData> fullCleaned,
   ) {
@@ -1211,7 +1194,34 @@ class LapInspectorService {
     return vertices;
   }
 
-  static List<List<GpsVertex>> _splitOnTrackBreaks(List<GpsVertex> vertices) {
+  /// Prepends a render-only stitch vertex from the previous lap's tail when contiguous (§11.1.3).
+  static List<GpsVertex> stitchLeadingLapVertex(
+    List<GpsVertex> rawVerts,
+    List<GpsVertex>? prevRawVerts,
+  ) {
+    final stitched = List<GpsVertex>.from(rawVerts);
+    if (rawVerts.isNotEmpty && prevRawVerts != null && prevRawVerts.isNotEmpty) {
+      final prevLast = prevRawVerts.last;
+      final currFirst = rawVerts.first;
+      final dt = currFirst.rawElapsedSec - prevLast.rawElapsedSec;
+      final d = SignalCleaner.haversineDistanceM(
+        prevLast.latitudeDeg,
+        prevLast.longitudeDeg,
+        currFirst.latitudeDeg,
+        currFirst.longitudeDeg,
+      );
+      if (!currFirst.isGpsTrackBreak && dt <= 3.0 && d <= 45.0) {
+        stitched.insert(
+          0,
+          prevLast.copyWith(isRenderStitch: true, isGpsTrackBreak: false),
+        );
+      }
+    }
+    return stitched;
+  }
+
+  /// Splits [vertices] into contiguous sub-segments across GPS track breaks.
+  static List<List<GpsVertex>> splitOnTrackBreaks(List<GpsVertex> vertices) {
     if (vertices.isEmpty) return const [];
     final segments = <List<GpsVertex>>[<GpsVertex>[vertices.first]];
     for (int i = 1; i < vertices.length; i++) {

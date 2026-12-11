@@ -17,9 +17,9 @@ import 'package:run_analyzer/state/app_controller.dart';
 import 'package:run_analyzer/ui/common/metric_tooltip.dart';
 import 'package:run_analyzer/ui/dashboard_screen.dart';
 import 'package:run_analyzer/ui/header/activity_banner.dart';
-import 'package:run_analyzer/ui/header/activity_phase_filter_panel.dart';
-import 'package:run_analyzer/ui/header/edit_laps_sheet.dart';
+import 'package:run_analyzer/ui/header/activity_lap_summary_bar.dart';
 import 'package:run_analyzer/ui/header/hardware_details_sheet.dart';
+import 'package:run_analyzer/ui/header/lap_editor/lap_phase_map_editor_modal.dart';
 import 'package:run_analyzer/ui/header/placement_warning_banner.dart';
 import 'package:run_analyzer/ui/header/profile_manager_modal.dart';
 import 'package:run_analyzer/ui/header/top_control_bar.dart';
@@ -417,7 +417,7 @@ void main() {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              ActivityPhaseFilterPanel(controller: controller),
+              ActivityLapSummaryBar(controller: controller),
               const SizedBox(height: 16),
               SplitsHeatmapTable(activity: act, controller: controller),
             ],
@@ -449,7 +449,7 @@ void main() {
               const SizedBox(height: 8),
               ActivityBanner(activity: act, locale: AppLocale.it),
               const SizedBox(height: 8),
-              ActivityPhaseFilterPanel(controller: controller),
+              ActivityLapSummaryBar(controller: controller),
               const SizedBox(height: 16),
               AerobicDecouplingChart(activity: act, locale: AppLocale.it),
               const SizedBox(height: 16),
@@ -481,7 +481,7 @@ void main() {
             children: [
               ActivityBanner(activity: act, locale: AppLocale.en),
               const SizedBox(height: 12),
-              ActivityPhaseFilterPanel(controller: controller),
+              ActivityLapSummaryBar(controller: controller),
             ],
           ),
         ),
@@ -533,17 +533,12 @@ void main() {
 
       await captureWidget(
         tester: tester,
-        widget: SingleChildScrollView(
+        widget: Padding(
           padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ActivityPhaseFilterPanel(controller: controller),
-            ],
-          ),
+          child: LapPhaseMapEditorModal(controller: controller),
         ),
         outputPath: 'docs/04-reviews/screenshots/17-sprint5-context-menu-and-phase-trim.png',
-        size: const Size(1480, 620),
+        size: const Size(1440, 900),
         beforeCapture: () async {
           final laneRect =
               tester.getRect(find.byKey(const ValueKey('lap_editor_top_lane')));
@@ -578,7 +573,7 @@ void main() {
             children: [
               ActivityBanner(activity: act, locale: AppLocale.it),
               const SizedBox(height: 10),
-              ActivityPhaseFilterPanel(controller: controller),
+              ActivityLapSummaryBar(controller: controller),
               const SizedBox(height: 14),
               SplitsHeatmapTable(activity: act, controller: controller),
             ],
@@ -624,7 +619,7 @@ void main() {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    ActivityPhaseFilterPanel(controller: controller),
+                    ActivityLapSummaryBar(controller: controller),
                     HealthScorePanel(
                       scores: act.healthScores,
                       locale: AppLocale.en,
@@ -753,7 +748,7 @@ void main() {
                         ),
                       ),
                       clipBehavior: Clip.antiAlias,
-                      child: EditLapsSheet(controller: controller),
+                      child: LapPhaseMapEditorModal(controller: controller),
                     ),
                   ),
                 ),
@@ -856,7 +851,7 @@ void main() {
             children: [
               ActivityBanner(activity: act, locale: AppLocale.en),
               const SizedBox(height: 12),
-              ActivityPhaseFilterPanel(controller: controller),
+              ActivityLapSummaryBar(controller: controller),
               const SizedBox(height: 14),
               HealthScorePanel(scores: act.healthScores),
               const SizedBox(height: 14),
@@ -932,7 +927,7 @@ void main() {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              ActivityPhaseFilterPanel(controller: controller),
+              ActivityLapSummaryBar(controller: controller),
               const SizedBox(height: 14),
               SplitsHeatmapTable(activity: act, controller: controller),
             ],
@@ -970,9 +965,9 @@ void main() {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              ActivityPhaseFilterPanel(controller: beforeCtrl),
+              ActivityLapSummaryBar(controller: beforeCtrl),
               const SizedBox(height: 16),
-              ActivityPhaseFilterPanel(controller: afterCtrl),
+              ActivityLapSummaryBar(controller: afterCtrl),
               const SizedBox(height: 16),
               AerobicDecouplingChart(activity: afterCtrl.analyzedActivity!),
             ],
@@ -1005,7 +1000,7 @@ void main() {
               const SizedBox(height: 8),
               ActivityBanner(activity: act, locale: AppLocale.it),
               const SizedBox(height: 8),
-              ActivityPhaseFilterPanel(controller: controller),
+              ActivityLapSummaryBar(controller: controller),
               const SizedBox(height: 14),
               AerobicDecouplingChart(activity: act, locale: AppLocale.it),
               const SizedBox(height: 14),
@@ -1055,7 +1050,7 @@ void main() {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          ActivityPhaseFilterPanel(controller: controller),
+                          ActivityLapSummaryBar(controller: controller),
                           const SizedBox(height: 10),
                           SplitsHeatmapTable(
                             activity: controller.analyzedActivity!,
@@ -1068,7 +1063,7 @@ void main() {
                 ),
               ),
               const SizedBox(width: 12),
-              // Right 390x844 frame: Mobile Edit Laps Sheet with Include/Exclude Switches
+              // Right 390x844 frame: Responsive Lap, Phase & Map Editor Modal
               SizedBox(
                 width: 390,
                 height: 844,
@@ -1080,20 +1075,8 @@ void main() {
                       border: Border.all(color: LabTheme.border),
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    alignment: Alignment.bottomCenter,
-                    child: Material(
-                      color: const Color(0xFF141923),
-                      shape: RoundedRectangleBorder(
-                        borderRadius:
-                            const BorderRadius.vertical(top: Radius.circular(16)),
-                        side: BorderSide(
-                          color: LabTheme.primaryCyan.withOpacity(0.45),
-                          width: 1.2,
-                        ),
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: EditLapsSheet(controller: controller),
-                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: LapPhaseMapEditorModal(controller: controller),
                   ),
                 ),
               ),
@@ -1779,6 +1762,268 @@ void main() {
             hardware: fenixCtrl.analyzedActivity!.detectedHardware,
             locale: AppLocale.en,
           );
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('43: Sprint 10 Compact Dashboard Summary Bar & Tier 1 Prominence (Desktop 1440x900)', (tester) async {
+      final bytes = File('test/fixtures/25271317917.zip').readAsBytesSync();
+      controller.ingestAndAnalyzeBytes(
+        bytes,
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+
+      await captureWidget(
+        tester: tester,
+        widget: DashboardScreen(controller: controller),
+        outputPath:
+            'docs/04-reviews/screenshots/43-sprint10-compact-dashboard-summary-bar.png',
+        size: const Size(1440, 900),
+      );
+    });
+
+    testWidgets('44: Sprint 10 Desktop Modal — Full-Width GPS Map, Timeline & Unified Lap Bottom Sheet', (tester) async {
+      final bytes = File('test/fixtures/25271317917.zip').readAsBytesSync();
+      controller.ingestAndAnalyzeBytes(
+        bytes,
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+
+      await captureWidget(
+        tester: tester,
+        widget: DashboardScreen(controller: controller),
+        outputPath:
+            'docs/04-reviews/screenshots/44-sprint10-desktop-modal-map-timeline-and-numeric.png',
+        size: const Size(1440, 900),
+        beforeCapture: () async {
+          await tester.tap(find.byKey(const ValueKey('open_lap_editor_modal_btn')));
+          await tester.pumpAndSettle();
+          final topLaneRect =
+              tester.getRect(find.byKey(const ValueKey('lap_editor_top_lane')));
+          final rawTotal = controller.preparedActivity!.rawTotalDistanceM;
+          final lap2MidM =
+              (controller.editableLaps[1].startDistanceM +
+                  controller.editableLaps[1].endDistanceM) /
+                  2.0;
+          await tester.tapAt(
+            Offset(
+              topLaneRect.left + 14.0 + ((lap2MidM / rawTotal) * (topLaneRect.width - 28.0)),
+              topLaneRect.center.dy,
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const ValueKey('lap_edit_dist_plus_50')));
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('45: Sprint 10 Pin-Drag Adjacent Duration+Distance Tooltip & Local Boundary Shift (24915433799.zip)', (tester) async {
+      TestGesture? activeDrag;
+      addTearDown(() async {
+        if (activeDrag != null) {
+          await activeDrag!.up();
+          activeDrag = null;
+        }
+      });
+
+      await captureWidget(
+        tester: tester,
+        widget: DashboardScreen(controller: controller),
+        outputPath:
+            'docs/04-reviews/screenshots/45-sprint10-pin-drag-tooltip-and-local-shift.png',
+        size: const Size(1440, 900),
+        beforeCapture: () async {
+          await tester.tap(find.byKey(const ValueKey('open_lap_editor_modal_btn')));
+          await tester.pumpAndSettle();
+
+          final topLaneRect =
+              tester.getRect(find.byKey(const ValueKey('lap_editor_top_lane')));
+          final rawTotal = controller.preparedActivity!.rawTotalDistanceM;
+          final pin1Dist = controller.editableLaps[1].endDistanceM;
+          const inset = 14.0;
+          final innerW = topLaneRect.width - (2.0 * inset);
+          final pinPt = Offset(
+            topLaneRect.left + inset + ((pin1Dist / rawTotal) * innerW),
+            topLaneRect.center.dy,
+          );
+          activeDrag = await tester.startGesture(pinPt);
+          await tester.pump();
+          await activeDrag!.moveBy(const Offset(22.0, 0.0));
+          await tester.pump();
+          await activeDrag!.moveBy(const Offset(-12.0, 0.0));
+          await tester.pump();
+          expect(
+            find.byKey(const ValueKey('lap_pin_drag_tooltip')),
+            findsOneWidget,
+          );
+        },
+      );
+    });
+
+    testWidgets('46: Sprint 10 Indoor / No-GPS Modal Fallback with Operational Timeline & Bottom Sheet', (tester) async {
+      final indoorRaw = _buildGoldenIndoorTreadmillActivity();
+      final indoorCtrl = AppController(
+        storage: InMemoryStorageAdapter(),
+        activityIngestor: _FakeIndoorIngestor(indoorRaw),
+      );
+      await indoorCtrl.profileRepo.initialize();
+      indoorCtrl.ingestAndAnalyzeBytes(
+        Uint8List(4),
+        'treadmill_steady_5k.fit',
+      );
+      indoorCtrl.splitLapAt(520.0);
+
+      await captureWidget(
+        tester: tester,
+        widget: DashboardScreen(controller: indoorCtrl),
+        outputPath:
+            'docs/04-reviews/screenshots/46-sprint10-indoor-no-gps-modal-fallback.png',
+        size: const Size(1440, 900),
+        beforeCapture: () async {
+          await tester.tap(find.byKey(const ValueKey('open_lap_editor_modal_btn')));
+          await tester.pumpAndSettle();
+          final topLaneRect =
+              tester.getRect(find.byKey(const ValueKey('lap_editor_top_lane')));
+          final rawTotal = indoorCtrl.preparedActivity!.rawTotalDistanceM;
+          final lap1MidM =
+              (indoorCtrl.editableLaps[0].startDistanceM +
+                  indoorCtrl.editableLaps[0].endDistanceM) /
+                  2.0;
+          await tester.tapAt(
+            Offset(
+              topLaneRect.left + 14.0 + ((lap1MidM / rawTotal) * (topLaneRect.width - 28.0)),
+              topLaneRect.center.dy,
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const ValueKey('lap_edit_dur_plus_5')));
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('47: Sprint 10 Italian Localization — Full-Width Modal & Unified Lap Bottom Sheet', (tester) async {
+      final bytes = File('test/fixtures/25271317917.zip').readAsBytesSync();
+      controller.ingestAndAnalyzeBytes(
+        bytes,
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+      await controller.setLocale(AppLocale.it);
+
+      await captureWidget(
+        tester: tester,
+        widget: DashboardScreen(controller: controller),
+        outputPath:
+            'docs/04-reviews/screenshots/47-sprint10-italian-modal-and-summary-bar.png',
+        size: const Size(1440, 900),
+        beforeCapture: () async {
+          await tester.tap(find.byKey(const ValueKey('open_lap_editor_modal_btn')));
+          await tester.pumpAndSettle();
+          final topLaneRect =
+              tester.getRect(find.byKey(const ValueKey('lap_editor_top_lane')));
+          final rawTotal = controller.preparedActivity!.rawTotalDistanceM;
+          final lap2MidM =
+              (controller.editableLaps[1].startDistanceM +
+                  controller.editableLaps[1].endDistanceM) /
+                  2.0;
+          await tester.tapAt(
+            Offset(
+              topLaneRect.left + 14.0 + ((lap2MidM / rawTotal) * (topLaneRect.width - 28.0)),
+              topLaneRect.center.dy,
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const ValueKey('lap_edit_dur_plus_5')));
+          await tester.pumpAndSettle();
+        },
+      );
+      await controller.setLocale(AppLocale.en);
+    });
+
+    testWidgets('48: Sprint 10 Mobile Portrait (390x844) Compact Summary Bar & Full-Screen Modal', (tester) async {
+      final bytes = File('test/fixtures/25271317917.zip').readAsBytesSync();
+      final summaryCtrl = AppController(storage: InMemoryStorageAdapter());
+      await summaryCtrl.profileRepo.initialize();
+      summaryCtrl.ingestAndAnalyzeBytes(
+        bytes,
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+
+      final modalCtrl = AppController(storage: InMemoryStorageAdapter());
+      await modalCtrl.profileRepo.initialize();
+      modalCtrl.ingestAndAnalyzeBytes(
+        bytes,
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+
+      await captureWidget(
+        tester: tester,
+        widget: Container(
+          color: LabTheme.background,
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Left 390x844 frame: Compact Summary Bar + Tier 1 immediately visible
+              SizedBox(
+                width: 390,
+                height: 844,
+                child: MediaQuery(
+                  data: const MediaQueryData(size: Size(390, 844)),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      border: Border.all(color: LabTheme.border),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: DashboardScreen(controller: summaryCtrl),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              // Right 390x844 frame: Full-screen responsive Lap, Phase & Map Editor modal
+              SizedBox(
+                width: 390,
+                height: 844,
+                child: MediaQuery(
+                  data: const MediaQueryData(size: Size(390, 844)),
+                  child: Container(
+                    key: const ValueKey('golden48_modal_frame'),
+                    decoration: BoxDecoration(
+                      border: Border.all(
+                        color: LabTheme.primaryCyan.withOpacity(0.5),
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Navigator(
+                      onGenerateRoute: (_) => MaterialPageRoute<void>(
+                        builder: (_) => DashboardScreen(controller: modalCtrl),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/48-sprint10-mobile-portrait-summary-and-modal.png',
+        size: const Size(816, 868),
+        beforeCapture: () async {
+          final frame = find.byKey(const ValueKey('golden48_modal_frame'));
+          final ctaFinder = find.descendant(
+            of: frame,
+            matching: find.byKey(const ValueKey('open_lap_editor_modal_btn')),
+          );
+          await tester.tap(ctaFinder);
           await tester.pumpAndSettle();
         },
       );

@@ -11,6 +11,7 @@ import 'package:run_analyzer/platform/storage_adapter_stub.dart';
 import 'package:run_analyzer/state/app_controller.dart';
 import 'package:run_analyzer/ui/dashboard_screen.dart';
 import 'package:run_analyzer/ui/theme/lab_theme.dart';
+import 'package:run_analyzer/ui/tier4_splits/lap_inspector/map_tile_provider.dart';
 
 class _FakeRawIngestor extends ActivityIngestor {
   final RawFitActivity raw;
@@ -105,10 +106,13 @@ void main() {
 
       try {
         await tester.pumpWidget(
-          MaterialApp(
-            debugShowCheckedModeBanner: false,
-            theme: LabTheme.darkTheme,
-            home: DashboardScreen(controller: controller),
+          LapMapTileProviderScope(
+            tileBuilder: offlineProceduralMapTileBuilder,
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: LabTheme.darkTheme,
+              home: DashboardScreen(controller: controller),
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -184,6 +188,10 @@ void main() {
       );
       expect(errors, isEmpty);
 
+      // Open dedicated Lap, Phase & Map Editor Modal
+      await tester.tap(find.byKey(const ValueKey('open_lap_editor_modal_btn')));
+      await tester.pumpAndSettle();
+
       // Present-Only chips: Unstructured is absent on 25271317917.zip!
       expect(find.byKey(const ValueKey('phase_chip_warmup')), findsOneWidget);
       expect(find.byKey(const ValueKey('phase_chip_active')), findsOneWidget);
@@ -194,17 +202,19 @@ void main() {
       // Guardrail counter-test: clicking Active chip while it's the only selected group triggers guardrail banner
       await tester.tap(find.byKey(const ValueKey('phase_chip_active')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('phase_filter_guardrail_banner')), findsOneWidget);
+      expect(find.byKey(const ValueKey('lap_modal_guardrail_banner')), findsOneWidget);
       expect(find.text('At least 1 active lap must remain included'), findsOneWidget);
       expect(controller.analyzedActivity!.includedLapSummaries.length, equals(4));
 
-      // Clicking Rest includes Rest bouts cleanly (7/10) and clears guardrail
+      // Clicking Rest includes Rest bouts cleanly in draft (7/10) and clears guardrail, then Apply commits atomically
       await tester.tap(find.byKey(const ValueKey('phase_chip_rest')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('phase_filter_guardrail_banner')), findsNothing);
+      expect(find.byKey(const ValueKey('lap_modal_guardrail_banner')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('lap_modal_apply_btn')));
+      await tester.pumpAndSettle();
       expect(controller.analyzedActivity!.includedLapSummaries.length, equals(7));
 
-      // Switch to 24915433799.zip -> Unstructured chip only + Heuristic Banner -> Create & Exclude -> FIT Laps revert
+      // Switch to 24915433799.zip -> Heuristic Banner on Compact Summary Bar -> Create & Exclude -> modal FIT Laps revert
       controller.ingestAndAnalyzeBytes(
         longRunZipBytes,
         '24915433799.zip',
@@ -212,20 +222,22 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const ValueKey('phase_chip_unstructured')), findsOneWidget);
-      expect(find.byKey(const ValueKey('phase_chip_active')), findsNothing);
       expect(find.byKey(const ValueKey('heuristic_suggestion_banner')), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('apply_heuristic_phase_laps_btn')));
       await tester.pumpAndSettle();
       expect(controller.analyzedActivity!.isFiltered, isTrue);
       expect(controller.analyzedActivity!.effectiveWarmupGateSec, equals(0.0));
-      expect(find.byKey(const ValueKey('phase_chip_warmup')), findsOneWidget);
-      // Singular lap wording (no "1 laps") in Excluded summary tile
-      expect(find.textContaining('1 lap • '), findsAtLeastNWidgets(1));
-      expect(find.textContaining('1 laps'), findsNothing);
 
-      await tester.tap(find.byKey(const ValueKey('lap_source_fit_btn')));
+      await tester.tap(find.byKey(const ValueKey('open_lap_editor_modal_btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('phase_chip_unstructured')), findsOneWidget);
+      expect(find.byKey(const ValueKey('phase_chip_warmup')), findsOneWidget);
+      expect(find.byKey(const ValueKey('phase_chip_active')), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('lap_modal_fit_btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('lap_modal_apply_btn')));
       await tester.pumpAndSettle();
       expect(controller.editableLaps.length, equals(29));
       expect(controller.analyzedActivity!.isFiltered, isFalse);
@@ -245,7 +257,10 @@ void main() {
         controller: controller,
       );
 
-      // 1. Desktop left-click inside Lap 2 excludes Lap 2 via ctx_toggle_include_lap_2
+      // 1. Open modal & desktop click inside Lap 2 opens LapActionBottomSheet -> toggle lap_sheet_include_switch_2 + Close + Apply
+      await tester.tap(find.byKey(const ValueKey('open_lap_editor_modal_btn')));
+      await tester.pumpAndSettle();
+
       final topLaneRect = tester.getRect(find.byKey(const ValueKey('lap_editor_top_lane')));
       final lap2MidM = (controller.editableLaps[1].startDistanceM + controller.editableLaps[1].endDistanceM) / 2.0;
       final totalM = controller.preparedActivity!.rawTotalDistanceM;
@@ -255,7 +270,11 @@ void main() {
       );
       await tester.tapAt(tapPt);
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('ctx_toggle_include_lap_2')));
+      await tester.tap(find.byKey(const ValueKey('lap_sheet_include_switch_2')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('lap_action_sheet_close_btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('lap_modal_apply_btn')));
       await tester.pumpAndSettle();
 
       expect(
@@ -340,11 +359,15 @@ void main() {
         ).first,
       );
       expect(scrollWidget.key, isNotNull);
-      // 1. Scroll down 60 px (panel chips still visible in viewport), tap Rest chip -> updates & keeps scroll
+      // 1. Scroll down 60 px, open modal, tap Rest chip + Apply -> updates & keeps scroll
       scrollableState.position.jumpTo(60.0);
       await tester.pumpAndSettle();
       expect(scrollableState.position.pixels, closeTo(60.0, 1.0));
+      await tester.tap(find.byKey(const ValueKey('open_lap_editor_modal_btn')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('phase_chip_rest')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('lap_modal_apply_btn')));
       await tester.pumpAndSettle();
       expect(controller.analyzedActivity!.includedLapSummaries.length, equals(7));
       expect(find.textContaining('7.91'), findsAtLeastNWidgets(1));
@@ -372,7 +395,7 @@ void main() {
 
       await controller.setLocale(AppLocale.it);
       await tester.pumpAndSettle();
-      expect(find.text('Editor Lap e Filtro Fasi'), findsOneWidget);
+      expect(find.text('Modifica Lap e Mappa'), findsOneWidget);
       expect(scrollableState.position.pixels, closeTo(320.0, 20.0));
       expect(scrollableState.position.pixels, greaterThan(250.0));
 
@@ -402,7 +425,11 @@ void main() {
       );
       expect(errors, isEmpty);
 
-      // 1. Long-press middle of Lap 2 -> touch sheet shows Add Lap Marker Here (km • MM:SS)
+      // Open modal on mobile 375x812
+      await tester.tap(find.byKey(const ValueKey('open_lap_editor_modal_btn')));
+      await tester.pumpAndSettle();
+
+      // 1. Long-press middle of Lap 2 -> unified LapActionBottomSheet shows Split at X.XX km • MM:SS
       final middleBand = find.byKey(const ValueKey('lap_editor_middle_band'));
       await tester.ensureVisible(middleBand);
       await tester.pumpAndSettle();
@@ -414,16 +441,18 @@ void main() {
       await tester.longPressAt(Offset(tapX, rect.center.dy));
       await tester.pumpAndSettle();
 
-      final addBtn = find.byKey(const ValueKey('touch_sheet_add_marker_btn'));
-      expect(addBtn, findsOneWidget);
+      final sheetFinder = find.byKey(const ValueKey('lap_action_bottom_sheet'));
+      expect(sheetFinder, findsOneWidget);
+      final splitBtn = find.byKey(const ValueKey('lap_sheet_split_btn'));
+      expect(splitBtn, findsOneWidget);
       final btnText = tester.widget<Text>(
-        find.descendant(of: addBtn, matching: find.byType(Text)),
+        find.descendant(of: splitBtn, matching: find.byType(Text)),
       );
-      expect(btnText.data, contains('Add Lap Marker Here ('));
+      expect(btnText.data, contains('Split at '));
       expect(btnText.data, contains('km • '));
       expect(btnText.data, contains(':'));
 
-      await tester.tap(find.byKey(const ValueKey('touch_lap_sheet_close_btn')));
+      await tester.tap(find.byKey(const ValueKey('lap_action_sheet_close_btn')));
       await tester.pumpAndSettle();
 
       // 2. Drag first boundary pin on narrow 375 px viewport -> extended tooltip renders & clamps cleanly

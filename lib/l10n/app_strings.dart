@@ -1109,4 +1109,141 @@ class AppStrings {
   String get tier3InspectRadarHint => isIt
       ? 'Passa il cursore o tocca un asse del radar per confrontare T1 vs T3'
       : 'Hover or tap a radar axis to compare T1 vs T3 values';
+
+  // Sprint 10: Compact Dashboard Summary Bar & Dedicated Lap, Phase & Map Editor Modal (§13.4.4 & §14.4)
+  String get lapSummaryEditCta =>
+      isIt ? 'Modifica Lap e Mappa' : 'Edit Laps & Map';
+
+  String get lapModalTitle =>
+      isIt ? 'Editor Lap, Fasi e Mappa' : 'Lap, Phase & Map Editor';
+
+  String get lapModalApplyBtn =>
+      isIt ? 'Applica Modifiche' : 'Apply Changes';
+
+  String get lapModalCancelBtn => isIt ? 'Annulla' : 'Cancel';
+
+  String get lapEditDurationLabel => isIt ? 'Durata' : 'Duration';
+
+  String get lapEditDistanceLabel => isIt ? 'Distanza (km)' : 'Distance (km)';
+
+  String get lapEditSingleLapHint => isIt
+      ? 'Dividi prima questo lap per modificarne la lunghezza'
+      : 'Split this lap first to adjust individual length';
+
+  String get lapEditLocalShiftHint => isIt
+      ? "Sposta il confine col lap successivo (l'ultimo lap sposta l'inizio)"
+      : 'Adjusts boundary with next lap (last lap adjusts start boundary)';
+
+  String get lapEditMinDistanceGuard => isIt
+      ? 'La lunghezza minima di un lap è 50 m (0,05 km)'
+      : 'Minimum lap length is 50 m (0.05 km)';
+
+  String get lapMapHoverHint => isIt
+      ? 'Passa sulla timeline o trascina un pin per vedere la posizione GPS'
+      : 'Hover timeline or drag a pin to inspect GPS position';
+
+  String get lapModalUnsavedBadge =>
+      isIt ? 'Bozza Non Salvata' : 'Unsaved Draft';
+
+  String lapSummaryIncludedCount(int included, int total) =>
+      isIt ? '$included / $total lap' : '$included / $total laps';
+
+  String lapModalDraftSummary(
+    int included,
+    int total,
+    String analyzedKm,
+    String rawKm,
+  ) =>
+      isIt
+          ? 'Bozza: $included/$total lap • $analyzedKm / $rawKm km'
+          : 'Draft: $included/$total laps • $analyzedKm / $rawKm km';
+
+  String lapModalListTitle(int count) =>
+      isIt ? 'Lap ($count)' : 'Laps ($count)';
+
+  String lapModalPrecisionEditorTitle(int lapIndex) => isIt
+      ? 'Lunghezza di Precisione — Lap $lapIndex'
+      : 'Precision Length — Lap $lapIndex';
+
+  String get lapModalSelectLapPrompt => isIt
+      ? 'Seleziona un lap dalla lista per modificare durata o distanza'
+      : 'Select a lap from the list to edit exact duration or distance';
+
+  String get lapModalFitAllBtn => isIt ? 'Centra Tutto' : 'Fit All';
+
+  String get lapModalResetSectionLabel => isIt ? 'Ripristina' : 'Reset';
+
+  String get lapModalApplyGuardrail => isIt
+      ? 'Mantieni almeno 1 lap attivo incluso per applicare le modifiche'
+      : 'Keep at least 1 active lap included to apply changes';
+
+  String get lapModalAltitudeLabel => 'Alt';
+
+  String get lapModalElapsedLabel => isIt ? 'Tempo' : 'Time';
+
+  String lapModalPinContextPrefix(String km, String elapsed) =>
+      '@ $km km ($elapsed)';
+
+  String lapDragAdjacentPrimary(
+    int left,
+    String leftDur,
+    String leftKm,
+    int right,
+    String rightDur,
+    String rightKm,
+  ) =>
+      'L$left: $leftDur • $leftKm km  |  L$right: $rightDur • $rightKm km';
+
+  String get lapModalPaceStopLabel => isIt ? 'Fermo' : 'Stop';
+
+  String get lapModalPaceLabel => isIt ? 'Passo' : 'Pace';
+
+  String get lapModalGapLabel => 'GAP';
+
+  String get lapModalHrUnit => 'bpm';
+
+  String get lapModalIndoorSubtitle => isIt
+      ? 'Nessuna coordinata GPS outdoor valida — timeline e modifica di lap e lunghezze restano pienamente operativi.'
+      : 'No valid outdoor GPS coordinates found — timeline and lap/length editing remain fully operational.';
+
+  String get lapModalDesktopHintBar => isIt
+      ? 'Passa per GPS • Clicca/trascina i pin per centrare o spostare i confini • Clicca un lap per modificare, dividere, unire o regolare la durata'
+      : 'Hover for GPS • Click/drag pins to focus or shift boundaries • Click a lap to edit, split, merge, or adjust length';
+
+  String get lapModalMobileHintBar => isIt
+      ? 'Tocca/trascina i pin per centrare o spostare i confini • Tocca un lap per modificare, dividere, unire o regolare la durata'
+      : 'Tap/drag pins to focus or shift boundaries • Tap a lap to edit, split, merge, or adjust length';
+
+  // Sprint 10 v1.9.3: Unified Centered Lap Action Bottom Sheet
+  String get lapSheetIncludeInAnalysisLabel =>
+      isIt ? "Includi nell'Analisi" : 'Include in Analysis';
+
+  String get lapSheetPhaseSectionLabel => isIt ? 'Fase del Lap' : 'Lap Phase';
+
+  String lapSheetSplitAtBtn(String km, String elapsed) => isIt
+      ? 'Dividi a $km km • $elapsed'
+      : 'Split at $km km • $elapsed';
+
+  String get lapSheetSplitMidpointBtn =>
+      isIt ? 'Dividi al punto medio' : 'Split at midpoint';
+
+  String get lapSheetSplitTooShortHint => isIt
+      ? 'Troppo corto per dividere (< 100 m)'
+      : 'Too short to split (< 100 m)';
+
+  String lapSheetMergeWithPrevBtn(int prevLapIndex) =>
+      isIt ? 'Unisci con Lap $prevLapIndex' : 'Merge with Lap $prevLapIndex';
+
+  String lapSheetMergeWithNextBtn(int current, int next) =>
+      isIt ? 'Unisci con Lap $next' : 'Merge with Lap $next';
+
+  // Sprint 10 v1.9.2: Zoomable & Pannable Timeline controls
+  String get lapTimelineZoomInTooltip =>
+      isIt ? 'Ingrandisci Timeline' : 'Zoom In Timeline';
+
+  String get lapTimelineZoomOutTooltip =>
+      isIt ? 'Riduci Timeline' : 'Zoom Out Timeline';
+
+  String get lapTimelineZoomResetTooltip =>
+      isIt ? 'Ripristina Zoom Timeline (1.0×)' : 'Reset Timeline Zoom (1.0×)';
 }

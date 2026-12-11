@@ -444,3 +444,40 @@ Inspected all 6 Sprint 9 Golden PNG screenshots (`37`–`42`):
 
 #### 4. Verdict
 - **Status**: **`APPROVED_FOR_DEMO`** — Sprint 9 (`RunAnalyzer v1.8 — Automatic Hardware & Sensor Placement Detection + TCX / Degraded-Telemetry Support`) satisfies 100% of Section 12's hardware truthfulness, placement inference, TCX hygiene, degraded-telemetry renormalization, responsive, and bilingual criteria and is approved for Client Demo.
+
+---
+
+### Domain Review `DREV-10` — Sprint 10 (`TASK-51` through `TASK-57` — RunAnalyzer v1.9: Dedicated Lap, Phase & Map Editor Modal + Compact Dashboard Summary)
+- **Date**: `2026-12-11`
+- **Fixtures Audited**:
+  1. `test/fixtures/24915433799.zip` (`24915433799_ACTIVITY.fit`, $28.90\text{ km}$ hilly unstructured Long Run, `29` Garmin FIT laps)
+  2. `test/fixtures/25271317917.zip` (`25271317917_ACTIVITY.fit`, `4x1600m Threshold` structured track workout, `10` FIT laps, default `Active`-Only `L2, L4, L6, L8`)
+  3. `test/fixtures/25136401457.zip` (`25136401457_ACTIVITY.tcx`, $10.08\text{ km}$ smartphone track run, `27` TCX laps, `No Running Dynamics`)
+  4. Synthetic Counter-Tests (Stopped-plateau inverse lookup & rightward/leftward stepper escape, Case A / Case B local boundary shift & `50.0 m` clamping, indoor GPS-less fallback, and duration/distance input parsers)
+- **Active Runner Profile**: `Default Runner` ($m = 91.0\text{ kg}$, $H = 172.0\text{ cm}$, $L_0 = 80.0\text{ cm} = 0.80\text{ m}$, $\text{HR}_{\text{rest}} = 40\text{ bpm}$, $\text{HR}_{\max} = 180\text{ bpm}$, $\text{LTHR} = 165\text{ bpm}$, $\text{Threshold Pace} = 4\text{:}35\text{ /km}$)
+- **Outcome**: **`APPROVED_FOR_DEMO`**
+
+#### 1. Tri-Fixture Sprint 1–9 Numerical & Biomechanical Invariance Audit (`diagnostic-report.{md,json}`)
+Verified bit-for-bit preservation of all Sprint 1–9 metrics across all 3 real fixtures (`sprint10PrecisionEditor.triFixtureInvariance`, `204 / 204` passing Docker tests):
+- **`24915433799.zip` (`29/29` Unfiltered)**: `Overall 84 / 100` (`Spring 81`, `Economy 85`, `Symmetry 84`, `Durability 86`), `totalDistanceM = 28900.38 m` (`28.90 km`), `Pa:Hr = 4.20%`, `BFDI = 0.9 / 100`, full-run GPS RDP simplification `9068 -> 456` vertices (`rdpApplied = true`).
+- **`25271317917.zip` (Default `Active`-Only `L2, L4, L6, L8`, `4/10` laps)**: `Overall 71 / 100`, `totalDistanceM = 6384.90 m` (`6.38 km`), `Avg Pace = 4:26 /km`, `Avg GAP = 4:26 /km`, `Avg HR = 160.7 bpm`, `Work-Bout Pa:Hr = 0.80%`, full-run GPS RDP simplification `3547 -> 333` vertices (`rdpApplied = true`).
+- **`25136401457.zip` (`27/27` TCX, `No Running Dynamics`)**: `Overall 83 / 100` (`Partial Telemetry 2/4 Pillars`, `Spring = null`, `Symmetry = null`), `totalDistanceM = 10079.25 m` (`10.08 km`).
+
+#### 2. Precision Boundary Editing, Stopped-Plateau & Parser Counter-Tests (§13.1–§13.2)
+Verified against `diagnostic-report.{md,json}` (`sprint10PrecisionEditor`):
+1. **Case A Local Boundary Shift (`Lap 2 -> 1.80 km`)**: `lapCountUnchanged = true`, `sumConservationDiffM = 0.0 m`, `nonAdjacentLapsBitInvariant = true`, `Lap 2 = 1800.0 m`, `Lap 3 = 332.07 m` (exact opposite delta absorbed strictly by Lap 3).
+2. **Case B Last-Lap Local Boundary Shift (`Lap N -> 0.90 km`)**: `lapCountUnchanged = true`, `nonAdjacentLapsBitInvariant = true`, `Lap N = 900.0 m`, and `min50mFloorClampedDistanceM = 50.0 m` (strict §13.2 `minLapDistanceM = 50.0 m` guardrail).
+3. **Stopped-Plateau Escape Counter-Test (§13.1.2)**: `plateauDistanceM = 80.0 m`, `directLookupAtMidPlateauM = 80.0 m` (zero oscillation/NaN), `rightwardEscapeBoundaryM = 84.0 m`, `leftwardEscapeBoundaryM = 76.0 m`.
+4. **Input Parsers (§13.2.3)**: `parseDuration("04:55") = 295.0 s`, `parseDistance("1,02") = 1020.0 m` (comma-decimal IT support), `rejectMalformedDuration = true`.
+
+#### 3. Visual, Responsive (`1440 px` & `390×844`) & Bilingual (`EN` / `IT`) Golden PNG Audit (§13.3–§13.4)
+Inspected all 6 Sprint 10 Golden PNG screenshots (`43`–`48`):
+- **`43-sprint10-compact-dashboard-summary-bar.png`**: Non-expandable compact summary bar on `25271317917_ACTIVITY.fit` displays `FIT Laps (4/10)`, `4x1600m Threshold`, `Pace Target`, `4 / 10 laps`, `6.38 / 12.10 km • 53%`, `28:20`, compact color-coded phase strip (hatched excluded Warm-Up/Rest/Cool-Down + Emerald Active laps), quick `All Laps` action, and primary `Edit Laps & Map` CTA button directly above Tier 1 (`71 / 100`).
+- **`44-sprint10-desktop-modal-map-timeline-and-numeric.png`**: Dedicated `Lap, Phase & Map Editor` modal (`Draft: 4/10 laps • 6.43 / 12.10 km`, amber `Unsaved Draft` badge) pairs the synchronized phase-colored full-run GPS map (`Dark | OSM | Topo`, `Fit All`, `A`/`B`, boundary dots, live blue beacon at `3.56 km`) with the 2-lane timeline, live hover telemetry strip (`L2 (Active) 3.56 km Time 17:27 Alt 195.4 m Pace 5:46 /km • GAP 5:46 /km 156 bpm`), `Precision Length — Lap 2` bidirectional Duration (`07:27`, `-5s/-1s/+1s/+5s`) & Distance (`1.65 km`, `-0.05/-0.01/+0.01/+0.05`) editors showing local shift (`L2 1.91–3.56 km`, `L3 3.56–4.05 km`, `L1 0.00–1.91 km` untouched), unified `Laps (10)` list, and `Cancel` / `Apply Changes` footer.
+- **`45-sprint10-pin-drag-tooltip-and-local-shift.png`**: Desktop modal on `24915433799.zip` (`29/29 laps • 28.90 / 28.90 km`) demonstrates the upgraded pin-drag tooltip showing **both adjacent laps' individual lengths** (`L2: 07:32 • 1.41 km | L3: 03:14 • 0.59 km`, secondary `@ 2.41 km (13:05)`), synchronized with the live blue GPS map beacon and telemetry strip (`L2 (Unstructured) 2.41 km Time 13:05 Alt 169.2 m Pace 5:26 /km • GAP 5:35 /km 147 bpm`).
+- **`46-sprint10-indoor-no-gps-modal-fallback.png`**: Synthetic GPS-less indoor activity cleanly renders the `Indoor / No GPS Track` fallback pane (zero Null-Island tiles) while keeping the 2-lane timeline, live telemetry strip, `Precision Length — Lap 1`, and `Laps (2)` list fully operational.
+- **`47-sprint10-italian-modal-and-summary-bar.png`**: Authentic Italian (`IT`) localization across all §13.4.4 keys (`Editor Lap, Fasi e Mappa`, `Bozza Non Salvata`, `Centra Tutto`, `Lunghezza di Precisione — Lap 2`, `Sposta il confine col lap successivo (l'ultimo lap sposta l'inizio)`, `Durata`, `Distanza (km)`, `Dividi | Unisci ↓`, `Annulla`, `Applica Modifiche`) with zero truncation or untranslated strings.
+- **`48-sprint10-mobile-portrait-summary-and-modal.png`**: Zero-overflow `390×844` mobile portrait layout showing the compact summary bar on the left and the unified mobile `Lap, Phase & Map Editor` modal (replacing `EditLapsSheet`) on the right with synchronized map, 2-lane timeline, precision length editor, and `Cancel` / `Apply Changes` footer.
+
+#### 4. Verdict
+- **Status**: **`APPROVED_FOR_DEMO`** — Sprint 10 (`RunAnalyzer v1.9 — Dedicated Lap, Phase & Map Editor Modal + Compact Dashboard Summary`) satisfies 100% of Section 13's mathematical, invariance, geospatial, responsive, and bilingual criteria and is approved for Client Demo.
