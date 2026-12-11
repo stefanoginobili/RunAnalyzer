@@ -150,7 +150,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Include in Analysis'), findsOneWidget);
-      expect(find.textContaining('Split at\n2.71 km • '), findsOneWidget);
+      expect(find.text('Split at\n2.71 km'), findsOneWidget);
       expect(find.text('Lap Phase'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('lap_sheet_split_btn')));

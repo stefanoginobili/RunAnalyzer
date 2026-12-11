@@ -449,8 +449,7 @@ void main() {
         find.descendant(of: splitBtn, matching: find.byType(Text)),
       );
       expect(btnText.data, contains('Split at\n'));
-      expect(btnText.data, contains('km • '));
-      expect(btnText.data, contains(':'));
+      expect(btnText.data, endsWith(' km'));
 
       await tester.tap(find.byKey(const ValueKey('lap_action_sheet_close_btn')));
       await tester.pumpAndSettle();

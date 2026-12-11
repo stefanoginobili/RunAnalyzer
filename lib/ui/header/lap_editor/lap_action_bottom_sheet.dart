@@ -355,11 +355,7 @@ class _LapActionBottomSheetState extends State<LapActionBottomSheet> {
         : (canSplitMid ? mid : null);
     final String splitLabel;
     if (canSplitAtClick) {
-      final elapsedStr = LapEditorService.formatClockDuration(
-        draft.prepared.interpolateElapsedSecAtDistance(widget.clickedDistanceM),
-      );
-      splitLabel =
-          s.lapSheetSplitAtBtn(_fmtKm(widget.clickedDistanceM), elapsedStr);
+      splitLabel = s.lapSheetSplitAtBtn(_fmtKm(widget.clickedDistanceM));
     } else if (canSplitMid) {
       splitLabel = s.lapSheetSplitMidpointBtn;
     } else {

@@ -1220,9 +1220,8 @@ class AppStrings {
 
   String get lapSheetPhaseSectionLabel => isIt ? 'Fase del Lap' : 'Lap Phase';
 
-  String lapSheetSplitAtBtn(String km, String elapsed) => isIt
-      ? 'Dividi a\n$km km • $elapsed'
-      : 'Split at\n$km km • $elapsed';
+  String lapSheetSplitAtBtn(String km) =>
+      isIt ? 'Dividi a\n$km km' : 'Split at\n$km km';
 
   String get lapSheetSplitMidpointBtn =>
       isIt ? 'Dividi a\npunto medio' : 'Split at\nmidpoint';
