@@ -448,7 +448,7 @@ void main() {
       final btnText = tester.widget<Text>(
         find.descendant(of: splitBtn, matching: find.byType(Text)),
       );
-      expect(btnText.data, contains('Split at '));
+      expect(btnText.data, contains('Split at\n'));
       expect(btnText.data, contains('km • '));
       expect(btnText.data, contains(':'));
 

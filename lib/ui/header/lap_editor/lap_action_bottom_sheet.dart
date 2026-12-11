@@ -464,99 +464,168 @@ class _LapActionBottomSheetState extends State<LapActionBottomSheet> {
           ),
         const SizedBox(height: 12),
 
-        // Centered Symmetric Merge-Prev / Split / Merge-Next Action Row
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            if (canMergePrev)
-              OutlinedButton.icon(
-                key: const ValueKey('lap_sheet_merge_prev_btn'),
-                onPressed: () {
-                  draft.removeLapBoundary(lapPos - 1);
-                  Navigator.of(context).pop();
-                },
-                icon: const Icon(Icons.merge_type, size: 15),
-                label: Text(
-                  s.lapSheetMergeWithPrevBtn(laps[lapPos - 1].lapIndex),
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
+        // Centered Balanced 2-Line Merge-Prev / Split / Merge-Next Action Bar
+        Center(
+          child: IntrinsicHeight(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (canMergePrev) ...[
+                  Flexible(
+                    child: OutlinedButton(
+                      key: const ValueKey('lap_sheet_merge_prev_btn'),
+                      onPressed: () {
+                        draft.removeLapBoundary(lapPos - 1);
+                        Navigator.of(context).pop();
+                      },
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: LabTheme.monitorAmber,
+                        side: BorderSide(
+                          color: LabTheme.monitorAmber.withOpacity(0.65),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        minimumSize: const Size(0, 48),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.merge_type, size: 15),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              s.lapSheetMergeWithPrevBtn(
+                                laps[lapPos - 1].lapIndex,
+                              ),
+                              textAlign: TextAlign.center,
+                              maxLines: 2,
+                              softWrap: false,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                height: 1.22,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                Flexible(
+                  child: OutlinedButton(
+                    key: const ValueKey('lap_sheet_split_btn'),
+                    onPressed: splitTarget != null
+                        ? () {
+                            draft.splitLapAt(splitTarget);
+                            Navigator.of(context).pop();
+                          }
+                        : null,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: LabTheme.primaryCyan,
+                      disabledForegroundColor:
+                          LabTheme.textMuted.withOpacity(0.55),
+                      side: BorderSide(
+                        color: splitTarget != null
+                            ? LabTheme.primaryCyan.withOpacity(0.65)
+                            : LabTheme.border,
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      minimumSize: const Size(0, 48),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(Icons.call_split, size: 15),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            splitLabel,
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              height: 1.22,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: LabTheme.monitorAmber,
-                  side: BorderSide(
-                    color: LabTheme.monitorAmber.withOpacity(0.65),
+                if (canMergeNext) ...[
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: OutlinedButton(
+                      key: const ValueKey('lap_sheet_merge_next_btn'),
+                      onPressed: () {
+                        draft.removeLapBoundary(lapPos);
+                        Navigator.of(context).pop();
+                      },
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: LabTheme.monitorAmber,
+                        side: BorderSide(
+                          color: LabTheme.monitorAmber.withOpacity(0.65),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        minimumSize: const Size(0, 48),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.merge_type, size: 15),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              s.lapSheetMergeWithNextBtn(
+                                lap.lapIndex,
+                                laps[lapPos + 1].lapIndex,
+                              ),
+                              textAlign: TextAlign.center,
+                              maxLines: 2,
+                              softWrap: false,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                height: 1.22,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 11,
-                    vertical: 9,
-                  ),
-                  minimumSize: const Size(0, 40),
-                ),
-              ),
-            OutlinedButton.icon(
-              key: const ValueKey('lap_sheet_split_btn'),
-              onPressed: splitTarget != null
-                  ? () {
-                      draft.splitLapAt(splitTarget);
-                      Navigator.of(context).pop();
-                    }
-                  : null,
-              icon: const Icon(Icons.call_split, size: 15),
-              label: Text(
-                splitLabel,
-                style: const TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: LabTheme.primaryCyan,
-                disabledForegroundColor: LabTheme.textMuted.withOpacity(0.55),
-                side: BorderSide(
-                  color: splitTarget != null
-                      ? LabTheme.primaryCyan.withOpacity(0.65)
-                      : LabTheme.border,
-                ),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-                minimumSize: const Size(0, 40),
-              ),
+                ],
+              ],
             ),
-            if (canMergeNext)
-              OutlinedButton.icon(
-                key: const ValueKey('lap_sheet_merge_next_btn'),
-                onPressed: () {
-                  draft.removeLapBoundary(lapPos);
-                  Navigator.of(context).pop();
-                },
-                icon: const Icon(Icons.merge_type, size: 15),
-                label: Text(
-                  s.lapSheetMergeWithNextBtn(
-                    lap.lapIndex,
-                    laps[lapPos + 1].lapIndex,
-                  ),
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: LabTheme.monitorAmber,
-                  side: BorderSide(
-                    color: LabTheme.monitorAmber.withOpacity(0.65),
-                  ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 11,
-                    vertical: 9,
-                  ),
-                  minimumSize: const Size(0, 40),
-                ),
-              ),
-          ],
+          ),
         ),
       ],
     );

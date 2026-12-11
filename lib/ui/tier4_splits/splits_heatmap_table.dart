@@ -53,7 +53,7 @@ class _SplitsHeatmapTableState extends State<SplitsHeatmapTable> {
   static const double _kHeadingRowHeight = 40.0;
   static const double _kDataRowHeight = 52.0;
   static const double _kSeparatorRowHeight = 28.0;
-  static const double _kFrozenColWidth = 140.0;
+  static const double _kFrozenColWidth = 108.0;
 
   int? _hoveredLapIndex;
 
@@ -286,7 +286,7 @@ class _SplitsHeatmapTableState extends State<SplitsHeatmapTable> {
                     // Header (40 px)
                     Container(
                       height: _kHeadingRowHeight,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
                       alignment: Alignment.centerLeft,
                       decoration: const BoxDecoration(
                         color: LabTheme.cardSurfaceLight,
@@ -310,7 +310,7 @@ class _SplitsHeatmapTableState extends State<SplitsHeatmapTable> {
                               'tier4_discontinuity_stub_${discontinuity.afterLapIndex}_${discontinuity.beforeLapIndex}',
                             ),
                             height: _kSeparatorRowHeight,
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
                             alignment: Alignment.centerLeft,
                             decoration: BoxDecoration(
                               color: LabTheme.background.withOpacity(0.75),
@@ -514,7 +514,7 @@ class _SplitsHeatmapTableState extends State<SplitsHeatmapTable> {
         onTap: isClickable ? () => controller.openLapInspector(lapIdx) : null,
         child: Container(
           height: _kDataRowHeight,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 6),
           alignment: Alignment.centerLeft,
           decoration: BoxDecoration(
             color: bgColor,

@@ -1221,21 +1221,20 @@ class AppStrings {
   String get lapSheetPhaseSectionLabel => isIt ? 'Fase del Lap' : 'Lap Phase';
 
   String lapSheetSplitAtBtn(String km, String elapsed) => isIt
-      ? 'Dividi a $km km • $elapsed'
-      : 'Split at $km km • $elapsed';
+      ? 'Dividi a\n$km km • $elapsed'
+      : 'Split at\n$km km • $elapsed';
 
   String get lapSheetSplitMidpointBtn =>
-      isIt ? 'Dividi al punto medio' : 'Split at midpoint';
+      isIt ? 'Dividi a\npunto medio' : 'Split at\nmidpoint';
 
-  String get lapSheetSplitTooShortHint => isIt
-      ? 'Troppo corto per dividere (< 100 m)'
-      : 'Too short to split (< 100 m)';
+  String get lapSheetSplitTooShortHint =>
+      isIt ? 'Dividi\n(< 100 m)' : 'Split\n(< 100 m)';
 
   String lapSheetMergeWithPrevBtn(int prevLapIndex) =>
-      isIt ? 'Unisci con Lap $prevLapIndex' : 'Merge with Lap $prevLapIndex';
+      isIt ? 'Unisci a\nLap $prevLapIndex' : 'Merge with\nLap $prevLapIndex';
 
   String lapSheetMergeWithNextBtn(int current, int next) =>
-      isIt ? 'Unisci con Lap $next' : 'Merge with Lap $next';
+      isIt ? 'Unisci a\nLap $next' : 'Merge with\nLap $next';
 
   // Sprint 10 v1.9.2: Zoomable & Pannable Timeline controls
   String get lapTimelineZoomInTooltip =>
