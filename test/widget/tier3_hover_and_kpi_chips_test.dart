@@ -341,8 +341,8 @@ void main() {
             locale: locale,
           );
           ctrl.openLapInspector(1);
-          // Test with max-2 overlays active (e.g. default + Pace/GAP)
-          ctrl.toggleLapOverlay(LapOverlayMetric.paceGap);
+          // Test with max-2 overlays active (FIFO to Pace + HR)
+          ctrl.toggleLapOverlay(LapOverlayMetric.heartRate);
           final data = ctrl.inspectedLapData!;
 
           for (final width in [440.0, 520.0, 375.0]) {

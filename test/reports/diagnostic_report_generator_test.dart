@@ -182,6 +182,7 @@ void main() {
     expect(jsonStr, contains('detectedHardware'));
     expect(jsonStr, contains('sprint9HardwareAndTcxAudit'));
     expect(jsonStr, contains('sprint10PrecisionEditor'));
+    expect(jsonStr, contains('sprint11Ergonomics'));
 
     // Verify zero (orig) anywhere in report and zero Partial telemetry on full-RD FIT runs
     expect(mdStr, isNot(contains('(orig)')));
@@ -401,5 +402,50 @@ void main() {
     expect(s10Plateau['directLookupAtMidPlateauM'], equals(80.0));
     expect(s10Plateau['rightwardEscapeBoundaryM'] as double, greaterThan(80.0));
     expect(s10Plateau['leftwardEscapeBoundaryM'] as double, lessThan(80.0));
+
+    // Sprint 11 Ergonomics, Elevation-First Track, Zoom Engine & Separated Pace/GAP Audit
+    expect(mdStr, contains('Sprint 11 Ergonomics'));
+    final sprint11 = decoded['sprint11Ergonomics'] as Map<String, dynamic>;
+    final s11Scores =
+        sprint11['triFixtureInvarianceScores'] as Map<String, dynamic>;
+    expect(s11Scores['24915433799_zip'], equals(84));
+    expect(s11Scores['25271317917_zip'], equals(71));
+    expect(s11Scores['25136401457_zip'], equals(83));
+
+    final s11Track =
+        sprint11['lapEditorElevationFirst'] as Map<String, dynamic>;
+    final s11LongTrack = s11Track['24915433799_zip'] as Map<String, dynamic>;
+    expect(s11LongTrack['hasValidElevationStream'], isTrue);
+    expect(s11LongTrack['cursorHasGradePercent'], isTrue);
+    expect(
+      (s11LongTrack['defaultToggles'] as Map<String, dynamic>),
+      equals({'elevation': true, 'pace': false, 'hr': false}),
+    );
+
+    final s11ThreshTrack = s11Track['25271317917_zip'] as Map<String, dynamic>;
+    expect(s11ThreshTrack['min12mFloorEnforced'], isTrue);
+    expect(s11ThreshTrack['elevSpanPlotM'] as double, greaterThanOrEqualTo(12.0));
+
+    final s11Indoor =
+        sprint11['indoorFallbackCounterTest'] as Map<String, dynamic>;
+    expect(s11Indoor['trackHasElevation'], isFalse);
+    expect(s11Indoor['trackDefaultElevation'], isFalse);
+    expect(s11Indoor['trackDefaultPace'], isTrue);
+    expect(s11Indoor['inspectorGapAvailable'], isFalse);
+    expect(s11Indoor['inspectorDefaultOverlays'], equals(['pace']));
+
+    final s11Inspector =
+        sprint11['separatedPaceGapInspector'] as Map<String, dynamic>;
+    expect(s11Inspector['outdoorDefaultOverlays'], equals(['pace', 'gap']));
+    expect(s11Inspector['isUnifiedPaceGapPair'], isTrue);
+    expect(
+      s11Inspector['unifiedAxisSpanSecPerKm'] as double,
+      greaterThanOrEqualTo(30.0),
+    );
+    expect(s11Inspector['climbGapStrictlyFasterThanPace'], isTrue);
+
+    final s11Zoom = sprint11['zoomViewportEngine'] as Map<String, dynamic>;
+    expect(s11Zoom['zoom1DFocalError'] as double, lessThan(1e-9));
+    expect(s11Zoom['zoom2DAspectRatioPreserved'], isTrue);
   });
 }

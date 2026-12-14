@@ -1,6 +1,6 @@
 # RunAnalyzer Biomechanical & Physiological Diagnostic Report
 
-> **Generated**: 2026-12-11T22:57:29.130026Z  
+> **Generated**: 2026-12-14T21:20:03.969119Z  
 > **Activity File**: `24915433799_ACTIVITY.fit` (419.9 KB)  
 > **Active Runner Profile**: `Default Runner` (mass=91.0 kg, height=172.0 cm, L0=0.80 m)  
 > **Session Run Type**: `Long Endurance Run (LL)` (Auto-detected: `Long Endurance Run (LL)`, Manual Override: false)  
@@ -515,3 +515,14 @@
 - **Case A (Lap 2 -> 1.80 km)**: `lapCountUnchanged=true`, `nonAdjacentBitInvariant=true`, `conservationDiff=0.0000 m`, `L2=1800.0 m`, `L3=332.1 m`
 - **Case B (Last Lap N -> 0.90 km)**: `lapCountUnchanged=true`, `nonAdjacentBitInvariant=true`, `LN=900.0 m`, `min50mFloor=50.0 m`
 - **Stopped-Plateau Counter-Test**: `directMidPlateau=80.0 m`, `rightwardEscape=84.0 m`, `leftwardEscape=76.0 m`
+
+---
+## 12. Sprint 11 Ergonomics, Elevation-First Track, Sticky Tier 4, Unified Zoom & Separated Pace/GAP Audit
+
+- **Tri-Fixture Scoring Invariance**: `24915433799.zip` = `84/100`, `25271317917.zip` = `71/100`, `25136401457.zip` = `83/100`
+- **`24915433799_zip` LapEditorTrack**: `hasElev=true`, `defaults=(elev=true, pace=false, hr=false)`, `elevSpan=85.54 m`
+- **`25271317917_zip` LapEditorTrack**: `hasElev=true`, `defaults=(elev=true, pace=false, hr=false)`, `elevSpan=12.00 m`
+- **`25136401457_zip` LapEditorTrack**: `hasElev=true`, `defaults=(elev=true, pace=false, hr=false)`, `elevSpan=12.00 m`
+- **Indoor Fallback Counter-Test**: `trackHasElev=false`, `trackDefaults=(elev=false, pace=true, hr=false)`, `inspectorGapAvail=false`, `inspectorDefaults=[pace]`
+- **Separated Pace & GAP Inspector (Lap 28)**: `defaults=[pace, gap]`, `unifiedPair=true`, `unifiedSpan=270.3 s/km`, `climbGapFaster=true`
+- **Zoom Engine Audit**: `1D focalError=1.11e-16`, `2D span=0.25`, `aspectPreserved=true`

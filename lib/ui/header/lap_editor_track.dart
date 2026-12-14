@@ -4,20 +4,24 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../domain/models/app_locale.dart';
+import '../../domain/models/chart_zoom_viewport.dart';
 import '../../domain/models/editable_lap.dart';
 import '../../domain/models/heuristic_phase_detection.dart';
 import '../../domain/models/lap_filter_state.dart';
+import '../../domain/models/lap_track_telemetry.dart';
 import '../../domain/models/raw_fit_activity.dart';
 import '../../domain/services/lap_editor_map_service.dart';
 import '../../domain/services/lap_editor_service.dart';
 import '../../l10n/app_strings.dart';
+import '../common/chart_zoom_controls.dart';
 import '../common/discontinuity_painter.dart';
 import '../common/responsive.dart';
 import '../theme/lab_theme.dart';
 
-/// Callback-driven 2-lane interactive Lap & Phase timeline with adjacent-lap
-/// Duration + Distance pin-drag tooltips, 60 FPS cursor propagation, and a
-/// fixed-height live hover/scrub telemetry strip (§13.3 & §14.5.3).
+/// Callback-driven 2-lane interactive Lap & Phase timeline with Elevation-first
+/// telemetry toggles (`Elevation` / `Pace` / `HR`), adjacent-lap pin-drag
+/// tooltips, 60 FPS cursor propagation, unified `Ctrl`/`Cmd` scroll-safe zoom
+/// (`1.0×`–`10.0×`), and a fixed-height live altitude/grade hover strip (§15.3).
 class LapEditorTrack extends StatefulWidget {
   final AppLocale locale;
   final PreparedRawActivity prepared;
@@ -49,35 +53,50 @@ class LapEditorTrack extends StatefulWidget {
 class _LapEditorTrackState extends State<LapEditorTrack> {
   static const double _kTrackHorizontalInset = 14.0;
   static const double _kPinHitRadiusPx = 11.0;
-  static const double _kMinZoom = 1.0;
-  static const double _kMaxZoom = 10.0;
+  static const Color _kElevationFillColor = Color(0xFF64748B);
+  static const Color _kElevationRidgeColor = Color(0xFF94A3B8);
+  static const Color _kPaceColor = Color(0xFF0EA5E9);
+  static const Color _kHrColor = Color(0xFFEF4444);
 
   int? _pendingDragMarkerIndex;
   int? _draggingMarkerIndex;
   double? _draggingMarkerDistanceM;
   int? _hoveredMarkerIndex;
 
-  double _zoomFactor = _kMinZoom;
-  double _viewStartM = 0.0;
-  double? _panBaseViewStartM;
+  ChartZoomViewport1D _viewport = ChartZoomViewport1D.identity;
+  ChartZoomViewport1D? _panStartViewport;
   double? _panStartFocalDx;
   double? _pinchBaseZoom;
-  double? _pinchBaseViewStartM;
-  double? _pinchAnchorDistM;
+  double? _pinchAnchorGlobalNorm;
   bool _middleScrubActive = false;
+
+  late LapTrackStreamAvailability _availability;
+  late LapTrackToggleState _toggles;
+  late LapTrackGlobalSeries _series;
 
   double get _visibleSpanM {
     if (widget.rawTotalDist <= 0.0) return 0.0;
-    return widget.rawTotalDist / _zoomFactor;
+    return widget.rawTotalDist * _viewport.visibleSpan;
   }
 
   double get _clampedViewStartM {
-    if (widget.rawTotalDist <= 0.0 || _zoomFactor <= 1.0001) return 0.0;
-    final maxStart = math.max(0.0, widget.rawTotalDist - _visibleSpanM);
-    return _viewStartM.clamp(0.0, maxStart).toDouble();
+    if (widget.rawTotalDist <= 0.0 || !_viewport.isZoomed) return 0.0;
+    return widget.rawTotalDist * _viewport.clampedViewStart;
   }
 
   double get _viewEndM => _clampedViewStartM + _visibleSpanM;
+
+  @override
+  void initState() {
+    super.initState();
+    _initTelemetryCache();
+  }
+
+  void _initTelemetryCache() {
+    _series = LapTrackGlobalSeries.fromPrepared(widget.prepared);
+    _availability = _series.availability;
+    _toggles = LapTrackToggleState.defaultFor(_availability);
+  }
 
   @override
   void didUpdateWidget(covariant LapEditorTrack oldWidget) {
@@ -88,9 +107,9 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
       _draggingMarkerIndex = null;
       _draggingMarkerDistanceM = null;
       _hoveredMarkerIndex = null;
-      _zoomFactor = _kMinZoom;
-      _viewStartM = 0.0;
+      _viewport = ChartZoomViewport1D.identity;
       _clearGestureModes();
+      _initTelemetryCache();
     } else if (_draggingMarkerIndex != null &&
         _draggingMarkerIndex! >= widget.laps.length - 1) {
       _draggingMarkerIndex = null;
@@ -100,68 +119,27 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
 
   void _clearGestureModes() {
     _pendingDragMarkerIndex = null;
-    _panBaseViewStartM = null;
+    _panStartViewport = null;
     _panStartFocalDx = null;
     _pinchBaseZoom = null;
-    _pinchBaseViewStartM = null;
-    _pinchAnchorDistM = null;
+    _pinchAnchorGlobalNorm = null;
     _middleScrubActive = false;
   }
 
-  void _setZoomAtAnchor({
-    required double nextZoom,
-    double anchorFrac = 0.5,
-  }) {
-    final total = widget.rawTotalDist;
-    if (total <= 0.0) return;
-    final clampedZoom = nextZoom.clamp(_kMinZoom, _kMaxZoom).toDouble();
-    final snappedZoom = (clampedZoom < _zoomFactor && clampedZoom <= 1.02)
-        ? _kMinZoom
-        : clampedZoom;
-    final oldStart = _clampedViewStartM;
-    final oldSpan = total / _zoomFactor;
-    final clampedAnchor = anchorFrac.clamp(0.0, 1.0).toDouble();
-    final anchorDistM = oldStart + clampedAnchor * oldSpan;
-    final newSpan = total / snappedZoom;
-    final maxStart = math.max(0.0, total - newSpan);
-    final nextStart = (snappedZoom <= 1.0001)
-        ? 0.0
-        : (anchorDistM - clampedAnchor * newSpan)
-            .clamp(0.0, maxStart)
-            .toDouble();
-    setState(() {
-      _zoomFactor = snappedZoom;
-      _viewStartM = nextStart;
-    });
-  }
-
-  void _resetZoom() {
-    if (_zoomFactor <= 1.0001 && _viewStartM <= 1e-6) return;
-    setState(() {
-      _zoomFactor = _kMinZoom;
-      _viewStartM = 0.0;
-    });
-  }
-
   void _handlePointerSignal(PointerSignalEvent event, double innerWidth) {
-    if (event is! PointerScrollEvent || widget.rawTotalDist <= 0.0) return;
-    if (event.scrollDelta.dy.abs() < 0.01) return;
-    if (event.scrollDelta.dy > 0 && _zoomFactor <= 1.0001) return;
-    GestureBinding.instance.pointerSignalResolver.register(
-      event,
-      (PointerSignalEvent resolved) {
-        if (resolved is! PointerScrollEvent || !mounted) return;
-        final clampedDy =
-            resolved.scrollDelta.dy.clamp(-120.0, 120.0).toDouble();
-        final factor = math.exp(-clampedDy * 0.0012);
-        final anchorFrac =
-            ((resolved.localPosition.dx - _kTrackHorizontalInset) / innerWidth)
-                .clamp(0.0, 1.0)
-                .toDouble();
-        _setZoomAtAnchor(
-          nextZoom: _zoomFactor * factor,
-          anchorFrac: anchorFrac,
-        );
+    if (widget.rawTotalDist <= 0.0 || innerWidth <= 0.0) return;
+    handleChartZoomPointerSignal(
+      event: event,
+      currentZoom: _viewport.zoom,
+      plotBounds: Rect.fromLTWH(_kTrackHorizontalInset, 0.0, innerWidth, 100.0),
+      onZoom: (nextZoom, anchorX, _) {
+        if (!mounted) return;
+        setState(() {
+          _viewport = _viewport.zoomAtAnchor(
+            nextZoom: nextZoom,
+            anchorFraction: anchorX,
+          );
+        });
       },
     );
   }
@@ -191,8 +169,8 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
     }
 
     _pendingDragMarkerIndex = null;
-    if (_zoomFactor > 1.0001) {
-      _panBaseViewStartM = vStart;
+    if (_viewport.isZoomed) {
+      _panStartViewport = _viewport;
       _panStartFocalDx = details.localPosition.dx;
     } else if (!isTopLane) {
       _middleScrubActive = true;
@@ -238,17 +216,15 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
     }
 
     if (_panStartFocalDx != null &&
-        _panBaseViewStartM != null &&
-        _zoomFactor > 1.0001) {
-      final deltaDx = details.localPosition.dx - _panStartFocalDx!;
-      final visibleSpan = _visibleSpanM;
-      final deltaMeters = (deltaDx / innerWidth) * visibleSpan;
-      final maxStart = math.max(0.0, total - visibleSpan);
-      final nextStart =
-          (_panBaseViewStartM! - deltaMeters).clamp(0.0, maxStart).toDouble();
-      if ((nextStart - _viewStartM).abs() > 1e-4) {
+        _panStartViewport != null &&
+        _viewport.isZoomed &&
+        innerWidth > 0.0) {
+      final deltaFrac =
+          (details.localPosition.dx - _panStartFocalDx!) / innerWidth;
+      final nextViewport = _panStartViewport!.panByNormalizedDelta(deltaFrac);
+      if (nextViewport != _viewport) {
         setState(() {
-          _viewStartM = nextStart;
+          _viewport = nextViewport;
         });
       }
       return;
@@ -283,49 +259,46 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
   }
 
   void _handlePinchStart(ScaleStartDetails details, double innerWidth) {
-    final vStart = _clampedViewStartM;
-    final vSpan = _visibleSpanM;
     _clearGestureModes();
-    _pinchBaseZoom = _zoomFactor;
-    _pinchBaseViewStartM = vStart;
-    _pinchAnchorDistM = _dxToDistance(
-      details.localFocalPoint.dx,
-      innerWidth,
-      viewStartM: vStart,
-      visibleSpanM: vSpan,
-    );
+    _pinchBaseZoom = _viewport.zoom;
+    final localFrac = innerWidth > 0.0
+        ? ((details.localFocalPoint.dx - _kTrackHorizontalInset) / innerWidth)
+            .clamp(0.0, 1.0)
+            .toDouble()
+        : 0.5;
+    _pinchAnchorGlobalNorm = _viewport.fromViewportFraction(localFrac);
   }
 
   void _handlePinchUpdate(ScaleUpdateDetails details, double innerWidth) {
-    final total = widget.rawTotalDist;
-    if (total <= 0.0) return;
-    _pinchBaseZoom ??= _zoomFactor;
-    _pinchBaseViewStartM ??= _clampedViewStartM;
-    _pinchAnchorDistM ??= _dxToDistance(
-      details.localFocalPoint.dx,
-      innerWidth,
-      viewStartM: _clampedViewStartM,
-      visibleSpanM: _visibleSpanM,
-    );
-    final rawNext = (_pinchBaseZoom! * math.max(0.1, details.scale))
-        .clamp(_kMinZoom, _kMaxZoom)
-        .toDouble();
-    final nextZoom =
-        (rawNext < _zoomFactor && rawNext <= 1.02) ? _kMinZoom : rawNext;
-    final newSpan = total / nextZoom;
+    if (widget.rawTotalDist <= 0.0 || innerWidth <= 0.0) return;
+    _pinchBaseZoom ??= _viewport.zoom;
     final focalFrac =
         ((details.localFocalPoint.dx - _kTrackHorizontalInset) / innerWidth)
             .clamp(0.0, 1.0)
             .toDouble();
-    final maxStart = math.max(0.0, total - newSpan);
-    final nextStart = (nextZoom <= 1.0001)
-        ? 0.0
-        : (_pinchAnchorDistM! - focalFrac * newSpan)
-            .clamp(0.0, maxStart)
-            .toDouble();
+    _pinchAnchorGlobalNorm ??= _viewport.fromViewportFraction(focalFrac);
+
+    final rawNext = (_pinchBaseZoom! * math.max(0.1, details.scale))
+        .clamp(ChartZoomViewport1D.minZoom, ChartZoomViewport1D.maxZoom)
+        .toDouble();
+    final snappedZoom = (rawNext < _viewport.zoom &&
+            rawNext <= ChartZoomViewport1D.snapResetThreshold)
+        ? ChartZoomViewport1D.minZoom
+        : rawNext;
+    if (snappedZoom <= 1.0001) {
+      setState(() => _viewport = ChartZoomViewport1D.identity);
+      return;
+    }
+    final nextSpan = 1.0 / snappedZoom;
+    final maxStart = math.max(0.0, 1.0 - nextSpan);
+    final nextStart = (_pinchAnchorGlobalNorm! - focalFrac * nextSpan)
+        .clamp(0.0, maxStart)
+        .toDouble();
     setState(() {
-      _zoomFactor = nextZoom;
-      _viewStartM = nextStart;
+      _viewport = ChartZoomViewport1D(
+        zoom: snappedZoom,
+        viewStart: nextStart,
+      );
     });
   }
 
@@ -388,6 +361,83 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // 0. Independent Telemetry Layer Toggles + Shared Scroll-Safe Zoom Toolbar
+        SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  _buildTelemetryToggleChip(
+                    chipKey: const ValueKey('lap_track_toggle_elevation'),
+                    label: s.lapTrackToggleElevation,
+                    color: _kElevationRidgeColor,
+                    isAvailable: _availability.hasValidElevationStream,
+                    isActive: _toggles.showElevation,
+                    disabledTooltip: s.lapTrackNoElevationTooltip,
+                    isAreaSwatch: true,
+                    onTap: () => setState(() {
+                      _toggles = _toggles
+                          .copyWith(showElevation: !_toggles.showElevation)
+                          .reconcileWith(_availability);
+                    }),
+                  ),
+                  _buildTelemetryToggleChip(
+                    chipKey: const ValueKey('lap_track_toggle_pace'),
+                    label: s.lapTrackTogglePace,
+                    color: _kPaceColor,
+                    isAvailable: _availability.hasValidPaceStream,
+                    isActive: _toggles.showPace,
+                    disabledTooltip: s.lapTrackNoPaceTooltip,
+                    onTap: () => setState(() {
+                      _toggles = _toggles
+                          .copyWith(showPace: !_toggles.showPace)
+                          .reconcileWith(_availability);
+                    }),
+                  ),
+                  _buildTelemetryToggleChip(
+                    chipKey: const ValueKey('lap_track_toggle_hr'),
+                    label: s.lapTrackToggleHr,
+                    color: _kHrColor,
+                    isAvailable: _availability.hasValidHrStream,
+                    isActive: _toggles.showHr,
+                    disabledTooltip: s.lapTrackNoHrTooltip,
+                    onTap: () => setState(() {
+                      _toggles = _toggles
+                          .copyWith(showHr: !_toggles.showHr)
+                          .reconcileWith(_availability);
+                    }),
+                  ),
+                ],
+              ),
+              ChartZoomToolbar(
+                keyPrefix: 'lap_timeline',
+                zoom: _viewport.zoom,
+                locale: widget.locale,
+                compact: isMobile,
+                onZoomIn: () => setState(() {
+                  _viewport = _viewport.zoomIn();
+                }),
+                onZoomOut: () => setState(() {
+                  _viewport = _viewport.zoomOut();
+                }),
+                onReset: () => setState(() {
+                  _viewport = _viewport.reset();
+                }),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 6),
+
+        // 1 & 2. 2-Lane Interactive Timeline Track
         Container(
           key: const ValueKey('lap_editor_2lane_track'),
           decoration: BoxDecoration(
@@ -427,7 +477,7 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                         dragIdx: dragIdx,
                         cursor: (dragIdx != null || _hoveredMarkerIndex != null)
                             ? SystemMouseCursors.resizeLeftRight
-                            : (_zoomFactor > 1.0001
+                            : (_viewport.isZoomed
                                 ? SystemMouseCursors.grab
                                 : SystemMouseCursors.click),
                         painter: _TopLapRibbonPainter(
@@ -444,7 +494,7 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
 
                       const Divider(height: 1, color: LabTheme.border),
 
-                      // 2. Middle Lane: Full-Run GAP+HR Sparkline + Hover/Pan/Pinch Scrub
+                      // 2. Middle Lane: Elevation-First Telemetry + Hover/Pan/Pinch Scrub
                       _buildInteractiveLane(
                         laneKey: const ValueKey('lap_editor_middle_band'),
                         height: isMobile ? 64 : 70,
@@ -457,11 +507,12 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                         visibleSpanM: vSpan,
                         pinHitRadius: useTouch ? 8.0 : pinHitRadius,
                         dragIdx: dragIdx,
-                        cursor: _zoomFactor > 1.0001
+                        cursor: _viewport.isZoomed
                             ? SystemMouseCursors.grab
                             : SystemMouseCursors.click,
-                        painter: _MiddleSparklinePainter(
-                          sparkline: widget.prepared.fullSparkline,
+                        painter: _MiddleTelemetryPainter(
+                          series: _series,
+                          toggles: _toggles,
                           laps: previewLaps,
                           filterState: filterState,
                           viewStartM: vStart,
@@ -498,73 +549,36 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
         ),
 
         const SizedBox(height: 4),
-        SizedBox(
-          height: 4.0,
-          child: (_zoomFactor > 1.0001 && widget.rawTotalDist > 0.0)
-              ? Container(
-                  key: const ValueKey('lap_timeline_viewport_indicator'),
-                  decoration: BoxDecoration(
-                    color: LabTheme.cardSurfaceLight,
-                    borderRadius: BorderRadius.circular(2.0),
-                    border: Border.all(
-                      color: LabTheme.border.withOpacity(0.6),
-                      width: 0.5,
-                    ),
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(2.0),
-                    child: RepaintBoundary(
-                      child: CustomPaint(
-                        painter: _ViewportIndicatorPainter(
-                          startFraction:
-                              _clampedViewStartM / widget.rawTotalDist,
-                          widthFraction: (_visibleSpanM / widget.rawTotalDist)
-                              .clamp(0.02, 1.0),
-                        ),
-                        child: const SizedBox.expand(),
-                      ),
-                    ),
-                  ),
-                )
-              : const SizedBox.shrink(),
+        ChartZoomViewportBar(
+          indicatorKey: const ValueKey('lap_timeline_viewport_indicator'),
+          isZoomed: _viewport.isZoomed && widget.rawTotalDist > 0.0,
+          startFraction: _viewport.clampedViewStart,
+          widthFraction: _viewport.visibleSpan,
         ),
 
         const SizedBox(height: 6),
 
-        // 3. Fixed-Height Zero-Flicker Live Hover / Scrub Telemetry Strip (§13.3.2)
+        // 3. Fixed-Height Zero-Flicker Live Hover / Scrub Telemetry Strip (§14.1.4)
         _buildHoverTelemetryStrip(
           s: s,
           laps: previewLaps,
           isMobile: isMobile,
         ),
 
-        const SizedBox(height: 6),
-
-        // 4. Compact Legend, Zoom Controls & Interaction Hint Bar
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Expanded(
-              child: Wrap(
-                spacing: 12,
-                runSpacing: 4,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  _legendItem(LabTheme.primaryCyan, s.trimLegendGapSpeed),
-                  _legendItem(LabTheme.actionRed, s.trimLegendHeartRate),
-                  if (hasPhases) ...[
-                    _legendItem(LabTheme.monitorAmber, s.lapPhaseWarmup),
-                    _legendItem(LabTheme.optimalGreen, s.lapPhaseActive),
-                    _legendItem(LabTheme.accentIndigo, s.lapPhaseRest),
-                    _legendItem(LabTheme.accentPurple, s.lapPhaseCooldown),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            _buildTimelineZoomControls(s),
-          ],
-        ),
+        if (hasPhases) ...[
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _legendItem(LabTheme.monitorAmber, s.lapPhaseWarmup),
+              _legendItem(LabTheme.optimalGreen, s.lapPhaseActive),
+              _legendItem(LabTheme.accentIndigo, s.lapPhaseRest),
+              _legendItem(LabTheme.accentPurple, s.lapPhaseCooldown),
+            ],
+          ),
+        ],
         const SizedBox(height: 4),
         Row(
           children: [
@@ -590,12 +604,93 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
     );
   }
 
+  Widget _buildTelemetryToggleChip({
+    required Key chipKey,
+    required String label,
+    required Color color,
+    required bool isAvailable,
+    required bool isActive,
+    required String disabledTooltip,
+    required VoidCallback onTap,
+    bool isAreaSwatch = false,
+  }) {
+    final chip = MouseRegion(
+      cursor: isAvailable ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      child: GestureDetector(
+        key: chipKey,
+        behavior: HitTestBehavior.opaque,
+        onTap: isAvailable ? onTap : null,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            color: isActive ? color.withOpacity(0.18) : LabTheme.cardSurfaceLight,
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(
+              color: isActive ? color.withOpacity(0.85) : LabTheme.border,
+              width: isActive ? 1.2 : 0.9,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (isAreaSwatch)
+                Container(
+                  width: 9,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: _kElevationFillColor.withOpacity(0.35),
+                    border: Border(
+                      top: BorderSide(
+                        color: isActive ? color : LabTheme.textMuted,
+                        width: 1.5,
+                      ),
+                    ),
+                    borderRadius: BorderRadius.circular(1.5),
+                  ),
+                )
+              else
+                Container(
+                  width: 10,
+                  height: 2.2,
+                  decoration: BoxDecoration(
+                    color: isActive ? color : LabTheme.textMuted,
+                    borderRadius: BorderRadius.circular(1.0),
+                  ),
+                ),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: TextStyle(
+                  color: isActive
+                      ? LabTheme.textPrimary
+                      : (isAvailable
+                          ? LabTheme.textSecondary
+                          : LabTheme.textMuted),
+                  fontSize: 10.5,
+                  fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (!isAvailable) {
+      return Tooltip(
+        message: disabledTooltip,
+        child: Opacity(opacity: 0.42, child: chip),
+      );
+    }
+    return chip;
+  }
+
   Widget _buildHoverTelemetryStrip({
     required AppStrings s,
     required List<EditableLap> laps,
     required bool isMobile,
   }) {
-    final containerConstraints = BoxConstraints(minHeight: isMobile ? 48.0 : 34.0);
+    final containerConstraints = BoxConstraints(minHeight: isMobile ? 52.0 : 36.0);
     final notifier = widget.cursorDistanceM;
     if (notifier == null) {
       return _telemetryStripShell(
@@ -625,12 +720,17 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
             s.lapPhaseLabel(t.lapPhase) ?? s.lapPhaseNeutral;
         final paceStr = t.smoothed5sPaceSecPerKm != null
             ? '${_formatPace(t.smoothed5sPaceSecPerKm!)} /km'
-            : s.lapModalPaceStopLabel;
-        final gapStr = t.smoothed5sGapSecPerKm != null
-            ? '${_formatPace(t.smoothed5sGapSecPerKm!)} /km'
-            : '—';
+            : (_availability.hasValidPaceStream
+                ? s.lapModalPaceStopLabel
+                : '—');
         final altStr =
             t.altitudeM != null ? '${t.altitudeM!.toStringAsFixed(1)} m' : '—';
+        final gradeStr = t.gradePercent != null
+            ? '${t.gradePercent! >= 0 ? '+' : ''}${t.gradePercent!.toStringAsFixed(1)}%'
+            : '—';
+        final hrStr = t.heartRateBpm != null
+            ? '${t.heartRateBpm!.round()} ${s.lapModalHrUnit}'
+            : '—';
 
         return _telemetryStripShell(
           constraints: containerConstraints,
@@ -685,16 +785,28 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
               ),
               _telemetryReadoutChip(
                 label: '${s.lapModalAltitudeLabel} $altStr',
+                accent: t.altitudeM != null
+                    ? _kElevationRidgeColor
+                    : LabTheme.textMuted,
               ),
               _telemetryReadoutChip(
-                label:
-                    '${s.lapModalPaceLabel} $paceStr • ${s.lapModalGapLabel} $gapStr',
+                label: '${s.lapTrackGradeLabel} $gradeStr',
+                accent: t.gradePercent != null
+                    ? LabTheme.monitorAmber
+                    : LabTheme.textMuted,
               ),
-              if (t.heartRateBpm != null)
-                _telemetryReadoutChip(
-                  label: '${t.heartRateBpm!.round()} ${s.lapModalHrUnit}',
-                  accent: LabTheme.actionRed,
-                ),
+              _telemetryReadoutChip(
+                label: '${s.lapModalPaceLabel} $paceStr',
+                accent: t.smoothed5sPaceSecPerKm != null
+                    ? _kPaceColor
+                    : LabTheme.textSecondary,
+              ),
+              _telemetryReadoutChip(
+                label: '${s.lapTrackToggleHr} $hrStr',
+                accent: t.heartRateBpm != null
+                    ? _kHrColor
+                    : LabTheme.textMuted,
+              ),
             ],
           ),
         );
@@ -917,11 +1029,11 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
     required CustomPainter painter,
   }) {
     final gestures = <Type, GestureRecognizerFactory>{
-      _SinglePointerHorizontalDragGestureRecognizer:
+      ChartSinglePointerHorizontalDragGestureRecognizer:
           GestureRecognizerFactoryWithHandlers<
-              _SinglePointerHorizontalDragGestureRecognizer>(
-        () => _SinglePointerHorizontalDragGestureRecognizer(debugOwner: this),
-        (_SinglePointerHorizontalDragGestureRecognizer instance) {
+              ChartSinglePointerHorizontalDragGestureRecognizer>(
+        () => ChartSinglePointerHorizontalDragGestureRecognizer(debugOwner: this),
+        (ChartSinglePointerHorizontalDragGestureRecognizer instance) {
           instance.onStart = (d) => _handleHorizontalDragStart(
                 d,
                 baseLaps,
@@ -934,10 +1046,10 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
           instance.onCancel = _clearGestureModes;
         },
       ),
-      _PinchScaleGestureRecognizer:
-          GestureRecognizerFactoryWithHandlers<_PinchScaleGestureRecognizer>(
-        () => _PinchScaleGestureRecognizer(debugOwner: this),
-        (_PinchScaleGestureRecognizer instance) {
+      ChartPinchScaleGestureRecognizer:
+          GestureRecognizerFactoryWithHandlers<ChartPinchScaleGestureRecognizer>(
+        () => ChartPinchScaleGestureRecognizer(debugOwner: this),
+        (ChartPinchScaleGestureRecognizer instance) {
           instance.onStart = (d) => _handlePinchStart(d, innerWidth);
           instance.onUpdate = (d) => _handlePinchUpdate(d, innerWidth);
           instance.onEnd = (_) => _handlePinchEnd();
@@ -1077,85 +1189,6 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
       hitMarkerIdx != null ? laps[hitMarkerIdx].endDistanceM : distanceM,
     );
     widget.onTimelineTap(distanceM, hitMarkerIdx);
-  }
-
-  Widget _buildTimelineZoomControls(AppStrings s) {
-    final bool canZoomOut = _zoomFactor > 1.0001;
-    final bool canZoomIn = _zoomFactor < _kMaxZoom - 0.01;
-    return Container(
-      decoration: BoxDecoration(
-        color: LabTheme.cardSurfaceLight,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: LabTheme.borderLight),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Tooltip(
-            message: s.lapTimelineZoomOutTooltip,
-            child: InkWell(
-              key: const ValueKey('lap_timeline_zoom_out_btn'),
-              borderRadius: const BorderRadius.horizontal(left: Radius.circular(6)),
-              onTap: canZoomOut
-                  ? () => _setZoomAtAnchor(nextZoom: _zoomFactor / 1.5)
-                  : null,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                child: Icon(
-                  Icons.remove,
-                  size: 13,
-                  color: canZoomOut
-                      ? LabTheme.textPrimary
-                      : LabTheme.textMuted.withOpacity(0.45),
-                ),
-              ),
-            ),
-          ),
-          Container(width: 1, height: 14, color: LabTheme.border),
-          Tooltip(
-            message: s.lapTimelineZoomResetTooltip,
-            child: InkWell(
-              key: const ValueKey('lap_timeline_zoom_reset_btn'),
-              onTap: canZoomOut ? _resetZoom : null,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-                child: Text(
-                  '${_zoomFactor.toStringAsFixed(1)}×',
-                  style: TextStyle(
-                    color: canZoomOut
-                        ? LabTheme.primaryCyan
-                        : LabTheme.textSecondary,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Container(width: 1, height: 14, color: LabTheme.border),
-          Tooltip(
-            message: s.lapTimelineZoomInTooltip,
-            child: InkWell(
-              key: const ValueKey('lap_timeline_zoom_in_btn'),
-              borderRadius: const BorderRadius.horizontal(right: Radius.circular(6)),
-              onTap: canZoomIn
-                  ? () => _setZoomAtAnchor(nextZoom: _zoomFactor * 1.5)
-                  : null,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                child: Icon(
-                  Icons.add,
-                  size: 13,
-                  color: canZoomIn
-                      ? LabTheme.textPrimary
-                      : LabTheme.textMuted.withOpacity(0.45),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 
   static double _dxToDistance(
@@ -1426,16 +1459,18 @@ class _TopLapRibbonPainter extends CustomPainter {
   }
 }
 
-class _MiddleSparklinePainter extends CustomPainter {
-  final List<FullRunSparklinePoint> sparkline;
+class _MiddleTelemetryPainter extends CustomPainter {
+  final LapTrackGlobalSeries series;
+  final LapTrackToggleState toggles;
   final List<EditableLap> laps;
   final LapFilterState filterState;
   final double viewStartM;
   final double viewEndM;
   final int? highlightedMarkerIndex;
 
-  _MiddleSparklinePainter({
-    required this.sparkline,
+  _MiddleTelemetryPainter({
+    required this.series,
+    required this.toggles,
     required this.laps,
     required this.filterState,
     required this.viewStartM,
@@ -1477,59 +1512,116 @@ class _MiddleSparklinePainter extends CustomPainter {
       }
     }
 
-    // 2. Normalized Full-Run GAP Speed & Heart Rate Sparklines
+    // 2. Active Telemetry Layers on Zoom-Invariant Global Y-Axes (Back-to-Front)
     const double padY = 4.0;
     final double plotH = math.max(8.0, h - (2.0 * padY));
+    final pts = series.points;
+    final bounds = series.bounds;
+    final avail = series.availability;
 
-    if (sparkline.length >= 2) {
-      final gapVals = sparkline.map((p) => p.gapSpeedMs).toList();
-      final minGap = math.max(1.2, gapVals.reduce(math.min) * 0.94);
-      final maxGap = math.max(minGap + 0.5, gapVals.reduce(math.max) * 1.04);
+    if (pts.length >= 2) {
+      double xForDist(double d) => ((d - viewStartM) / viewSpan) * w;
 
-      final gapPath = Path();
-      bool startedGap = false;
-      for (int i = 0; i < sparkline.length; i++) {
-        final p = sparkline[i];
-        final nextDist = i + 1 < sparkline.length ? sparkline[i + 1].distanceM : p.distanceM;
-        final prevDist = i > 0 ? sparkline[i - 1].distanceM : p.distanceM;
-        if (nextDist < viewStartM || prevDist > viewEndM) continue;
-        final x = ((p.distanceM - viewStartM) / viewSpan) * w;
-        final normY =
-            ((p.gapSpeedMs - minGap) / (maxGap - minGap)).clamp(0.0, 1.0);
-        final y = padY + plotH * (1.0 - normY);
-        if (!startedGap) {
-          gapPath.moveTo(x, y);
-          startedGap = true;
-        } else {
-          gapPath.lineTo(x, y);
+      bool inWindow(int idx) {
+        final nextDist = idx + 1 < pts.length ? pts[idx + 1].distanceM : pts[idx].distanceM;
+        final prevDist = idx > 0 ? pts[idx - 1].distanceM : pts[idx].distanceM;
+        return nextDist >= viewStartM && prevDist <= viewEndM;
+      }
+
+      // Layer 1 (Back): Elevation Fill + Ridge Stroke
+      if (toggles.showElevation && avail.hasValidElevationStream) {
+        final elevSpan =
+            math.max(1e-6, bounds.elevAxisMaxM - bounds.elevAxisMinM);
+        final areaPath = Path();
+        final ridgePath = Path();
+        bool started = false;
+        double lastX = 0.0;
+        for (int i = 0; i < pts.length; i++) {
+          final z = pts[i].altitudeM;
+          if (z == null || !inWindow(i)) continue;
+          final x = xForDist(pts[i].distanceM);
+          final normY =
+              ((z - bounds.elevAxisMinM) / elevSpan).clamp(0.0, 1.0);
+          final y = padY + plotH * (1.0 - normY);
+          if (!started) {
+            areaPath.moveTo(x, h);
+            areaPath.lineTo(x, y);
+            ridgePath.moveTo(x, y);
+            started = true;
+          } else {
+            areaPath.lineTo(x, y);
+            ridgePath.lineTo(x, y);
+          }
+          lastX = x;
+        }
+        if (started) {
+          areaPath.lineTo(lastX, h);
+          areaPath.close();
+          canvas.drawPath(
+            areaPath,
+            Paint()
+              ..color = _LapEditorTrackState._kElevationFillColor
+                  .withOpacity(0.26)
+              ..style = PaintingStyle.fill,
+          );
+          canvas.drawPath(
+            ridgePath,
+            Paint()
+              ..color = _LapEditorTrackState._kElevationRidgeColor
+              ..strokeWidth = 1.5
+              ..style = PaintingStyle.stroke,
+          );
         }
       }
-      if (startedGap) {
+
+      // Layer 2 (Middle): Inverted Pace Curve (with moveTo breaks across stops)
+      if (toggles.showPace && avail.hasValidPaceStream) {
+        final paceSpan = math.max(
+          1e-6,
+          bounds.paceAxisMaxSecPerKm - bounds.paceAxisMinSecPerKm,
+        );
+        final pacePath = Path();
+        bool started = false;
+        for (int i = 0; i < pts.length; i++) {
+          final pace = pts[i].paceSecPerKm;
+          if (pace == null || !inWindow(i)) {
+            started = false;
+            continue;
+          }
+          final x = xForDist(pts[i].distanceM);
+          final normInverted =
+              ((pace - bounds.paceAxisMinSecPerKm) / paceSpan).clamp(0.0, 1.0);
+          final y = padY + plotH * normInverted;
+          if (!started) {
+            pacePath.moveTo(x, y);
+            started = true;
+          } else {
+            pacePath.lineTo(x, y);
+          }
+        }
         canvas.drawPath(
-          gapPath,
+          pacePath,
           Paint()
-            ..color = LabTheme.primaryCyan.withOpacity(0.92)
+            ..color = _LapEditorTrackState._kPaceColor
             ..strokeWidth = 1.6
             ..style = PaintingStyle.stroke,
         );
       }
 
-      final hrVals =
-          sparkline.map((p) => p.heartRateBpm).whereType<double>().toList();
-      if (hrVals.length >= 2) {
-        final minHr = math.max(60.0, hrVals.reduce(math.min) - 5.0);
-        final maxHr = math.max(minHr + 10.0, hrVals.reduce(math.max) + 4.0);
+      // Layer 3 (Front): Heart Rate Curve (standard axis)
+      if (toggles.showHr && avail.hasValidHrStream) {
+        final hrSpan = math.max(
+          1e-6,
+          bounds.hrAxisMaxBpm - bounds.hrAxisMinBpm,
+        );
         final hrPath = Path();
         bool started = false;
-        for (int i = 0; i < sparkline.length; i++) {
-          final p = sparkline[i];
-          if (p.heartRateBpm == null) continue;
-          final nextDist = i + 1 < sparkline.length ? sparkline[i + 1].distanceM : p.distanceM;
-          final prevDist = i > 0 ? sparkline[i - 1].distanceM : p.distanceM;
-          if (nextDist < viewStartM || prevDist > viewEndM) continue;
-          final x = ((p.distanceM - viewStartM) / viewSpan) * w;
+        for (int i = 0; i < pts.length; i++) {
+          final hr = pts[i].heartRateBpm;
+          if (hr == null || !inWindow(i)) continue;
+          final x = xForDist(pts[i].distanceM);
           final normY =
-              ((p.heartRateBpm! - minHr) / (maxHr - minHr)).clamp(0.0, 1.0);
+              ((hr - bounds.hrAxisMinBpm) / hrSpan).clamp(0.0, 1.0);
           final y = padY + plotH * (1.0 - normY);
           if (!started) {
             hrPath.moveTo(x, y);
@@ -1542,8 +1634,8 @@ class _MiddleSparklinePainter extends CustomPainter {
           canvas.drawPath(
             hrPath,
             Paint()
-              ..color = LabTheme.actionRed.withOpacity(0.85)
-              ..strokeWidth = 1.4
+              ..color = _LapEditorTrackState._kHrColor
+              ..strokeWidth = 1.5
               ..style = PaintingStyle.stroke,
           );
         }
@@ -1557,8 +1649,10 @@ class _MiddleSparklinePainter extends CustomPainter {
       if (lap.endDistanceM < viewStartM || lap.startDistanceM > viewEndM) {
         continue;
       }
-      final x0 = (((lap.startDistanceM - viewStartM) / viewSpan) * w).clamp(0.0, w);
-      final x1 = (((lap.endDistanceM - viewStartM) / viewSpan) * w).clamp(0.0, w);
+      final x0 =
+          (((lap.startDistanceM - viewStartM) / viewSpan) * w).clamp(0.0, w);
+      final x1 =
+          (((lap.endDistanceM - viewStartM) / viewSpan) * w).clamp(0.0, w);
       if (x1 - x0 <= 0.5) continue;
       final rect = Rect.fromLTRB(x0, 0, x1, h);
       canvas.drawRect(rect, maskPaint);
@@ -1574,139 +1668,13 @@ class _MiddleSparklinePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _MiddleSparklinePainter oldDelegate) {
-    return oldDelegate.sparkline != sparkline ||
+  bool shouldRepaint(covariant _MiddleTelemetryPainter oldDelegate) {
+    return oldDelegate.series != series ||
+        oldDelegate.toggles != toggles ||
         oldDelegate.laps != laps ||
         oldDelegate.filterState != filterState ||
         oldDelegate.viewStartM != viewStartM ||
         oldDelegate.viewEndM != viewEndM ||
         oldDelegate.highlightedMarkerIndex != highlightedMarkerIndex;
-  }
-}
-
-class _ViewportIndicatorPainter extends CustomPainter {
-  final double startFraction;
-  final double widthFraction;
-
-  const _ViewportIndicatorPainter({
-    required this.startFraction,
-    required this.widthFraction,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.width <= 0 || size.height <= 0) return;
-    final left = (startFraction.clamp(0.0, 1.0)) * size.width;
-    final width = (widthFraction.clamp(0.02, 1.0)) * size.width;
-    final clampedLeft = math.min(left, math.max(0.0, size.width - width));
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(clampedLeft, 0, width, size.height),
-        const Radius.circular(2.0),
-      ),
-      Paint()..color = LabTheme.primaryCyan.withOpacity(0.85),
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _ViewportIndicatorPainter oldDelegate) {
-    return oldDelegate.startFraction != startFraction ||
-        oldDelegate.widthFraction != widthFraction;
-  }
-}
-
-/// Horizontal drag recognizer with standard 18 px touch slop that yields cleanly
-/// when a second pointer arrives so 2-finger pinch-to-zoom can take over.
-class _SinglePointerHorizontalDragGestureRecognizer
-    extends HorizontalDragGestureRecognizer {
-  _SinglePointerHorizontalDragGestureRecognizer({super.debugOwner});
-
-  final Set<int> _tracked = <int>{};
-  bool _accepted = false;
-
-  @override
-  void addAllowedPointer(PointerDownEvent event) {
-    if (_tracked.isNotEmpty) {
-      if (!_accepted) {
-        resolve(GestureDisposition.rejected);
-      }
-      return;
-    }
-    _tracked.add(event.pointer);
-    super.addAllowedPointer(event);
-  }
-
-  @override
-  void acceptGesture(int pointer) {
-    _accepted = true;
-    super.acceptGesture(pointer);
-  }
-
-  @override
-  void rejectGesture(int pointer) {
-    _tracked.remove(pointer);
-    super.rejectGesture(pointer);
-  }
-
-  @override
-  void didStopTrackingLastPointer(int pointer) {
-    _tracked.clear();
-    _accepted = false;
-    super.didStopTrackingLastPointer(pointer);
-  }
-}
-
-/// Scale recognizer restricted to multi-finger pinch (or trackpad pan-zoom) so
-/// 1-finger pin dragging and vertical page scrolling keep normal touch slop.
-class _PinchScaleGestureRecognizer extends ScaleGestureRecognizer {
-  _PinchScaleGestureRecognizer({super.debugOwner});
-
-  final Set<int> _pointers = <int>{};
-  final Set<int> _panZoomPointers = <int>{};
-
-  @override
-  void addAllowedPointer(PointerDownEvent event) {
-    _pointers.add(event.pointer);
-    super.addAllowedPointer(event);
-  }
-
-  @override
-  void addAllowedPointerPanZoom(PointerPanZoomStartEvent event) {
-    _panZoomPointers.add(event.pointer);
-    super.addAllowedPointerPanZoom(event);
-  }
-
-  @override
-  void handleEvent(PointerEvent event) {
-    if (event is PointerUpEvent || event is PointerCancelEvent) {
-      _pointers.remove(event.pointer);
-    } else if (event is PointerPanZoomEndEvent) {
-      _panZoomPointers.remove(event.pointer);
-    }
-    super.handleEvent(event);
-  }
-
-  @override
-  void rejectGesture(int pointer) {
-    _pointers.remove(pointer);
-    _panZoomPointers.remove(pointer);
-    super.rejectGesture(pointer);
-  }
-
-  @override
-  void didStopTrackingLastPointer(int pointer) {
-    _pointers.clear();
-    _panZoomPointers.clear();
-    super.didStopTrackingLastPointer(pointer);
-  }
-
-  @override
-  void resolve(GestureDisposition disposition) {
-    if (disposition == GestureDisposition.accepted &&
-        _pointers.length < 2 &&
-        _panZoomPointers.isEmpty) {
-      return;
-    }
-    super.resolve(disposition);
   }
 }

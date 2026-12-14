@@ -492,3 +492,41 @@ This document tracks all alignment, discovery, and milestone validation sessions
   - Clicking a **boundary marker** now solely focuses/zooms the GPS map on the 2 adjacent laps (`Lap k` ∪ `Lap k+1`) and places the live cursor beacon on that boundary without opening a sheet.
   - Clicking a **lap** focuses/zooms the GPS map on that lap and opens the single unified Lap Bottom Sheet.
 - **Status**: `CONFIRMED_FOR_V1_9_3`
+
+---
+
+### 2026-12-14 — Sprint 11 (RunAnalyzer v1.10) Client Discovery & Confirmed UX Refinements
+
+- **Initiated By**: `user` (via Physical Human)
+- **Context**: Real-world multi-session usage across hilly long runs (`24915433799.zip`), structured track sessions (`25271317917.zip`), and dense 25–40+ lap workouts surfaced four ergonomic and analytical improvements.
+- **Confirmed Client Scope & UX Clarifications**:
+  1. **Elevation-First `LapEditorTrack` Timeline**:
+     - Switch the lower telemetry lane of `LapEditorTrack` inside `LapPhaseMapEditorModal` from Pace+HR default to **Terrain Elevation (Altitude)** as the primary topographic landmark, using global full-run framing with a `12.0 m` minimum span floor (`domain-guidelines.md` §14.1.2).
+     - Provide **3 independent toggle chips**: **`Elevation`** (default **ON**), **`Pace`** (default **OFF**), and **`HR`** (default **OFF**), allowing any `0`–`3` trace combination, plus a live hover/scrub telemetry strip displaying `Elevation (m)`, `Grade (%)`, `Pace`, and `HR`.
+     - **Indoor / Missing-Elevation Fallback**: When no valid elevation stream exists, disable `Elevation` with an explicit tooltip (`No Elevation Data (Indoor / Treadmill)`) and auto-enable `Pace` (or `HR` if Pace is unavailable).
+  2. **Sticky 18-Column Header in TIER 4 `SplitsHeatmapTable`**:
+     - Pin the entire 18-column header row — frozen left `SPLIT` column + horizontally synchronized columns 2–18 (zero sub-pixel drift) — during vertical scrolling across long runs (29–42+ rows).
+     - Preserve 100% functional, pointer-transparent (`IgnorePointer`), non-blocking `ⓘ` scientific header tooltips (`US-13`, `US-16`) above the sticky header layer.
+  3. **Unified Scroll-Safe Chart Zoom & Pan (`1.0×` – `10.0×`)** *(UX Clarification #1 Confirmed by Physical Human)*:
+     - Apply one identical zoom & pan interaction contract across **TIER 2 Chart 1** (1D X-axis), **TIER 3 Chart 2** (2D uniform X+Y), **TIER 3 Charts 3, 4, 5** (1D X-axis), **AND `LapEditorTrack`** (1D X-axis — updating `LapEditorTrack`'s wheel zoom to also require `Ctrl`/`Cmd` for 100% consistency across the app).
+     - Controls & gestures: compact **`-` / `1.0×` / `+` / `Reset`** toolbar, 2-finger pinch-to-zoom, clamped drag-to-pan when zoomed (`> 1.0×`), and **`Ctrl`/`Cmd` + mouse-wheel** zoom (unmodified vertical mouse-wheel scrolling ALWAYS bubbles cleanly to page/modal scroll per `US-13`).
+     - **Explicit Exclusions**: **TIER 3 Chart 6** (categorical pace buckets) and **TIER 3 Chart 7A** (polar fatigue radar) remain non-zoomable.
+  4. **Separated `Pace` & `GAP` Overlays in Lap Detail Inspector (`LapElevationOverlayChart`)** *(UX Clarification #2 Confirmed by Physical Human)*:
+     - Split the composite `Pace & GAP` overlay chip into two independent toggle chips: **`Pace`** (`Passo`) and **`GAP`** (`GAP`), bringing the total chip set to `9` while retaining **Max-2 FIFO** concurrency.
+     - **Unified Inverted Right Y-Axis Rule**: When both `Pace` and `GAP` are active simultaneously, they MUST share a single unified inverted `min/km` Right Y-Axis (`min(Pace, GAP)` to `max(Pace, GAP)`, min span `>= 30 s/km`) so GAP plots strictly above Pace on climbs and below on descents.
+     - **Default State on Open**: `[pace, gap]` on outdoor/elevation-available laps; `[pace]` on indoor/no-elevation laps with `GAP` disabled (`Requires Elevation Data`).
+- **Status**: `CONFIRMED_FOR_SPRINT_11` (Formalized in [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md) §14 and [`docs/01-product/prd.md`](./prd.md) §15; ready for `tech-lead` Phase 2).
+
+---
+
+### 2026-12-14 — Sprint 11 (`RunAnalyzer v1.10`) Client Demo & Final Sign-Off (`SPRINT_11_VALIDATED`)
+
+- **Reviewed By**: `user` (Client Stakeholder) via `analyst`
+- **Artifacts Inspected**: Golden PNGs `49`–`54` (`docs/04-reviews/screenshots/49-sprint11-lap-editor-elevation-first-and-toggles.png` through `54-sprint11-mobile-portrait-zoom-and-sticky.png`) following `CREV-12: APPROVED` (`0` warnings, `223 / 223` tests passing) and `DREV-11: APPROVED_FOR_DEMO` (tri-fixture invariance `84/100`, `71/100`, `83/100`).
+- **Client Feedback**:
+  - Validated Elevation-first `LapEditorTrack` (`Elevation` ON by default, independent `Pace` & `HR` toggles, live altitude & grade hover readout).
+  - Validated Sticky 18-column TIER 4 `SplitsHeatmapTable` header with frozen `SPLIT` column, synced horizontal scroll, and non-blocking `ⓘ` tooltips.
+  - Validated Unified scroll-safe Zoom & Pan (`- / × / + / Reset`, pinch, pan, `Ctrl`/`Cmd` + wheel) across Tier 2 Chart 1, Tier 3 Charts 2 (2D), 3, 4, 5 (1D), and `LapEditorTrack` (with Charts 6 & 7A cleanly excluded).
+  - Validated Separated `Pace` and `GAP` independent chips in the Lap Detail Inspector with shared inverted `min/km` axis when both are active and free pairing (`GAP + HR`, etc.).
+  - Validated full Italian (`IT`) localization and mobile portrait (`390×844`) responsive ergonomics.
+- **Status**: **`SPRINT_11_VALIDATED`** — Sprint 11 (`RunAnalyzer v1.10`) officially approved and closed.

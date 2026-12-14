@@ -355,9 +355,9 @@ void main() {
         await tester.pumpAndSettle();
 
         // 3. Tap a Tier 4 column header ("SPLIT") -> ScientificTooltipCard bottom sheet
-        final splitHeader = find.text('SPLIT');
-        await tester.ensureVisible(splitHeader);
+        await tester.ensureVisible(find.text('SPLIT', skipOffstage: false));
         await tester.pumpAndSettle();
+        final splitHeader = find.text('SPLIT');
         await tester.tap(splitHeader);
         await tester.pumpAndSettle();
 
@@ -626,11 +626,23 @@ void main() {
             find.byKey(const ValueKey('tier4_frozen_split_column'));
         final metricsScrollFinder =
             find.byKey(const ValueKey('tier4_metrics_scroll_view'));
-        await tester.ensureVisible(find.text('SPLIT'));
+        await tester.ensureVisible(
+          find.byKey(
+            const ValueKey('tier4_scroll_metrics_hint'),
+            skipOffstage: false,
+          ),
+        );
         await tester.pumpAndSettle();
-
         expect(find.byKey(const ValueKey('tier4_scroll_metrics_hint')),
             findsOneWidget);
+
+        await tester.ensureVisible(
+          find.byKey(
+            const ValueKey('tier4_lap_row_frozen_1'),
+            skipOffstage: false,
+          ),
+        );
+        await tester.pumpAndSettle();
         final frozenDxBefore = tester.getTopLeft(frozenFinder).dx;
         final oriHeaderDxBefore = tester.getTopLeft(find.text('ORI')).dx;
 

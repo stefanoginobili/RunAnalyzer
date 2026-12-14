@@ -30,8 +30,6 @@ class SectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isMobile = Responsive.isMobile(context);
-    final useStackedHeader = !Responsive.isDesktop(context);
     final bodyPadding = padding ?? Responsive.cardBodyPadding(context);
 
     return Container(
@@ -47,34 +45,73 @@ class SectionCard extends StatelessWidget {
           ),
         ],
       ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final isCompactHeader =
-              useStackedHeader || constraints.maxWidth < 880.0;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: isMobile
-                    ? const EdgeInsets.fromLTRB(12, 12, 12, 10)
-                    : const EdgeInsets.fromLTRB(16, 14, 16, 10),
-                child: isCompactHeader
-                    ? _buildCompactHeader()
-                    : _buildDesktopHeader(),
-              ),
-              const Divider(height: 1, color: LabTheme.border),
-              Padding(
-                padding: bodyPadding,
-                child: child,
-              ),
-            ],
-          );
-        },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SectionCardHeader(
+            title: title,
+            subtitle: subtitle,
+            tierBadge: tierBadge,
+            readingGuide: readingGuide,
+            locale: locale,
+            trailing: trailing,
+          ),
+          const Divider(height: 1, color: LabTheme.border),
+          Padding(
+            padding: bodyPadding,
+            child: child,
+          ),
+        ],
       ),
     );
   }
+}
 
-  Widget _buildDesktopHeader() {
+/// Reusable header band of [SectionCard] shared by standard box cards and
+/// sliver-pinned cards such as `SliverSplitsHeatmapTable`.
+class SectionCardHeader extends StatelessWidget {
+  final String title;
+  final String? subtitle;
+  final String? tierBadge;
+  final ChartReadingGuideSpec? readingGuide;
+  final AppLocale locale;
+  final Widget? trailing;
+
+  const SectionCardHeader({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.tierBadge,
+    this.readingGuide,
+    this.locale = AppLocale.en,
+    this.trailing,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isMobile = Responsive.isMobile(context);
+    final useStackedHeader = !Responsive.isDesktop(context);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isCompactHeader =
+            useStackedHeader || constraints.maxWidth < 880.0;
+        return Padding(
+          padding: isMobile
+              ? const EdgeInsets.fromLTRB(12, 12, 12, 10)
+              : const EdgeInsets.fromLTRB(16, 14, 16, 10),
+          child: isCompactHeader
+              ? _buildCompactHeader()
+              : _buildDesktopHeader(constraints.maxWidth),
+        );
+      },
+    );
+  }
+
+  Widget _buildDesktopHeader(double maxWidth) {
+    final double maxTrailingWidth = maxWidth.isFinite
+        ? (maxWidth - 460.0).clamp(180.0, maxWidth * 0.66).clamp(180.0, 960.0)
+        : 960.0;
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
@@ -85,10 +122,10 @@ class SectionCard extends StatelessWidget {
               Row(
                 children: [
                   if (tierBadge != null) ...[
-                    _buildTierBadge(),
+                    Flexible(flex: 0, child: _buildTierBadge()),
                     const SizedBox(width: 8),
                   ],
-                  Flexible(
+                  Expanded(
                     child: Text(
                       title.toUpperCase(),
                       style: const TextStyle(
@@ -115,10 +152,15 @@ class SectionCard extends StatelessWidget {
             ],
           ),
         ),
+        const SizedBox(width: 8),
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (trailing != null) trailing!,
+            if (trailing != null)
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: maxTrailingWidth),
+                child: trailing!,
+              ),
             if (readingGuide != null) ...[
               if (trailing != null) const SizedBox(width: 8),
               ChartInfoTooltip(spec: readingGuide!, locale: locale),

@@ -2079,3 +2079,199 @@ bool applyLapEditorDraft({
 - **`LapPhaseMapEditorModal._handleTimelineTap`**: When `hitMarkerIndex != null`, computes `LapEditorMapService.boundsForLaps(snapshot, {leftLap.lapIndex, rightLap.lapIndex})`, calls `_mapController.requestFitBounds(bounds)`, updates `_draft.setCursorDistance(leftLap.endDistanceM)`, and returns without opening a bottom sheet.
 - **`LapActionBottomSheet`**: Simplified to single-mode (Lap-only), removing Mode B (`hitMarkerIndex`, `_buildBoundaryModeBody`, `_buildCompactLapControls`) and rendering centered symmetric `Merge Prev` • `Split` • `Merge Next` buttons.
 - **`LapEditorTrack`**: Permanently reserves the `4 px` viewport indicator height slot and applies smooth delta-proportional wheel zoom (`math.exp(-clampedDy * 0.0012)`).
+
+---
+
+## 15. Sprint 11 (`v1.10 Evolution`) Architecture — Elevation-First Lap Editor Timeline, Sticky Tier 4 Header, Unified Scroll-Safe Chart Zoom & Separated Pace/GAP Lap Inspector Overlays (`US-63` – `US-66`)
+
+> **Author**: `tech-lead`  
+> **Status**: `APPROVED_FOR_DEVELOPMENT`  
+> **Scope**: `US-63` (Elevation-first `LapEditorTrack` with independent `Elevation`/`Pace`/`HR` toggles, global `12.0 m` span floor, upgraded Altitude/Grade live hover strip & indoor fallback), `US-64` (Sticky 18-column TIER 4 `SplitsHeatmapTable` header via `CustomScrollView` + `SliverMainAxisGroup` + zero-drift bidirectional horizontal scroll sync & non-blocking `ScientificHeaderTooltip` overlays, with standalone box-widget test compatibility), `US-65` (Pure-Dart 1D/2D `ChartZoomViewport` engine + shared `ChartZoomToolbar`/`ChartZoomScrollSafeListener` with mandatory `Ctrl`/`Cmd` + wheel across Tier 2 Chart 1, Tier 3 Charts 2–5, and `LapEditorTrack`, explicitly excluding Charts 6 & 7A), `US-66` (Separated `LapOverlayMetric.pace` & `LapOverlayMetric.gap` with unified inverted Right Y-Axis union bounds, bilingual `EN`/`IT` parity, tri-fixture invariance audit, 4-viewport Docker regression suite & Golden PNGs `49`–`54`).
+
+---
+
+### 15.1 Architectural Philosophy & Non-Negotiable Constraints
+
+1. **Zero New `pubspec.yaml` Dependencies**: Strictly `flutter` + `archive`. All 1D/2D focal zoom math, bidirectional horizontal scroll synchronization, sliver sticky headers, and telemetry framing use Pure-Dart and standard Flutter primitives.
+2. **Zero Flutter UI Imports in `lib/domain/`**: Every zoom viewport state reducer, stream-availability/toggle resolver, global elevation framing calculation, unified `Pace + GAP` axis union calculator, and cursor grade telemetry lookup lives strictly in Pure Dart inside `lib/domain/`.
+3. **100% Dockerized Execution**: All static analysis (`./scripts/analyze.sh`), unit/widget tests (`./scripts/test.sh`), diagnostic exports, and Golden PNG generation (`./scripts/generate-reports.sh`) execute strictly inside Docker with zero external network I/O.
+4. **KISS / YAGNI + Strategic Foresight**:
+   - *KISS*: Keep zoom state local to each chart widget (`StatefulWidget`, auto-reset on `activity` or scatter-mode change) rather than polluting `AppController` with ephemeral viewport state. Keep bidirectional horizontal scroll sync in a tiny ~35-line guarded listener pair (zero external `linked_scroll_controller` package).
+   - *Strategic Foresight*: Centralizing focal-zoom math (`lib/domain/models/chart_zoom_viewport.dart`) and the scroll-safe modifier-gated wheel + toolbar UI (`lib/ui/common/chart_zoom_controls.dart`) eliminates 6 duplicated gesture/clamping implementations and enforces one identical `US-13` scroll-safety contract across Tier 2, Tier 3, and `LapEditorTrack`.
+   - *Strict Sprint 1–10 Invariance*: Zero modifications to `SignalCleaner`, `BiomechanicsEngine`, `ThresholdEvaluator`, `DurabilityEngine`, `RunTypeDetector`, `SplitCalculator`, or `VirtualCoach`. All 3 real fixtures (`84/100`, `71/100`, `83/100`) remain bit-for-bit identical.
+
+---
+
+### 15.2 Shared Reusable Zoom & Viewport Engine (`US-65`)
+
+#### 15.2.1 Pure-Dart Immutable Viewport Math (`lib/domain/models/chart_zoom_viewport.dart`, 0 Flutter imports)
+
+Provide two small, immutable value classes sharing canonical bounds (`minZoom = 1.0`, `maxZoom = 10.0`, `stepFactor = 1.35`, `snapResetThreshold = 1.02`):
+
+1. **`ChartZoomViewport1D`** (used by Chart 1, Chart 3, Chart 4, Chart 5, and `LapEditorTrack`):
+   - Fields: `final double zoom;` (`[1.0, 10.0]`), `final double viewStart;` (normalized origin in `[0.0, 1.0 - 1.0 / zoom]`).
+   - Constants & Getters: `static const ChartZoomViewport1D identity = ChartZoomViewport1D();`, `bool get isZoomed => zoom > 1.0001;`, `double get visibleSpan => 1.0 / zoom;`, `double get viewEnd => (viewStart + visibleSpan).clamp(0.0, 1.0);`, `bool get canZoomIn => zoom < maxZoom - 1e-4;`, `bool get canZoomOut => isZoomed;`.
+   - Pure Reducers:
+     - `ChartZoomViewport1D zoomAtAnchor({required double nextZoom, double anchorFraction = 0.5})`: clamps `nextZoom` to `[1.0, 10.0]`, snaps to `1.0` when zooming out below `1.02`, and computes cursor-anchored origin:
+       `nextStart = (viewStart + anchor * (1/zoom - 1/snappedZoom)).clamp(0.0, 1.0 - 1/snappedZoom)` (`0.0` when `!isZoomed`).
+     - `ChartZoomViewport1D zoomIn({double anchorFraction = 0.5})` → `zoomAtAnchor(nextZoom: zoom * stepFactor, anchorFraction: anchorFraction)`.
+     - `ChartZoomViewport1D zoomOut({double anchorFraction = 0.5})` → `zoomAtAnchor(nextZoom: zoom / stepFactor, anchorFraction: anchorFraction)`.
+     - `ChartZoomViewport1D panByNormalizedDelta(double deltaViewportFraction)`: shifts `viewStart` by `-deltaViewportFraction * visibleSpan`, strictly clamped to `[0.0, 1.0 - visibleSpan]` (no-op when `!isZoomed`).
+     - `ChartZoomViewport1D reset() => identity;`
+   - Projection Helpers:
+     - `double toViewportFraction(double globalFraction) => (globalFraction - viewStart) * zoom;` (maps `[viewStart, viewEnd]` → `[0.0, 1.0]`).
+     - `double fromViewportFraction(double viewportFraction) => (viewStart + viewportFraction.clamp(0.0, 1.0) * visibleSpan).clamp(0.0, 1.0);`
+2. **`ChartZoomViewport2D`** (used by Chart 2 `StiffnessScatterChart` — uniform $z_x = z_y = z$):
+   - Fields: `final double zoom;` (`[1.0, 10.0]`), `final double viewStartX;`, `final double viewStartY;` (both normalized `[0.0, 1.0 - 1.0 / zoom]` in screen-left→right and screen-bottom→top data space).
+   - Identical `zoomAtAnchor({required double nextZoom, double anchorX = 0.5, double anchorY = 0.5})`, `zoomIn`, `zoomOut`, `panByNormalizedDelta(double dxViewportFrac, double dyViewportFrac)`, `reset()`, `toViewportX`, `toViewportY`, `fromViewportX`, `fromViewportY`, preserving uniform correlation aspect ratio (`z_x == z_y`).
+
+#### 15.2.2 Shared Scroll-Safe UI Toolbar & Gesture Helpers (`lib/ui/common/chart_zoom_controls.dart`)
+
+1. **`ChartZoomToolbar`** (`StatelessWidget`):
+   - Props: `required String keyPrefix`, `required double zoom`, `required AppLocale locale`, `required VoidCallback onZoomIn`, `required VoidCallback onZoomOut`, `required VoidCallback onReset`, `bool compact = false`.
+   - Renders a sleek dark-lab bordered pill row:
+     - `-` button (`ValueKey('${keyPrefix}_zoom_out_btn')`, disabled at `1.0×`, tooltip `s.chartZoomOutTooltip`).
+     - Monospace live readout (`ValueKey('${keyPrefix}_zoom_badge')`, e.g. `'${zoom.toStringAsFixed(1)}×'`, wrapped in `Tooltip(message: s.chartZoomCtrlWheelHint)`).
+     - `+` button (`ValueKey('${keyPrefix}_zoom_in_btn')`, disabled at `10.0×`, tooltip `s.chartZoomInTooltip`).
+     - `Reset` button (`ValueKey('${keyPrefix}_zoom_reset_btn')`, label `s.chartZoomResetLabel`, muted/disabled when `zoom <= 1.0001`, tooltip `s.chartZoomResetTooltip`).
+2. **Mandatory `Ctrl`/`Cmd` Wheel Helper (`handleChartZoomPointerSignal`)**:
+   - Checks `final isModifierHeld = HardwareKeyboard.instance.isControlPressed || HardwareKeyboard.instance.isMetaPressed;`.
+   - **Strict `US-13` Rule**: If `!isModifierHeld` or `event is! PointerScrollEvent` or `event.scrollDelta.dy.abs() < 0.01`, returns `false` immediately **without** registering with `pointerSignalResolver` — unmodified mouse-wheel scrolling always bubbles cleanly to the dashboard or modal vertical scrollable.
+   - When modifier is held: registers with `GestureBinding.instance.pointerSignalResolver`, computes smooth exponential factor `math.exp(-event.scrollDelta.dy.clamp(-120.0, 120.0) * 0.0012)`, and invokes the caller's anchor callback with normalized `(anchorX, anchorY)`.
+3. **`ChartZoomViewportBar`** (`StatelessWidget`):
+   - Permanently reserves a `4.0 px` height slot (zero layout flicker between `1.0×` and `> 1.0×`). When `viewport.isZoomed`, paints a crisp cyan-accented thumb (`startFraction = viewport.viewStart`, `widthFraction = viewport.visibleSpan.clamp(0.02, 1.0)`) via `RepaintBoundary` + `CustomPaint`.
+
+---
+
+### 15.3 Elevation-First `LapEditorTrack` Architecture (`US-63` & `US-65`)
+
+#### 15.3.1 Pure-Dart Stream Availability, Toggle Resolution & Global Framing (`lib/domain/models/lap_track_telemetry.dart`, 0 Flutter imports)
+
+Because `SignalCleaner` defaults missing altitude to `0.0` in `CleanedRecordData`, stream availability MUST inspect `prepared.rawActivity.records` when non-empty (falling back to `prepared.fullCleanedRecords` only in synthetic tests with empty `rawActivity.records`):
+
+1. **`LapTrackStreamAvailability`**:
+   - `final bool hasValidElevationStream;` (`>= 2` finite non-null `altitudeM` samples in raw records; or when raw records empty, `>= 2` finite `altitudeM` samples with non-zero variance or non-zero values).
+   - `final bool hasValidPaceStream;` (`>= 2` active running records with `speedMs >= 1.80` and finite `paceSecPerKm`).
+   - `final bool hasValidHrStream;` (`>= 2` finite positive `heartRateBpm` samples).
+   - Factory `LapTrackStreamAvailability.fromPrepared(PreparedRawActivity prepared)`.
+2. **`LapTrackToggleState`**:
+   - Fields: `final bool showElevation;`, `final bool showPace;`, `final bool showHr;`.
+   - Factory `LapTrackToggleState.defaultFor(LapTrackStreamAvailability avail)`:
+     - Outdoor (`avail.hasValidElevationStream == true`): `(showElevation: true, showPace: false, showHr: false)`.
+     - Indoor / Treadmill (`avail.hasValidElevationStream == false`): `(showElevation: false, showPace: avail.hasValidPaceStream, showHr: !avail.hasValidPaceStream && avail.hasValidHrStream)`.
+   - Immutable `copyWith(...)` and `reconcileWith(LapTrackStreamAvailability avail)` (clamps unavailable layers to `false`).
+3. **`LapTrackGlobalSeries` & `LapTrackGlobalBounds`**:
+   - Pure-Dart builder `LapTrackGlobalSeries.fromPrepared(PreparedRawActivity prepared)` (computed once per `PreparedRawActivity`, cached in `_LapEditorTrackState` — zero smoothing inside `paint()`):
+     - Downsamples `prepared.fullCleanedRecords` to `<= 800` evenly spaced points preserving distance, `altitudeM` (when `hasValidElevationStream`), 5 s centered smoothed `paceSecPerKm` (`null` when `speedMs < 1.80` for stop breaks, clamped `[150, 600]`), and 3 s centered smoothed `heartRateBpm`.
+     - **Global Elevation Axis (`12.0 m` Floor, §14.1.2)**:
+       `deltaZPlot = math.max(12.0, 1.30 * (zMax - zMin))`, `elevAxisMin = zMid - deltaZPlot / 2`, `elevAxisMax = zMid + deltaZPlot / 2`.
+     - **Global Pace Axis (Inverted, `>= 30 s/km` Floor)**:
+       `paceSpan = math.max(30.0, 1.15 * (paceMax - paceMin))`, centered on `paceMid`, clamped non-negative.
+     - **Global HR Axis (`>= 10 bpm` Floor)**:
+       `hrSpan = math.max(10.0, 1.15 * (hrMax - hrMin))`, centered on `hrMid`, clamped non-negative.
+4. **Smoothed Grade in `LapEditorCursorTelemetry` (`lib/domain/models/lap_editor_map_data.dart` & `lap_editor_map_service.dart`)**:
+   - Add `final double? gradePercent;` to `LapEditorCursorTelemetry`.
+   - Populate in `LapEditorMapService.resolveCursorTelemetry` from Stage 3 smoothed `gradePercent` on `prepared.fullCleanedRecords` (set to `null` when `!LapTrackStreamAvailability.fromPrepared(prepared).hasValidElevationStream` so indoor runs display `—`).
+
+#### 15.3.2 Upgraded `LapEditorTrack` (`lib/ui/header/lap_editor_track.dart`)
+
+- Migrates internal `_zoomFactor`/`_viewStartM` to `ChartZoomViewport1D` (`_viewport`), replaces unmodified wheel zoom with `handleChartZoomPointerSignal` (**mandatory `Ctrl`/`Cmd` + wheel**), and mounts `ChartZoomToolbar(keyPrefix: 'lap_timeline', ...)` + `ChartZoomViewportBar`.
+- Caches `_availability`, `_toggles` (`LapTrackToggleState.defaultFor(_availability)`), and `_series` (`LapTrackGlobalSeries.fromPrepared(widget.prepared)`), resetting cleanly in `didUpdateWidget` when `widget.prepared` changes.
+- **Independent Telemetry Toggle Strip** (above/alongside the zoom toolbar, wrapping cleanly on `< 600 px`):
+  - `Elevation` (`ValueKey('lap_track_toggle_elevation')`, disabled with `s.lapTrackNoElevationTooltip` when `!_availability.hasValidElevationStream`).
+  - `Pace` (`ValueKey('lap_track_toggle_pace')`, disabled with `s.lapTrackNoPaceTooltip` when `!_availability.hasValidPaceStream`).
+  - `HR` (`ValueKey('lap_track_toggle_hr')`, disabled with `s.lapTrackNoHrTooltip` when `!_availability.hasValidHrStream`).
+- **Upgraded `_MiddleTelemetryPainter`** (replacing GAP+HR-only `_MiddleSparklinePainter`):
+  - Renders active layers in strict visual back-to-front order on their zoom-invariant global Y-axes:
+    1. `Elevation` (if ON & available): filled `#64748B` (`0.26` opacity) + `1.5 px` `#94A3B8` ridge stroke.
+    2. `Pace` (if ON & available): solid `1.6 px` `#0EA5E9` (inverted: faster at top), `moveTo` break across stops (`pace == null`).
+    3. `HR` (if ON & available): solid `1.5 px` `#EF4444` (standard: higher at top).
+  - Preserves vertical dashed lap boundary drop-lines and dimmed/diagonally hatched excluded-lap overlays.
+- **Upgraded Live Hover Telemetry Strip (`ValueKey('lap_editor_hover_telemetry_strip')`, §14.1.4)**:
+  - Displays: `L{k} ({PhaseLabel})` (+ `Excluded`), `{d_raw_km} km`, `{elapsed}`, **`{z_m} m`** (`1` decimal or `—`), **`{+g.g%}`** (`s.lapTrackGradeLabel`, or `—`), `Pace {mm:ss}/km`, and `{hr} bpm` (or `—`).
+
+---
+
+### 15.4 Sticky 18-Column TIER 4 Header Architecture (`US-64`)
+
+#### 15.4.1 `CustomScrollView` + `SliverMainAxisGroup` + `SliverPersistentHeader`
+
+1. **`DashboardScreen` (`lib/ui/dashboard_screen.dart`)**:
+   - Replaces `SingleChildScrollView(key: const ValueKey('dashboard_main_scroll_view'), child: ...)` with **`CustomScrollView(key: const ValueKey('dashboard_main_scroll_view'), slivers: [...])`**:
+     - `SliverToBoxAdapter`: `ActivityBanner` + optional `PlacementWarningBanner` + `Padding` wrapping `ErrorBanner`, `ActivityLapSummaryBar`, TIER 1, TIER 2, TIER 3, and TIER 4 `TierSectionHeader`.
+     - `SliverPadding(padding: EdgeInsets.fromLTRB(pagePad.left, 0, pagePad.right, 32), sliver: SliverSplitsHeatmapTable(activity: act, controller: controller))`!
+   - Preserves `US-43` scroll-position anchoring (`CustomScrollView` maintains its `ScrollPosition` identically across `AppController` updates) and preserves all existing test finders targeting `ValueKey('dashboard_main_scroll_view')`.
+2. **`SliverSplitsHeatmapTable` + Standalone `SplitsHeatmapTable` (`lib/ui/tier4_splits/splits_heatmap_table.dart`)**:
+   - Extract shared row-building and header-building helpers into a shared mixin/controller class so **zero** table cell or heatmap logic is duplicated.
+   - **Zero-Drift Bidirectional Horizontal Scroll Sync (0 External Packages)**:
+     - Owns two `ScrollController`s: `_headerHorizontalController` and `_bodyHorizontalController`, linked via a guarded listener (`bool _isSyncingHorizontal = false`).
+     - Guarantees `0.0 px` sub-pixel drift whether the user scrolls the body (`tier4_metrics_scroll_view`), drags the scrollbar, or scrolls the sticky header horizontally.
+   - **`SliverSplitsHeatmapTable`** returns a `SliverMainAxisGroup(slivers: [...])`:
+     1. **Card Top Chrome (`SliverToBoxAdapter`)**: Top rounded card border, `TIER 4 • CHART 7B` badge, title, subtitle, `ChartInfoTooltip`, trailing `tier4_lap_source_pill` + `tier4_synced_hint`, and mobile `tier4_scroll_metrics_hint`.
+     2. **Sticky 18-Column Header (`SliverPersistentHeader(pinned: true, delegate: _StickySplitsHeaderDelegate(...))`)**:
+        - `minExtent = maxExtent = _kHeadingRowHeight` (`40.0 px`).
+        - Keyed with `ValueKey('tier4_sticky_header_row')`.
+        - Renders the frozen `SPLIT` column header (`108.0 px`, `LabTheme.cardSurfaceLight`, right border/shadow) + `Expanded` `SingleChildScrollView(key: const ValueKey('tier4_header_horizontal_scroll'), controller: _headerHorizontalController, scrollDirection: Axis.horizontal, ...)` containing Columns 2–18 (`1278.0 px`) with all 17 `ScientificHeaderTooltip` widgets.
+        - Adds subtle bottom elevation shadow and crisp bottom divider whenever `overlapsContent == true`.
+     3. **Table Body + Bottom Card Chrome (`SliverToBoxAdapter`)**:
+        - Renders frozen `SPLIT` body rows (`tier4_frozen_split_column`) + `Expanded` `Scrollbar(controller: _bodyHorizontalController, thumbVisibility: true, child: SingleChildScrollView(key: const ValueKey('tier4_metrics_scroll_view'), controller: _bodyHorizontalController, scrollDirection: Axis.horizontal, ...))` containing Columns 2–18 body rows and discontinuity separator rows, closed with the card's bottom border and rounded corners.
+   - **Non-Blocking Tooltips (`US-13`, `US-16`)**: `ScientificHeaderTooltip` opens in the root `Overlay` / modal bottom sheet above all slivers (zero z-index clipping) and never intercepts vertical or horizontal wheel scrolling.
+   - **Standalone Test Compatibility**: `SplitsHeatmapTable` remains a drop-in `StatefulWidget` box widget using the exact same shared builders so any standalone widget test pumping `SplitsHeatmapTable` outside a `CustomScrollView` continues passing without modification.
+
+---
+
+### 15.5 Tier 2 & Tier 3 Chart Zoom Integration (`US-65`)
+
+| Chart Widget | File | Viewport | `keyPrefix` | Scientific & Rendering Contract |
+| :--- | :--- | :---: | :---: | :--- |
+| **Chart 1** (`SynchronizedExplorerChart`) | `lib/ui/tier2_timeseries/synchronized_explorer_chart.dart` | `ChartZoomViewport1D` | `chart1` | Global Y-axis bounds over all `activeSamples`; `canvas.clipRect` on elevation backdrop, primary/secondary traces, lap dividers & crosshair; scrub maps `dx/w` via `viewport.fromViewportFraction`; when `isZoomed`, horizontal drag pans (hover/tap still scrubs); when `!isZoomed`, horizontal drag scrubs as before; `ChartZoomToolbar` in `SectionCard.trailing` + `ChartZoomViewportBar` below canvas. |
+| **Chart 2** (`StiffnessScatterChart`) | `lib/ui/tier3_correlations/stiffness_scatter_chart.dart` | `ChartZoomViewport2D` | `chart2` | Uniform 2D zoom (`z_x == z_y`) over global P2–P98 `_ScatterPlotData`; dynamic X (`left/mid/right`, respecting `invertX` in mode 0) and Y (`min/mid/max`) axis tick labels computed from visible `[visMin, visMax]`; `canvas.clipRect(rect)` clips all dots, $T_1$/$T_3$ centroids, and $T_1 \rightarrow T_3$ drift vector; 2D pan active only when `viewport.isZoomed` (never traps vertical page scroll at `1.0×`); resets on `activity` or `_mode` change. |
+| **Chart 3** (`GaitDutyRibbonChart`) | `lib/ui/tier3_correlations/gait_duty_ribbon_chart.dart` | `ChartZoomViewport1D` | `chart3` | Global Y-axis (`100%` stacked stance/flight + `0–100` ORI); when `viewport.isZoomed`, projects discrete bars across viewport width (`pitchZoomed = basePitch * zoom`, shifted by `-viewStart * basePlotWidth`) clipped to plot rect with adaptive `L*` labels, `║` discontinuity dividers, dashed ORI jumps & hover highlight; when `!viewport.isZoomed`, retains Sprint 6 `layout.needsScroll` mobile horizontal scroll verbatim; `ChartZoomToolbar` in `SectionCard.trailing` + `ChartZoomViewportBar`. |
+| **Chart 4** (`GctAsymmetryChart`) | `lib/ui/tier3_correlations/gct_asymmetry_chart.dart` | `ChartZoomViewport1D` | `chart4` | Global Y-axis (`±2.5%` around `50.0%` reference line); identical zoomed bar projection & clipping as Chart 3 preserving full-width `50.0%` line, `L`/`R` markers, adaptive `L*` labels, `║` dividers & hover highlight; retains Sprint 6 mobile horizontal scroll when `!viewport.isZoomed`; `ChartZoomToolbar` in `SectionCard.trailing` + `ChartZoomViewportBar`. |
+| **Chart 5** (`AerobicDecouplingChart`) | `lib/ui/tier3_correlations/aerobic_decoupling_chart.dart` | `ChartZoomViewport1D` | `chart5` | Global Y-axis (`minEf`, `maxEf`), session-level `H1`/`H2` means (`ef1`, `ef2`), session-level midpoint (`(n - 1) / 2.0`), and session-level OLS `(slope, intercept)` computed over **all** `steadySamples` (never recomputed on zoomed subset); projected through `viewport.toViewportFraction` and clipped strictly to plot rect `[20, w - 20]`; `ChartZoomToolbar` in `SectionCard.trailing` + `ChartZoomViewportBar`. |
+| **Charts 6 & 7A** | `pace_bucket_profile_chart.dart`, `fatigue_drift_radar_chart.dart` | **None** | — | Strictly excluded per §14.3.2: zero zoom controls, zero zoom listeners. |
+
+---
+
+### 15.6 Separated `Pace` & `GAP` Independent Overlays in Lap Detail Inspector (`US-66`)
+
+1. **Domain Model (`lib/domain/models/lap_inspector_data.dart`)**:
+   - Replace `LapOverlayMetric.paceGap` with `LapOverlayMetric.pace` and `LapOverlayMetric.gap` (`9` values total: `grade`, `pace`, `gap`, `heartRate`, `power`, `cadence`, `gct`, `gctBalance`, `kLeg`).
+   - `bool get isInvertedAxis => this == LapOverlayMetric.pace || this == LapOverlayMetric.gap;`
+   - `LapProfileSample.valueForMetric`: `pace => smoothed5sPaceSecPerKm`, `gap => smoothed5sGapPaceSecPerKm`.
+2. **Domain Service (`lib/domain/services/lap_inspector_service.dart`)**:
+   - Build independent `LapOverlayStreamStats` for `pace` (`isAvailable: activeSpeedCount > 0 && paceVals.isNotEmpty`, `minSpan: 30.0`) and `gap` (`isAvailable: hasAltitude && activeSpeedCount > 0 && gapVals.isNotEmpty`, `minSpan: 30.0`).
+   - Add pure-Dart static helpers:
+     - `static bool isUnifiedPaceGapPair(List<LapOverlayMetric> activeOverlays)`: `true` iff `activeOverlays.length == 2` and contains both `pace` and `gap`.
+     - `static LapOverlayStreamStats? computeUnifiedPaceGapStats(Map<LapOverlayMetric, LapOverlayStreamStats> overlayStats)`: computes union `[min(p_pace, p_gap), max(p_pace, p_gap)]` with `minSpan >= 30.0 s/km`, `isInvertedAxis = true`, and clean `8%` vertical padding (non-negative clamped).
+     - `static List<LapOverlayMetric> defaultOverlaysFor(LapInspectorData data)`: returns `[pace, gap]` if both available, else `[pace]` if `pace` available, else first available metric or `const []`.
+3. **State (`lib/state/app_controller.dart`)**:
+   - Default `_activeLapOverlays = const [LapOverlayMetric.pace, LapOverlayMetric.gap]` (initial and in `ingestAndAnalyzeBytes`).
+   - Update `_pruneUnavailableOverlays(LapInspectorData? data)` so when a lap has no elevation (indoor), `gap` is pruned cleanly leaving `[pace]`, and when all active overlays are unavailable, falls back to `LapInspectorService.defaultOverlaysFor(data)`.
+4. **UI (`lib/ui/tier4_splits/lap_inspector/lap_elevation_overlay_chart.dart`)**:
+   - Renders all `9` chips (`lap_inspector_overlay_chip_${metric.name}`).
+   - Disabled `gap` chip displays `Tooltip(message: s.lapInspectorOverlayGapNoElev)`.
+   - When `LapInspectorService.isUnifiedPaceGapPair(activeOverlays)`:
+     - Plots `pace` (solid `2.0 px` `#0EA5E9`) and `gap` (dashed `[5, 3]` `2.0 px` `#38BDF8`) against the **single unified inverted Right Y-Axis** (`computeUnifiedPaceGapStats`).
+     - Displays a compact `ValueKey('lap_inspector_unified_pace_axis_hint')` badge (`s.lapInspectorUnifiedPaceAxisHint`) and omits independent secondary range pills on the second chip.
+   - When `gap` is the sole active overlay (`activeOverlays == [gap]`), plots solid `2.0 px` `#22D3EE` (per Domain §14.4.1).
+   - When one of `{pace, gap}` is paired with another metric (e.g., `GAP + HR`, `Pace + Power`), applies standard dual-axis rendering (Primary owns Right Y-Axis; Secondary uses independent auto-scaled dashed curve + `[min–max unit]` range pill).
+   - Updates scrub crosshair dots & active readout strip to format `Pace` and `GAP` independently using the unified axis Y-position when both are active.
+
+---
+
+### 15.7 Localization, Test Strategy, Tri-Fixture Invariance & Golden Visual Evidence (`49`–`54`)
+
+1. **Bilingual Keys (`lib/l10n/app_strings.dart`)**:
+   - Add all 12 canonical keys from Domain Guidelines §14.5.2 plus 4 PRD §15.3 keys in both `EN` and `IT`.
+   - Remove dead `LapOverlayMetric.paceGap` references across `app_strings.dart`, `lap_elevation_overlay_chart.dart`, and existing Sprint 8–10 tests.
+2. **Pure-Dart Unit & Counter-Tests (`test/unit/sprint11_ergonomics_test.dart`)**:
+   - `ChartZoomViewport1D` & `ChartZoomViewport2D` focal invariance, clamping, snap-to-reset, pan bounds, 2D aspect.
+   - `LapTrackStreamAvailability`, `LapTrackToggleState.defaultFor`, `LapTrackGlobalSeries` (`12.0 m` floor), `gradePercent`.
+   - `LapInspectorService` independent `pace`/`gap`, `computeUnifiedPaceGapStats`, `defaultOverlaysFor`, Max-2 FIFO.
+3. **4-Viewport Widget & Interaction Tests (`test/widget/sprint11_ergonomics_widget_test.dart`)**:
+   - Zero `RenderFlex` overflows across `375×812`, `812×375`, `768×1024`, `1440×900` in `EN` & `IT`.
+   - Scroll-safety counter-test (`US-13`, `US-65`), sticky Tier 4 header sync + non-blocking tooltips (`US-64`), Elevation-first `LapEditorTrack` + indoor fallback (`US-63`), separated `Pace`/`GAP` + FIFO (`US-66`), Charts 6 & 7A exclusion.
+4. **Tri-Fixture Diagnostic Invariance (`lib/domain/services/diagnostic_exporter.dart` & `test/reports/diagnostic_report_generator_test.dart`)**:
+   - Add `sprint11Ergonomics` audit block confirming exact Sprint 1–10 invariance (`84/100`, `71/100`, `83/100`).
+5. **Sprint 11 Golden Visual Evidence (`docs/04-reviews/screenshots/49`–`54`, `test/goldens/dashboard_screenshots_test.dart`)**.

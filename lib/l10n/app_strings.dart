@@ -692,9 +692,6 @@ class AppStrings {
 
   String get lapInspectorOverlayGrade => isIt ? 'Pendenza' : 'Grade';
 
-  String get lapInspectorOverlayPaceGap =>
-      isIt ? 'Passo e GAP' : 'Pace & GAP';
-
   String get lapInspectorOverlayHr =>
       isIt ? 'Freq. Cardiaca' : 'Heart Rate';
 
@@ -796,9 +793,6 @@ class AppStrings {
 
   String get lapInspectorReadoutGrade => isIt ? 'Pend.' : 'Grade';
 
-  String get lapInspectorReadoutPaceGap =>
-      isIt ? 'Passo / GAP' : 'Pace / GAP';
-
   String get lapInspectorReadoutHr => isIt ? 'FC' : 'HR';
 
   String get lapInspectorReadoutGctBalance => isIt ? 'S/D' : 'L/R';
@@ -840,8 +834,10 @@ class AppStrings {
     switch (metric) {
       case LapOverlayMetric.grade:
         return lapInspectorOverlayGrade;
-      case LapOverlayMetric.paceGap:
-        return lapInspectorOverlayPaceGap;
+      case LapOverlayMetric.pace:
+        return lapInspectorOverlayPace;
+      case LapOverlayMetric.gap:
+        return lapInspectorOverlayGap;
       case LapOverlayMetric.heartRate:
         return lapInspectorOverlayHr;
       case LapOverlayMetric.power:
@@ -1244,4 +1240,46 @@ class AppStrings {
 
   String get lapTimelineZoomResetTooltip =>
       isIt ? 'Ripristina Zoom Timeline (1.0×)' : 'Reset Timeline Zoom (1.0×)';
+
+  // Sprint 11 v1.10: Elevation-First Lap Track, Unified Chart Zoom & Separated Pace/GAP
+  String get lapTrackToggleElevation => isIt ? 'Altimetria' : 'Elevation';
+
+  String get lapTrackTogglePace => isIt ? 'Passo' : 'Pace';
+
+  String get lapTrackToggleHr => isIt ? 'FC' : 'HR';
+
+  String get lapTrackNoElevationTooltip => isIt
+      ? 'Nessun Dato Altimetrico (Indoor / Tapis Roulant)'
+      : 'No Elevation Data (Indoor / Treadmill)';
+
+  String get lapTrackNoPaceTooltip =>
+      isIt ? 'Nessun Dato Passo' : 'No Pace Data';
+
+  String get lapTrackNoHrTooltip => isIt ? 'Nessun Dato FC' : 'No HR Data';
+
+  String get lapTrackGradeLabel => isIt ? 'Pendenza' : 'Grade';
+
+  String get chartZoomInTooltip => isIt ? 'Ingrandisci' : 'Zoom In';
+
+  String get chartZoomOutTooltip => isIt ? 'Riduci' : 'Zoom Out';
+
+  String get chartZoomResetTooltip =>
+      isIt ? 'Ripristina Zoom (1.0×)' : 'Reset Zoom (1.0×)';
+
+  String get chartZoomResetLabel => 'Reset';
+
+  String get chartZoomCtrlWheelHint => isIt
+      ? 'Ctrl/⌘ + Rotella per zoom • Trascina per spostare'
+      : 'Ctrl/⌘ + Scroll to zoom • Drag to pan';
+
+  String get lapInspectorOverlayPace => isIt ? 'Passo' : 'Pace';
+
+  String get lapInspectorOverlayGap => 'GAP';
+
+  String get lapInspectorOverlayGapNoElev =>
+      isIt ? 'Richiede Dati Altimetrici' : 'Requires Elevation Data';
+
+  String get lapInspectorUnifiedPaceAxisHint => isIt
+      ? 'Asse Condiviso Passo/GAP (min/km)'
+      : 'Shared Pace/GAP Axis (min/km)';
 }

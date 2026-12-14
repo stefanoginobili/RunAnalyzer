@@ -11,7 +11,7 @@ import '../../common/responsive.dart';
 import '../../theme/lab_theme.dart';
 
 /// Lower section of the On-Demand Lap Inspector displaying the locally framed
-/// elevation profile (`12.0 m` minimum span floor), 7-stream Max-2 FIFO overlay chips,
+/// elevation profile (`12.0 m` minimum span floor), 9-stream Max-2 FIFO overlay chips,
 /// live synchronized readout strip, and scroll-safe hover/horizontal-drag scrub canvas.
 class LapElevationOverlayChart extends StatelessWidget {
   final AppController controller;
@@ -36,6 +36,8 @@ class LapElevationOverlayChart extends StatelessWidget {
     final isMobile = Responsive.isMobile(context);
     final plotHeight = isMobile ? 178.0 : 185.0;
     final activeOverlays = controller.activeLapOverlays;
+    final isUnifiedPaceGap =
+        LapInspectorService.isUnifiedPaceGapPair(activeOverlays);
 
     return Container(
       key: const ValueKey('lap_inspector_elevation_chart'),
@@ -82,15 +84,46 @@ class LapElevationOverlayChart extends StatelessWidget {
           ),
           const SizedBox(height: 6),
 
-          // 7-Stream Overlay Chip Bar (Max-2 FIFO + Sensor-Availability Guard)
+          // 9-Stream Overlay Chip Bar (Max-2 FIFO + Sensor-Availability Guard)
           Wrap(
             spacing: 6,
             runSpacing: 5,
             children: [
               for (final metric in LapOverlayMetric.values)
-                _buildOverlayChip(s, metric, activeOverlays),
+                _buildOverlayChip(
+                  s,
+                  metric,
+                  activeOverlays,
+                  isUnifiedPaceGap: isUnifiedPaceGap,
+                ),
             ],
           ),
+          if (isUnifiedPaceGap) ...[
+            const SizedBox(height: 5),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
+                key: const ValueKey('lap_inspector_unified_pace_axis_hint'),
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0EA5E9).withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(
+                    color: const Color(0xFF38BDF8).withOpacity(0.5),
+                    width: 0.8,
+                  ),
+                ),
+                child: Text(
+                  s.lapInspectorUnifiedPaceAxisHint,
+                  style: const TextStyle(
+                    color: Color(0xFF38BDF8),
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 6),
 
           // Live Scrub Readout Strip
@@ -195,14 +228,21 @@ class LapElevationOverlayChart extends StatelessWidget {
   Widget _buildOverlayChip(
     AppStrings s,
     LapOverlayMetric metric,
-    List<LapOverlayMetric> activeOverlays,
-  ) {
+    List<LapOverlayMetric> activeOverlays, {
+    required bool isUnifiedPaceGap,
+  }) {
     final stats = data.overlayStats[metric];
     final isAvailable = stats?.isAvailable ?? false;
     final activePos = activeOverlays.indexOf(metric);
-    final isPrimary = activePos == 0;
-    final isSecondary = activePos == 1;
-    final color = _metricColor(metric);
+    final bool isSoleGap = activeOverlays.length == 1 &&
+        activeOverlays.first == LapOverlayMetric.gap;
+    final isPrimary = isUnifiedPaceGap
+        ? metric == LapOverlayMetric.pace
+        : activePos == 0;
+    final isSecondary = isUnifiedPaceGap
+        ? metric == LapOverlayMetric.gap
+        : activePos == 1;
+    final color = _metricColor(metric, isSoleGap: isSoleGap);
     final label = s.lapInspectorOverlayLabel(metric);
 
     final Widget chipBody = GestureDetector(
@@ -263,7 +303,7 @@ class LapElevationOverlayChart extends StatelessWidget {
                     : FontWeight.w500,
               ),
             ),
-            if (isSecondary && stats != null) ...[
+            if (isSecondary && !isUnifiedPaceGap && stats != null) ...[
               const SizedBox(width: 5),
               Container(
                 key: ValueKey(
@@ -291,7 +331,9 @@ class LapElevationOverlayChart extends StatelessWidget {
 
     if (!isAvailable) {
       return Tooltip(
-        message: s.lapInspectorSensorUnavailable,
+        message: metric == LapOverlayMetric.gap
+            ? s.lapInspectorOverlayGapNoElev
+            : s.lapInspectorSensorUnavailable,
         child: Opacity(opacity: 0.38, child: chipBody),
       );
     }
@@ -335,7 +377,13 @@ class LapElevationOverlayChart extends StatelessWidget {
           const Color(0xFFF59E0B),
         ),
         for (final m in activeOverlays)
-          _buildOverlayReadoutToken(s, m, sample),
+          _buildOverlayReadoutToken(
+            s,
+            m,
+            sample,
+            isSoleGap: activeOverlays.length == 1 &&
+                activeOverlays.first == LapOverlayMetric.gap,
+          ),
       ],
     );
   }
@@ -343,9 +391,10 @@ class LapElevationOverlayChart extends StatelessWidget {
   Widget _buildOverlayReadoutToken(
     AppStrings s,
     LapOverlayMetric metric,
-    LapProfileSample sample,
-  ) {
-    final color = _metricColor(metric);
+    LapProfileSample sample, {
+    required bool isSoleGap,
+  }) {
+    final color = _metricColor(metric, isSoleGap: isSoleGap);
     switch (metric) {
       case LapOverlayMetric.grade:
         final sign = sample.gradePercent >= 0 ? '+' : '';
@@ -354,12 +403,18 @@ class LapElevationOverlayChart extends StatelessWidget {
           '$sign${sample.gradePercent.toStringAsFixed(1)}%',
           color,
         );
-      case LapOverlayMetric.paceGap:
+      case LapOverlayMetric.pace:
         final paceStr = _formatPace(sample.smoothed5sPaceSecPerKm);
+        return _readoutToken(
+          s.lapInspectorOverlayPace,
+          paceStr == '—' ? '—' : '$paceStr /km',
+          color,
+        );
+      case LapOverlayMetric.gap:
         final gapStr = _formatPace(sample.smoothed5sGapPaceSecPerKm);
         return _readoutToken(
-          s.lapInspectorReadoutPaceGap,
-          '$paceStr / $gapStr',
+          s.lapInspectorOverlayGap,
+          gapStr == '—' ? '—' : '$gapStr /km',
           color,
         );
       case LapOverlayMetric.heartRate:
@@ -435,12 +490,17 @@ class LapElevationOverlayChart extends StatelessWidget {
     );
   }
 
-  static Color _metricColor(LapOverlayMetric metric) {
+  static Color _metricColor(
+    LapOverlayMetric metric, {
+    bool isSoleGap = false,
+  }) {
     switch (metric) {
       case LapOverlayMetric.grade:
         return const Color(0xFFF59E0B);
-      case LapOverlayMetric.paceGap:
+      case LapOverlayMetric.pace:
         return const Color(0xFF0EA5E9);
+      case LapOverlayMetric.gap:
+        return isSoleGap ? const Color(0xFF22D3EE) : const Color(0xFF38BDF8);
       case LapOverlayMetric.heartRate:
         return const Color(0xFFEF4444);
       case LapOverlayMetric.power:
@@ -463,7 +523,8 @@ class LapElevationOverlayChart extends StatelessWidget {
     switch (metric) {
       case LapOverlayMetric.grade:
         return '${stats.dataMin.toStringAsFixed(1)}..${stats.dataMax.toStringAsFixed(1)}%';
-      case LapOverlayMetric.paceGap:
+      case LapOverlayMetric.pace:
+      case LapOverlayMetric.gap:
         return '${_formatPace(stats.dataMin)}–${_formatPace(stats.dataMax)}';
       case LapOverlayMetric.heartRate:
         return '${stats.dataMin.round()}–${stats.dataMax.round()} bpm';
@@ -626,78 +687,134 @@ class _LapElevationOverlayPainter extends CustomPainter {
         ..style = PaintingStyle.stroke,
     );
 
-    // 2. Primary Overlay (Index 0 — Solid + Right Y-Axis)
-    if (activeOverlays.isNotEmpty) {
-      final primary = activeOverlays[0];
-      final stats = data.overlayStats[primary];
-      if (stats != null && stats.isAvailable) {
-        final primaryColor = LapElevationOverlayChart._metricColor(primary);
-        if (primary == LapOverlayMetric.grade ||
-            primary == LapOverlayMetric.gctBalance) {
-          final refVal = primary == LapOverlayMetric.grade ? 0.0 : 50.0;
-          final refY = _yForOverlayValue(refVal, stats, plotTop, plotH);
-          if (refY >= plotTop && refY <= plotBottom) {
-            _drawHorizontalDashedLine(
-              canvas,
-              plotLeft,
-              plotRight,
-              refY,
-              Paint()
-                ..color = primaryColor.withOpacity(0.45)
-                ..strokeWidth = 1.0,
-            );
+    // 2 & 3. Active Overlays (Unified Pace+GAP or Standard Primary+Secondary)
+    final bool isUnifiedPaceGap =
+        LapInspectorService.isUnifiedPaceGapPair(activeOverlays);
+    final LapOverlayStreamStats? unifiedStats = isUnifiedPaceGap
+        ? LapInspectorService.computeUnifiedPaceGapStats(data.overlayStats)
+        : null;
+    final bool isSoleGap = activeOverlays.length == 1 &&
+        activeOverlays.first == LapOverlayMetric.gap;
+
+    if (isUnifiedPaceGap && unifiedStats != null) {
+      const paceColor = Color(0xFF0EA5E9);
+      const gapColor = Color(0xFF38BDF8);
+
+      _paintOverlayStream(
+        canvas: canvas,
+        samples: samples,
+        metric: LapOverlayMetric.pace,
+        stats: unifiedStats,
+        xForDist: xForDist,
+        plotTop: plotTop,
+        plotH: plotH,
+        color: paceColor,
+        strokeWidth: 2.0,
+        dashed: false,
+      );
+      _paintOverlayStream(
+        canvas: canvas,
+        samples: samples,
+        metric: LapOverlayMetric.gap,
+        stats: unifiedStats,
+        xForDist: xForDist,
+        plotTop: plotTop,
+        plotH: plotH,
+        color: gapColor,
+        strokeWidth: 2.0,
+        dashed: true,
+      );
+
+      // Single Unified Inverted Right Y-Axis (min/km)
+      _drawAxisLabel(
+        canvas,
+        _formatAxisTick(LapOverlayMetric.pace, unifiedStats.axisMin),
+        Offset(plotRight + 4, plotTop),
+        color: gapColor,
+      );
+      _drawAxisLabel(
+        canvas,
+        _formatAxisTick(LapOverlayMetric.pace, unifiedStats.axisMax),
+        Offset(plotRight + 4, plotBottom - 10),
+        color: paceColor,
+      );
+    } else {
+      // 2. Primary Overlay (Index 0 — Solid + Right Y-Axis)
+      if (activeOverlays.isNotEmpty) {
+        final primary = activeOverlays[0];
+        final stats = data.overlayStats[primary];
+        if (stats != null && stats.isAvailable) {
+          final primaryColor = LapElevationOverlayChart._metricColor(
+            primary,
+            isSoleGap: isSoleGap,
+          );
+          if (primary == LapOverlayMetric.grade ||
+              primary == LapOverlayMetric.gctBalance) {
+            final refVal = primary == LapOverlayMetric.grade ? 0.0 : 50.0;
+            final refY = _yForOverlayValue(refVal, stats, plotTop, plotH);
+            if (refY >= plotTop && refY <= plotBottom) {
+              _drawHorizontalDashedLine(
+                canvas,
+                plotLeft,
+                plotRight,
+                refY,
+                Paint()
+                  ..color = primaryColor.withOpacity(0.45)
+                  ..strokeWidth = 1.0,
+              );
+            }
           }
+
+          _paintOverlayStream(
+            canvas: canvas,
+            samples: samples,
+            metric: primary,
+            stats: stats,
+            xForDist: xForDist,
+            plotTop: plotTop,
+            plotH: plotH,
+            color: primaryColor,
+            strokeWidth: 2.0,
+            dashed: false,
+          );
+
+          // Right Y-Axis Labels
+          final topVal = stats.isInvertedAxis ? stats.axisMin : stats.axisMax;
+          final botVal = stats.isInvertedAxis ? stats.axisMax : stats.axisMin;
+          _drawAxisLabel(
+            canvas,
+            _formatAxisTick(primary, topVal),
+            Offset(plotRight + 4, plotTop),
+            color: primaryColor,
+          );
+          _drawAxisLabel(
+            canvas,
+            _formatAxisTick(primary, botVal),
+            Offset(plotRight + 4, plotBottom - 10),
+            color: primaryColor,
+          );
         }
-
-        _paintOverlayStream(
-          canvas: canvas,
-          samples: samples,
-          metric: primary,
-          stats: stats,
-          xForDist: xForDist,
-          plotTop: plotTop,
-          plotH: plotH,
-          color: primaryColor,
-          strokeWidth: 2.0,
-          dashed: false,
-        );
-
-        // Right Y-Axis Labels
-        final topVal = stats.isInvertedAxis ? stats.axisMin : stats.axisMax;
-        final botVal = stats.isInvertedAxis ? stats.axisMax : stats.axisMin;
-        _drawAxisLabel(
-          canvas,
-          _formatAxisTick(primary, topVal),
-          Offset(plotRight + 4, plotTop),
-          color: primaryColor,
-        );
-        _drawAxisLabel(
-          canvas,
-          _formatAxisTick(primary, botVal),
-          Offset(plotRight + 4, plotBottom - 10),
-          color: primaryColor,
-        );
       }
-    }
 
-    // 3. Secondary Overlay (Index 1 — Dashed on Independent Scale)
-    if (activeOverlays.length >= 2) {
-      final secondary = activeOverlays[1];
-      final stats = data.overlayStats[secondary];
-      if (stats != null && stats.isAvailable) {
-        final secColor = LapElevationOverlayChart._metricColor(secondary);
-        _paintOverlayStream(
-          canvas: canvas,
-          samples: samples,
-          metric: secondary,
-          stats: stats,
-          xForDist: xForDist,
-          plotTop: plotTop,
-          plotH: plotH,
-          color: secColor,
-          strokeWidth: 1.8,
-          dashed: true,
-        );
+      // 3. Secondary Overlay (Index 1 — Dashed on Independent Scale)
+      if (activeOverlays.length >= 2) {
+        final secondary = activeOverlays[1];
+        final stats = data.overlayStats[secondary];
+        if (stats != null && stats.isAvailable) {
+          final secColor = LapElevationOverlayChart._metricColor(secondary);
+          _paintOverlayStream(
+            canvas: canvas,
+            samples: samples,
+            metric: secondary,
+            stats: stats,
+            xForDist: xForDist,
+            plotTop: plotTop,
+            plotH: plotH,
+            color: secColor,
+            strokeWidth: 1.8,
+            dashed: true,
+          );
+        }
       }
     }
 
@@ -721,14 +838,22 @@ class _LapElevationOverlayPainter extends CustomPainter {
           Paint()..color = const Color(0xFF94A3B8),
         );
         for (final m in activeOverlays) {
-          final st = data.overlayStats[m];
+          final st = (isUnifiedPaceGap &&
+                  unifiedStats != null &&
+                  (m == LapOverlayMetric.pace || m == LapOverlayMetric.gap))
+              ? unifiedStats
+              : data.overlayStats[m];
           final v = snap.nearestSample.valueForMetric(m);
           if (st != null && st.isAvailable && v != null) {
             final vy = _yForOverlayValue(v, st, plotTop, plotH);
             canvas.drawCircle(
               Offset(cx, vy),
               4.0,
-              Paint()..color = LapElevationOverlayChart._metricColor(m),
+              Paint()
+                ..color = LapElevationOverlayChart._metricColor(
+                  m,
+                  isSoleGap: isSoleGap,
+                ),
             );
             canvas.drawCircle(
               Offset(cx, vy),
@@ -771,26 +896,6 @@ class _LapElevationOverlayPainter extends CustomPainter {
       paint: paint,
       dashed: dashed,
     );
-
-    if (metric == LapOverlayMetric.paceGap) {
-      final gapPaint = Paint()
-        ..color = const Color(0xFF38BDF8)
-        ..strokeWidth = math.max(1.4, strokeWidth - 0.3)
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round;
-      _drawNullableSeries(
-        canvas: canvas,
-        samples: samples,
-        valueGetter: (s) => s.smoothed5sGapPaceSecPerKm,
-        stats: stats,
-        xForDist: xForDist,
-        plotTop: plotTop,
-        plotH: plotH,
-        paint: gapPaint,
-        dashed: true,
-      );
-    }
   }
 
   void _drawNullableSeries({
@@ -930,7 +1035,8 @@ class _LapElevationOverlayPainter extends CustomPainter {
       case LapOverlayMetric.grade:
         final sign = value > 0.05 ? '+' : '';
         return '$sign${value.toStringAsFixed(1)}%';
-      case LapOverlayMetric.paceGap:
+      case LapOverlayMetric.pace:
+      case LapOverlayMetric.gap:
         return LapElevationOverlayChart._formatPace(value);
       case LapOverlayMetric.heartRate:
         return '${value.round()}';

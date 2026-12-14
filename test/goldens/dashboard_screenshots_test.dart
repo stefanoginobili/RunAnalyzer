@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -1110,7 +1111,10 @@ void main() {
         size: const Size(1440, 900),
         beforeCapture: () async {
           await tester.ensureVisible(
-            find.byKey(ValueKey('tier4_lap_row_frozen_$hillyLapIdx')),
+            find.byKey(
+              ValueKey('tier4_lap_row_frozen_$hillyLapIdx'),
+              skipOffstage: false,
+            ),
           );
           await tester.pumpAndSettle();
 
@@ -1151,7 +1155,10 @@ void main() {
         size: const Size(1440, 900),
         beforeCapture: () async {
           await tester.ensureVisible(
-            find.byKey(const ValueKey('tier4_lap_row_frozen_2')),
+            find.byKey(
+              const ValueKey('tier4_lap_row_frozen_2'),
+              skipOffstage: false,
+            ),
           );
           await tester.pumpAndSettle();
 
@@ -1265,7 +1272,10 @@ void main() {
         size: const Size(1440, 900),
         beforeCapture: () async {
           await tester.ensureVisible(
-            find.byKey(const ValueKey('tier4_lap_row_frozen_4')),
+            find.byKey(
+              const ValueKey('tier4_lap_row_frozen_4'),
+              skipOffstage: false,
+            ),
           );
           await tester.pumpAndSettle();
 
@@ -2024,6 +2034,403 @@ void main() {
             matching: find.byKey(const ValueKey('open_lap_editor_modal_btn')),
           );
           await tester.tap(ctaFinder);
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('49: Sprint 11 Elevation-First LapEditorTrack, Toggles & Live Altitude/Grade Strip (1440x900)', (tester) async {
+      TestGesture? mouseHover;
+      addTearDown(() async {
+        if (mouseHover != null) {
+          await mouseHover!.removePointer();
+          mouseHover = null;
+        }
+      });
+
+      await captureWidget(
+        tester: tester,
+        widget: DashboardScreen(controller: controller),
+        outputPath:
+            'docs/04-reviews/screenshots/49-sprint11-lap-editor-elevation-first-and-toggles.png',
+        size: const Size(1440, 900),
+        beforeCapture: () async {
+          await tester.tap(find.byKey(const ValueKey('open_lap_editor_modal_btn')));
+          await tester.pumpAndSettle();
+
+          final midBand = find.byKey(const ValueKey('lap_editor_middle_band'));
+          final midRect = tester.getRect(midBand);
+          mouseHover = await tester.createGesture(kind: PointerDeviceKind.mouse);
+          await mouseHover!.addPointer(location: midRect.center);
+          await mouseHover!.moveTo(
+            Offset(midRect.left + midRect.width * 0.42, midRect.center.dy),
+          );
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('50: Sprint 11 Sticky 18-Column Tier 4 Header Scrolled on 24915433799.zip (1440x900)', (tester) async {
+      await captureWidget(
+        tester: tester,
+        widget: DashboardScreen(controller: controller),
+        outputPath:
+            'docs/04-reviews/screenshots/50-sprint11-tier4-sticky-header-scrolled.png',
+        size: const Size(1440, 900),
+        beforeCapture: () async {
+          await tester.ensureVisible(
+            find.byKey(
+              const ValueKey('tier4_lap_row_frozen_24'),
+              skipOffstage: false,
+            ),
+          );
+          await tester.pumpAndSettle();
+          final bodyScroll = tester.state<ScrollableState>(
+            find
+                .descendant(
+                  of: find.byKey(const ValueKey('tier4_metrics_scroll_view')),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          );
+          bodyScroll.position.jumpTo(160.0);
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('51: Sprint 11 Unified Zoomed Tier 2 Chart 1 & Tier 3 Charts 2 & 5 (1440x900)', (tester) async {
+      final act = controller.analyzedActivity!;
+
+      await captureWidget(
+        tester: tester,
+        widget: Container(
+          color: LabTheme.background,
+          padding: const EdgeInsets.all(14),
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SynchronizedExplorerChart(
+                  activity: act,
+                  controller: controller,
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: StiffnessScatterChart(
+                        activity: act,
+                        locale: AppLocale.en,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: AerobicDecouplingChart(
+                        activity: act,
+                        locale: AppLocale.en,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/51-sprint11-tier2-and-tier3-zoomed-charts.png',
+        size: const Size(1440, 900),
+        beforeCapture: () async {
+          for (final prefix in ['chart1', 'chart2', 'chart5']) {
+            final plusBtn = find.byKey(ValueKey('${prefix}_zoom_in_btn'));
+            for (int k = 0; k < 4; k++) {
+              await tester.tap(plusBtn);
+              await tester.pump();
+            }
+          }
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('52: Sprint 11 Lap Inspector Separated Pace & GAP Unified Axis + Dual Pairing (1440x900)', (tester) async {
+      int hillyLapIdx = 1;
+      double maxGain = -1.0;
+      for (final s in controller.analyzedActivity!.includedLapSummaries) {
+        if (s.isGarminLap && s.elevationGainM > maxGain) {
+          maxGain = s.elevationGainM;
+          hillyLapIdx = s.originalLapIndex ?? s.splitIndex;
+        }
+      }
+
+      final unifiedCtrl = AppController(storage: InMemoryStorageAdapter());
+      await unifiedCtrl.profileRepo.initialize();
+      unifiedCtrl.ingestAndAnalyzeBytes(
+        File('test/fixtures/24915433799.zip').readAsBytesSync(),
+        '24915433799.zip',
+        sampleFixture: SampleFixtureId.longRun24915433799,
+      );
+      unifiedCtrl.openLapInspector(hillyLapIdx);
+
+      final dualCtrl = AppController(storage: InMemoryStorageAdapter());
+      await dualCtrl.profileRepo.initialize();
+      dualCtrl.ingestAndAnalyzeBytes(
+        File('test/fixtures/24915433799.zip').readAsBytesSync(),
+        '24915433799.zip',
+        sampleFixture: SampleFixtureId.longRun24915433799,
+      );
+      dualCtrl.openLapInspector(hillyLapIdx);
+      dualCtrl.toggleLapOverlay(LapOverlayMetric.heartRate);
+
+      await captureWidget(
+        tester: tester,
+        widget: Container(
+          color: LabTheme.background,
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: Container(
+                  key: const ValueKey('golden52_left_panel'),
+                  decoration: BoxDecoration(
+                    color: LabTheme.cardSurface,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: LabTheme.border),
+                  ),
+                  child: LapInspectorContent(
+                    controller: unifiedCtrl,
+                    data: unifiedCtrl.inspectedLapData!,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Container(
+                  key: const ValueKey('golden52_right_panel'),
+                  decoration: BoxDecoration(
+                    color: LabTheme.cardSurface,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: LabTheme.border),
+                  ),
+                  child: LapInspectorContent(
+                    controller: dualCtrl,
+                    data: dualCtrl.inspectedLapData!,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/52-sprint11-lap-inspector-separated-pace-gap.png',
+        size: const Size(1440, 900),
+        beforeCapture: () async {
+          for (final panelKey in ['golden52_left_panel', 'golden52_right_panel']) {
+            final chartFinder = find.descendant(
+              of: find.byKey(ValueKey(panelKey)),
+              matching: find.byKey(const ValueKey('lap_inspector_elevation_chart')),
+            );
+            await tester.ensureVisible(chartFinder);
+          }
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('53: Sprint 11 Italian Localization Across Toggles, Zoom Controls & Separated Pace/GAP (1440x900)', (tester) async {
+      final itCtrl = AppController(storage: InMemoryStorageAdapter());
+      await itCtrl.profileRepo.initialize();
+      itCtrl.ingestAndAnalyzeBytes(
+        File('test/fixtures/24915433799.zip').readAsBytesSync(),
+        '24915433799.zip',
+        sampleFixture: SampleFixtureId.longRun24915433799,
+      );
+      await itCtrl.setLocale(AppLocale.it);
+      itCtrl.openLapInspector(1);
+
+      await captureWidget(
+        tester: tester,
+        widget: Container(
+          color: LabTheme.background,
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                flex: 6,
+                child: LapPhaseMapEditorModal(controller: itCtrl),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                flex: 4,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: Container(
+                        key: const ValueKey('golden53_inspector_panel'),
+                        decoration: BoxDecoration(
+                          color: LabTheme.cardSurface,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: LabTheme.border),
+                        ),
+                        child: LapInspectorContent(
+                          controller: itCtrl,
+                          data: itCtrl.inspectedLapData!,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    AerobicDecouplingChart(
+                      activity: itCtrl.analyzedActivity!,
+                      locale: AppLocale.it,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/53-sprint11-italian-sprint11-controls.png',
+        size: const Size(1440, 900),
+        beforeCapture: () async {
+          final chartFinder = find.descendant(
+            of: find.byKey(const ValueKey('golden53_inspector_panel')),
+            matching: find.byKey(const ValueKey('lap_inspector_elevation_chart')),
+          );
+          await tester.ensureVisible(chartFinder);
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('54: Sprint 11 Mobile Portrait (390x844) Zoom Controls, Sticky Tier 4, Elevation-First Modal & Pace/GAP Inspector', (tester) async {
+      final stickyCtrl = AppController(storage: InMemoryStorageAdapter());
+      await stickyCtrl.profileRepo.initialize();
+      stickyCtrl.ingestAndAnalyzeBytes(
+        File('test/fixtures/24915433799.zip').readAsBytesSync(),
+        '24915433799.zip',
+        sampleFixture: SampleFixtureId.longRun24915433799,
+      );
+
+      final modalCtrl = AppController(storage: InMemoryStorageAdapter());
+      await modalCtrl.profileRepo.initialize();
+      modalCtrl.ingestAndAnalyzeBytes(
+        File('test/fixtures/24915433799.zip').readAsBytesSync(),
+        '24915433799.zip',
+        sampleFixture: SampleFixtureId.longRun24915433799,
+      );
+
+      final inspCtrl = AppController(storage: InMemoryStorageAdapter());
+      await inspCtrl.profileRepo.initialize();
+      inspCtrl.ingestAndAnalyzeBytes(
+        File('test/fixtures/24915433799.zip').readAsBytesSync(),
+        '24915433799.zip',
+        sampleFixture: SampleFixtureId.longRun24915433799,
+      );
+      inspCtrl.openLapInspector(1);
+
+      await captureWidget(
+        tester: tester,
+        widget: Container(
+          color: LabTheme.background,
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Frame 1: 390x844 Mobile Dashboard scrolled to Sticky Tier 4 Header
+              SizedBox(
+                width: 390,
+                height: 844,
+                child: MediaQuery(
+                  data: const MediaQueryData(size: Size(390, 844)),
+                  child: Container(
+                    key: const ValueKey('golden54_sticky_frame'),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: LabTheme.border),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: DashboardScreen(controller: stickyCtrl),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              // Frame 2: 390x844 Mobile Elevation-First LapEditorTrack Modal
+              SizedBox(
+                width: 390,
+                height: 844,
+                child: MediaQuery(
+                  data: const MediaQueryData(size: Size(390, 844)),
+                  child: Container(
+                    key: const ValueKey('golden54_modal_frame'),
+                    decoration: BoxDecoration(
+                      border: Border.all(
+                        color: LabTheme.primaryCyan.withOpacity(0.5),
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Navigator(
+                      onGenerateRoute: (_) => MaterialPageRoute<void>(
+                        builder: (_) => DashboardScreen(controller: modalCtrl),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              // Frame 3: 390x844 Mobile Lap Inspector with separated Pace/GAP chips
+              SizedBox(
+                width: 390,
+                height: 844,
+                child: MediaQuery(
+                  data: const MediaQueryData(size: Size(390, 844)),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      border: Border.all(color: LabTheme.border),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: DashboardScreen(controller: inspCtrl),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/54-sprint11-mobile-portrait-zoom-and-sticky.png',
+        size: const Size(1218, 868),
+        beforeCapture: () async {
+          final stickyFrame = find.byKey(const ValueKey('golden54_sticky_frame'));
+          final row20 = find.descendant(
+            of: stickyFrame,
+            matching: find.byKey(
+              const ValueKey('tier4_lap_row_frozen_20'),
+              skipOffstage: false,
+            ),
+            skipOffstage: false,
+          );
+          await tester.ensureVisible(row20);
+          await tester.pumpAndSettle();
+
+          final modalFrame = find.byKey(const ValueKey('golden54_modal_frame'));
+          final ctaFinder = find.descendant(
+            of: modalFrame,
+            matching: find.byKey(const ValueKey('open_lap_editor_modal_btn')),
+          );
+          await tester.tap(ctaFinder);
+          await tester.pumpAndSettle();
+          final zoomInFinder = find.descendant(
+            of: modalFrame,
+            matching: find.byKey(const ValueKey('lap_timeline_zoom_in_btn')),
+          );
+          await tester.ensureVisible(zoomInFinder);
+          await tester.tap(zoomInFinder);
           await tester.pumpAndSettle();
         },
       );

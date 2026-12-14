@@ -481,3 +481,44 @@ Inspected all 6 Sprint 10 Golden PNG screenshots (`43`–`48`):
 
 #### 4. Verdict
 - **Status**: **`APPROVED_FOR_DEMO`** — Sprint 10 (`RunAnalyzer v1.9 — Dedicated Lap, Phase & Map Editor Modal + Compact Dashboard Summary`) satisfies 100% of Section 13's mathematical, invariance, geospatial, responsive, and bilingual criteria and is approved for Client Demo.
+
+---
+
+### Domain Review `DREV-11` — Sprint 11 (`TASK-58` through `TASK-63` — RunAnalyzer v1.10: Elevation-First Lap Editor Timeline, Sticky Tier 4 Header, Unified Ctrl/Cmd-Wheel Chart Zoom & Separated Pace/GAP Lap Inspector Overlays)
+- **Date**: `2026-12-14`
+- **Fixtures Audited**:
+  1. `test/fixtures/24915433799.zip` (`24915433799_ACTIVITY.fit`, $28.90\text{ km}$ hilly unstructured Long Run, `29` Garmin FIT laps)
+  2. `test/fixtures/25271317917.zip` (`25271317917_ACTIVITY.fit`, `4x1600m Threshold` structured track workout, `10` FIT laps, default `Active`-Only `L2, L4, L6, L8`)
+  3. `test/fixtures/25136401457.zip` (`25136401457_ACTIVITY.tcx`, $10.08\text{ km}$ smartphone track run, `27` TCX laps, `No Running Dynamics`)
+  4. Synthetic Counter-Tests (Indoor/treadmill no-elevation fallback on `LapEditorTrack` & `LapElevationOverlayChart`, 1D cursor-anchored focal zoom accuracy, 2D uniform aspect preservation, and unified `Pace + GAP` climb fidelity)
+- **Active Runner Profile**: `Default Runner` ($m = 91.0\text{ kg}$, $H = 172.0\text{ cm}$, $L_0 = 80.0\text{ cm} = 0.80\text{ m}$, $\text{HR}_{\text{rest}} = 40\text{ bpm}$, $\text{HR}_{\max} = 180\text{ bpm}$, $\text{LTHR} = 165\text{ bpm}$, $\text{Threshold Pace} = 4\text{:}35\text{ /km}$)
+- **Outcome**: **`APPROVED_FOR_DEMO`**
+
+#### 1. Tri-Fixture Sprint 1–10 Numerical & Biomechanical Invariance Audit (`diagnostic-report.md` §§1, 8, 10, 11, 12)
+Verified bit-for-bit preservation of all Sprint 1–10 metrics across all 3 real fixtures (`223 / 223` passing Docker tests, `54 / 54` Golden PNGs):
+- **`24915433799.zip` (`29/29` Unfiltered)**: **`Overall 84 / 100`** (`Spring 81`, `Economy 85`, `Symmetry 84`, `Durability 86`), `28.90 km` (`28900.38 m`), `Avg Pace 5:13 /km`, `GAP 5:09 /km`, `Pa:Hr = 4.20%`, `BFDI = 0.9 / 100`.
+- **`25271317917.zip` (Default `Active`-Only `L2, L4, L6, L8`, `4/10` laps)**: **`Overall 71 / 100`**, `6.38 km` (`6384.90 m`), `Avg Pace / GAP = 4:26 /km`, `Avg HR = 160.7 bpm`, `Work-Bout Pa:Hr = 0.80%`, `Tempo / Lactate Threshold (CV)`.
+- **`25136401457.zip` (`27/27` TCX, `No Running Dynamics`)**: **`Overall 83 / 100`** (`Partial Telemetry 2/4 Pillars`, `Spring = N/A`, `Symmetry = N/A`), `10.08 km` (`10079.25 m`).
+
+#### 2. Sprint 11 Ergonomics & Scientific Invariants Audit (`diagnostic-report.md` §12)
+Verified against `docs/01-product/domain-guidelines.md` §14.1–§14.5:
+1. **Elevation-First `LapEditorTrack` & `12.0 m` Span Floor (§14.1)**:
+   - `24915433799.zip`: `hasElev=true`, `defaults=(elev=true, pace=false, hr=false)`, `elevSpan=85.54 m`.
+   - `25271317917.zip` & `25136401457.zip` (flat tracks): `hasElev=true`, `defaults=(elev=true, pace=false, hr=false)`, `elevSpan=12.00 m` (exact `12.0 m` minimum span floor preventing barometric noise amplification).
+   - **Indoor Fallback Counter-Test**: `trackHasElev=false`, `trackDefaults=(elev=false, pace=true, hr=false)`, `inspectorGapAvail=false`, `inspectorDefaults=[pace]`.
+2. **Unified Zoom Engine (§14.3)**:
+   - `1D focalError = 1.11e-16` (machine-epsilon cursor-anchored focal zoom), `2D span = 0.25` (`4.0×` zoom), `aspectPreserved = true` (correlation slope invariant).
+3. **Separated `Pace` & `GAP` Unified Axis (§14.4)**:
+   - Audited on hilly **Lap 28** (`+25 m / -4 m`, `+2.3%` avg grade, `+15.5%` peak uphill): `defaults=[pace, gap]`, `unifiedPair=true`, `unifiedSpan=270.3 s/km`, `climbGapFaster=true` (Minetti GAP strictly faster/higher than actual Pace on the uphill).
+
+#### 3. Visual, Responsive (`1440 px` & `390×844`) & Bilingual (`EN` / `IT`) Golden PNG Audit (§14.5.1)
+Inspected all 6 Sprint 11 Golden PNG screenshots (`49`–`54`):
+- **`49-sprint11-lap-editor-elevation-first-and-toggles.png`**: `Lap, Phase & Map Editor` on `24915433799.zip` renders the Elevation profile ON by default (shaded `#64748B` polygon + `#94A3B8` ridge stroke) with independent `Elevation` (ON), `Pace` (OFF), `HR` (OFF) toggles, unified `- | 1.0× | + | Reset` zoom controls, and the full hover telemetry readout (`L13 (Unstructured) 12.08 km Time 1:05:30 Alt 188.0 m Grade +3.3% Pace 4:41 /km HR 157 bpm`).
+- **`50-sprint11-tier4-sticky-header-scrolled.png`**: Tier 4 `SplitsHeatmapTable` scrolled down to `Lap 16 – Lap 29` with horizontal offset keeps the frozen `SPLIT` column and all scrollable column headers (`PACE` through `ORI`, with `ⓘ` tooltip triggers) cleanly pinned at the top with exact 1:1 horizontal column alignment.
+- **`51-sprint11-tier2-and-tier3-zoomed-charts.png`**: Verifies unified `3.3×` zoom (`- | 3.3× | + | Reset`) across Tier 2 **Chart 1** (`L12 – L19` with globally framed Pace/GAP Y-axes & synchronized elevation backdrop), Tier 3 **Chart 2** (2D zoom with dynamically updated Y ticks `11.0 / 11.8` and cleanly projected $T_1 \rightarrow T_3$ drift vector), and Tier 3 **Chart 5** (`Pa:Hr 4.2%`, session-level H1/H2 boundary and clipped OLS trendline preserved without subset recomputation).
+- **`52-sprint11-lap-inspector-separated-pace-gap.png`**: Side-by-side audit on hilly **Lap 28** (`+25 m / -4 m`): left panel displays default `[Pace, GAP]` sharing a single unified inverted Right Y-Axis (`2:55 – 7:25`, `Shared Pace/GAP Axis (min/km)` badge) with dashed `GAP` rising unmistakably above solid `Pace` on the steep climb; right panel displays independent `GAP` (`2:59 – 7:20`) paired with `Heart Rate` (`159–171 bpm` pill) on dual axes.
+- **`53-sprint11-italian-sprint11-controls.png`**: Authentic Italian (`IT`) localization across all §14.5.2 keys (`Altimetria`, `Passo`, `FC`, `Profilo Altimetrico e Metriche Sovrapposte`, `Max 2 metriche`, `Asse Condiviso Passo/GAP (min/km)`, `Disaccoppiamento Aerobico e Regressione Efficiency Factor (EF)`, `Come leggere`, `Annulla`, `Applica Modifiche`) with zero truncation or untranslated strings.
+- **`54-sprint11-mobile-portrait-zoom-and-sticky.png`**: Zero-overflow `390×844` mobile portrait layout verifying the sticky Tier 4 header over `Lap 18 – Lap 29`, the elevation-first mobile `LapEditorTrack` zoomed to `1.4×`, and the mobile Lap Inspector with separated `Pace` + `GAP` chips and unified axis badge.
+
+#### 4. Verdict
+- **Status**: **`APPROVED_FOR_DEMO`** — Sprint 11 (`RunAnalyzer v1.10`) satisfies 100% of Section 14's scientific, invariance, ergonomic, responsive, and bilingual validation criteria and is approved for Client Demo.

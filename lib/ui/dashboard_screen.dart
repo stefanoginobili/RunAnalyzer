@@ -73,163 +73,200 @@ class DashboardScreen extends StatelessWidget {
                             )
                           : (act == null
                               ? _buildEmptyState(context, s)
-                              : SingleChildScrollView(
-                                  key: const ValueKey(
-                                    'dashboard_main_scroll_view',
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      ActivityBanner(
-                                        activity: act,
-                                        locale: locale,
+                              : Builder(
+                                  builder: (context) {
+                                    final pagePad =
+                                        Responsive.pagePadding(context);
+                                    return CustomScrollView(
+                                      key: const ValueKey(
+                                        'dashboard_main_scroll_view',
                                       ),
-                                      if (act.detectedHardware
-                                              .showPlacementUnknownWarning &&
-                                          !controller
-                                              .isPlacementWarningDismissed)
-                                        Padding(
-                                          padding: EdgeInsets.fromLTRB(
-                                            Responsive.pagePadding(context)
-                                                .left,
-                                            10,
-                                            Responsive.pagePadding(context)
-                                                .right,
-                                            0,
-                                          ),
-                                          child: PlacementWarningBanner(
-                                            hardware: act.detectedHardware,
-                                            locale: locale,
-                                            onOpenDetails: () =>
-                                                showHardwareDetailsDialogOrSheet(
-                                              context,
-                                              hardware: act.detectedHardware,
-                                              locale: locale,
-                                            ),
-                                            onDismiss: () => controller
-                                                .dismissPlacementWarning(),
-                                          ),
-                                        ),
-                                      Padding(
-                                        padding: Responsive.pagePadding(context),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.stretch,
-                                          children: [
-                                            if (controller.errorMessage != null)
-                                              _buildErrorBanner(
-                                                controller.errorMessage!,
+                                      cacheExtent: 12000.0,
+                                      slivers: [
+                                        SliverToBoxAdapter(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.stretch,
+                                            children: [
+                                              ActivityBanner(
+                                                activity: act,
+                                                locale: locale,
                                               ),
+                                              if (act.detectedHardware
+                                                      .showPlacementUnknownWarning &&
+                                                  !controller
+                                                      .isPlacementWarningDismissed)
+                                                Padding(
+                                                  padding: EdgeInsets.fromLTRB(
+                                                    pagePad.left,
+                                                    10,
+                                                    pagePad.right,
+                                                    0,
+                                                  ),
+                                                  child: PlacementWarningBanner(
+                                                    hardware:
+                                                        act.detectedHardware,
+                                                    locale: locale,
+                                                    onOpenDetails: () =>
+                                                        showHardwareDetailsDialogOrSheet(
+                                                      context,
+                                                      hardware:
+                                                          act.detectedHardware,
+                                                      locale: locale,
+                                                    ),
+                                                    onDismiss: () => controller
+                                                        .dismissPlacementWarning(),
+                                                  ),
+                                                ),
+                                              Padding(
+                                                padding: EdgeInsets.fromLTRB(
+                                                  pagePad.left,
+                                                  pagePad.top,
+                                                  pagePad.right,
+                                                  0,
+                                                ),
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment
+                                                          .stretch,
+                                                  children: [
+                                                    if (controller
+                                                            .errorMessage !=
+                                                        null)
+                                                      _buildErrorBanner(
+                                                        controller
+                                                            .errorMessage!,
+                                                      ),
 
-                                            // Sprint 10: Compact Non-Expandable Lap Summary Bar directly above TIER 1
-                                            ActivityLapSummaryBar(
-                                              controller: controller,
-                                            ),
+                                                    // Sprint 10: Compact Non-Expandable Lap Summary Bar directly above TIER 1
+                                                    ActivityLapSummaryBar(
+                                                      controller: controller,
+                                                    ),
 
-                                            // TIER 1: Executive & Virtual Coach
-                                            TierSectionHeader(
-                                              tierNumber: 'TIER 1',
-                                              title: s.tier1HeaderTitle,
-                                              subtitle: s.tier1HeaderSubtitle,
-                                            ),
-                                            const SizedBox(height: 12),
-                                            HealthScorePanel(
-                                              scores: act.healthScores,
-                                              locale: locale,
-                                              profile: act.profile,
-                                              hardware: act.detectedHardware,
-                                              runType: act.sessionRunType,
-                                              isHillyCourse: act.isHillyCourse,
-                                            ),
-                                            const SizedBox(height: 16),
-                                            KpiCardsGrid(
-                                              activity: act,
-                                              locale: locale,
-                                            ),
-                                            const SizedBox(height: 16),
-                                            VirtualCoachPanel(
-                                              strengths: act.coachingStrengths,
-                                              prescriptions:
-                                                  act.coachingPrescriptions,
-                                              locale: locale,
-                                              profile: act.profile,
-                                              runType: act.sessionRunType,
-                                              isHillyCourse: act.isHillyCourse,
-                                              hasRunningDynamics: act
-                                                  .detectedHardware
-                                                  .hasRunningDynamics,
-                                            ),
-                                            const SizedBox(height: 24),
+                                                    // TIER 1: Executive & Virtual Coach
+                                                    TierSectionHeader(
+                                                      tierNumber: 'TIER 1',
+                                                      title: s.tier1HeaderTitle,
+                                                      subtitle:
+                                                          s.tier1HeaderSubtitle,
+                                                    ),
+                                                    const SizedBox(height: 12),
+                                                    HealthScorePanel(
+                                                      scores: act.healthScores,
+                                                      locale: locale,
+                                                      profile: act.profile,
+                                                      hardware:
+                                                          act.detectedHardware,
+                                                      runType:
+                                                          act.sessionRunType,
+                                                      isHillyCourse:
+                                                          act.isHillyCourse,
+                                                    ),
+                                                    const SizedBox(height: 16),
+                                                    KpiCardsGrid(
+                                                      activity: act,
+                                                      locale: locale,
+                                                    ),
+                                                    const SizedBox(height: 16),
+                                                    VirtualCoachPanel(
+                                                      strengths:
+                                                          act.coachingStrengths,
+                                                      prescriptions: act
+                                                          .coachingPrescriptions,
+                                                      locale: locale,
+                                                      profile: act.profile,
+                                                      runType:
+                                                          act.sessionRunType,
+                                                      isHillyCourse:
+                                                          act.isHillyCourse,
+                                                      hasRunningDynamics: act
+                                                          .detectedHardware
+                                                          .hasRunningDynamics,
+                                                    ),
+                                                    const SizedBox(height: 24),
 
-                                            // TIER 2: Time-Series Explorer (Chart 1)
-                                            TierSectionHeader(
-                                              tierNumber: 'TIER 2',
-                                              title: s.tier2HeaderTitle,
-                                              subtitle: s.tier2HeaderSubtitle,
-                                            ),
-                                            const SizedBox(height: 12),
-                                            SynchronizedExplorerChart(
-                                              activity: act,
-                                              controller: controller,
-                                            ),
-                                            const SizedBox(height: 24),
+                                                    // TIER 2: Time-Series Explorer (Chart 1)
+                                                    TierSectionHeader(
+                                                      tierNumber: 'TIER 2',
+                                                      title: s.tier2HeaderTitle,
+                                                      subtitle:
+                                                          s.tier2HeaderSubtitle,
+                                                    ),
+                                                    const SizedBox(height: 12),
+                                                    SynchronizedExplorerChart(
+                                                      activity: act,
+                                                      controller: controller,
+                                                    ),
+                                                    const SizedBox(height: 24),
 
-                                            // TIER 3: Biomechanical Correlations & Durability Suite
-                                            TierSectionHeader(
-                                              tierNumber: 'TIER 3',
-                                              title: s.tier3HeaderTitle,
-                                              subtitle: s.tier3HeaderSubtitle,
-                                            ),
-                                            const SizedBox(height: 12),
-                                            StiffnessScatterChart(
-                                              activity: act,
-                                              locale: locale,
-                                            ),
-                                            const SizedBox(height: 16),
-                                            GaitDutyRibbonChart(
-                                              activity: act,
-                                              locale: locale,
-                                            ),
-                                            const SizedBox(height: 16),
-                                            GctAsymmetryChart(
-                                              activity: act,
-                                              locale: locale,
-                                            ),
-                                            const SizedBox(height: 16),
-                                            AerobicDecouplingChart(
-                                              activity: act,
-                                              locale: locale,
-                                            ),
-                                            const SizedBox(height: 16),
-                                            PaceBucketProfileChart(
-                                              activity: act,
-                                              locale: locale,
-                                            ),
-                                            const SizedBox(height: 16),
-                                            FatigueDriftRadarChart(
-                                              activity: act,
-                                              locale: locale,
-                                            ),
-                                            const SizedBox(height: 24),
+                                                    // TIER 3: Biomechanical Correlations & Durability Suite
+                                                    TierSectionHeader(
+                                                      tierNumber: 'TIER 3',
+                                                      title: s.tier3HeaderTitle,
+                                                      subtitle:
+                                                          s.tier3HeaderSubtitle,
+                                                    ),
+                                                    const SizedBox(height: 12),
+                                                    StiffnessScatterChart(
+                                                      activity: act,
+                                                      locale: locale,
+                                                    ),
+                                                    const SizedBox(height: 16),
+                                                    GaitDutyRibbonChart(
+                                                      activity: act,
+                                                      locale: locale,
+                                                    ),
+                                                    const SizedBox(height: 16),
+                                                    GctAsymmetryChart(
+                                                      activity: act,
+                                                      locale: locale,
+                                                    ),
+                                                    const SizedBox(height: 16),
+                                                    AerobicDecouplingChart(
+                                                      activity: act,
+                                                      locale: locale,
+                                                    ),
+                                                    const SizedBox(height: 16),
+                                                    PaceBucketProfileChart(
+                                                      activity: act,
+                                                      locale: locale,
+                                                    ),
+                                                    const SizedBox(height: 16),
+                                                    FatigueDriftRadarChart(
+                                                      activity: act,
+                                                      locale: locale,
+                                                    ),
+                                                    const SizedBox(height: 24),
 
-                                            // TIER 4: Splits & Lap Heatmap Table (Chart 7b)
-                                            TierSectionHeader(
-                                              tierNumber: 'TIER 4',
-                                              title: s.tier4HeaderTitle,
-                                              subtitle: s.tier4HeaderSubtitle,
-                                            ),
-                                            const SizedBox(height: 12),
-                                            SplitsHeatmapTable(
-                                              activity: act,
-                                              controller: controller,
-                                            ),
-                                            const SizedBox(height: 32),
-                                          ],
+                                                    // TIER 4: Splits & Lap Heatmap Table (Chart 7b)
+                                                    TierSectionHeader(
+                                                      tierNumber: 'TIER 4',
+                                                      title: s.tier4HeaderTitle,
+                                                      subtitle:
+                                                          s.tier4HeaderSubtitle,
+                                                    ),
+                                                    const SizedBox(height: 12),
+                                                  ],
+                                                ),
+                                              ),
+                                            ],
+                                          ),
                                         ),
-                                      ),
-                                    ],
-                                  ),
+                                        SliverPadding(
+                                          padding: EdgeInsets.fromLTRB(
+                                            pagePad.left,
+                                            0,
+                                            pagePad.right,
+                                            pagePad.bottom + 32,
+                                          ),
+                                          sliver: SliverSplitsHeatmapTable(
+                                            activity: act,
+                                            controller: controller,
+                                          ),
+                                        ),
+                                      ],
+                                    );
+                                  },
                                 )),
                     ),
                   ],

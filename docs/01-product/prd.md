@@ -1485,3 +1485,105 @@ Following post-demo client feedback (`docs/01-product/feedback-log.md`, 2026-12-
 - **Boundary Marker Click**: Tapping a boundary marker (`Lap k / Lap k+1`) zooms and centers the GPS map on the 2 adjacent laps (`{k, k + 1}`) and places the live cursor beacon on the boundary **without** opening a bottom sheet (all merge/precision/phase controls live symmetrically inside the adjacent laps' bottom sheet: `Merge with Lap {N-1}` • `Split` • `Merge with Lap {N+1}`).
 - **Lap Click**: Tapping a lap zooms and centers the GPS map on that lap and opens the single unified `LapActionBottomSheet`.
 - **Zero-Flicker Timeline Scrollbar & Smooth Wheel Zoom**: The `4 px` timeline viewport indicator slot is permanently reserved (zero layout flicker between `1.0×` and `> 1.0×`), and mouse-wheel zoom uses smooth delta-proportional exponential scaling (`exp(-clampedDy * 0.0012)`).
+
+---
+
+## 15. Sprint 11 (RunAnalyzer v1.10): Elevation-First Lap Editor Timeline, Sticky Tier 4 Header, Unified Scroll-Safe Chart Zoom & Separated Pace/GAP Lap Inspector Overlays
+
+Sprint 11 (`v1.10`) elevates daily analytical ergonomics across the Lap Editor, Tier 2/Tier 3 diagnostic charts, Tier 4 split heatmap table, and Lap Detail Inspector while enforcing **strict Sprint 1–10 mathematical and scoring invariance** (`domain-guidelines.md` §14).
+
+---
+
+### 15.1 Sprint 11 Prioritized Backlog Summary (`US-63` – `US-66`)
+
+| ID | User Story / Functional Requirement | Priority | Status |
+| :--- | :--- | :---: | :--- |
+| `US-63` | **Elevation-First `LapEditorTrack` Timeline (Independent `Elevation`/`Pace`/`HR` Toggles, `12.0 m` Span Floor, Live Grade/Altitude Strip & Indoor Fallback)** | `P0 - Critical` | `READY` |
+| `US-64` | **Sticky 18-Column Header in TIER 4 `SplitsHeatmapTable` (Frozen `SPLIT`, Horizontally Synced Columns 2–18 & Non-Blocking Scientific Tooltips)** | `P0 - Critical` | `READY` |
+| `US-65` | **Unified Scroll-Safe Chart Zoom & Pan (`1.0×`–`10.0×`) Across TIER 2 Chart 1, TIER 3 Charts 2–5 & `LapEditorTrack` (`Ctrl`/`Cmd` + Wheel, Pinch, Clamped Pan & Compact Controls)** | `P0 - Critical` | `READY` |
+| `US-66` | **Separated `Pace` & `GAP` Independent Overlays in Lap Detail Inspector (`LapElevationOverlayChart`) + Sprint 11 Bilingual Parity, Tri-Fixture Invariance, 4-Viewport Docker Suite & Visual Evidence (`49`–`54`)** | `P0 - Critical` | `READY` |
+
+---
+
+### 15.2 Detailed User Stories & Acceptance Criteria (`US-63` – `US-66`)
+
+#### `US-63` — Elevation-First `LapEditorTrack` Timeline (Independent `Elevation`/`Pace`/`HR` Toggles, `12.0 m` Span Floor, Live Grade/Altitude Strip & Indoor Fallback)
+- **As a** runner locating exact lap boundaries on hilly or undulating routes inside `LapPhaseMapEditorModal`,
+- **I want** the lower telemetry lane of `LapEditorTrack` to display **Terrain Elevation** by default with independent `Elevation`, `Pace`, and `HR` toggles and a live altitude/grade hover strip,
+- **So that** I can visually align lap cuts with hills, crests, and descents immediately without pace/HR clutter, while still toggling Pace or HR on demand or falling back gracefully on indoor treadmill runs.
+- **Acceptance Criteria**:
+  1. **Three Independent Telemetry Toggles (§14.1.1)**: Compact toggle chips in `LapEditorTrack`'s header control **`Elevation`** (`Altimetria`, default **ON**), **`Pace`** (`Passo`, default **OFF**), and **`HR`** (`FC`, default **OFF**), supporting any combination of `0`, `1`, `2`, or `3` active traces simultaneously.
+  2. **Elevation Styling & Global `12.0 m` Span Floor (§14.1.1–14.1.2)**:
+     - Renders `fullCleaned` `altitudeM` as a filled slate area (`#64748B`, `~26%` opacity) with a `1.5 px` `#94A3B8` ridge stroke using global full-run framing $\Delta z_{\text{plot}} = \max(12.0\text{ m}, 1.30 \cdot \Delta z_{\text{raw}})$ so flat track runs (`25271317917.zip`) stay visually flat and horizontal zooming preserves true relative relief.
+     - When toggled ON, `Pace` renders as solid `1.6 px` `#0EA5E9` (5 s smoothed active speed $v \ge 1.80\text{ m/s}$, inverted Y-axis, min span $\ge 30\text{ s/km}$, breaks across stops) and `HR` renders as solid `1.5 px` `#EF4444` (3 s smoothed `bpm`, standard Y-axis, min span $\ge 10\text{ bpm}$), both using zoom-invariant global Y-ranges.
+  3. **Graceful Indoor / Missing-Sensor Fallback (§14.1.3)**:
+     - When `hasValidElevationStream == false` (`< 2` finite `altitudeM` samples), `Elevation` is OFF and disabled with tooltip `"No Elevation Data (Indoor / Treadmill)"` / `"Nessun Dato Altimetrico (Indoor / Tapis Roulant)"`, and the track auto-enables `Pace` (if `hasValidPaceStream`) or `HR` (if `hasValidHrStream`). Missing `Pace` or `HR` streams disable their respective chips with explicit tooltips.
+  4. **Upgraded Live Hover / Scrub Telemetry Strip (§14.1.4)**: Displays `L{k} ({PhaseLabel})` (+ `Excluded` if excluded), `{d_raw_km} km`, `{MM:SS}`/`{H:MM:SS}`, **`{z_m} m`** (`1` decimal), **`{+g.g%}`** (Stage 3 smoothed grade), `Pace {mm:ss}/km`, and `{hr} bpm` (with `—` when unavailable) in a fixed-height zero-flicker strip.
+  5. **Responsive & Bilingual**: Zero RenderFlex overflow across `375×812`, `812×375`, `768×1024`, and `1440×900` in `EN` and `IT`.
+
+#### `US-64` — Sticky 18-Column Header in TIER 4 `SplitsHeatmapTable` (Frozen `SPLIT`, Horizontally Synced Columns 2–18 & Non-Blocking Scientific Tooltips)
+- **As a** runner inspecting 25–42+ splits in the Tier 4 18-column biomechanical heatmap table,
+- **I want** the entire 18-column table header (both the frozen `SPLIT` column and horizontally scrollable columns 2–18) to stay pinned while scrolling vertically down the table,
+- **So that** I never lose track of which metric column (`GCT`, `FLIGHT`, `VR`, `k_leg`, `ORI`, etc.) I am reading on long runs.
+- **Acceptance Criteria**:
+  1. **Sticky 18-Column Header (§14.2)**: During vertical scrolling through `SplitsHeatmapTable`, the full 18-column header row remains pinned at the top of the table viewport with a subtle bottom elevation border/shadow separating header from body rows.
+  2. **Frozen Left Column & Zero-Drift Horizontal Sync (§14.2)**: The `SPLIT` column header remains frozen on the left while columns 2–18 scroll horizontally in exact lock-step (zero sub-pixel drift) with all body rows and the summary row.
+  3. **Non-Blocking Scientific Header Tooltips (`US-13`, `US-16`, §14.2)**: All 18 `ⓘ` column header tooltips (showing dynamic 3-zone thresholds calibrated to `RunnerProfile` and `SessionRunType`) render above the sticky header with zero z-index clipping and remain pointer-transparent (`IgnorePointer`) so hovering across sticky headers never traps vertical or horizontal wheel scrolling.
+  4. **Responsive & Bilingual**: Zero RenderFlex overflow and clean scroll ergonomics across Desktop (`1440×900`), Tablet (`768×1024`), and Mobile (`375×812`, `812×375`) in `EN` and `IT`.
+
+#### `US-65` — Unified Scroll-Safe Chart Zoom & Pan (`1.0×`–`10.0×`) Across TIER 2 Chart 1, TIER 3 Charts 2–5 & `LapEditorTrack` (`Ctrl`/`Cmd` + Wheel, Pinch, Clamped Pan & Compact Controls)
+- **As a** runner analyzing dense time-series, scatter clusters, and 30+ lap progressions on desktop or touch devices,
+- **I want** one consistent, scroll-safe zoom and pan experience across Tier 2 Chart 1, Tier 3 Charts 2–5, and `LapEditorTrack`,
+- **So that** I can inspect fine biomechanical details up to `10.0×` without ever getting trapped during normal vertical page scrolling.
+- **Acceptance Criteria**:
+  1. **Unified Controls & Gesture Contract (§14.3.1)**:
+     - Every zoom-enabled chart displays a compact **`-` / `1.0×` / `+` / `Reset`** control strip (`-` and `Reset` disabled/muted at `1.0×`; `+` disabled at `10.0×`; tooltip displays `"Ctrl/⌘ + Scroll to zoom • Drag to pan"` / `"Ctrl/⌘ + Rotella per zoom • Trascina per spostare"`).
+     - **Mandatory `Ctrl`/`Cmd` + Mouse-Wheel (`US-13`)**: Mouse-wheel zooming triggers **only** when `Control` or `Meta` (`Cmd ⌘`) is held, using cursor-anchored focal math (`1.0×`–`10.0×`). Unmodified mouse-wheel scroll NEVER blocks or hijacks dashboard/modal vertical scrolling — **including inside `LapEditorTrack`** (updating `v1.9.2`/`v1.9.3`'s unmodified wheel zoom to require `Ctrl`/`Cmd` for 100% consistency).
+     - **Touch Pinch & Clamped Drag-to-Pan**: Supports 2-finger pinch-to-zoom (`1.0×`–`10.0×`) and clamped drag-to-pan strictly when `zoom > 1.0×` (zero empty-space overscroll; never hijacks vertical scroll at `1.0×`; on `LapEditorTrack`, boundary pin drag always takes precedence over background pan).
+  2. **Chart-by-Chart Scientific Invariants (§14.3.2)**:
+     - **TIER 2 Chart 1 (`SynchronizedExplorerChart`)**: 1D X-axis zoom + H-pan with global Y-axis framing; crosshair, live readout, excluded-lap gaps, and elevation backdrop stay synchronized and clipped.
+     - **TIER 3 Chart 2 (`StiffnessScatterChart`)**: Uniform 2D X+Y zoom ($z_x = z_y = z$) + 2D pan preserving correlation aspect ratio, dynamic visible X & Y tick labels, and clean clipping of points, $T_1$/$T_3$ centroids, and the $T_1 \rightarrow T_3$ drift vector.
+     - **TIER 3 Chart 3 (`GaitDutyRibbonChart`) & Chart 4 (`GctAsymmetryChart`)**: 1D X-axis split/lap zoom + H-pan with global Y-axis framing, preserving adaptive lap labels, discontinuity seams (`⋮`), ORI markers, `50.0%` symmetry line, and hover tooltips.
+     - **TIER 3 Chart 5 (`AerobicDecouplingChart`)**: 1D post-warmup time X-axis zoom + H-pan with global Y-axis framing; session-level **H1/H2 midpoint boundary**, **H1 & H2 mean dashed lines**, and **OLS regression line** remain mathematically exact (never recomputed on zoomed subset) and clipped cleanly.
+     - **`LapEditorTrack`**: 1D raw-distance X-axis zoom + H-pan with global Y-axis framing and `Ctrl`/`Cmd` + wheel consistency.
+  3. **Explicit Exclusions (§14.3.2)**: **TIER 3 Chart 6** (`PaceBucketProfileChart`) and **TIER 3 Chart 7A** (`FatigueDriftRadarChart`) MUST NOT display zoom controls or intercept zoom gestures.
+  4. **Responsive & Bilingual**: Zero RenderFlex overflow across all 4 viewports in `EN` and `IT`.
+
+#### `US-66` — Separated `Pace` & `GAP` Independent Overlays in Lap Detail Inspector (`LapElevationOverlayChart`) + Sprint 11 Bilingual Parity, Tri-Fixture Invariance, 4-Viewport Docker Suite & Visual Evidence (`49`–`54`)
+- **As a** runner inspecting an individual lap's elevation profile alongside pacing and effort metrics — and as a sports scientist validating Sprint 11 before release,
+- **I want** independent `Pace` and `GAP` overlay chips in the Lap Detail Inspector (sharing a unified inverted Right Y-Axis when both are active) plus complete bilingual parity, tri-fixture invariance verification, automated 4-viewport Docker tests, and Golden visual evidence (`49`–`54`),
+- **So that** I can pair `GAP + HR` or `Pace + Power` cleanly without losing physical scale fidelity when viewing `Pace + GAP` together, and every Sprint 11 feature is scientifically and visually verified.
+- **Acceptance Criteria**:
+  1. **Independent `Pace` & `GAP` Chips (§14.4.1)**: Replaces composite `paceGap` with two independent chips: **`Pace`** (`Passo`, solid `2.0 px` `#0EA5E9`) and **`GAP`** (`GAP`, dashed `[5, 3]` `2.0 px` `#38BDF8`, or solid `#22D3EE` when sole active overlay), bringing the selectable overlay chip set to `9`.
+  2. **Max-2 FIFO & Mandatory Unified Inverted Right Y-Axis (§14.4.2)**:
+     - Retains hard cap = `2` simultaneous overlays with FIFO replacement on 3rd chip tap.
+     - When `{pace, gap}` are both active, both MUST plot against a **single unified inverted `min/km` Right Y-Axis** spanning $[\min(p_{\text{pace}}, p_{\text{gap}}),\; \max(p_{\text{pace}}, p_{\text{gap}})]$ with min span $\ge 30\text{ s/km}$ (strictly forbidding independent auto-scaling that distorts climb/descent GAP-vs-Pace separation).
+     - When one of `{pace, gap}` is paired with another metric (e.g., `GAP + HR`, `Pace + Power`, `GAP + Grade`), Overlay #1 owns the Right Y-Axis and Overlay #2 uses its independent auto-scaled range with `[min–max unit]` in its legend pill.
+  3. **Default Open State & Indoor Fallback (§14.4.2)**:
+     - Outdoor / elevation-available lap opens with **`[pace, gap]`** active by default.
+     - Indoor / no-elevation lap opens with **`[pace]`** only, disabling `GAP` (tooltip `"Requires Elevation Data"` / `"Richiede Dati Altimetrici"`) and `Grade`.
+  4. **100% Bilingual Localization (`EN` / `IT`)**: Implements every canonical key in `domain-guidelines.md` §14.5.2.
+  5. **Automated Docker Test Suite (`0` `dart analyze` warnings, 100% passing)** & **Tri-Fixture Invariance (`diagnostic-report.{json,md}`)**:
+     - Verifies exact Sprint 1–10 bit-for-bit invariance across `24915433799.zip` (`84/100`), `25271317917.zip` (`71/100`), and `25136401457.zip` (`83/100`, `2/4 Pillars`).
+     - Pure-Dart unit/counter-tests for zoom viewport focal clamping (`1.0×`–`10.0×`), global `12.0 m` elevation span floor, indoor fallback toggle state, unified `Pace + GAP` axis union bounds, and FIFO overlay replacement.
+     - Widget & 4-viewport regression tests (`375×812`, `812×375`, `768×1024`, `1440×900` in `EN` & `IT`) verifying zero overflows, `Ctrl`/`Cmd`-only wheel zoom (unmodified wheel passes through), sticky Tier 4 header sync + non-blocking tooltips, and Charts 6 & 7A exclusion.
+  6. **Sprint 11 Golden Visual Evidence Suite (`docs/04-reviews/screenshots/49`–`54`)**:
+     - `49-sprint11-lap-editor-elevation-first-and-toggles.png` (`1440×900` — `LapPhaseMapEditorModal` on `24915433799.zip` showing Elevation ON by default, Pace & HR OFF, live altitude/grade hover strip, and unified zoom bar).
+     - `50-sprint11-tier4-sticky-header-scrolled.png` (`1440×900` — TIER 4 `SplitsHeatmapTable` on `24915433799.zip` scrolled down to mid/late splits showing pinned frozen `SPLIT` + synced 18-column sticky header and non-blocking header tooltip).
+     - `51-sprint11-tier2-and-tier3-zoomed-charts.png` (`1440×900` — Zoomed TIER 2 Chart 1 (`3.0×`) and TIER 3 Charts 2 [2D zoomed with dynamic ticks & $T_1 \rightarrow T_3$ vector] & 5 [1D zoomed with exact H1/H2 & OLS lines] showing compact `-` / `3.0×` / `+` / `Reset` controls).
+     - `52-sprint11-lap-inspector-separated-pace-gap.png` (`1440×900` — Lap Detail Inspector on a hilly lap of `24915433799.zip` showing separated `Pace` & `GAP` chips, unified inverted Right Y-Axis with GAP plotting strictly above Pace on climbs, and independent `GAP + HR` pairing verification).
+     - `53-sprint11-italian-sprint11-controls.png` (`1440×900` — Full Italian (`IT`) localization across `Altimetria`/`Passo`/`FC` toggles, `Ctrl/⌘ + Rotella per zoom`, `Ripristina Zoom (1.0×)`, and `Passo`/`GAP` Lap Inspector chips).
+     - `54-sprint11-mobile-portrait-zoom-and-sticky.png` (`390×844` — Smartphone Portrait verifying zero-overflow compact zoom controls, sticky Tier 4 header, Elevation-first `LapEditorTrack` toggles, and separated `Pace`/`GAP` Lap Inspector chips).
+
+---
+
+### 15.3 Sprint 11 Bilingual Copy Keys (`en` / `it`)
+
+Implements 100% of the canonical localization keys defined in [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md) §14.5.2 (`lap_track_toggle_elevation` through `lap_inspector_unified_pace_axis_hint`), plus:
+
+| Key | English (`en`) | Italian (`it`) |
+| :--- | :--- | :--- |
+| `lap_track_no_pace_tooltip` | `No Pace Data` | `Nessun Dato Passo` |
+| `lap_track_no_hr_tooltip` | `No HR Data` | `Nessun Dato FC` |
+| `chart_zoom_reset_label` | `Reset` | `Reset` |
+| `lap_track_grade_label` | `Grade` | `Pendenza` |

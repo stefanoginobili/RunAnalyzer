@@ -418,12 +418,24 @@ void main() {
       );
 
       // 3. Max-2 FIFO overlay reducer
-      var overlays = <LapOverlayMetric>[LapOverlayMetric.paceGap];
-      overlays = LapInspectorService.toggleOverlayFifo(overlays, LapOverlayMetric.heartRate);
-      expect(overlays, [LapOverlayMetric.paceGap, LapOverlayMetric.heartRate]);
-      overlays = LapInspectorService.toggleOverlayFifo(overlays, LapOverlayMetric.kLeg);
+      var overlays = <LapOverlayMetric>[
+        LapOverlayMetric.pace,
+        LapOverlayMetric.gap,
+      ];
+      overlays = LapInspectorService.toggleOverlayFifo(
+        overlays,
+        LapOverlayMetric.heartRate,
+      );
+      expect(overlays, [LapOverlayMetric.gap, LapOverlayMetric.heartRate]);
+      overlays = LapInspectorService.toggleOverlayFifo(
+        overlays,
+        LapOverlayMetric.kLeg,
+      );
       expect(overlays, [LapOverlayMetric.heartRate, LapOverlayMetric.kLeg]);
-      overlays = LapInspectorService.toggleOverlayFifo(overlays, LapOverlayMetric.heartRate);
+      overlays = LapInspectorService.toggleOverlayFifo(
+        overlays,
+        LapOverlayMetric.heartRate,
+      );
       expect(overlays, [LapOverlayMetric.kLeg]);
 
       // 4. Missing-sensor availability + axis orientations + scrub GPS dropout fallback
@@ -451,7 +463,8 @@ void main() {
         lapIndex: 1,
       )!;
 
-      expect(data.overlayStats[LapOverlayMetric.paceGap]!.isInvertedAxis, isTrue);
+      expect(data.overlayStats[LapOverlayMetric.pace]!.isInvertedAxis, isTrue);
+      expect(data.overlayStats[LapOverlayMetric.gap]!.isInvertedAxis, isTrue);
       expect(data.overlayStats[LapOverlayMetric.gct]!.isInvertedAxis, isFalse);
       expect(data.overlayStats[LapOverlayMetric.heartRate]!.isAvailable, isFalse);
       expect(data.overlayStats[LapOverlayMetric.power]!.isAvailable, isFalse);

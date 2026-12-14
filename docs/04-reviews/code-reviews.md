@@ -351,3 +351,41 @@
 
 ### Final Verdict (`CREV-11`)
 - **Final Verdict (`CREV-11`)**: **`APPROVED`** — Ready for Pre-Demo Domain Validation (`DREV-10`).
+
+---
+
+## `CREV-12` — Sprint 11 (`RunAnalyzer v1.10`: Elevation-First Lap Editor Timeline, Sticky Tier 4 Header, Unified Scroll-Safe Chart Zoom & Separated Pace/GAP Lap Inspector Overlays)
+
+- **Reviewer**: `tech-lead`
+- **Date**: 2026-12-14
+- **Tasks Reviewed**: `TASK-58`, `TASK-59`, `TASK-60`, `TASK-61`, `TASK-62`, `TASK-63` (`US-63`–`US-66`)
+- **Docker Verification**:
+  - `./scripts/analyze.sh`: `0` errors, `0` warnings.
+  - `./scripts/test.sh`: `223 / 223` tests passing (including `sprint11_ergonomics_test.dart`, `sprint11_ergonomics_widget_test.dart` 4-viewport `EN`/`IT` sweep, and migrated Sprint 8–10 tests; zero external network calls).
+  - `./scripts/generate-reports.sh`: Updated `diagnostic-report.{json,md}` (confirming bit-for-bit Sprint 1–10 tri-fixture invariance: `84/100`, `71/100`, `83/100`) and emitted `54 / 54` Golden PNGs (`01`–`54`, including Sprint 11 `49`–`54`).
+
+### Detailed Inspection Findings
+
+1. **Zero Dependencies & Pure-Dart Domain Isolation (`pubspec.yaml`, `lib/domain/`)**:
+   - `pubspec.yaml` remains strictly `flutter` + `archive` (`0` new packages).
+   - `lib/domain/models/chart_zoom_viewport.dart` and `lib/domain/models/lap_track_telemetry.dart` contain `0` Flutter imports (guarded by an automated unit test in `test/unit/sprint11_ergonomics_test.dart`).
+2. **Shared Zoom/Viewport Engine (`chart_zoom_viewport.dart`, `chart_zoom_controls.dart`)**:
+   - `ChartZoomViewport1D` & `ChartZoomViewport2D` implement clean, immutable, cursor-anchored focal zoom (`1.0×`–`10.0×`), `< 1.02` snap-reset on zoom-out (while allowing micro zoom-in from `1.0×`), uniform 2D scaling (`z_x == z_y`), and strictly clamped pan bounds.
+   - `handleChartZoomPointerSignal` checks `HardwareKeyboard.instance.isControlPressed || HardwareKeyboard.instance.isMetaPressed` and returns `false` without registering on `pointerSignalResolver` when unmodified — guaranteeing `US-13` scroll-safety across all 6 zoomable surfaces.
+   - `ChartZoomViewportBar` permanently reserves `4.0 px` (zero layout flicker), and dedicated single-pointer vs. multi-finger pinch recognizers prevent gesture-arena conflicts.
+3. **Elevation-First `LapEditorTrack` (`lap_track_telemetry.dart`, `lap_editor_track.dart`, `lap_editor_map_service.dart`)**:
+   - `LapTrackStreamAvailability.fromPrepared` inspects `rawActivity.records` for true altitude presence (avoiding `SignalCleaner`'s `0.0` fallback trap), defaulting outdoor runs to `Elevation ON / Pace OFF / HR OFF` and indoor runs to `Elevation disabled` + `Pace`/`HR` auto-fallback.
+   - `LapTrackGlobalSeries` caches downsampled (`<= 800` pts) smoothed streams once per `PreparedRawActivity` with global zoom-invariant bounds (`12.0 m` elevation floor, `30 s/km` inverted Pace floor, `10 bpm` HR floor).
+   - Live hover telemetry strip displays `Altitude (m)` and Stage 3 smoothed `Grade (%)` cleanly with fixed min-height, and wheel zoom enforces the unified `Ctrl`/`Cmd` modifier contract.
+4. **Sticky 18-Column TIER 4 Header (`dashboard_screen.dart`, `splits_heatmap_table.dart`)**:
+   - `DashboardScreen` mounts `SliverSplitsHeatmapTable` inside `CustomScrollView(key: ValueKey('dashboard_main_scroll_view'))` using `SliverMainAxisGroup` + `SliverPersistentHeader(pinned: true)` (`tier4_sticky_header_row`).
+   - `_SplitsHeatmapTableMixin` shares 100% of row/cell/heatmap logic cleanly between `SliverSplitsHeatmapTable` and standalone `SplitsHeatmapTable` (zero duplication, 100% backward compatibility for isolated widget tests).
+   - Guarded bidirectional `_headerHorizontalController` ↔ `_bodyHorizontalController` sync + post-frame alignment check guarantees `0.0 px` horizontal drift with zero external packages; `ScientificHeaderTooltip` overlays render above all slivers without z-index clipping or scroll trapping.
+5. **Tier 2 & Tier 3 Chart Zoom Integration (`US-65`)**:
+   - Chart 1 (`SynchronizedExplorerChart`), Chart 2 (`StiffnessScatterChart` — uniform 2D X+Y with dynamic visible X/Y ticks and clipped $T_1 \rightarrow T_3$ centroids/vector), Charts 3 & 4 (`GaitDutyRibbonChart`, `GctAsymmetryChart` — preserving mobile horizontal scroll at `1.0×` and `50.0%` reference line), and Chart 5 (`AerobicDecouplingChart` — preserving exact session-level H1/H2 & OLS regression without recomputation, cleanly clipped) all integrate the shared zoom engine cleanly.
+   - Charts 6 (`PaceBucketProfileChart`) and 7A (`FatigueDriftRadarChart`) remain strictly non-zoomable.
+6. **Separated `Pace` & `GAP` Lap Inspector Overlays (`US-66`)**:
+   - Composite `LapOverlayMetric.paceGap` cleanly replaced with independent `LapOverlayMetric.pace` and `LapOverlayMetric.gap` across domain, state, l10n, UI, and tests.
+   - `LapInspectorService.computeUnifiedPaceGapStats` enforces a single unified inverted Right Y-Axis (`minSpan >= 30.0 s/km`) whenever `{pace, gap}` are both active, solid `#22D3EE` when `gap` is sole overlay, Max-2 FIFO replacement, default `[pace, gap]` outdoor, and `[pace]` + disabled `GAP` (`Requires Elevation Data`) indoor.
+
+- **Final Verdict (`CREV-12`)**: **`APPROVED`** — Ready for Pre-Demo Domain Validation (`DREV-11`).

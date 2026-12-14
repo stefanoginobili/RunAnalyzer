@@ -2602,3 +2602,178 @@ Sprint 10 MUST NOT modify any biomechanical, physiological, signal-cleaning, thr
 | `lap_edit_min_distance_guard` | `Minimum lap length is 50 m (0.05 km)` | `La lunghezza minima di un lap è 50 m (0,05 km)` |
 | `lap_map_hover_hint` | `Hover timeline or drag a pin to inspect GPS position` | `Passa sulla timeline o trascina un pin per vedere la posizione GPS` |
 | `lap_modal_unsaved_badge` | `Unsaved Draft` | `Bozza Non Salvata` |
+
+---
+
+## 14. Sprint 11 (v1.10) — Elevation-First Lap Editor Timeline, Unified Ctrl/Cmd-Wheel Chart Zoom (Tier 2 & Tier 3 + Lap Editor), Sticky Tier 4 Header & Separated Pace/GAP Lap Inspector Overlays
+
+Real-world multi-session usage of RunAnalyzer across hilly long runs, dense 25–40+ lap workouts, and structured track sessions highlighted four high-impact ergonomic and analytical refinements: (1) terrain elevation is the most intuitive landmark for locating lap boundaries in `LapEditorTrack`, (2) long Tier 4 split tables lose column context during vertical scroll, (3) dense time-series, bar, and scatter charts benefit from unified, scroll-safe zoom and pan, and (4) runners inspecting individual laps need independent `Pace` and `GAP` toggles without sacrificing physical scale fidelity when both are viewed together.
+
+Section 14 establishes the authoritative scientific, visual, and interaction contracts for Sprint 11 while enforcing **zero changes** to Sprint 1–10 biomechanical and physiological equations.
+
+---
+
+### 14.1 Elevation-First Lap Editor Timeline (`LapEditorTrack`)
+
+#### 14.1.1 Default Telemetry Layer Hierarchy & Independent Toggles
+
+In the lower telemetry lane of `LapEditorTrack` (inside the Lap, Phase & Map Editor Modal), **Terrain Elevation (Altitude)** replaces Pace + HR as the default visual landmark because topographic features (climbs, crests, bridges, descents) remain spatially fixed regardless of pacing fluctuations or cardiac lag.
+
+Provide **3 independent toggle controls** (`Elevation`, `Pace`, `HR`) allowing any combination of `0`, `1`, `2`, or `3` active traces:
+
+| Layer Key | Display Label (`EN` / `IT`) | Default State (Outdoor w/ Elevation) | Visual Styling & Smoothing | Y-Axis Orientation & Global Framing |
+| :--- | :--- | :---: | :--- | :--- |
+| `elevation` | `Elevation` / `Altimetria` | **ON** | Filled area polygon (`#64748B`, `~26%` opacity) + `1.5 px` `#94A3B8` ridge stroke (`fullCleaned` `altitudeM`) | Standard (higher = higher altitude); **Global full-run range** with **`12.0 m` minimum span floor** (§14.1.2) |
+| `pace` | `Pace` / `Passo` | **OFF** | Solid `1.6 px` `#0EA5E9` (Cyan); 5 s smoothed active speed ($v \ge 1.80\text{ m/s}$, §11.4.2); break across stops | **INVERTED** (faster pace = smaller `sec/km` at **TOP**, slower at **BOTTOM**); global active `[min, max]`, min span $\ge 30\text{ s/km}$ |
+| `hr` | `HR` / `FC` | **OFF** | Solid `1.5 px` `#EF4444` (Crimson Red); 3 s smoothed `heartRateBpm` | Standard (higher `bpm` = higher); global `[min, max]`, min span $\ge 10\text{ bpm}$ |
+
+#### 14.1.2 Global Elevation Framing with `12.0 m` Minimum Span Floor
+
+Let $z_{\min}, z_{\max}$ be the minimum and maximum finite `altitudeM` across `fullCleaned`, $\Delta z_{\text{raw}} = z_{\max} - z_{\min}$, and $z_{\text{mid}} = \frac{1}{2}(z_{\min} + z_{\max})$. Enforce the exact §11.4.1 minimum vertical span floor:
+
+$$\Delta z_{\text{plot}} = \max\!\big(12.0\text{ m},\; 1.30 \cdot \Delta z_{\text{raw}}\big), \qquad z_{\text{axis,min}} = z_{\text{mid}} - \frac{\Delta z_{\text{plot}}}{2}, \qquad z_{\text{axis,max}} = z_{\text{mid}} + \frac{\Delta z_{\text{plot}}}{2}$$
+
+- **Flat-Course Protection**: On flat track workouts (`25271317917.zip`, $\Delta z_{\text{raw}} \approx 1\text{–}2\text{ m}$), the `12.0 m` floor keeps barometric flutter visually flat instead of amplifying noise into phantom hills.
+- **Zoom-Invariant Y-Axis**: When zooming horizontally (`1.0×`–`10.0×`) in `LapEditorTrack`, retain the global full-run $[z_{\text{axis,min}}, z_{\text{axis,max}}]$ (and global Pace/HR Y-ranges) so panning from a climb onto a flat section preserves true relative relief.
+
+#### 14.1.3 Graceful Indoor / Treadmill / Missing-Sensor Fallback
+
+Define `hasValidElevationStream` = at least `2` finite, non-null `altitudeM` samples exist in `fullCleaned` (similarly `hasValidPaceStream` and `hasValidHrStream`).
+
+- **When `hasValidElevationStream == false`** (e.g., indoor treadmill run or altitude-stripped export):
+  1. Keep `showElevation = false` and **disable** the `Elevation` toggle chip with a clear tooltip/indicator (`"No Elevation Data (Indoor / Treadmill)"` / `"Nessun Dato Altimetrico (Indoor / Tapis Roulant)"`).
+  2. **Auto-Enable Fallback**: Automatically set `showPace = true` if `hasValidPaceStream == true`; else automatically set `showHr = true` if `hasValidHrStream == true`.
+- **Missing Pace or HR**: Independently disable the corresponding chip with an explicit sensor-unavailable tooltip (`"No Pace Data"`, `"No HR Data"`).
+
+#### 14.1.4 Live Timeline Hover / Scrub Telemetry Strip Readout
+
+Hovering or scrubbing along `LapEditorTrack` (or actively dragging an interior boundary pin $b_k$) MUST display a compact, non-overflowing telemetry strip at $d_{\text{cursor}}$ containing:
+- **Lap & Phase**: `L{k} ({PhaseLabel})` (+ muted `Excluded` tag if excluded in draft)
+- **Distance & Elapsed Time**: `{d_raw_km} km` (`2` decimals) • `{MM:SS}` (or `H:MM:SS`)
+- **Elevation & Smoothed Grade**: **`{z_m} m`** (`1` decimal, `—` if unavailable) • **`{+g.g%}`** (Stage 3 smoothed grade, `—` if unavailable)
+- **Pace & HR**: `Pace {mm:ss}/km` (`Stop` / `—` when $v < 1.80\text{ m/s}$) • `{hr} bpm` (`—` if HR unavailable)
+
+---
+
+### 14.2 Sticky Header in TIER 4 Table (`SplitsHeatmapTable`)
+
+On long endurance runs (`24915433799.zip`: `29` rows; `25136401457.zip`: `27` rows; marathons: `42+` rows), scrolling vertically through the 18-column biomechanical matrix without a pinned header forces repeated scroll-backs and risks misreading adjacent columns (e.g., `GCT` vs. `FLIGHT`, `VR` vs. `ORI`, `k_leg` vs. `L/R BAL`).
+
+1. **Pinned 18-Column Header**: Keep the entire 18-column header row — both the **frozen left `SPLIT` column** and **horizontally scrollable columns 2–18** — sticky at the top of the viewport / table scroll container during vertical scrolling (with a subtle bottom elevation shadow/border separating header from scrolling rows).
+2. **Exact Horizontal Scroll Synchronization**: Horizontally scrolling columns 2–18 MUST synchronize with zero sub-pixel drift between the sticky header and all body rows (including the summary/footer row when visible).
+3. **Non-Blocking Pointer-Transparent Scientific Header Tooltips (`US-13`, `US-16`)**:
+   - All 18 column header `ⓘ` tooltips (displaying dynamic 3-zone thresholds calibrated to `RunnerProfile` and `SessionRunType`) MUST remain 100% functional while the header is pinned.
+   - Tooltip overlays MUST render above the sticky header layer (zero z-index clipping) and MUST remain pointer-transparent (`IgnorePointer`) so hovering across sticky headers never traps vertical or horizontal wheel scrolling.
+
+---
+
+### 14.3 Unified Chart Zoom & Pan Specification (TIER 2, TIER 3 & Lap Editor)
+
+#### 14.3.1 Unified Desktop & Touch Gesture Contract (`US-13` Scroll-Safe)
+
+Apply one identical, predictable interaction model across all zoom-enabled charts (**Tier 2 Chart 1**, **Tier 3 Charts 2, 3, 4, 5**, and **`LapEditorTrack`**):
+
+1. **Zoom Range**: Continuous scale factor $z \in [1.0,\; 10.0]$ (`1.0×` = full unzoomed view, `10.0×` = 10% visible span).
+2. **Compact Zoom Control Strip**: Placed unobtrusively in each chart's header/toolbar:
+   - **`-`** button (zoom out step, e.g., $z' = \max(1.0,\; z / 1.35)$; disabled at `1.0×`);
+   - Live zoom badge (**`1.0×`**, **`2.4×`**, etc., monospace);
+   - **`+`** button (zoom in step, e.g., $z' = \min(10.0,\; z \cdot 1.35)$; disabled at `10.0×`);
+   - **`Reset`** button (restores `1.0×` and zero pan offset; muted/disabled when already at `1.0×`);
+   - Subtle modifier cue in tooltip or compact label: `"Ctrl/⌘ + Scroll to zoom"` / `"Ctrl/⌘ + Rotella per zoom"`.
+3. **Scroll-Safe Mouse-Wheel Zoom (`Ctrl` / `Cmd` Modifier Mandatory)**:
+   - Mouse-wheel zooming triggers **if and only if** `Control` (`Ctrl`) or `Meta` (`Cmd ⌘`) is held during the pointer scroll event.
+   - **Strict Page-Scroll Preservation (`US-13`)**: Unmodified vertical mouse-wheel scrolling (`!isControlPressed && !isMetaPressed`) MUST NEVER be consumed or trapped by any chart or by `LapEditorTrack`; it always bubbles naturally to the dashboard or modal vertical scroll container.
+   - **Cursor-Anchored Focal Zoom**: When `Ctrl`/`Cmd` + wheel fires at normalized plot coordinate $u_{\text{cursor}} \in [0.0, 1.0]$, adjust viewport origin $u_0$ so the data coordinate under the cursor stays stationary:
+     $$u'_0 = \text{clamp}\!\left(u_0 + u_{\text{cursor}} \cdot \left(\frac{1}{z} - \frac{1}{z'}\right),\; 0.0,\; 1.0 - \frac{1}{z'}\right)$$
+4. **Touch / Trackpad Pinch-to-Zoom**: Two-finger pinch gestures scale smoothly within $[1.0, 10.0]$ anchored around the pinch focal point.
+5. **Clamped Drag-to-Pan when Zoomed (`z > 1.0×`)**:
+   - When $z > 1.0$, dragging pans the visible viewport strictly clamped within $[0.0,\; 1.0 - 1/z]$ (zero empty-space overscroll) without breaking hover/scrub crosshair readouts.
+   - When $z == 1.0$, drag gestures never hijack vertical page/modal scrolling.
+   - On `LapEditorTrack`, dragging an interior boundary pin $b_k$ always takes precedence over background timeline pan; dragging the background lane when $z > 1.0$ pans the timeline cleanly.
+
+#### 14.3.2 Chart-by-Chart Scope & Scientific Invariants
+
+| Chart / Component | Zoom Mode | Visible Viewport & Projection Invariants | Y-Axis Framing Rule |
+| :--- | :---: | :--- | :--- |
+| **TIER 2 — Chart 1** (`SynchronizedExplorerChart`) | **1D X-Axis** (`1.0×`–`10.0×`) + H-Pan | Continuous Distance (`km`) or Elapsed Time (`mm:ss`) X-axis zoom. Crosshair hover, live multi-stream readout, excluded-lap discontinuity gaps (§10.5.3), and elevation backdrop remain 100% synchronized and clipped to plot bounds. | **Global Y-Axis Framing (Mandatory)** — preserves honest magnitude comparison between fresh early-run and fatigued late-run segments without exaggerating flat-section noise. |
+| **TIER 3 — Chart 2** (`StiffnessScatterChart`) | **2D X+Y** (`1.0×`–`10.0×`) + 2D Pan | Simultaneous uniform 2D zoom ($z_x = z_y = z$) anchored to cursor/center so the speed/GCT-vs-$k_{\text{leg}}$ correlation slope is never distorted. $T_1$ & $T_3$ centroids, the $T_1 \rightarrow T_3$ drift vector, and scatter points project accurately and clip strictly inside the plot box. | **Dynamic Visible X & Y Tick Labels** updating to $[x_{\text{vis,min}}, x_{\text{vis,max}}]$ and $[y_{\text{vis,min}}, y_{\text{vis,max}}]$, strictly clamped to global data bounds. |
+| **TIER 3 — Chart 3** (`GaitDutyRibbonChart`) | **1D X-Axis** (`1.0×`–`10.0×`) + H-Pan | Discrete split/lap index X-axis zoom for clean bar-by-bar inspection on dense 25–40+ lap runs. Preserves adaptive lap labels (`L1`, `L2`, …), discontinuity seams (`⋮`), ORI markers, and hover tooltips. | **Global Y-Axis Framing (Mandatory)** — bar heights remain directly comparable across the run. |
+| **TIER 3 — Chart 4** (`GctAsymmetryChart`) | **1D X-Axis** (`1.0×`–`10.0×`) + H-Pan | Discrete split/lap index X-axis zoom preserving adaptive lap labels, discontinuity seams, the dashed `50.0%` bilateral symmetry reference line, and hover tooltips. | **Global Y-Axis Framing (Mandatory)** — keeps `±1% / ±2%` asymmetry zone bands visually consistent. |
+| **TIER 3 — Chart 5** (`AerobicDecouplingChart`) | **1D X-Axis** (`1.0×`–`10.0×`) + H-Pan | Continuous post-warmup active time X-axis ($\tau' \ge G_{\text{eff}}$) zoom. The **H1/H2 midpoint vertical boundary**, **H1 & H2 horizontal mean dashed lines**, and **OLS linear regression line** MUST remain mathematically exact (session-level, **never recomputed on the zoomed subset**) and cleanly clipped to the visible X-window. | **Global Y-Axis Framing (Mandatory)** — preserves true visual slope of $\text{EF}_{\text{GAP}}$ cardiac drift. |
+| **Lap Editor — `LapEditorTrack`** | **1D X-Axis** (`1.0×`–`10.0×`) + H-Pan | Continuous full-run raw distance $[0.0, D_{\text{raw,total}}]$ zoom using the exact unified `Ctrl`/`Cmd` + wheel, pinch, `-`/`+`/`Reset`, and background drag-to-pan contract. Enables meter-level pin dragging ($b_k$) and synchronized GPS map beacon scrubbing on long runs. | **Global Full-Run Y-Axis Framing (Mandatory)** (`12.0 m` floor for Elevation; global bounds for Pace/HR). |
+| **TIER 3 — Chart 6** (`PaceBucketProfileChart`) | **Excluded** | Small discrete set of categorical `0:15/km` pace buckets — zooming adds visual clutter with zero diagnostic value. | Standard global framing. |
+| **TIER 3 — Chart 7A** (`FatigueDriftRadarChart`) | **Excluded** | 6-axis normalized (`0–100`) polar radar — zooming distorts radial geometry and invalidates $T_1$ vs. $T_3$ polygon area comparison. | Fixed `0–100` polar scale. |
+
+---
+
+### 14.4 Separated `Pace` & `GAP` Toggles in Lap Detail Modal (`LapElevationOverlayChart`)
+
+#### 14.4.1 Replacement of Composite `paceGap` with Two Independent Chips
+
+Replace the single composite `paceGap` (`Pace & GAP`) overlay from §11.4.2 with two independent, toggleable overlay chips:
+
+| Overlay Key | Display Label (`EN` / `IT`) | Stream & Smoothing | Unit | Y-Axis Orientation & Min Span | Stroke Styling | Sensor-Availability Fallback |
+| :--- | :--- | :--- | :---: | :--- | :--- | :--- |
+| `pace` | `Pace` / `Passo` | 5 s smoothed `paceSecPerKm` on active samples ($v \ge 1.80\text{ m/s}$, clamped $[150, 600]\text{ s/km}$) | `min/km` | **INVERTED** (faster = smaller `sec/km` at **TOP**); min span $\ge 30\text{ s/km}$ | Solid `2.0 px` `#0EA5E9` (Cyan); break across paused stops | Disabled if lap has `0` active speed samples |
+| `gap` | `GAP` / `GAP` | 5 s smoothed `gapPaceSecPerKm` (Minetti 2002) on active samples ($v \ge 1.80\text{ m/s}$, clamped $[150, 600]\text{ s/km}$) | `min/km` | **INVERTED** (faster = smaller `sec/km` at **TOP**); min span $\ge 30\text{ s/km}$ | Dashed `[5, 3]` `2.0 px` `#38BDF8` (Sky) *(or solid `#22D3EE` when sole active overlay)*; break across paused stops | Disabled with tooltip `"Requires Elevation Data"` if lap has `0` valid altitude/GAP samples |
+
+*(All other 7 overlay chips from §11.4.2 — `Grade`, `Heart Rate`, `Power`, `Cadence`, `GCT`, `L/R Balance`, `Leg Stiffness (k_leg)` — remain unchanged, bringing the total selectable chip set to `9`.)*
+
+#### 14.4.2 Max-2 FIFO Concurrency & Mandatory Unified-Axis Rule for `Pace + GAP`
+
+Retain §11.4.3's **Hard Cap = `2` Simultaneous Overlays** (FIFO replacement on 3rd chip tap) atop the always-present Left-Axis Elevation backdrop, with the following strict physical-scale rule:
+
+1. **Both `Pace` AND `GAP` Active Simultaneously (`{pace, gap}`)**:
+   - Because both streams share identical physical units (`min/km`, inverted), they **MUST share a single unified inverted Right Y-Axis** whose bounds span the union of both active streams:
+     $$p_{\min} = \min\!\Big(\min_j p_{\text{pace},j},\; \min_j p_{\text{gap},j}\Big), \qquad p_{\max} = \max\!\Big(\max_j p_{\text{pace},j},\; \max_j p_{\text{gap},j}\Big)$$
+     enforcing a minimum span $\ge 30\text{ s/km}$ with clean vertical padding.
+   - *Physical Fidelity Guarantee*: On climbs, GAP (faster equivalent flat pace) MUST plot strictly **above** actual Pace; on descents, GAP plots **below** actual Pace; on flat tracks (`25271317917.zip`), both curves track together cleanly. Auto-scaling `Pace` and `GAP` on separate ranges is **strictly forbidden** because it destroys the visual pace-vs-effort gap.
+   - Render `Pace` as solid `2.0 px` `#0EA5E9` and `GAP` as dashed `[5, 3]` `2.0 px` `#38BDF8` against the single Right Y-Axis (`min/km`).
+2. **One of `{Pace, GAP}` Paired with Any Other Metric (e.g., `GAP + HR`, `Pace + Power`, `GAP + Grade`)**:
+   - Apply standard §11.4.3 dual-overlay framing: Overlay #1 (Primary) owns the **Right Y-Axis** (solid `2.0 px` with colored top/bottom tick labels), and Overlay #2 (Secondary) plots on its **independent auto-scaled vertical range** (dashed `[5, 3]` `1.8 px`, with its exact `[min–max unit]` bounds shown in its active legend pill).
+3. **Default Active State on Modal Open**:
+   - **Outdoor / Elevation-Available Lap**: Default to **`[pace, gap]`** (both `Pace` and `GAP` active on their unified inverted Right Y-Axis), preserving 100% backward-compatible visual richness from Sprints 8–10 while allowing immediate 1-click deactivation of either stream or 1-click FIFO pairing with `HR`, `Power`, `Grade`, or `k_leg`.
+   - **Indoor / No-Elevation Lap**: Default to **`[pace]`** only, with `GAP` and `Grade` chips cleanly disabled.
+
+---
+
+### 14.5 Strict Mathematical Invariance, Pre-Demo Validation Criteria (`DREV-11`) & Bilingual Glossary
+
+#### 14.5.1 Strict Sprint 1–10 Mathematical & Scoring Invariance
+
+Sprint 11 introduces **zero modifications** to any biomechanical, physiological, signal-cleaning, threshold, or scoring formula from Sections 1–13. Before signing off `APPROVED_FOR_DEMO`, `DREV-11` will verify:
+
+1. **Bit-for-Bit Fixture Invariance**:
+   - `test/fixtures/24915433799.zip` (`29/29`): **`84 / 100`** (`81/85/84/86`), `28.90 km`, `Avg Pace 5:13 /km`, `GAP 5:09 /km`, `Pa:Hr 4.20%`, `BFDI 0.9 / 100`.
+   - `test/fixtures/25271317917.zip` (`Active`-Only `L2, L4, L6, L8`): **`71 / 100`**, `6.38 km`, `Avg Pace / GAP 4:26 /km`, `Avg HR 160.7 bpm`, `Work-Bout Pa:Hr 0.80%`.
+   - `test/fixtures/25136401457.zip` (TCX `27/27`, `No Running Dynamics`): **`83 / 100`** (`Partial Telemetry 2/4 Pillars`, `~10.08 km`, `Spring = N/A`, `Symmetry = N/A`).
+2. **Elevation-First `LapEditorTrack` Audit**:
+   - Outdoor fixtures (`24915433799.zip` hilly relief, `25271317917.zip` flat track w/ `12.0 m` floor): Elevation ON by default, Pace OFF, HR OFF; independent toggling works cleanly; hover strip shows Elevation (`m`), Grade (`%`), Pace, HR.
+   - Synthetic indoor/treadmill fixture (zero valid altitude): Elevation chip disabled with tooltip; Pace auto-enabled as fallback.
+3. **Sticky Tier 4 Header Audit**:
+   - On `24915433799.zip` (`29` rows), vertical scroll pins frozen `SPLIT` + columns 2–18 with exact horizontal scroll sync and non-blocking pointer-transparent header tooltips (`US-13`, `US-16`).
+4. **Unified Chart Zoom & Pan Audit**:
+   - Compact `-` / `1.0×` / `+` / `Reset` controls present on Tier 2 Chart 1, Tier 3 Charts 2, 3, 4, 5, and `LapEditorTrack`; absent on Chart 6 and Chart 7A.
+   - Unmodified mouse-wheel scroll passes cleanly to page/modal scroll; `Ctrl`/`Cmd` + wheel zooms smoothly within `[1.0×, 10.0×]`.
+   - Chart 2 2D zoom preserves uniform correlation aspect, updates dynamic X/Y ticks, and clips $T_1 \rightarrow T_3$ centroids/vector cleanly.
+   - Chart 5 1D zoom preserves exact session-level H1/H2 boundary, mean lines, and OLS trendline without recomputation.
+5. **Separated `Pace` & `GAP` Lap Inspector Audit**:
+   - Default open shows `[pace, gap]` on a **single unified inverted `min/km` Right Y-Axis** (verified on a hilly lap of `24915433799.zip` where GAP plots strictly above Pace on climbs).
+   - Independent pairing (`GAP + HR`, `Pace + Power`) renders cleanly on dual axes; FIFO 3rd-chip replacement works seamlessly; indoor fixture disables `GAP` and defaults to `[pace]`.
+
+#### 14.5.2 Canonical Bilingual (`en` / `it`) Sprint 11 Glossary
+
+| Localization Key | English (`en`) | Italian (`it`) |
+| :--- | :--- | :--- |
+| `lap_track_toggle_elevation` | `Elevation` | `Altimetria` |
+| `lap_track_toggle_pace` | `Pace` | `Passo` |
+| `lap_track_toggle_hr` | `HR` | `FC` |
+| `lap_track_no_elevation_tooltip` | `No Elevation Data (Indoor / Treadmill)` | `Nessun Dato Altimetrico (Indoor / Tapis Roulant)` |
+| `chart_zoom_in_tooltip` | `Zoom In` | `Ingrandisci` |
+| `chart_zoom_out_tooltip` | `Zoom Out` | `Riduci` |
+| `chart_zoom_reset_tooltip` | `Reset Zoom (1.0×)` | `Ripristina Zoom (1.0×)` |
+| `chart_zoom_ctrl_wheel_hint` | `Ctrl/⌘ + Scroll to zoom • Drag to pan` | `Ctrl/⌘ + Rotella per zoom • Trascina per spostare` |
+| `lap_inspector_overlay_pace` | `Pace` | `Passo` |
+| `lap_inspector_overlay_gap` | `GAP` | `GAP` |
+| `lap_inspector_overlay_gap_no_elev` | `Requires Elevation Data` | `Richiede Dati Altimetrici` |
+| `lap_inspector_unified_pace_axis_hint` | `Shared Pace/GAP Axis (min/km)` | `Asse Condiviso Passo/GAP (min/km)` |

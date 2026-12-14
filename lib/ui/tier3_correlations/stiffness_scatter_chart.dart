@@ -1,12 +1,15 @@
 import 'dart:math' as math;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../domain/models/analyzed_activity.dart';
 import '../../domain/models/app_locale.dart';
+import '../../domain/models/chart_zoom_viewport.dart';
 import '../../domain/models/sample_point.dart';
 import '../../domain/services/chart_reading_guide_builder.dart';
 import '../../l10n/app_strings.dart';
 import '../common/chart_hover_readout.dart';
+import '../common/chart_zoom_controls.dart';
 import '../common/responsive.dart';
 import '../common/section_card.dart';
 import '../common/telemetry_unavailable_card.dart';
@@ -60,13 +63,20 @@ class _ScatterPlotData {
     return Rect.fromLTRB(left, top, right, bottom);
   }
 
-  Offset offsetFor(double xVal, double yVal, Size size) {
+  Offset offsetFor(
+    double xVal,
+    double yVal,
+    Size size, {
+    ChartZoomViewport2D viewport = ChartZoomViewport2D.identity,
+  }) {
     final rect = plotRect(size);
-    double normX = ((xVal - minX) / rangeX).clamp(0.0, 1.0);
+    double normX = (xVal - minX) / rangeX;
     if (invertX) normX = 1.0 - normX;
-    final normY = ((yVal - minY) / rangeY).clamp(0.0, 1.0);
-    final px = rect.left + normX * rect.width;
-    final py = rect.bottom - normY * rect.height;
+    final normY = (yVal - minY) / rangeY;
+    final visX = viewport.toViewportX(normX);
+    final visY = viewport.toViewportY(normY);
+    final px = rect.left + visX * rect.width;
+    final py = rect.bottom - visY * rect.height;
     return Offset(px, py);
   }
 
@@ -201,6 +211,11 @@ class _StiffnessScatterChartState extends State<StiffnessScatterChart> {
   int _mode = 0; // 0: GCT vs Leg Stiffness, 1: Cadence vs GCT, 2: Pace vs Vertical Ratio
   int? _hoveredEntryIdx;
   _ScatterCentroidTarget? _hoveredCentroid;
+  ChartZoomViewport2D _viewport = ChartZoomViewport2D.identity;
+  ChartZoomViewport2D? _panStartViewport;
+  Offset? _panStartFocal;
+  double? _pinchBaseZoom;
+  Offset? _pinchAnchorGlobalNorm;
 
   @override
   void didUpdateWidget(covariant StiffnessScatterChart oldWidget) {
@@ -208,11 +223,81 @@ class _StiffnessScatterChartState extends State<StiffnessScatterChart> {
     if (widget.activity != oldWidget.activity) {
       _hoveredEntryIdx = null;
       _hoveredCentroid = null;
+      _viewport = ChartZoomViewport2D.identity;
+      _clearGestureModes();
     }
+  }
+
+  void _clearGestureModes() {
+    _panStartViewport = null;
+    _panStartFocal = null;
+    _pinchBaseZoom = null;
+    _pinchAnchorGlobalNorm = null;
+  }
+
+  void _handlePinchStart(ScaleStartDetails details, Rect rect) {
+    _clearGestureModes();
+    _pinchBaseZoom = _viewport.zoom;
+    final ax = rect.width > 0.0
+        ? ((details.localFocalPoint.dx - rect.left) / rect.width)
+            .clamp(0.0, 1.0)
+            .toDouble()
+        : 0.5;
+    final ay = rect.height > 0.0
+        ? ((rect.bottom - details.localFocalPoint.dy) / rect.height)
+            .clamp(0.0, 1.0)
+            .toDouble()
+        : 0.5;
+    _pinchAnchorGlobalNorm = Offset(
+      _viewport.fromViewportX(ax),
+      _viewport.fromViewportY(ay),
+    );
+  }
+
+  void _handlePinchUpdate(ScaleUpdateDetails details, Rect rect) {
+    if (rect.width <= 0.0 || rect.height <= 0.0) return;
+    _pinchBaseZoom ??= _viewport.zoom;
+    final ax = ((details.localFocalPoint.dx - rect.left) / rect.width)
+        .clamp(0.0, 1.0)
+        .toDouble();
+    final ay = ((rect.bottom - details.localFocalPoint.dy) / rect.height)
+        .clamp(0.0, 1.0)
+        .toDouble();
+    _pinchAnchorGlobalNorm ??= Offset(
+      _viewport.fromViewportX(ax),
+      _viewport.fromViewportY(ay),
+    );
+
+    final rawNext = (_pinchBaseZoom! * math.max(0.1, details.scale))
+        .clamp(ChartZoomViewport2D.minZoom, ChartZoomViewport2D.maxZoom)
+        .toDouble();
+    final snappedZoom = (rawNext < _viewport.zoom &&
+            rawNext <= ChartZoomViewport2D.snapResetThreshold)
+        ? ChartZoomViewport2D.minZoom
+        : rawNext;
+    if (snappedZoom <= 1.0001) {
+      setState(() => _viewport = ChartZoomViewport2D.identity);
+      return;
+    }
+    final nextSpan = 1.0 / snappedZoom;
+    final maxStart = math.max(0.0, 1.0 - nextSpan);
+    final nextStartX =
+        (_pinchAnchorGlobalNorm!.dx - ax * nextSpan).clamp(0.0, maxStart).toDouble();
+    final nextStartY =
+        (_pinchAnchorGlobalNorm!.dy - ay * nextSpan).clamp(0.0, maxStart).toDouble();
+    setState(() {
+      _viewport = ChartZoomViewport2D(
+        zoom: snappedZoom,
+        viewStartX: nextStartX,
+        viewStartY: nextStartY,
+      );
+    });
   }
 
   void _updateHover(Offset localPos, Size size, _ScatterPlotData plotData) {
     final act = widget.activity;
+    final rect = plotData.plotRect(size);
+    final visibleBounds = rect.inflate(8.0);
 
     // Prioritize T1 / T3 centroids in mode 0 when pointer is right on top of them
     if (_mode == 0 &&
@@ -220,10 +305,24 @@ class _StiffnessScatterChartState extends State<StiffnessScatterChart> {
         act.t3GctMs != null &&
         act.t1LegStiffnessKNm != null &&
         act.t3LegStiffnessKNm != null) {
-      final p1 = plotData.offsetFor(act.t1GctMs!, act.t1LegStiffnessKNm!, size);
-      final p3 = plotData.offsetFor(act.t3GctMs!, act.t3LegStiffnessKNm!, size);
-      final d1 = (p1 - localPos).distance;
-      final d3 = (p3 - localPos).distance;
+      final p1 = plotData.offsetFor(
+        act.t1GctMs!,
+        act.t1LegStiffnessKNm!,
+        size,
+        viewport: _viewport,
+      );
+      final p3 = plotData.offsetFor(
+        act.t3GctMs!,
+        act.t3LegStiffnessKNm!,
+        size,
+        viewport: _viewport,
+      );
+      final d1 = visibleBounds.contains(p1)
+          ? (p1 - localPos).distance
+          : double.infinity;
+      final d3 = visibleBounds.contains(p3)
+          ? (p3 - localPos).distance
+          : double.infinity;
       if (d1 <= 14.0 || d3 <= 14.0) {
         final target = d1 <= d3
             ? _ScatterCentroidTarget.t1
@@ -242,7 +341,13 @@ class _StiffnessScatterChartState extends State<StiffnessScatterChart> {
     double bestDistSq = double.infinity;
     final entries = plotData.drawnEntries;
     for (int i = 0; i < entries.length; i++) {
-      final pt = plotData.offsetFor(entries[i].xVal, entries[i].yVal, size);
+      final pt = plotData.offsetFor(
+        entries[i].xVal,
+        entries[i].yVal,
+        size,
+        viewport: _viewport,
+      );
+      if (!visibleBounds.contains(pt)) continue;
       final dx = pt.dx - localPos.dx;
       final dy = pt.dy - localPos.dy;
       final dSq = dx * dx + dy * dy;
@@ -437,10 +542,21 @@ class _StiffnessScatterChartState extends State<StiffnessScatterChart> {
       trailing: Wrap(
         spacing: 6,
         runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           _modeButton(0, isIt ? 'TCS vs Rigidezza' : 'GCT vs Stiffness'),
           _modeButton(1, isIt ? 'Cadenza vs TCS' : 'Cadence vs GCT'),
           _modeButton(2, isIt ? 'Passo vs VR' : 'Pace vs VR'),
+          if (plotData != null)
+            ChartZoomToolbar(
+              keyPrefix: 'chart2',
+              zoom: _viewport.zoom,
+              locale: widget.locale,
+              compact: isMobile,
+              onZoomIn: () => setState(() => _viewport = _viewport.zoomIn()),
+              onZoomOut: () => setState(() => _viewport = _viewport.zoomOut()),
+              onReset: () => setState(() => _viewport = _viewport.reset()),
+            ),
         ],
       ),
       child: Column(
@@ -498,56 +614,137 @@ class _StiffnessScatterChartState extends State<StiffnessScatterChart> {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final canvasSize = Size(constraints.maxWidth, 260);
-                return MouseRegion(
-                  onHover: plotData == null
+                final rect = plotData?.plotRect(canvasSize) ??
+                    Rect.fromLTWH(0, 0, canvasSize.width, canvasSize.height);
+
+                final gestures = <Type, GestureRecognizerFactory>{
+                  if (plotData != null && _viewport.isZoomed)
+                    ChartSinglePointerPanGestureRecognizer:
+                        GestureRecognizerFactoryWithHandlers<
+                            ChartSinglePointerPanGestureRecognizer>(
+                      () => ChartSinglePointerPanGestureRecognizer(
+                        debugOwner: this,
+                      ),
+                      (ChartSinglePointerPanGestureRecognizer inst) {
+                        inst.onStart = (d) {
+                          _panStartViewport = _viewport;
+                          _panStartFocal = d.localPosition;
+                        };
+                        inst.onUpdate = (d) {
+                          if (_panStartViewport == null ||
+                              _panStartFocal == null ||
+                              rect.width <= 0.0 ||
+                              rect.height <= 0.0) {
+                            return;
+                          }
+                          final dxFrac =
+                              (d.localPosition.dx - _panStartFocal!.dx) /
+                                  rect.width;
+                          final dyFrac =
+                              -(d.localPosition.dy - _panStartFocal!.dy) /
+                                  rect.height;
+                          final next = _panStartViewport!
+                              .panByNormalizedDelta(dxFrac, dyFrac);
+                          if (next != _viewport) {
+                            setState(() => _viewport = next);
+                          }
+                        };
+                        inst.onEnd = (_) => _clearGestureModes();
+                        inst.onCancel = _clearGestureModes;
+                      },
+                    )
+                  else if (plotData != null)
+                    ChartSinglePointerHorizontalDragGestureRecognizer:
+                        GestureRecognizerFactoryWithHandlers<
+                            ChartSinglePointerHorizontalDragGestureRecognizer>(
+                      () => ChartSinglePointerHorizontalDragGestureRecognizer(
+                        debugOwner: this,
+                      ),
+                      (ChartSinglePointerHorizontalDragGestureRecognizer inst) {
+                        inst.onStart = (d) =>
+                            _updateHover(d.localPosition, canvasSize, plotData);
+                        inst.onUpdate = (d) =>
+                            _updateHover(d.localPosition, canvasSize, plotData);
+                      },
+                    ),
+                  if (plotData != null)
+                    ChartPinchScaleGestureRecognizer:
+                        GestureRecognizerFactoryWithHandlers<
+                            ChartPinchScaleGestureRecognizer>(
+                      () => ChartPinchScaleGestureRecognizer(debugOwner: this),
+                      (ChartPinchScaleGestureRecognizer inst) {
+                        inst.onStart = (d) => _handlePinchStart(d, rect);
+                        inst.onUpdate = (d) => _handlePinchUpdate(d, rect);
+                        inst.onEnd = (_) => _clearGestureModes();
+                      },
+                    ),
+                  if (plotData != null)
+                    TapGestureRecognizer: GestureRecognizerFactoryWithHandlers<
+                        TapGestureRecognizer>(
+                      () => TapGestureRecognizer(debugOwner: this),
+                      (TapGestureRecognizer inst) {
+                        inst.onTapDown = (d) =>
+                            _updateHover(d.localPosition, canvasSize, plotData);
+                      },
+                    ),
+                };
+
+                return Listener(
+                  onPointerSignal: plotData == null
                       ? null
-                      : (e) => _updateHover(
-                            e.localPosition,
-                            canvasSize,
-                            plotData,
+                      : (e) {
+                          handleChartZoomPointerSignal(
+                            event: e,
+                            currentZoom: _viewport.zoom,
+                            plotBounds: rect,
+                            onZoom: (nextZoom, ax, ay) {
+                              if (!mounted) return;
+                              setState(() {
+                                _viewport = _viewport.zoomAtAnchor(
+                                  nextZoom: nextZoom,
+                                  anchorX: ax,
+                                  anchorY: ay,
+                                );
+                              });
+                            },
+                          );
+                        },
+                  child: MouseRegion(
+                    cursor: _viewport.isZoomed
+                        ? SystemMouseCursors.grab
+                        : MouseCursor.defer,
+                    onHover: plotData == null
+                        ? null
+                        : (e) => _updateHover(
+                              e.localPosition,
+                              canvasSize,
+                              plotData,
+                            ),
+                    onExit: (_) {
+                      if (!useTouch &&
+                          (_hoveredEntryIdx != null ||
+                              _hoveredCentroid != null)) {
+                        setState(() {
+                          _hoveredEntryIdx = null;
+                          _hoveredCentroid = null;
+                        });
+                      }
+                    },
+                    child: RawGestureDetector(
+                      key: const ValueKey('chart2_touch_scrub_area'),
+                      behavior: HitTestBehavior.opaque,
+                      gestures: gestures,
+                      child: RepaintBoundary(
+                        child: CustomPaint(
+                          size: canvasSize,
+                          painter: _ScatterPainter(
+                            activity: act,
+                            mode: _mode,
+                            plotData: plotData,
+                            hoveredEntryIdx: _hoveredEntryIdx,
+                            hoveredCentroid: _hoveredCentroid,
+                            viewport: _viewport,
                           ),
-                  onExit: (_) {
-                    if (!useTouch &&
-                        (_hoveredEntryIdx != null || _hoveredCentroid != null)) {
-                      setState(() {
-                        _hoveredEntryIdx = null;
-                        _hoveredCentroid = null;
-                      });
-                    }
-                  },
-                  child: GestureDetector(
-                    key: const ValueKey('chart2_touch_scrub_area'),
-                    behavior: HitTestBehavior.opaque,
-                    onTapDown: plotData == null
-                        ? null
-                        : (d) => _updateHover(
-                              d.localPosition,
-                              canvasSize,
-                              plotData,
-                            ),
-                    onHorizontalDragStart: plotData == null
-                        ? null
-                        : (d) => _updateHover(
-                              d.localPosition,
-                              canvasSize,
-                              plotData,
-                            ),
-                    onHorizontalDragUpdate: plotData == null
-                        ? null
-                        : (d) => _updateHover(
-                              d.localPosition,
-                              canvasSize,
-                              plotData,
-                            ),
-                    child: RepaintBoundary(
-                      child: CustomPaint(
-                        size: canvasSize,
-                        painter: _ScatterPainter(
-                          activity: act,
-                          mode: _mode,
-                          plotData: plotData,
-                          hoveredEntryIdx: _hoveredEntryIdx,
-                          hoveredCentroid: _hoveredCentroid,
                         ),
                       ),
                     ),
@@ -555,6 +752,13 @@ class _StiffnessScatterChartState extends State<StiffnessScatterChart> {
                 );
               },
             ),
+          ),
+          const SizedBox(height: 4),
+          ChartZoomViewportBar(
+            indicatorKey: const ValueKey('chart2_viewport_indicator'),
+            isZoomed: _viewport.isZoomed,
+            startFraction: _viewport.clampedViewStartX,
+            widthFraction: _viewport.visibleSpan,
           ),
           const SizedBox(height: 8),
           Wrap(
@@ -592,6 +796,8 @@ class _StiffnessScatterChartState extends State<StiffnessScatterChart> {
         _mode = mode;
         _hoveredEntryIdx = null;
         _hoveredCentroid = null;
+        _viewport = ChartZoomViewport2D.identity;
+        _clearGestureModes();
       }),
       style: OutlinedButton.styleFrom(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -637,6 +843,7 @@ class _ScatterPainter extends CustomPainter {
   final _ScatterPlotData? plotData;
   final int? hoveredEntryIdx;
   final _ScatterCentroidTarget? hoveredCentroid;
+  final ChartZoomViewport2D viewport;
 
   _ScatterPainter({
     required this.activity,
@@ -644,6 +851,7 @@ class _ScatterPainter extends CustomPainter {
     required this.plotData,
     required this.hoveredEntryIdx,
     required this.hoveredCentroid,
+    this.viewport = ChartZoomViewport2D.identity,
   });
 
   @override
@@ -681,30 +889,36 @@ class _ScatterPainter extends CustomPainter {
       midGridPaint,
     );
 
-    // Axis ticks (Y-axis: min / mid / max; X-axis: left / mid / right)
-    final midY = 0.5 * (data.minY + data.maxY);
+    // Dynamic Visible Axis Ticks (Y: visMin..visMax; X: left..right)
+    final visMinY = data.minY + viewport.clampedViewStartY * data.rangeY;
+    final visMaxY = data.minY + viewport.viewEndY * data.rangeY;
+    final visMidY = 0.5 * (visMinY + visMaxY);
     _drawAxisLabel(
       canvas,
-      _formatY(data.maxY),
+      _formatY(visMaxY),
       Offset(rect.left - 6, rect.top - 5),
       alignRight: true,
     );
     _drawAxisLabel(
       canvas,
-      _formatY(midY),
+      _formatY(visMidY),
       Offset(rect.left - 6, rect.center.dy - 5),
       alignRight: true,
     );
     _drawAxisLabel(
       canvas,
-      _formatY(data.minY),
+      _formatY(visMinY),
       Offset(rect.left - 6, rect.bottom - 9),
       alignRight: true,
     );
 
-    final double leftXVal = data.invertX ? data.maxX : data.minX;
-    final double midXVal = 0.5 * (data.minX + data.maxX);
-    final double rightXVal = data.invertX ? data.minX : data.maxX;
+    final double leftXVal = data.invertX
+        ? data.maxX - viewport.clampedViewStartX * data.rangeX
+        : data.minX + viewport.clampedViewStartX * data.rangeX;
+    final double rightXVal = data.invertX
+        ? data.maxX - viewport.viewEndX * data.rangeX
+        : data.minX + viewport.viewEndX * data.rangeX;
+    final double midXVal = 0.5 * (leftXVal + rightXVal);
 
     _drawAxisLabel(
       canvas,
@@ -724,11 +938,14 @@ class _ScatterPainter extends CustomPainter {
       alignRight: true,
     );
 
+    canvas.save();
+    canvas.clipRect(rect);
+
     final dotPaint = Paint()..style = PaintingStyle.fill;
 
     // Draw active sample dots
     for (final entry in data.drawnEntries) {
-      final pt = data.offsetFor(entry.xVal, entry.yVal, size);
+      final pt = data.offsetFor(entry.xVal, entry.yVal, size, viewport: viewport);
       dotPaint.color = _speedColor(entry.sample.speedMs).withOpacity(0.55);
       canvas.drawCircle(pt, 2.3, dotPaint);
     }
@@ -741,8 +958,18 @@ class _ScatterPainter extends CustomPainter {
         activity.t3GctMs != null &&
         activity.t1LegStiffnessKNm != null &&
         activity.t3LegStiffnessKNm != null) {
-      p1 = data.offsetFor(activity.t1GctMs!, activity.t1LegStiffnessKNm!, size);
-      p2 = data.offsetFor(activity.t3GctMs!, activity.t3LegStiffnessKNm!, size);
+      p1 = data.offsetFor(
+        activity.t1GctMs!,
+        activity.t1LegStiffnessKNm!,
+        size,
+        viewport: viewport,
+      );
+      p2 = data.offsetFor(
+        activity.t3GctMs!,
+        activity.t3LegStiffnessKNm!,
+        size,
+        viewport: viewport,
+      );
 
       // Fatigue Vector Arrow (Cyan)
       final arrowPaint = Paint()
@@ -788,7 +1015,7 @@ class _ScatterPainter extends CustomPainter {
         hoveredEntryIdx! >= 0 &&
         hoveredEntryIdx! < data.drawnEntries.length) {
       final e = data.drawnEntries[hoveredEntryIdx!];
-      focusPt = data.offsetFor(e.xVal, e.yVal, size);
+      focusPt = data.offsetFor(e.xVal, e.yVal, size, viewport: viewport);
       focusColor = LabTheme.primaryCyan;
     }
 
@@ -833,6 +1060,8 @@ class _ScatterPainter extends CustomPainter {
         );
       }
     }
+
+    canvas.restore();
   }
 
   String _formatY(double val) {
@@ -889,6 +1118,7 @@ class _ScatterPainter extends CustomPainter {
     return oldDelegate.mode != mode ||
         oldDelegate.activity != activity ||
         oldDelegate.hoveredEntryIdx != hoveredEntryIdx ||
-        oldDelegate.hoveredCentroid != hoveredCentroid;
+        oldDelegate.hoveredCentroid != hoveredCentroid ||
+        oldDelegate.viewport != viewport;
   }
 }

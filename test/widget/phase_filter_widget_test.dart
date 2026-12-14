@@ -298,7 +298,9 @@ void main() {
       expect(find.textContaining('Raw '), findsAtLeastNWidgets(1));
 
       // 3. Tier 4 Synchronized Frozen SPLIT + Skipped-Lap Separator Rows (L2..L4, L4..L6, L6..L8)
-      await tester.ensureVisible(find.byKey(const ValueKey('tier4_discontinuity_row_2_4')));
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('tier4_discontinuity_row_2_4'), skipOffstage: false),
+      );
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('tier4_discontinuity_stub_2_4')), findsOneWidget);
       expect(find.byKey(const ValueKey('tier4_discontinuity_row_2_4')), findsOneWidget);
@@ -351,7 +353,7 @@ void main() {
       // Scroll dashboard body down to 320.0 px
       final scrollFinder = find.byKey(const ValueKey('dashboard_main_scroll_view'));
       expect(scrollFinder, findsOneWidget);
-      final scrollWidget = tester.widget<SingleChildScrollView>(scrollFinder);
+      final scrollWidget = tester.widget<CustomScrollView>(scrollFinder);
       final scrollableState = tester.state<ScrollableState>(
         find.descendant(
           of: scrollFinder,

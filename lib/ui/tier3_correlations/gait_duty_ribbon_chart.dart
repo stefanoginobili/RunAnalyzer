@@ -1,14 +1,17 @@
 import 'dart:math' as math;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../domain/models/analyzed_activity.dart';
 import '../../domain/models/app_locale.dart';
+import '../../domain/models/chart_zoom_viewport.dart';
 import '../../domain/models/split_summary.dart';
 import '../../domain/services/chart_reading_guide_builder.dart';
 import '../../l10n/app_strings.dart';
 import '../common/adaptive_lap_labels.dart';
 import '../common/chart_hover_readout.dart';
 import '../common/chart_layout.dart';
+import '../common/chart_zoom_controls.dart';
 import '../common/discontinuity_painter.dart';
 import '../common/responsive.dart';
 import '../common/section_card.dart';
@@ -31,19 +34,72 @@ class GaitDutyRibbonChart extends StatefulWidget {
 
 class _GaitDutyRibbonChartState extends State<GaitDutyRibbonChart> {
   int? _hoveredIndex;
+  ChartZoomViewport1D _viewport = ChartZoomViewport1D.identity;
+  ChartZoomViewport1D? _panStartViewport;
+  double? _panStartFocalDx;
+  double? _pinchBaseZoom;
+  double? _pinchAnchorGlobalNorm;
 
   @override
   void didUpdateWidget(covariant GaitDutyRibbonChart oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.activity != oldWidget.activity) {
       _hoveredIndex = null;
+      _viewport = ChartZoomViewport1D.identity;
+      _clearGestureModes();
     }
   }
 
-  void _updateHoverFromDx(double dx, AdaptiveBarLayout layout, int count) {
+  void _clearGestureModes() {
+    _panStartViewport = null;
+    _panStartFocalDx = null;
+    _pinchBaseZoom = null;
+    _pinchAnchorGlobalNorm = null;
+  }
+
+  void _handlePinchStart(ScaleStartDetails details, double viewportWidth) {
+    _clearGestureModes();
+    _pinchBaseZoom = _viewport.zoom;
+    final localFrac = viewportWidth > 0.0
+        ? (details.localFocalPoint.dx / viewportWidth).clamp(0.0, 1.0)
+        : 0.5;
+    _pinchAnchorGlobalNorm = _viewport.fromViewportFraction(localFrac);
+  }
+
+  void _handlePinchUpdate(ScaleUpdateDetails details, double viewportWidth) {
+    if (viewportWidth <= 0.0) return;
+    _pinchBaseZoom ??= _viewport.zoom;
+    final focalFrac =
+        (details.localFocalPoint.dx / viewportWidth).clamp(0.0, 1.0);
+    _pinchAnchorGlobalNorm ??= _viewport.fromViewportFraction(focalFrac);
+    final rawNext = (_pinchBaseZoom! * math.max(0.1, details.scale))
+        .clamp(ChartZoomViewport1D.minZoom, ChartZoomViewport1D.maxZoom)
+        .toDouble();
+    final snappedZoom = (rawNext < _viewport.zoom &&
+            rawNext <= ChartZoomViewport1D.snapResetThreshold)
+        ? ChartZoomViewport1D.minZoom
+        : rawNext;
+    if (snappedZoom <= 1.0001) {
+      setState(() => _viewport = ChartZoomViewport1D.identity);
+      return;
+    }
+    final nextSpan = 1.0 / snappedZoom;
+    final maxStart = math.max(0.0, 1.0 - nextSpan);
+    final nextStart = (_pinchAnchorGlobalNorm! - focalFrac * nextSpan)
+        .clamp(0.0, maxStart)
+        .toDouble();
+    setState(() {
+      _viewport = ChartZoomViewport1D(zoom: snappedZoom, viewStart: nextStart);
+    });
+  }
+
+  void _updateHoverFromDx(
+    double dx,
+    ZoomedBarProjection projection,
+    int count,
+  ) {
     if (count <= 0) return;
-    final raw = ((dx - layout.sideMargin) / math.max(1.0, layout.pitch)).floor();
-    final idx = raw.clamp(0, count - 1);
+    final idx = projection.hitTestBar(dx, count);
     if (_hoveredIndex != idx) {
       setState(() => _hoveredIndex = idx);
     }
@@ -145,57 +201,152 @@ class _GaitDutyRibbonChartState extends State<GaitDutyRibbonChart> {
       tierBadge: 'TIER 3 • CHART 3',
       readingGuide: guide,
       locale: widget.locale,
+      trailing: ChartZoomToolbar(
+        keyPrefix: 'chart3',
+        zoom: _viewport.zoom,
+        locale: widget.locale,
+        compact: isMobile,
+        onZoomIn: () => setState(() => _viewport = _viewport.zoomIn()),
+        onZoomOut: () => setState(() => _viewport = _viewport.zoomOut()),
+        onReset: () => setState(() => _viewport = _viewport.reset()),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           LayoutBuilder(
             builder: (context, constraints) {
-              final layout = computeAdaptiveBarLayout(
+              final viewportWidth = constraints.maxWidth;
+              final baseLayout = computeAdaptiveBarLayout(
                 count: splits.length,
-                viewportWidth: constraints.maxWidth,
+                viewportWidth: viewportWidth,
                 isMobile: isMobile,
                 desktopSideMargin: 30.0,
                 hasDiscontinuities: hasDiscontinuities,
               );
+              final projection = computeZoomedBarProjection(
+                baseLayout: baseLayout,
+                count: splits.length,
+                viewportWidth: viewportWidth,
+                zoom: _viewport.zoom,
+                viewStart: _viewport.clampedViewStart,
+                hasDiscontinuities: hasDiscontinuities,
+              );
+              final bool useHorizontalScroll =
+                  !_viewport.isZoomed && baseLayout.needsScroll;
 
-              final interactiveCanvas = MouseRegion(
-                onHover: (e) =>
-                    _updateHoverFromDx(e.localPosition.dx, layout, splits.length),
-                onExit: (_) {
-                  if (!useTouch && _hoveredIndex != null) {
-                    setState(() => _hoveredIndex = null);
-                  }
+              final gestures = <Type, GestureRecognizerFactory>{
+                if (_viewport.isZoomed || !baseLayout.needsScroll)
+                  ChartSinglePointerHorizontalDragGestureRecognizer:
+                      GestureRecognizerFactoryWithHandlers<
+                          ChartSinglePointerHorizontalDragGestureRecognizer>(
+                    () => ChartSinglePointerHorizontalDragGestureRecognizer(
+                      debugOwner: this,
+                    ),
+                    (ChartSinglePointerHorizontalDragGestureRecognizer inst) {
+                      inst.onStart = (d) {
+                        if (_viewport.isZoomed) {
+                          _panStartViewport = _viewport;
+                          _panStartFocalDx = d.localPosition.dx;
+                        } else {
+                          _updateHoverFromDx(
+                            d.localPosition.dx,
+                            projection,
+                            splits.length,
+                          );
+                        }
+                      };
+                      inst.onUpdate = (d) {
+                        if (_viewport.isZoomed &&
+                            _panStartViewport != null &&
+                            _panStartFocalDx != null &&
+                            viewportWidth > 0.0) {
+                          final deltaFrac =
+                              (d.localPosition.dx - _panStartFocalDx!) /
+                                  viewportWidth;
+                          final next = _panStartViewport!
+                              .panByNormalizedDelta(deltaFrac);
+                          if (next != _viewport) {
+                            setState(() => _viewport = next);
+                          }
+                        } else {
+                          _updateHoverFromDx(
+                            d.localPosition.dx,
+                            projection,
+                            splits.length,
+                          );
+                        }
+                      };
+                      inst.onEnd = (_) => _clearGestureModes();
+                      inst.onCancel = _clearGestureModes;
+                    },
+                  ),
+                ChartPinchScaleGestureRecognizer:
+                    GestureRecognizerFactoryWithHandlers<
+                        ChartPinchScaleGestureRecognizer>(
+                  () => ChartPinchScaleGestureRecognizer(debugOwner: this),
+                  (ChartPinchScaleGestureRecognizer inst) {
+                    inst.onStart = (d) => _handlePinchStart(d, viewportWidth);
+                    inst.onUpdate = (d) => _handlePinchUpdate(d, viewportWidth);
+                    inst.onEnd = (_) => _clearGestureModes();
+                  },
+                ),
+                TapGestureRecognizer:
+                    GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
+                  () => TapGestureRecognizer(debugOwner: this),
+                  (TapGestureRecognizer inst) {
+                    inst.onTapDown = (d) => _updateHoverFromDx(
+                          d.localPosition.dx,
+                          projection,
+                          splits.length,
+                        );
+                  },
+                ),
+              };
+
+              final interactiveCanvas = Listener(
+                onPointerSignal: (e) {
+                  handleChartZoomPointerSignal(
+                    event: e,
+                    currentZoom: _viewport.zoom,
+                    plotBounds: Rect.fromLTWH(0.0, 0.0, viewportWidth, 240.0),
+                    onZoom: (nextZoom, anchorX, _) {
+                      if (!mounted) return;
+                      setState(() {
+                        _viewport = _viewport.zoomAtAnchor(
+                          nextZoom: nextZoom,
+                          anchorFraction: anchorX,
+                        );
+                      });
+                    },
+                  );
                 },
-                child: GestureDetector(
-                  key: const ValueKey('chart3_touch_scrub_area'),
-                  behavior: HitTestBehavior.opaque,
-                  onTapDown: (d) => _updateHoverFromDx(
-                    d.localPosition.dx,
-                    layout,
+                child: MouseRegion(
+                  cursor: _viewport.isZoomed
+                      ? SystemMouseCursors.grab
+                      : MouseCursor.defer,
+                  onHover: (e) => _updateHoverFromDx(
+                    e.localPosition.dx,
+                    projection,
                     splits.length,
                   ),
-                  onHorizontalDragStart: layout.needsScroll
-                      ? null
-                      : (d) => _updateHoverFromDx(
-                            d.localPosition.dx,
-                            layout,
-                            splits.length,
-                          ),
-                  onHorizontalDragUpdate: layout.needsScroll
-                      ? null
-                      : (d) => _updateHoverFromDx(
-                            d.localPosition.dx,
-                            layout,
-                            splits.length,
-                          ),
-                  child: RepaintBoundary(
-                    child: CustomPaint(
-                      size: Size(layout.canvasWidth, 240),
-                      painter: _GaitDutyPainter(
-                        splits: splits,
-                        layout: layout,
-                        isMobile: isMobile,
-                        hoveredIndex: _hoveredIndex,
+                  onExit: (_) {
+                    if (!useTouch && _hoveredIndex != null) {
+                      setState(() => _hoveredIndex = null);
+                    }
+                  },
+                  child: RawGestureDetector(
+                    key: const ValueKey('chart3_touch_scrub_area'),
+                    behavior: HitTestBehavior.opaque,
+                    gestures: gestures,
+                    child: RepaintBoundary(
+                      child: CustomPaint(
+                        size: Size(projection.canvasWidth, 240),
+                        painter: _GaitDutyPainter(
+                          splits: splits,
+                          projection: projection,
+                          isMobile: isMobile,
+                          hoveredIndex: _hoveredIndex,
+                        ),
                       ),
                     ),
                   ),
@@ -207,14 +358,14 @@ class _GaitDutyRibbonChartState extends State<GaitDutyRibbonChart> {
                 children: [
                   ChartHoverReadoutBar(
                     barKey: const ValueKey('chart3_hover_readout'),
-                    idleHint: layout.needsScroll
+                    idleHint: useHorizontalScroll
                         ? s.tier3InspectTapBarHint
                         : s.tier3InspectHint,
                     tokens: readoutTokens,
                     isCompact: isMobile,
                   ),
                   const SizedBox(height: 8),
-                  if (layout.needsScroll)
+                  if (useHorizontalScroll)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 6),
                       child: Align(
@@ -245,13 +396,23 @@ class _GaitDutyRibbonChartState extends State<GaitDutyRibbonChart> {
                     ),
                   SizedBox(
                     height: 240,
-                    child: layout.needsScroll
+                    child: baseLayout.needsScroll
                         ? SingleChildScrollView(
                             key: const ValueKey('chart3_horizontal_scroll'),
                             scrollDirection: Axis.horizontal,
+                            physics: _viewport.isZoomed
+                                ? const NeverScrollableScrollPhysics()
+                                : const ClampingScrollPhysics(),
                             child: interactiveCanvas,
                           )
                         : interactiveCanvas,
+                  ),
+                  const SizedBox(height: 4),
+                  ChartZoomViewportBar(
+                    indicatorKey: const ValueKey('chart3_viewport_indicator'),
+                    isZoomed: _viewport.isZoomed,
+                    startFraction: _viewport.clampedViewStart,
+                    widthFraction: _viewport.visibleSpan,
                   ),
                 ],
               );
@@ -337,13 +498,13 @@ class _GaitDutyRibbonChartState extends State<GaitDutyRibbonChart> {
 
 class _GaitDutyPainter extends CustomPainter {
   final List<SplitSummary> splits;
-  final AdaptiveBarLayout layout;
+  final ZoomedBarProjection projection;
   final bool isMobile;
   final int? hoveredIndex;
 
   _GaitDutyPainter({
     required this.splits,
-    required this.layout,
+    required this.projection,
     required this.isMobile,
     required this.hoveredIndex,
   });
@@ -354,6 +515,11 @@ class _GaitDutyPainter extends CustomPainter {
     final h = size.height;
     final n = splits.length;
     if (n == 0) return;
+
+    final layout = projection.layout;
+
+    canvas.save();
+    canvas.clipRect(Rect.fromLTWH(0, 0, w, h));
 
     // Background Grid
     final gridPaint = Paint()
@@ -366,7 +532,7 @@ class _GaitDutyPainter extends CustomPainter {
 
     // Hover column highlight backdrop
     if (hoveredIndex != null && hoveredIndex! >= 0 && hoveredIndex! < n) {
-      final hx = layout.sideMargin + hoveredIndex! * layout.pitch;
+      final hx = projection.barLeft(hoveredIndex!);
       canvas.drawRRect(
         RRect.fromRectAndRadius(
           Rect.fromLTWH(hx - 2.0, 6.0, layout.barWidth + 4.0, h - 24.0),
@@ -390,47 +556,56 @@ class _GaitDutyPainter extends CustomPainter {
       final normTf = (tf / totalStep).clamp(0.0, 1.0);
 
       final barH = h - 40;
-      final x = layout.sideMargin + i * layout.pitch;
+      final x = projection.barLeft(i);
 
-      final tcH = barH * normTc;
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(x, (h - 20) - tcH, layout.barWidth, tcH),
-          const Radius.circular(2),
-        ),
-        stancePaint,
-      );
-
-      final tfH = barH * normTf;
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(x, (h - 20) - tcH - tfH, layout.barWidth, tfH),
-          const Radius.circular(2),
-        ),
-        flightPaint,
-      );
-
-      if (i == hoveredIndex) {
+      if (x + layout.barWidth >= -4.0 && x <= w + 4.0) {
+        final tcH = barH * normTc;
         canvas.drawRRect(
           RRect.fromRectAndRadius(
-            Rect.fromLTWH(x, (h - 20) - tcH - tfH, layout.barWidth, tcH + tfH),
+            Rect.fromLTWH(x, (h - 20) - tcH, layout.barWidth, tcH),
             const Radius.circular(2),
           ),
-          Paint()
-            ..color = Colors.white.withOpacity(0.85)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.4,
+          stancePaint,
         );
+
+        final tfH = barH * normTf;
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(x, (h - 20) - tcH - tfH, layout.barWidth, tfH),
+            const Radius.circular(2),
+          ),
+          flightPaint,
+        );
+
+        if (i == hoveredIndex) {
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              Rect.fromLTWH(
+                x,
+                (h - 20) - tcH - tfH,
+                layout.barWidth,
+                tcH + tfH,
+              ),
+              const Radius.circular(2),
+            ),
+            Paint()
+              ..color = Colors.white.withOpacity(0.85)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.4,
+          );
+        }
       }
 
       if (i < n - 1 && _isDiscontinuityAfter(i)) {
         final xGap = x + layout.barWidth + (layout.gap / 2.0);
-        paintDiscontinuityDivider(
-          canvas,
-          x: xGap,
-          topY: 8.0,
-          bottomY: h - 20.0,
-        );
+        if (xGap >= -4.0 && xGap <= w + 4.0) {
+          paintDiscontinuityDivider(
+            canvas,
+            x: xGap,
+            topY: 8.0,
+            bottomY: h - 20.0,
+          );
+        }
       }
     }
 
@@ -446,8 +621,7 @@ class _GaitDutyPainter extends CustomPainter {
 
     Offset pointFor(int idx) {
       final ori = splits[idx].avgOverstridingRiskIndex ?? 20.0;
-      final x =
-          layout.sideMargin + idx * layout.pitch + (layout.barWidth / 2.0);
+      final x = projection.barLeft(idx) + (layout.barWidth / 2.0);
       final normY = (ori / 100.0).clamp(0.0, 1.0);
       final y = (h - 40) * (1.0 - normY) + 10;
       return Offset(x, y);
@@ -466,6 +640,7 @@ class _GaitDutyPainter extends CustomPainter {
     final double dotRadius = isMobile ? 2.5 : 3.5;
     for (int i = 0; i < n; i++) {
       final pt = pointFor(i);
+      if (pt.dx < -10.0 || pt.dx > w + 10.0) continue;
       if (i == hoveredIndex) {
         canvas.drawCircle(
           pt,
@@ -501,7 +676,11 @@ class _GaitDutyPainter extends CustomPainter {
       splits: splits,
       layout: layout,
       yOffset: h - 15,
+      xOffset: -projection.shiftPx,
+      isZoomed: projection.isZoomed,
     );
+
+    canvas.restore();
   }
 
   bool _isDiscontinuityAfter(int i) {
@@ -540,9 +719,11 @@ class _GaitDutyPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _GaitDutyPainter oldDelegate) =>
       oldDelegate.splits != splits ||
-      oldDelegate.layout.canvasWidth != layout.canvasWidth ||
-      oldDelegate.layout.barWidth != layout.barWidth ||
-      oldDelegate.layout.gap != layout.gap ||
+      oldDelegate.projection.canvasWidth != projection.canvasWidth ||
+      oldDelegate.projection.shiftPx != projection.shiftPx ||
+      oldDelegate.projection.isZoomed != projection.isZoomed ||
+      oldDelegate.projection.layout.barWidth != projection.layout.barWidth ||
+      oldDelegate.projection.layout.gap != projection.layout.gap ||
       oldDelegate.isMobile != isMobile ||
       oldDelegate.hoveredIndex != hoveredIndex;
 }

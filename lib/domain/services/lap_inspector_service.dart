@@ -203,6 +203,72 @@ class LapInspectorService {
     ];
   }
 
+  /// True iff exactly `{pace, gap}` are active simultaneously and must share
+  /// the unified inverted Right Y-Axis (§14.4.2).
+  static bool isUnifiedPaceGapPair(List<LapOverlayMetric> activeOverlays) {
+    return activeOverlays.length == 2 &&
+        activeOverlays.contains(LapOverlayMetric.pace) &&
+        activeOverlays.contains(LapOverlayMetric.gap);
+  }
+
+  /// Computes union inverted Right Y-Axis bounds (`minSpan >= 30.0 s/km`)
+  /// across active `pace` and `gap` streams so climbs show GAP strictly above Pace.
+  static LapOverlayStreamStats? computeUnifiedPaceGapStats(
+    Map<LapOverlayMetric, LapOverlayStreamStats> overlayStats,
+  ) {
+    final paceStats = overlayStats[LapOverlayMetric.pace];
+    final gapStats = overlayStats[LapOverlayMetric.gap];
+    if (paceStats == null ||
+        gapStats == null ||
+        !paceStats.isAvailable ||
+        !gapStats.isAvailable) {
+      return null;
+    }
+    final dMin = math.min(paceStats.dataMin, gapStats.dataMin);
+    final dMax = math.max(paceStats.dataMax, gapStats.dataMax);
+    final rawSpan = math.max(0.0, dMax - dMin);
+    final targetSpan = math.max(30.0, rawSpan * 1.16);
+    final mid = 0.5 * (dMin + dMax);
+    double axMin = mid - (0.5 * targetSpan);
+    double axMax = mid + (0.5 * targetSpan);
+    if (axMin < 0.0) {
+      axMin = 0.0;
+      axMax = targetSpan;
+    }
+    return LapOverlayStreamStats(
+      metric: LapOverlayMetric.pace,
+      isAvailable: true,
+      validCount: math.max(paceStats.validCount, gapStats.validCount),
+      isInvertedAxis: true,
+      dataMin: dMin,
+      dataMax: dMax,
+      axisMin: axMin,
+      axisMax: axMax,
+    );
+  }
+
+  /// Resolves default active overlays for [data] (`[pace, gap]` outdoor,
+  /// `[pace]` indoor fallback, or first available stream).
+  static List<LapOverlayMetric> defaultOverlaysFor(LapInspectorData data) {
+    final hasPace = data.overlayStats[LapOverlayMetric.pace]?.isAvailable == true;
+    final hasGap = data.overlayStats[LapOverlayMetric.gap]?.isAvailable == true;
+    if (hasPace && hasGap) {
+      return const [LapOverlayMetric.pace, LapOverlayMetric.gap];
+    }
+    if (hasPace) {
+      return const [LapOverlayMetric.pace];
+    }
+    if (hasGap) {
+      return const [LapOverlayMetric.gap];
+    }
+    for (final m in LapOverlayMetric.values) {
+      if (data.overlayStats[m]?.isAvailable == true) {
+        return [m];
+      }
+    }
+    return const [];
+  }
+
   /// Equirectangular Ramer-Douglas-Peucker simplification preserving endpoints (§11.1.4).
   static List<GpsVertex> simplifyPolylineRdp(
     List<GpsVertex> segment,
@@ -639,7 +705,8 @@ class LapInspectorService {
     int activeSpeedCount = 0;
 
     final gradeVals = <double>[];
-    final paceGapVals = <double>[];
+    final paceVals = <double>[];
+    final gapVals = <double>[];
     final hrVals = <double>[];
     final pwrVals = <double>[];
     final cadVals = <double>[];
@@ -739,8 +806,8 @@ class LapInspectorService {
       final double? smKLeg = kLegCount > 0 ? kLegSum / kLegCount : null;
 
       gradeVals.add(s.gradePercent);
-      if (smPace != null) paceGapVals.add(smPace);
-      if (smGap != null) paceGapVals.add(smGap);
+      if (smPace != null) paceVals.add(smPace);
+      if (smGap != null) gapVals.add(smGap);
       if (smHr != null) hrVals.add(smHr);
       if (smPwr != null) pwrVals.add(smPwr);
       if (smCad != null) cadVals.add(smCad);
@@ -783,11 +850,19 @@ class LapInspectorService {
         isAvailable: hasAltitude && gradeVals.isNotEmpty,
         values: gradeVals,
       ),
-      LapOverlayMetric.paceGap: _buildBoundedStats(
-        metric: LapOverlayMetric.paceGap,
-        isAvailable: activeSpeedCount > 0 && paceGapVals.isNotEmpty,
-        rawCount: paceGapVals.length,
-        values: paceGapVals,
+      LapOverlayMetric.pace: _buildBoundedStats(
+        metric: LapOverlayMetric.pace,
+        isAvailable: activeSpeedCount > 0 && paceVals.isNotEmpty,
+        rawCount: paceVals.length,
+        values: paceVals,
+        minSpan: 30.0,
+        clampNonNegative: true,
+      ),
+      LapOverlayMetric.gap: _buildBoundedStats(
+        metric: LapOverlayMetric.gap,
+        isAvailable: hasAltitude && activeSpeedCount > 0 && gapVals.isNotEmpty,
+        rawCount: gapVals.length,
+        values: gapVals,
         minSpan: 30.0,
         clampNonNegative: true,
       ),

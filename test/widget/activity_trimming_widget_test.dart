@@ -94,6 +94,10 @@ void main() {
       expect(controller.analyzedActivity!.isFiltered, isTrue);
 
       // Tier 4 unified table shows FIT Laps (4/10), Active bouts, raw spans & skipped separator rows
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('tier4_lap_source_pill'), skipOffstage: false),
+      );
+      await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('tier4_lap_source_pill')), findsOneWidget);
       expect(find.text('FIT Laps (4/10)'), findsAtLeastNWidgets(1));
       expect(find.text('Lap 2'), findsOneWidget);
@@ -210,9 +214,9 @@ void main() {
       await tester.pumpAndSettle();
 
       // Scroll down until Tier 4 SPLIT header & discontinuity separator row are in view
-      final splitHeaderFinder = find.text('SPLIT');
-      await tester.ensureVisible(splitHeaderFinder);
+      await tester.ensureVisible(find.text('SPLIT', skipOffstage: false));
       await tester.pumpAndSettle();
+      final splitHeaderFinder = find.text('SPLIT');
 
       // Hover over SPLIT header to trigger pointer-transparent tooltip
       final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
@@ -225,7 +229,7 @@ void main() {
 
       final scrollableState = tester.state<ScrollableState>(
         find.descendant(
-          of: find.byType(SingleChildScrollView).first,
+          of: find.byKey(const ValueKey('dashboard_main_scroll_view')),
           matching: find.byType(Scrollable),
         ).first,
       );
@@ -273,10 +277,18 @@ void main() {
       expect(find.text('Parziale'), findsNothing);
       // Verify Italian summary uses "lap" (no hardcoded English "laps") and Tier 4 divider uses Roboto dash without tofu
       expect(find.textContaining('laps'), findsNothing);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('tier4_discontinuity_row_2_4'), skipOffstage: false),
+      );
+      await tester.pumpAndSettle();
       expect(find.textContaining('1 lap escluso • '), findsAtLeastNWidgets(1));
       expect(find.textContaining('⋯'), findsNothing);
 
       // Switching to All Laps reveals 'Solo Attivi' quick preset button cleanly
+      await tester.ensureVisible(
+        find.text('Tutti i Lap', skipOffstage: false),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Tutti i Lap'));
       await tester.pumpAndSettle();
       expect(find.text('Solo Attivi'), findsOneWidget);

@@ -71,10 +71,18 @@ void main() {
       expect(find.byKey(const ValueKey('activity_lap_summary_bar')), findsOneWidget);
       expect(find.byKey(const ValueKey('lap_summary_phase_strip')), findsOneWidget);
       expect(find.byType(RangeSlider), findsNothing);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('tier4_synced_hint'), skipOffstage: false),
+      );
+      await tester.pumpAndSettle();
       expect(find.text('Synced with Lap & Phase Filter Editor'), findsOneWidget);
       expect(find.text('FIT Laps (4/10)'), findsAtLeastNWidgets(1));
 
       // Open dedicated Lap, Phase & Map Editor modal
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('open_lap_editor_modal_btn'), skipOffstage: false),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('open_lap_editor_modal_btn')));
       await tester.pumpAndSettle();
 
@@ -82,8 +90,12 @@ void main() {
       expect(find.byKey(const ValueKey('lap_editor_top_lane')), findsOneWidget);
       expect(find.byKey(const ValueKey('lap_editor_middle_band')), findsOneWidget);
       expect(find.byKey(const ValueKey('lap_editor_hover_telemetry_strip')), findsOneWidget);
-      expect(find.text('GAP Speed'), findsOneWidget);
-      expect(find.text('Heart Rate'), findsOneWidget);
+      expect(find.byKey(const ValueKey('lap_track_toggle_elevation')), findsOneWidget);
+      expect(find.byKey(const ValueKey('lap_track_toggle_pace')), findsOneWidget);
+      expect(find.byKey(const ValueKey('lap_track_toggle_hr')), findsOneWidget);
+      expect(find.text('Elevation'), findsOneWidget);
+      expect(find.text('Pace'), findsAtLeastNWidgets(1));
+      expect(find.text('HR'), findsAtLeastNWidgets(1));
       expect(find.byKey(const ValueKey('lap_editor_hint_bar')), findsOneWidget);
 
       // Reset to Auto 1 km in draft + Apply -> neutral Unstructured phases keep all 13/13 laps included
@@ -164,6 +176,10 @@ void main() {
       expect(controller.editableLaps.length, equals(11));
       expect(controller.analyzedActivity!.includedLapSummaries.length, equals(5));
       expect(find.text('Custom Laps (5/11)'), findsAtLeastNWidgets(1));
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('tier4_lap_row_frozen_9'), skipOffstage: false),
+      );
+      await tester.pumpAndSettle();
       expect(find.text('Lap 9'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
@@ -317,16 +333,25 @@ void main() {
 
       expect(find.text('Modifica Lap e Mappa'), findsOneWidget);
       expect(find.text('Lap FIT (4/10)'), findsAtLeastNWidgets(1));
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('tier4_synced_hint'), skipOffstage: false),
+      );
+      await tester.pumpAndSettle();
       expect(find.text('Sincronizzato con Editor Lap e Filtro Fasi'), findsOneWidget);
 
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('open_lap_editor_modal_btn'), skipOffstage: false),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('open_lap_editor_modal_btn')));
       await tester.pumpAndSettle();
 
       expect(find.text('Editor Lap, Fasi e Mappa'), findsOneWidget);
       expect(find.text('Lap FIT'), findsOneWidget);
       expect(find.text('Auto 1 km'), findsOneWidget);
-      expect(find.text('Passo GAP'), findsOneWidget);
-      expect(find.text('Freq. Cardiaca'), findsOneWidget);
+      expect(find.text('Altimetria'), findsOneWidget);
+      expect(find.text('Passo'), findsAtLeastNWidgets(1));
+      expect(find.text('FC'), findsAtLeastNWidgets(1));
       expect(find.text('Applica Modifiche'), findsOneWidget);
       expect(find.text('Annulla'), findsOneWidget);
       expect(find.byKey(const ValueKey('lap_editor_hint_bar')), findsOneWidget);

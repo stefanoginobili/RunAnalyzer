@@ -1,13 +1,16 @@
 import 'dart:math' as math;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../domain/models/analyzed_activity.dart';
+import '../../domain/models/chart_zoom_viewport.dart';
 import '../../domain/models/raw_fit_activity.dart';
 import '../../domain/models/sample_point.dart';
 import '../../domain/models/split_summary.dart';
 import '../../domain/services/chart_reading_guide_builder.dart';
 import '../../l10n/app_strings.dart';
 import '../../state/app_controller.dart';
+import '../common/chart_zoom_controls.dart';
 import '../common/discontinuity_painter.dart';
 import '../common/responsive.dart';
 import '../common/section_card.dart';
@@ -121,6 +124,11 @@ class SynchronizedExplorerChart extends StatefulWidget {
 
 class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
   ExplorerTrackType _selectedTrack = ExplorerTrackType.paceGap;
+  ChartZoomViewport1D _viewport = ChartZoomViewport1D.identity;
+  ChartZoomViewport1D? _panStartViewport;
+  double? _panStartFocalDx;
+  double? _pinchBaseZoom;
+  double? _pinchAnchorGlobalNorm;
 
   @override
   void didUpdateWidget(covariant SynchronizedExplorerChart oldWidget) {
@@ -129,6 +137,8 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
       if (!_isTrackAvailable(_selectedTrack, widget.activity)) {
         _selectedTrack = ExplorerTrackType.paceGap;
       }
+      _viewport = ChartZoomViewport1D.identity;
+      _clearGestureModes();
       final hovered = widget.controller.hoveredSampleIndex;
       final newLen = widget.activity.activeSamples.length;
       if (hovered != null && (newLen == 0 || hovered >= newLen)) {
@@ -139,6 +149,13 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
         });
       }
     }
+  }
+
+  void _clearGestureModes() {
+    _panStartViewport = null;
+    _panStartFocalDx = null;
+    _pinchBaseZoom = null;
+    _pinchAnchorGlobalNorm = null;
   }
 
   bool _isTrackAvailable(ExplorerTrackType t, AnalyzedActivity act) {
@@ -165,9 +182,44 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
 
   void _updateScrubFromLocalDx(double dx, double width, int sampleCount) {
     if (sampleCount <= 1 || width <= 0.0) return;
-    final fraction = (dx / width).clamp(0.0, 1.0);
-    final sampleIdx = (fraction * (sampleCount - 1)).round();
+    final viewportFraction = (dx / width).clamp(0.0, 1.0);
+    final globalFraction = _viewport.fromViewportFraction(viewportFraction);
+    final sampleIdx = (globalFraction * (sampleCount - 1)).round();
     widget.controller.setHoveredIndex(sampleIdx);
+  }
+
+  void _handlePinchStart(ScaleStartDetails details, double width) {
+    _clearGestureModes();
+    _pinchBaseZoom = _viewport.zoom;
+    final localFrac =
+        width > 0.0 ? (details.localFocalPoint.dx / width).clamp(0.0, 1.0) : 0.5;
+    _pinchAnchorGlobalNorm = _viewport.fromViewportFraction(localFrac);
+  }
+
+  void _handlePinchUpdate(ScaleUpdateDetails details, double width) {
+    if (width <= 0.0) return;
+    _pinchBaseZoom ??= _viewport.zoom;
+    final focalFrac = (details.localFocalPoint.dx / width).clamp(0.0, 1.0);
+    _pinchAnchorGlobalNorm ??= _viewport.fromViewportFraction(focalFrac);
+    final rawNext = (_pinchBaseZoom! * math.max(0.1, details.scale))
+        .clamp(ChartZoomViewport1D.minZoom, ChartZoomViewport1D.maxZoom)
+        .toDouble();
+    final snappedZoom = (rawNext < _viewport.zoom &&
+            rawNext <= ChartZoomViewport1D.snapResetThreshold)
+        ? ChartZoomViewport1D.minZoom
+        : rawNext;
+    if (snappedZoom <= 1.0001) {
+      setState(() => _viewport = ChartZoomViewport1D.identity);
+      return;
+    }
+    final nextSpan = 1.0 / snappedZoom;
+    final maxStart = math.max(0.0, 1.0 - nextSpan);
+    final nextStart = (_pinchAnchorGlobalNorm! - focalFrac * nextSpan)
+        .clamp(0.0, maxStart)
+        .toDouble();
+    setState(() {
+      _viewport = ChartZoomViewport1D(zoom: snappedZoom, viewStart: nextStart);
+    });
   }
 
   @override
@@ -350,6 +402,15 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
               ),
             ),
           ),
+          ChartZoomToolbar(
+            keyPrefix: 'chart1',
+            zoom: _viewport.zoom,
+            locale: widget.controller.locale,
+            compact: isMobile,
+            onZoomIn: () => setState(() => _viewport = _viewport.zoomIn()),
+            onZoomOut: () => setState(() => _viewport = _viewport.zoomOut()),
+            onReset: () => setState(() => _viewport = _viewport.reset()),
+          ),
         ],
       ),
       child: Column(
@@ -469,48 +530,123 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
             height: chartHeight,
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final isCompactWidth = constraints.maxWidth < 600.0;
-
-                return MouseRegion(
-                  onHover: (e) => _updateScrubFromLocalDx(
-                    e.localPosition.dx,
-                    constraints.maxWidth,
-                    active.length,
+                final width = constraints.maxWidth;
+                final isCompactWidth = width < 600.0;
+                final gestures = <Type, GestureRecognizerFactory>{
+                  ChartSinglePointerHorizontalDragGestureRecognizer:
+                      GestureRecognizerFactoryWithHandlers<
+                          ChartSinglePointerHorizontalDragGestureRecognizer>(
+                    () => ChartSinglePointerHorizontalDragGestureRecognizer(
+                      debugOwner: this,
+                    ),
+                    (ChartSinglePointerHorizontalDragGestureRecognizer inst) {
+                      inst.onStart = (d) {
+                        if (_viewport.isZoomed) {
+                          _panStartViewport = _viewport;
+                          _panStartFocalDx = d.localPosition.dx;
+                        } else {
+                          _updateScrubFromLocalDx(
+                            d.localPosition.dx,
+                            width,
+                            active.length,
+                          );
+                        }
+                      };
+                      inst.onUpdate = (d) {
+                        if (_viewport.isZoomed &&
+                            _panStartViewport != null &&
+                            _panStartFocalDx != null &&
+                            width > 0.0) {
+                          final deltaFrac =
+                              (d.localPosition.dx - _panStartFocalDx!) / width;
+                          final next = _panStartViewport!
+                              .panByNormalizedDelta(deltaFrac);
+                          if (next != _viewport) {
+                            setState(() => _viewport = next);
+                          }
+                        } else {
+                          _updateScrubFromLocalDx(
+                            d.localPosition.dx,
+                            width,
+                            active.length,
+                          );
+                        }
+                      };
+                      inst.onEnd = (_) => _clearGestureModes();
+                      inst.onCancel = _clearGestureModes;
+                    },
                   ),
-                  onExit: (_) {
-                    if (!useTouch) {
-                      widget.controller.setHoveredIndex(null);
-                    }
+                  ChartPinchScaleGestureRecognizer:
+                      GestureRecognizerFactoryWithHandlers<
+                          ChartPinchScaleGestureRecognizer>(
+                    () => ChartPinchScaleGestureRecognizer(debugOwner: this),
+                    (ChartPinchScaleGestureRecognizer inst) {
+                      inst.onStart = (d) => _handlePinchStart(d, width);
+                      inst.onUpdate = (d) => _handlePinchUpdate(d, width);
+                      inst.onEnd = (_) => _clearGestureModes();
+                    },
+                  ),
+                  TapGestureRecognizer: GestureRecognizerFactoryWithHandlers<
+                      TapGestureRecognizer>(
+                    () => TapGestureRecognizer(debugOwner: this),
+                    (TapGestureRecognizer inst) {
+                      inst.onTapDown = (d) => _updateScrubFromLocalDx(
+                            d.localPosition.dx,
+                            width,
+                            active.length,
+                          );
+                    },
+                  ),
+                };
+
+                return Listener(
+                  onPointerSignal: (e) {
+                    handleChartZoomPointerSignal(
+                      event: e,
+                      currentZoom: _viewport.zoom,
+                      plotBounds: Rect.fromLTWH(0.0, 0.0, width, chartHeight),
+                      onZoom: (nextZoom, anchorX, _) {
+                        if (!mounted) return;
+                        setState(() {
+                          _viewport = _viewport.zoomAtAnchor(
+                            nextZoom: nextZoom,
+                            anchorFraction: anchorX,
+                          );
+                        });
+                      },
+                    );
                   },
-                  child: GestureDetector(
-                    key: const ValueKey('chart1_touch_scrub_area'),
-                    behavior: HitTestBehavior.opaque,
-                    onTapDown: (d) => _updateScrubFromLocalDx(
-                      d.localPosition.dx,
-                      constraints.maxWidth,
+                  child: MouseRegion(
+                    cursor: _viewport.isZoomed
+                        ? SystemMouseCursors.grab
+                        : MouseCursor.defer,
+                    onHover: (e) => _updateScrubFromLocalDx(
+                      e.localPosition.dx,
+                      width,
                       active.length,
                     ),
-                    onHorizontalDragStart: (d) => _updateScrubFromLocalDx(
-                      d.localPosition.dx,
-                      constraints.maxWidth,
-                      active.length,
-                    ),
-                    onHorizontalDragUpdate: (d) => _updateScrubFromLocalDx(
-                      d.localPosition.dx,
-                      constraints.maxWidth,
-                      active.length,
-                    ),
-                    child: RepaintBoundary(
-                      child: CustomPaint(
-                        size: Size(constraints.maxWidth, chartHeight),
-                        painter: _ExplorerChartPainter(
-                          activeSamples: active,
-                          includedLaps: act.includedLapSummaries,
-                          useDistance: widget.controller.useDistanceXAxis,
-                          useSmoothed: widget.controller.useSmoothedStream,
-                          trackType: _selectedTrack,
-                          hoveredIdx: hoveredIdx,
-                          isCompactWidth: isCompactWidth,
+                    onExit: (_) {
+                      if (!useTouch) {
+                        widget.controller.setHoveredIndex(null);
+                      }
+                    },
+                    child: RawGestureDetector(
+                      key: const ValueKey('chart1_touch_scrub_area'),
+                      behavior: HitTestBehavior.opaque,
+                      gestures: gestures,
+                      child: RepaintBoundary(
+                        child: CustomPaint(
+                          size: Size(width, chartHeight),
+                          painter: _ExplorerChartPainter(
+                            activeSamples: active,
+                            includedLaps: act.includedLapSummaries,
+                            useDistance: widget.controller.useDistanceXAxis,
+                            useSmoothed: widget.controller.useSmoothedStream,
+                            trackType: _selectedTrack,
+                            hoveredIdx: hoveredIdx,
+                            isCompactWidth: isCompactWidth,
+                            viewport: _viewport,
+                          ),
                         ),
                       ),
                     ),
@@ -518,6 +654,13 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
                 );
               },
             ),
+          ),
+          const SizedBox(height: 4),
+          ChartZoomViewportBar(
+            indicatorKey: const ValueKey('chart1_viewport_indicator'),
+            isZoomed: _viewport.isZoomed,
+            startFraction: _viewport.clampedViewStart,
+            widthFraction: _viewport.visibleSpan,
           ),
         ],
       ),
@@ -653,6 +796,7 @@ class _ExplorerChartPainter extends CustomPainter {
   final ExplorerTrackType trackType;
   final int? hoveredIdx;
   final bool isCompactWidth;
+  final ChartZoomViewport1D viewport;
 
   _ExplorerChartPainter({
     required this.activeSamples,
@@ -662,7 +806,13 @@ class _ExplorerChartPainter extends CustomPainter {
     required this.trackType,
     this.hoveredIdx,
     required this.isCompactWidth,
+    this.viewport = ChartZoomViewport1D.identity,
   });
+
+  double _xForIndex(int idx, int n, double w) {
+    final globalFrac = n > 1 ? idx / (n - 1) : 0.0;
+    return viewport.toViewportFraction(globalFrac) * w;
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -671,6 +821,9 @@ class _ExplorerChartPainter extends CustomPainter {
     final w = size.width;
     final h = size.height;
     final n = activeSamples.length;
+
+    canvas.save();
+    canvas.clipRect(Rect.fromLTWH(0, 0, w, h));
 
     // Background Grid
     final gridPaint = Paint()
@@ -685,7 +838,7 @@ class _ExplorerChartPainter extends CustomPainter {
       canvas.drawLine(Offset(x, 0), Offset(x, h), gridPaint);
     }
 
-    // 1. Shaded Elevation Backdrop with Hard Segment Breaks
+    // 1. Shaded Elevation Backdrop with Hard Segment Breaks (Global Y-Axis)
     final minAlt = activeSamples.map((s) => s.altitudeM).reduce(math.min);
     final maxAlt = activeSamples.map((s) => s.altitudeM).reduce(math.max);
     final altRange = math.max(10.0, maxAlt - minAlt);
@@ -695,14 +848,16 @@ class _ExplorerChartPainter extends CustomPainter {
 
     if (!hasMultipleSegments) {
       final elevPath = Path();
-      elevPath.moveTo(0, h);
+      final xFirst = _xForIndex(0, n, w);
+      final xLast = _xForIndex(n - 1, n, w);
+      elevPath.moveTo(xFirst, h);
       for (int i = 0; i < n; i++) {
-        final x = n > 1 ? (i / (n - 1)) * w : 0.0;
+        final x = _xForIndex(i, n, w);
         final normAlt = (activeSamples[i].altitudeM - minAlt) / altRange;
         final y = h - (normAlt * (h * 0.28));
         elevPath.lineTo(x, y);
       }
-      elevPath.lineTo(w, h);
+      elevPath.lineTo(xLast, h);
       elevPath.close();
 
       canvas.drawPath(
@@ -728,11 +883,11 @@ class _ExplorerChartPainter extends CustomPainter {
         while (blockEnd + 1 < n && activeSamples[blockEnd + 1].segmentId == segId) {
           blockEnd++;
         }
-        final startX = n > 1 ? (blockStart / (n - 1)) * w : 0.0;
-        final endX = n > 1 ? (blockEnd / (n - 1)) * w : 0.0;
+        final startX = _xForIndex(blockStart, n, w);
+        final endX = _xForIndex(blockEnd, n, w);
         elevFillPath.moveTo(startX, h);
         for (int i = blockStart; i <= blockEnd; i++) {
-          final x = n > 1 ? (i / (n - 1)) * w : 0.0;
+          final x = _xForIndex(i, n, w);
           final normAlt = (activeSamples[i].altitudeM - minAlt) / altRange;
           final y = h - (normAlt * (h * 0.28));
           elevFillPath.lineTo(x, y);
@@ -765,10 +920,13 @@ class _ExplorerChartPainter extends CustomPainter {
     // 1b. Lap Dividers (Single Faint Dashed vs ║ Double-Line Discontinuity)
     _drawLapBoundaryDividers(canvas, size);
 
-    // 2. Primary Metric Stream
+    // 2. Primary Metric Stream (Global Y-Axis over all activeSamples)
     final values = _extractValues(trackType, useSmoothed);
     final validVals = values.whereType<double>().toList();
-    if (validVals.isEmpty) return;
+    if (validVals.isEmpty) {
+      canvas.restore();
+      return;
+    }
 
     final bounds = computeExplorerPrimaryAxisBounds(trackType, validVals);
     final minVal = bounds.min;
@@ -828,7 +986,7 @@ class _ExplorerChartPainter extends CustomPainter {
           final val = secValues[i];
           final segId = activeSamples[i].segmentId;
           if (val == null) continue;
-          final x = n > 1 ? (i / (n - 1)) * w : 0.0;
+          final x = _xForIndex(i, n, w);
           final double normY = (trackType == ExplorerTrackType.paceGap)
               ? 1.0 - ((val - sMin) / secRange)
               : (val - sMin) / secRange;
@@ -860,7 +1018,7 @@ class _ExplorerChartPainter extends CustomPainter {
       final segId = activeSamples[i].segmentId;
       if (val == null) continue;
 
-      final x = n > 1 ? (i / (n - 1)) * w : 0.0;
+      final x = _xForIndex(i, n, w);
       final double normY = (trackType == ExplorerTrackType.paceGap)
           ? 1.0 - ((val - minVal) / range)
           : (val - minVal) / range;
@@ -884,7 +1042,47 @@ class _ExplorerChartPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round,
     );
 
-    // 3. Y-Axis Min/Max Labels
+    // 4. Crosshair Line & Point Marker
+    if (hoveredIdx != null && hoveredIdx! >= 0 && hoveredIdx! < n) {
+      final hx = _xForIndex(hoveredIdx!, n, w);
+      if (hx >= -1.0 && hx <= w + 1.0) {
+        canvas.drawLine(
+          Offset(hx, 0),
+          Offset(hx, h),
+          Paint()
+            ..color = LabTheme.textPrimary.withOpacity(0.8)
+            ..strokeWidth = 1.2
+            ..style = PaintingStyle.stroke,
+        );
+
+        final val = values[hoveredIdx!];
+        if (val != null) {
+          final double normY = (trackType == ExplorerTrackType.paceGap)
+              ? 1.0 - ((val - minVal) / range)
+              : (val - minVal) / range;
+          final hy = h * 0.12 + (1.0 - normY) * (h * 0.72);
+          canvas.drawCircle(
+            Offset(hx, hy),
+            4.5,
+            Paint()
+              ..color =
+                  _SynchronizedExplorerChartState._colorForTrack(trackType),
+          );
+          canvas.drawCircle(
+            Offset(hx, hy),
+            4.5,
+            Paint()
+              ..color = Colors.white
+              ..strokeWidth = 1.5
+              ..style = PaintingStyle.stroke,
+          );
+        }
+      }
+    }
+
+    canvas.restore();
+
+    // 3. Y-Axis Min/Max Labels anchored on screen edges outside clip
     _drawAxisLabels(
       canvas: canvas,
       size: size,
@@ -894,41 +1092,6 @@ class _ExplorerChartPainter extends CustomPainter {
       minSec: minSecVal,
       maxSec: maxSecVal,
     );
-
-    // 4. Crosshair Line & Point Marker
-    if (hoveredIdx != null && hoveredIdx! >= 0 && hoveredIdx! < n) {
-      final hx = n > 1 ? (hoveredIdx! / (n - 1)) * w : 0.0;
-      canvas.drawLine(
-        Offset(hx, 0),
-        Offset(hx, h),
-        Paint()
-          ..color = LabTheme.textPrimary.withOpacity(0.8)
-          ..strokeWidth = 1.2
-          ..style = PaintingStyle.stroke,
-      );
-
-      final val = values[hoveredIdx!];
-      if (val != null) {
-        final double normY = (trackType == ExplorerTrackType.paceGap)
-            ? 1.0 - ((val - minVal) / range)
-            : (val - minVal) / range;
-        final hy = h * 0.12 + (1.0 - normY) * (h * 0.72);
-        canvas.drawCircle(
-          Offset(hx, hy),
-          4.5,
-          Paint()
-            ..color = _SynchronizedExplorerChartState._colorForTrack(trackType),
-        );
-        canvas.drawCircle(
-          Offset(hx, hy),
-          4.5,
-          Paint()
-            ..color = Colors.white
-            ..strokeWidth = 1.5
-            ..style = PaintingStyle.stroke,
-        );
-      }
-    }
   }
 
   void _drawAxisLabels({
@@ -1031,10 +1194,13 @@ class _ExplorerChartPainter extends CustomPainter {
           nextLap.segmentId != curLap.segmentId ||
           (idx > 0 && activeSamples[idx].segmentId != activeSamples[idx - 1].segmentId);
 
-      final double x = isDiscontinuity && idx > 0
-          ? (((idx - 0.5) / (n - 1)) * w)
-          : ((idx / (n - 1)) * w);
+      final double rawFrac = isDiscontinuity && idx > 0
+          ? ((idx - 0.5) / (n - 1))
+          : (idx / (n - 1));
+      final double x = viewport.toViewportFraction(rawFrac) * w;
       dividerXs.add(x);
+
+      if (x < -4.0 || x > w + 4.0) continue;
 
       if (isDiscontinuity) {
         paintDiscontinuityDivider(
@@ -1061,11 +1227,14 @@ class _ExplorerChartPainter extends CustomPainter {
     // Top tags (`L2`, `L4`, `L6`, `L8`, ...) with §9.1.1 clearance guard
     final double minTagClearance = isCompactWidth ? 36.0 : 28.0;
     const double tagY = 22.0;
-    double lastTagX = -100.0;
+    double lastTagX = -1000.0;
     final firstLapNum =
         includedLaps.first.originalLapIndex ?? includedLaps.first.splitIndex;
-    final firstLabelX = math.max(44.0, dividerXs.first * 0.5 - 8.0);
-    if (firstLabelX + 20.0 < dividerXs.first - 6.0 &&
+    final firstSpanStartX = viewport.toViewportFraction(0.0) * w;
+    final firstLabelX =
+        math.max(44.0, (firstSpanStartX + dividerXs.first) * 0.5 - 8.0);
+    if (dividerXs.first > 44.0 &&
+        firstLabelX + 20.0 < dividerXs.first - 6.0 &&
         firstLabelX + 24.0 <= w - 44.0) {
       final tp0 = TextPainter(
         text: TextSpan(text: 'L$firstLapNum', style: tagStyle),
@@ -1166,6 +1335,7 @@ class _ExplorerChartPainter extends CustomPainter {
         oldDelegate.useDistance != useDistance ||
         oldDelegate.activeSamples != activeSamples ||
         oldDelegate.includedLaps != includedLaps ||
-        oldDelegate.isCompactWidth != isCompactWidth;
+        oldDelegate.isCompactWidth != isCompactWidth ||
+        oldDelegate.viewport != viewport;
   }
 }

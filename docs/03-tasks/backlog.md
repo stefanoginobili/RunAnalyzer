@@ -1128,3 +1128,107 @@ Allowed task statuses: `TODO` | `IN_PROGRESS` | `IN_REVIEW` | `CHANGES_REQUESTED
   - [x] `./scripts/analyze.sh` passes inside Docker with `0` errors and `0` warnings.
   - [x] `./scripts/test.sh` passes `100%` inside Docker.
   - [x] `./scripts/generate-reports.sh` updates `diagnostic-report.json` / `diagnostic-report.md` and emits all `48/48` Golden PNGs (`01`–`48`, including Sprint 10 `43`–`48`) cleanly inside Docker.
+
+---
+
+## Sprint 11 — Elevation-First Lap Editor Timeline, Sticky Tier 4 Header, Unified Scroll-Safe Chart Zoom & Separated Pace/GAP Lap Inspector Overlays (`US-63` – `US-66`)
+
+| Task ID | Title | Linked Stories | Status |
+| :--- | :--- | :---: | :---: |
+| `TASK-58` | Pure-Dart 1D/2D `ChartZoomViewport` Engine, Shared `ChartZoomToolbar` & `Ctrl`/`Cmd` Scroll-Safe Gesture Helpers + Sprint 11 Bilingual Keys (`EN`/`IT`) | `US-65`, `US-66` | `DONE` |
+| `TASK-59` | Elevation-First `LapEditorTrack` (`LapTrackTelemetry` Domain Helper, Independent `Elevation`/`Pace`/`HR` Toggles, `12.0 m` Floor, Live Grade Strip, Indoor Fallback & `Ctrl`/`Cmd` Wheel Zoom) | `US-63`, `US-65` | `DONE` |
+| `TASK-60` | Sticky 18-Column TIER 4 Header (`CustomScrollView` + `SliverSplitsHeatmapTable`, Zero-Drift Bidirectional Horizontal Sync, Non-Blocking Tooltips & Standalone Box Compatibility) | `US-64` | `DONE` |
+| `TASK-61` | Unified Scroll-Safe Chart Zoom & Pan Across TIER 2 Chart 1 (1D) & TIER 3 Charts 2 (2D), 3, 4, 5 (1D) (Charts 6 & 7A Strictly Excluded) | `US-65` | `DONE` |
+| `TASK-62` | Separated `Pace` & `GAP` Independent Overlays in Lap Detail Inspector (`LapOverlayMetric.pace`/`gap`, Unified Inverted Right Y-Axis Union Bounds, Max-2 FIFO & Indoor Fallback) | `US-66` | `DONE` |
+| `TASK-63` | Sprint 11 Pure-Dart Unit/Counter Suite, 4-Viewport Widget Regression Suite, Legacy Test Migration, Tri-Fixture Diagnostic Invariance & Golden PNGs (`49`–`54`) inside Docker | `US-63`–`US-66` | `DONE` |
+
+---
+
+### `TASK-58` — Pure-Dart 1D/2D `ChartZoomViewport` Engine, Shared `ChartZoomToolbar` & `Ctrl`/`Cmd` Scroll-Safe Gesture Helpers + Sprint 11 Bilingual Keys (`EN`/`IT`)
+- **Linked Requirements**: `US-65`, `US-66`, `US-13`, `Domain Guidelines §14.3.1, §14.5.2`, `PRD §15.3`, `Tech-Spec §15.2, §15.7`
+- **Technical Goal**: Build the zero-dependency Pure-Dart `ChartZoomViewport1D` and `ChartZoomViewport2D` immutable viewport math models (`1.0×`–`10.0×` cursor-anchored focal zoom, clamped pan, step helpers), create the shared UI `ChartZoomToolbar`, `handleChartZoomPointerSignal` (`Ctrl`/`Cmd` modifier-gated so unmodified wheel never traps page/modal scroll), and `ChartZoomViewportBar`, and implement all 16 Sprint 11 bilingual (`EN`/`IT`) localization keys in `AppStrings`.
+- **Involved Files / Modules**:
+  - `lib/domain/models/chart_zoom_viewport.dart` (new — 0 Flutter imports)
+  - `lib/ui/common/chart_zoom_controls.dart` (new: `ChartZoomToolbar`, `handleChartZoomPointerSignal`, `ChartZoomViewportBar`)
+  - `lib/l10n/app_strings.dart` (add all 12 Domain §14.5.2 keys + 4 PRD §15.3 keys in `EN` and `IT`)
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [ ] Zero Flutter UI imports in `lib/domain/models/chart_zoom_viewport.dart`; `pubspec.yaml` untouched.
+  - [ ] `ChartZoomToolbar` exposes `${keyPrefix}_zoom_out_btn`, `${keyPrefix}_zoom_badge`, `${keyPrefix}_zoom_in_btn`, `${keyPrefix}_zoom_reset_btn` with proper disabled states at `1.0×` and `10.0×`.
+  - [ ] `handleChartZoomPointerSignal` returns `false` without registering on `pointerSignalResolver` whenever `!isControlPressed && !isMetaPressed`.
+
+---
+
+### `TASK-59` — Elevation-First `LapEditorTrack` (`LapTrackTelemetry` Domain Helper, Independent `Elevation`/`Pace`/`HR` Toggles, `12.0 m` Floor, Live Grade Strip, Indoor Fallback & `Ctrl`/`Cmd` Wheel Zoom)
+- **Linked Requirements**: `US-63`, `US-65`, `US-13`, `Domain Guidelines §14.1, §14.3.2`, `Tech-Spec §15.3`
+- **Technical Goal**: Create Pure-Dart `lap_track_telemetry.dart` (`LapTrackStreamAvailability`, `LapTrackToggleState.defaultFor`, `LapTrackGlobalSeries` with `12.0 m` elevation span floor, inverted Pace `>= 30 s/km`, HR `>= 10 bpm`), add Stage 3 smoothed `gradePercent` to `LapEditorCursorTelemetry` / `LapEditorMapService.resolveCursorTelemetry`, and refactor `LapEditorTrack` to render Elevation-first with 3 independent toggles (`Elevation`, `Pace`, `HR`), indoor fallback, upgraded altitude/grade hover strip, and the shared `ChartZoomViewport1D` + `Ctrl`/`Cmd` wheel zoom contract.
+- **Involved Files / Modules**:
+  - `lib/domain/models/lap_track_telemetry.dart` (new — 0 Flutter imports)
+  - `lib/domain/models/lap_editor_map_data.dart` (add `double? gradePercent` to `LapEditorCursorTelemetry`)
+  - `lib/domain/services/lap_editor_map_service.dart` (populate `gradePercent` in `resolveCursorTelemetry`)
+  - `lib/ui/header/lap_editor_track.dart` (Elevation-first painter, `lap_track_toggle_elevation`/`pace`/`hr` chips, upgraded hover strip, `ChartZoomViewport1D`, `ChartZoomToolbar`, `ChartZoomViewportBar`, `Ctrl`/`Cmd` wheel)
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [ ] Outdoor runs open with `Elevation` ON (`#64748B` fill + `#94A3B8` ridge, `12.0 m` floor), `Pace` OFF, `HR` OFF; any `0..3` combination toggles cleanly on zoom-invariant global Y-axes.
+  - [ ] Indoor / altitude-less runs disable `Elevation` with localized tooltip and auto-enable `Pace` (or `HR` if no Pace).
+  - [ ] Hover strip displays `L{k} ({Phase})`, km, elapsed time, `{z} m`, `{+g.g%}`, Pace, and HR with zero vertical flicker.
+  - [ ] Unmodified wheel scroll over `LapEditorTrack` bubbles to modal scroll; `Ctrl`/`Cmd` + wheel zooms (`1.0×`–`10.0×`); boundary pin drag always takes precedence over background pan.
+
+---
+
+### `TASK-60` — Sticky 18-Column TIER 4 Header (`CustomScrollView` + `SliverSplitsHeatmapTable`, Zero-Drift Bidirectional Horizontal Sync, Non-Blocking Tooltips & Standalone Box Compatibility)
+- **Linked Requirements**: `US-64`, `US-13`, `US-16`, `US-43`, `Domain Guidelines §14.2`, `Tech-Spec §15.4`
+- **Technical Goal**: Migrate `DashboardScreen`'s `dashboard_main_scroll_view` to `CustomScrollView` and implement `SliverSplitsHeatmapTable` (`SliverMainAxisGroup` + `SliverPersistentHeader(pinned: true)` for the 18-column header row) with a zero-dependency guarded bidirectional horizontal `ScrollController` sync pair between the pinned header (`tier4_header_horizontal_scroll`) and body (`tier4_metrics_scroll_view`), subtle pinned elevation shadow, non-blocking `ScientificHeaderTooltip` overlays, and 100% preserved standalone `SplitsHeatmapTable` box-widget compatibility for existing widget tests.
+- **Involved Files / Modules**:
+  - `lib/ui/dashboard_screen.dart`
+  - `lib/ui/tier4_splits/splits_heatmap_table.dart`
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [ ] Scrolling down `24915433799.zip` (`29` rows) keeps `tier4_sticky_header_row` (frozen `SPLIT` + Columns 2–18) pinned at the top of the viewport with crisp bottom elevation shadow.
+  - [ ] Horizontal scroll of header and body stays locked with `0.0 px` drift; all 18 `ScientificHeaderTooltip` triggers work cleanly while pinned without clipping or trapping wheel scroll.
+  - [ ] `US-43` scroll-position preservation and all existing standalone `SplitsHeatmapTable` widget tests remain 100% green.
+
+---
+
+### `TASK-61` — Unified Scroll-Safe Chart Zoom & Pan Across TIER 2 Chart 1 (1D) & TIER 3 Charts 2 (2D), 3, 4, 5 (1D) (Charts 6 & 7A Strictly Excluded)
+- **Linked Requirements**: `US-65`, `US-13`, `Domain Guidelines §14.3`, `Tech-Spec §15.5`
+- **Technical Goal**: Integrate `ChartZoomViewport1D`/`ChartZoomViewport2D`, `ChartZoomToolbar`, `ChartZoomViewportBar`, `Ctrl`/`Cmd` + wheel zoom, 2-finger pinch, and clamped drag-to-pan across Tier 2 Chart 1 (`SynchronizedExplorerChart`), Tier 3 Chart 2 (`StiffnessScatterChart`, 2D uniform X+Y + dynamic X/Y ticks + clipped $T_1 \rightarrow T_3$ centroids/vector), Chart 3 (`GaitDutyRibbonChart`), Chart 4 (`GctAsymmetryChart`), and Chart 5 (`AerobicDecouplingChart`, preserving exact session-level H1/H2 & OLS regression without recomputation), while keeping Charts 6 & 7A strictly non-zoomable.
+- **Involved Files / Modules**:
+  - `lib/ui/tier2_timeseries/synchronized_explorer_chart.dart`
+  - `lib/ui/tier3_correlations/stiffness_scatter_chart.dart`
+  - `lib/ui/tier3_correlations/gait_duty_ribbon_chart.dart`
+  - `lib/ui/tier3_correlations/gct_asymmetry_chart.dart`
+  - `lib/ui/tier3_correlations/aerobic_decoupling_chart.dart`
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [ ] All 5 charts render compact `-` / `1.0×` / `+` / `Reset` controls with zero RenderFlex overflow across `375×812`, `812×375`, `768×1024`, `1440×900` in `EN` and `IT`.
+  - [ ] Unmodified mouse-wheel scroll NEVER blocks page vertical scrolling; `Ctrl`/`Cmd` + wheel zooms anchored at cursor (`1.0×`–`10.0×`).
+  - [ ] Chart 2 updates dynamic X/Y ticks and clips $T_1 \rightarrow T_3$ cleanly; Chart 5 keeps exact session-level H1/H2 & OLS regression; Charts 6 & 7A have zero zoom UI or listeners.
+
+---
+
+### `TASK-62` — Separated `Pace` & `GAP` Independent Overlays in Lap Detail Inspector (`LapOverlayMetric.pace`/`gap`, Unified Inverted Right Y-Axis Union Bounds, Max-2 FIFO & Indoor Fallback)
+- **Linked Requirements**: `US-66`, `Domain Guidelines §14.4`, `Tech-Spec §15.6`
+- **Technical Goal**: Replace composite `LapOverlayMetric.paceGap` with independent `LapOverlayMetric.pace` and `LapOverlayMetric.gap` across domain models, `LapInspectorService` (adding `isUnifiedPaceGapPair`, `computeUnifiedPaceGapStats`, `defaultOverlaysFor`), `AppController`, `AppStrings`, and `LapElevationOverlayChart`, enforcing a single unified inverted Right Y-Axis (`min span >= 30 s/km`) whenever `{pace, gap}` are both active, solid `#22D3EE` when `gap` is sole overlay, Max-2 FIFO concurrency, default `[pace, gap]` outdoor, and `[pace]` + disabled `GAP` indoor.
+- **Involved Files / Modules**:
+  - `lib/domain/models/lap_inspector_data.dart`
+  - `lib/domain/services/lap_inspector_service.dart`
+  - `lib/state/app_controller.dart`
+  - `lib/l10n/app_strings.dart`
+  - `lib/ui/tier4_splits/lap_inspector/lap_elevation_overlay_chart.dart`
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [ ] Zero references to removed `LapOverlayMetric.paceGap` remain in `lib/` or `test/`.
+  - [ ] Outdoor laps open with `[pace, gap]` plotted on one unified inverted Right Y-Axis (`lap_inspector_unified_pace_axis_hint`), with GAP strictly above Pace on climbs.
+  - [ ] Pairing `GAP + HR` or `Pace + Power` renders clean dual-axis framing with `[min–max unit]` secondary pill; 3rd chip triggers FIFO; indoor laps open with `[pace]` and disable `GAP` with `"Requires Elevation Data"` tooltip.
+
+---
+
+### `TASK-63` — Sprint 11 Pure-Dart Unit/Counter Suite, 4-Viewport Widget Regression Suite, Legacy Test Migration, Tri-Fixture Diagnostic Invariance & Golden PNGs (`49`–`54`) inside Docker
+- **Linked Requirements**: `US-63`, `US-64`, `US-65`, `US-66`, `Domain Guidelines §14.5`, `AGENTS.md §1.6`, `Tech-Spec §15.7`
+- **Technical Goal**: Migrate any legacy tests referencing `LapOverlayMetric.paceGap` or unmodified `LapEditorTrack` wheel zoom; author comprehensive Pure-Dart unit/counter tests (`test/unit/sprint11_ergonomics_test.dart`) and 4-viewport (`375×812`, `812×375`, `768×1024`, `1440×900`, `EN` & `IT`) widget regression tests (`test/widget/sprint11_ergonomics_widget_test.dart`); extend `DiagnosticExporter` & `diagnostic_report_generator_test.dart` with the `sprint11Ergonomics` audit block confirming exact Sprint 1–10 tri-fixture invariance (`84/100`, `71/100`, `83/100`); and append Sprint 11 Golden PNGs `49`–`54` to `test/goldens/dashboard_screenshots_test.dart` — verified 100% inside Docker.
+- **Involved Files / Modules**:
+  - `test/unit/sprint11_ergonomics_test.dart` (new)
+  - `test/widget/sprint11_ergonomics_widget_test.dart` (new)
+  - `test/unit/lap_inspector_test.dart`, `test/widget/lap_inspector_widget_test.dart`, `test/widget/lap_editor_modal_widget_test.dart`
+  - `lib/domain/services/diagnostic_exporter.dart` & `test/reports/diagnostic_report_generator_test.dart`
+  - `test/goldens/dashboard_screenshots_test.dart`
+- **Docker Verification Commands & DoD**:
+  - [ ] `./scripts/analyze.sh` passes inside Docker with `0` errors and `0` warnings.
+  - [ ] `./scripts/test.sh` passes `100%` of existing and new Sprint 11 unit, counter, and 4-viewport widget tests inside Docker with zero external network calls.
+  - [ ] `./scripts/generate-reports.sh` updates `diagnostic-report.json` / `diagnostic-report.md` and emits all `54/54` Golden PNGs (`01`–`54`, including Sprint 11 `49`–`54`) cleanly inside Docker.

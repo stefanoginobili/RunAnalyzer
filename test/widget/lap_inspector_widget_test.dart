@@ -184,17 +184,19 @@ void main() {
       );
       expect(errors, isEmpty);
 
-      // Verify frozen SPLIT column map cues exist for included laps (L2, L4, L6, L8)
-      expect(find.byKey(const ValueKey('tier4_lap_map_cue_2')), findsOneWidget);
-      expect(find.byKey(const ValueKey('tier4_lap_map_cue_4')), findsOneWidget);
-
       // Scroll down to Tier 4 and capture exact US-43 ScrollController offset
-      final mainScroll = tester.widget<SingleChildScrollView>(
+      final mainScroll = tester.widget<CustomScrollView>(
         find.byKey(const ValueKey('dashboard_main_scroll_view')),
       );
       final scrollFinder = find.byKey(const ValueKey('dashboard_main_scroll_view'));
-      await tester.ensureVisible(find.byKey(const ValueKey('tier4_lap_row_frozen_2')));
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('tier4_lap_row_frozen_2'), skipOffstage: false),
+      );
       await tester.pumpAndSettle();
+
+      // Verify frozen SPLIT column map cues exist for included laps (L2, L4, L6, L8)
+      expect(find.byKey(const ValueKey('tier4_lap_map_cue_2')), findsOneWidget);
+      expect(find.byKey(const ValueKey('tier4_lap_map_cue_4')), findsOneWidget);
 
       final scrollState = tester.state<ScrollableState>(
         find.descendant(of: scrollFinder, matching: find.byType(Scrollable)).first,
@@ -249,13 +251,16 @@ void main() {
       expect(find.byKey(const ValueKey('lap_inspector_legend_pace')), findsOneWidget);
       expect(find.textContaining('Target (CV: 4:24–4:46 /km)'), findsOneWidget);
 
-      // Max-2 FIFO overlay chips: default [paceGap] -> tap HR -> [paceGap, heartRate] -> tap kLeg -> [heartRate, kLeg]
-      expect(ctrl.activeLapOverlays, equals([LapOverlayMetric.paceGap]));
+      // Max-2 FIFO overlay chips: default [pace, gap] -> tap HR -> [gap, heartRate] -> tap kLeg -> [heartRate, kLeg]
+      expect(
+        ctrl.activeLapOverlays,
+        equals([LapOverlayMetric.pace, LapOverlayMetric.gap]),
+      );
       await tester.tap(find.byKey(const ValueKey('lap_inspector_overlay_chip_heartRate')));
       await tester.pumpAndSettle();
       expect(
         ctrl.activeLapOverlays,
-        equals([LapOverlayMetric.paceGap, LapOverlayMetric.heartRate]),
+        equals([LapOverlayMetric.gap, LapOverlayMetric.heartRate]),
       );
       expect(
         find.byKey(const ValueKey('lap_inspector_secondary_range_heartRate')),

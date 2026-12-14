@@ -82,7 +82,10 @@ class AppController extends ChangeNotifier {
   int? _inspectedLapIndex;
   MapTileStyle _mapTileStyle = MapTileStyle.darkMatter;
   MapRouteColorMode _mapColorMode = MapRouteColorMode.highlight;
-  List<LapOverlayMetric> _activeLapOverlays = const [LapOverlayMetric.paceGap];
+  List<LapOverlayMetric> _activeLapOverlays = const [
+    LapOverlayMetric.pace,
+    LapOverlayMetric.gap,
+  ];
   LapInspectorData? _cachedInspectorData;
   int _cachedInspectorRevision = -1;
   int? _cachedInspectorLapIndex;
@@ -294,7 +297,10 @@ class AppController extends ChangeNotifier {
       _cachedInspectorData = null;
       _cachedInspectorRevision = -1;
       _cachedInspectorLapIndex = null;
-      _activeLapOverlays = const [LapOverlayMetric.paceGap];
+      _activeLapOverlays = const [
+        LapOverlayMetric.pace,
+        LapOverlayMetric.gap,
+      ];
 
       final prepared = _preparedActivity!;
       final fullDist = prepared.rawTotalDistanceM;
@@ -770,17 +776,9 @@ class AppController extends ChangeNotifier {
       _activeLapOverlays = List.unmodifiable(retained);
       return;
     }
-    if (data.overlayStats[LapOverlayMetric.paceGap]?.isAvailable == true) {
-      _activeLapOverlays = const [LapOverlayMetric.paceGap];
-      return;
-    }
-    for (final m in LapOverlayMetric.values) {
-      if (data.overlayStats[m]?.isAvailable == true) {
-        _activeLapOverlays = List.unmodifiable([m]);
-        return;
-      }
-    }
-    _activeLapOverlays = const [];
+    _activeLapOverlays = List.unmodifiable(
+      LapInspectorService.defaultOverlaysFor(data),
+    );
   }
 
   Future<void> selectProfile(String profileId) async {

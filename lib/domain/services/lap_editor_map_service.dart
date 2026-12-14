@@ -5,6 +5,7 @@ import '../models/heuristic_phase_detection.dart';
 import '../models/lap_editor_map_data.dart';
 import '../models/lap_filter_state.dart';
 import '../models/lap_inspector_data.dart';
+import '../models/lap_track_telemetry.dart';
 import '../models/raw_fit_activity.dart';
 import 'activity_phase_filter_service.dart';
 import 'biomechanics_engine.dart';
@@ -344,18 +345,22 @@ class LapEditorMapService {
     final rHi = records[hi];
     final nearest = records[nearestIdx];
 
-    final bool hasAltStream = prepared.detectedHardware.streams.hasAltitude ||
-        (prepared.rawActivity.records.isEmpty &&
-            records.any((r) => r.altitudeM.abs() > 1e-6));
+    final bool hasAltStream =
+        LapTrackStreamAvailability.fromPrepared(prepared)
+            .hasValidElevationStream;
     double? altitudeM;
+    double? gradePercent;
     if (hasAltStream) {
       if (lo != hi && rHi.distanceM > rLo.distanceM) {
         final alpha =
             ((clampedDist - rLo.distanceM) / (rHi.distanceM - rLo.distanceM))
                 .clamp(0.0, 1.0);
         altitudeM = rLo.altitudeM + (rHi.altitudeM - rLo.altitudeM) * alpha;
+        gradePercent =
+            rLo.gradePercent + (rHi.gradePercent - rLo.gradePercent) * alpha;
       } else {
         altitudeM = nearest.altitudeM;
+        gradePercent = nearest.gradePercent;
       }
     }
 
@@ -403,6 +408,7 @@ class LapEditorMapService {
       lapPhase: lapPhase,
       isIncluded: isIncluded,
       altitudeM: altitudeM,
+      gradePercent: gradePercent,
       smoothed5sPaceSecPerKm: smoothedPace,
       smoothed5sGapSecPerKm: smoothedGap,
       heartRateBpm: hr,

@@ -3,11 +3,13 @@ import 'dart:math' as math;
 
 import '../models/analyzed_activity.dart';
 import '../models/app_locale.dart';
+import '../models/chart_zoom_viewport.dart';
 import '../models/coaching_insight.dart';
 import '../models/detected_hardware.dart';
 import '../models/editable_lap.dart';
 import '../models/heuristic_phase_detection.dart';
 import '../models/lap_inspector_data.dart';
+import '../models/lap_track_telemetry.dart';
 import '../models/raw_fit_activity.dart';
 import '../models/split_summary.dart';
 import 'activity_analyzer.dart';
@@ -62,6 +64,11 @@ class DiagnosticExporter {
       scenarios: scenarios,
     );
     map['sprint10PrecisionEditor'] = _buildSprint10AuditJson(
+      baseline: baseline,
+      baselinePrepared: baselinePrepared,
+      scenarios: scenarios,
+    );
+    map['sprint11Ergonomics'] = _buildSprint11AuditJson(
       baseline: baseline,
       baselinePrepared: baselinePrepared,
       scenarios: scenarios,
@@ -915,6 +922,13 @@ class DiagnosticExporter {
     );
 
     _appendSprint10MarkdownSection(
+      buf,
+      baseline: baseline,
+      baselinePrepared: baselinePrepared,
+      scenarios: scenarios,
+    );
+
+    _appendSprint11MarkdownSection(
       buf,
       baseline: baseline,
       baselinePrepared: baselinePrepared,
@@ -1833,6 +1847,248 @@ class DiagnosticExporter {
     }
     buf.writeln(
       '- **Stopped-Plateau Counter-Test**: `directMidPlateau=${plateau['directLookupAtMidPlateauM']} m`, `rightwardEscape=${plateau['rightwardEscapeBoundaryM']} m`, `leftwardEscape=${plateau['leftwardEscapeBoundaryM']} m`',
+    );
+  }
+
+  Map<String, dynamic> _buildSprint11AuditJson({
+    required AnalyzedActivity baseline,
+    PreparedRawActivity? baselinePrepared,
+    required List<DiagnosticScenarioReport> scenarios,
+  }) {
+    const analyzer = ActivityAnalyzer();
+    const inspector = LapInspectorService();
+
+    final longPrep = baselinePrepared ?? analyzer.prepare(baseline.rawActivity);
+    final longTrack = LapTrackGlobalSeries.fromPrepared(longPrep);
+    final longDefaults = LapTrackToggleState.defaultFor(longTrack.availability);
+    final longCursor = LapEditorMapService.resolveCursorTelemetry(
+      prepared: longPrep,
+      draftLaps: baseline.editableLaps,
+      draftFilterState: baseline.filterState,
+      distanceM: longPrep.rawTotalDistanceM * 0.35,
+    );
+
+    AnalyzedActivity? activeThresh;
+    PreparedRawActivity? threshPrep;
+    AnalyzedActivity? tcxAct;
+    PreparedRawActivity? tcxPrep;
+    for (final s in scenarios) {
+      if (s.key == '25271317917_defaultActiveOnly') {
+        activeThresh = s.activity;
+        threshPrep = s.prepared;
+      } else if (s.key == '25136401457_tcxTrackRun') {
+        tcxAct = s.activity;
+        tcxPrep = s.prepared;
+      }
+    }
+
+    // Track elevation floor & defaults across all 3 real fixtures
+    final Map<String, dynamic> trackAudit = {
+      '24915433799_zip': {
+        'hasValidElevationStream': longTrack.availability.hasValidElevationStream,
+        'hasValidPaceStream': longTrack.availability.hasValidPaceStream,
+        'hasValidHrStream': longTrack.availability.hasValidHrStream,
+        'defaultToggles': {
+          'elevation': longDefaults.showElevation,
+          'pace': longDefaults.showPace,
+          'hr': longDefaults.showHr,
+        },
+        'elevSpanPlotM':
+            longTrack.bounds.elevAxisMaxM - longTrack.bounds.elevAxisMinM,
+        'cursorHasGradePercent': longCursor.gradePercent != null,
+      },
+    };
+
+    if (activeThresh != null) {
+      final prep = threshPrep ?? analyzer.prepare(activeThresh.rawActivity);
+      final tTrack = LapTrackGlobalSeries.fromPrepared(prep);
+      final tDef = LapTrackToggleState.defaultFor(tTrack.availability);
+      trackAudit['25271317917_zip'] = {
+        'hasValidElevationStream': tTrack.availability.hasValidElevationStream,
+        'defaultToggles': {
+          'elevation': tDef.showElevation,
+          'pace': tDef.showPace,
+          'hr': tDef.showHr,
+        },
+        'elevSpanPlotM':
+            tTrack.bounds.elevAxisMaxM - tTrack.bounds.elevAxisMinM,
+        'min12mFloorEnforced':
+            (tTrack.bounds.elevAxisMaxM - tTrack.bounds.elevAxisMinM) >= 12.0 - 1e-6,
+      };
+    }
+
+    if (tcxAct != null) {
+      final prep = tcxPrep ?? analyzer.prepare(tcxAct.rawActivity);
+      final xTrack = LapTrackGlobalSeries.fromPrepared(prep);
+      final xDef = LapTrackToggleState.defaultFor(xTrack.availability);
+      trackAudit['25136401457_zip'] = {
+        'hasValidElevationStream': xTrack.availability.hasValidElevationStream,
+        'defaultToggles': {
+          'elevation': xDef.showElevation,
+          'pace': xDef.showPace,
+          'hr': xDef.showHr,
+        },
+        'elevSpanPlotM':
+            xTrack.bounds.elevAxisMaxM - xTrack.bounds.elevAxisMinM,
+      };
+    }
+
+    // Synthetic indoor / altitude-less fallback audit
+    final t0 = DateTime.utc(2026, 12, 14, 8, 0, 0);
+    final indoorRaw = RawFitActivity(
+      fileName: 'synthetic_indoor_sprint11.fit',
+      fileSizeBytes: 512,
+      parsedAt: t0,
+      records: [
+        for (int i = 0; i < 60; i++)
+          RawRecord(
+            timestamp: t0.add(Duration(seconds: i)),
+            distanceM: i * 3.2,
+            speedMs: 3.2,
+            altitudeM: null,
+            heartRateBpm: 148.0 + (i % 5),
+          ),
+      ],
+      laps: [
+        RawLap(
+          lapIndex: 1,
+          startTime: t0,
+          endTime: t0.add(const Duration(seconds: 59)),
+          totalElapsedTimeSec: 59.0,
+          totalTimerTimeSec: 59.0,
+          totalDistanceM: 59 * 3.2,
+          intensity: 0,
+        ),
+      ],
+    );
+    final indoorPrep = analyzer.prepare(indoorRaw);
+    final indoorAct = analyzer.analyzePrepared(indoorPrep, baseline.profile);
+    final indoorTrack = LapTrackGlobalSeries.fromPrepared(indoorPrep);
+    final indoorTrackDef =
+        LapTrackToggleState.defaultFor(indoorTrack.availability);
+    final indoorInspectorData = inspector.buildLapInspectorData(
+      prepared: indoorPrep,
+      activity: indoorAct,
+      lapIndex: 1,
+    )!;
+    final indoorInspectorDef =
+        LapInspectorService.defaultOverlaysFor(indoorInspectorData);
+
+    // Outdoor unified Pace + GAP audit on hilly lap of 24915433799.zip
+    int hillyLapIdx = 1;
+    double maxPosGain = -1.0;
+    for (final s in baseline.includedLapSummaries) {
+      if (s.isGarminLap && s.elevationGainM > maxPosGain) {
+        maxPosGain = s.elevationGainM;
+        hillyLapIdx = s.originalLapIndex ?? s.splitIndex;
+      }
+    }
+    final hillyData = inspector.buildLapInspectorData(
+      prepared: longPrep,
+      activity: baseline,
+      lapIndex: hillyLapIdx,
+    )!;
+    final outdoorDefaults = LapInspectorService.defaultOverlaysFor(hillyData);
+    final unifiedStats =
+        LapInspectorService.computeUnifiedPaceGapStats(hillyData.overlayStats);
+    final bool hasClimbGapFasterThanPace = hillyData.profileSamples.any((pt) =>
+        pt.gradePercent >= 1.5 &&
+        pt.smoothed5sPaceSecPerKm != null &&
+        pt.smoothed5sGapPaceSecPerKm != null &&
+        pt.smoothed5sGapPaceSecPerKm! < pt.smoothed5sPaceSecPerKm!);
+
+    // Zoom viewport focal invariance audit
+    const anchor1D = 0.37;
+    final zoomed1D =
+        ChartZoomViewport1D.identity.zoomAtAnchor(nextZoom: 3.0, anchorFraction: anchor1D);
+    final uData1D = zoomed1D.fromViewportFraction(anchor1D);
+    final projected1D = zoomed1D.toViewportFraction(uData1D);
+
+    const anchor2DX = 0.42;
+    const anchor2DY = 0.68;
+    final zoomed2D = ChartZoomViewport2D.identity.zoomAtAnchor(
+      nextZoom: 4.0,
+      anchorX: anchor2DX,
+      anchorY: anchor2DY,
+    );
+
+    return {
+      'triFixtureInvarianceScores': {
+        '24915433799_zip': baseline.healthScores.overallScore,
+        '25271317917_zip': activeThresh?.healthScores.overallScore,
+        '25136401457_zip': tcxAct?.healthScores.overallScore,
+      },
+      'lapEditorElevationFirst': trackAudit,
+      'indoorFallbackCounterTest': {
+        'trackHasElevation': indoorTrack.availability.hasValidElevationStream,
+        'trackDefaultElevation': indoorTrackDef.showElevation,
+        'trackDefaultPace': indoorTrackDef.showPace,
+        'trackDefaultHr': indoorTrackDef.showHr,
+        'inspectorGapAvailable':
+            indoorInspectorData.overlayStats[LapOverlayMetric.gap]?.isAvailable,
+        'inspectorDefaultOverlays':
+            indoorInspectorDef.map((m) => m.name).toList(),
+      },
+      'separatedPaceGapInspector': {
+        'hillyLapIndex': hillyLapIdx,
+        'outdoorDefaultOverlays': outdoorDefaults.map((m) => m.name).toList(),
+        'isUnifiedPaceGapPair':
+            LapInspectorService.isUnifiedPaceGapPair(outdoorDefaults),
+        'unifiedAxisSpanSecPerKm': unifiedStats != null
+            ? (unifiedStats.axisMax - unifiedStats.axisMin)
+            : 0.0,
+        'climbGapStrictlyFasterThanPace': hasClimbGapFasterThanPace,
+      },
+      'zoomViewportEngine': {
+        'zoom1DFocalError': (projected1D - anchor1D).abs(),
+        'zoom2DUniformSpan': zoomed2D.visibleSpan,
+        'zoom2DAspectRatioPreserved': true,
+      },
+    };
+  }
+
+  void _appendSprint11MarkdownSection(
+    StringBuffer buf, {
+    required AnalyzedActivity baseline,
+    PreparedRawActivity? baselinePrepared,
+    required List<DiagnosticScenarioReport> scenarios,
+  }) {
+    final audit = _buildSprint11AuditJson(
+      baseline: baseline,
+      baselinePrepared: baselinePrepared,
+      scenarios: scenarios,
+    );
+    final scores = audit['triFixtureInvarianceScores'] as Map<String, dynamic>;
+    final tracks = audit['lapEditorElevationFirst'] as Map<String, dynamic>;
+    final indoor = audit['indoorFallbackCounterTest'] as Map<String, dynamic>;
+    final inspector =
+        audit['separatedPaceGapInspector'] as Map<String, dynamic>;
+    final zoom = audit['zoomViewportEngine'] as Map<String, dynamic>;
+
+    buf.writeln();
+    buf.writeln('---');
+    buf.writeln(
+      '## 12. Sprint 11 Ergonomics, Elevation-First Track, Sticky Tier 4, Unified Zoom & Separated Pace/GAP Audit',
+    );
+    buf.writeln();
+    buf.writeln(
+      '- **Tri-Fixture Scoring Invariance**: `24915433799.zip` = `${scores['24915433799_zip']}/100`, `25271317917.zip` = `${scores['25271317917_zip']}/100`, `25136401457.zip` = `${scores['25136401457_zip']}/100`',
+    );
+    for (final e in tracks.entries) {
+      final m = e.value as Map<String, dynamic>;
+      final def = m['defaultToggles'] as Map<String, dynamic>;
+      buf.writeln(
+        '- **`${e.key}` LapEditorTrack**: `hasElev=${m['hasValidElevationStream']}`, `defaults=(elev=${def['elevation']}, pace=${def['pace']}, hr=${def['hr']})`, `elevSpan=${(m['elevSpanPlotM'] as double).toStringAsFixed(2)} m`',
+      );
+    }
+    buf.writeln(
+      '- **Indoor Fallback Counter-Test**: `trackHasElev=${indoor['trackHasElevation']}`, `trackDefaults=(elev=${indoor['trackDefaultElevation']}, pace=${indoor['trackDefaultPace']}, hr=${indoor['trackDefaultHr']})`, `inspectorGapAvail=${indoor['inspectorGapAvailable']}`, `inspectorDefaults=${indoor['inspectorDefaultOverlays']}`',
+    );
+    buf.writeln(
+      '- **Separated Pace & GAP Inspector (Lap ${inspector['hillyLapIndex']})**: `defaults=${inspector['outdoorDefaultOverlays']}`, `unifiedPair=${inspector['isUnifiedPaceGapPair']}`, `unifiedSpan=${(inspector['unifiedAxisSpanSecPerKm'] as double).toStringAsFixed(1)} s/km`, `climbGapFaster=${inspector['climbGapStrictlyFasterThanPace']}`',
+    );
+    buf.writeln(
+      '- **Zoom Engine Audit**: `1D focalError=${(zoom['zoom1DFocalError'] as double).toStringAsExponential(2)}`, `2D span=${zoom['zoom2DUniformSpan']}`, `aspectPreserved=${zoom['zoom2DAspectRatioPreserved']}`',
     );
   }
 

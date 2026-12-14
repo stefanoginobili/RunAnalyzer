@@ -99,7 +99,8 @@ enum MapRouteColorMode {
 /// Telemetry streams available for overlay onto the lap elevation profile.
 enum LapOverlayMetric {
   grade,
-  paceGap,
+  pace,
+  gap,
   heartRate,
   power,
   cadence,
@@ -107,7 +108,8 @@ enum LapOverlayMetric {
   gctBalance,
   kLeg;
 
-  bool get isInvertedAxis => this == LapOverlayMetric.paceGap;
+  bool get isInvertedAxis =>
+      this == LapOverlayMetric.pace || this == LapOverlayMetric.gap;
 }
 
 /// Five Minetti-anchored physiological slope bands (§11.3.2).
@@ -347,8 +349,10 @@ class LapProfileSample {
     switch (metric) {
       case LapOverlayMetric.grade:
         return gradePercent;
-      case LapOverlayMetric.paceGap:
+      case LapOverlayMetric.pace:
         return smoothed5sPaceSecPerKm;
+      case LapOverlayMetric.gap:
+        return smoothed5sGapPaceSecPerKm;
       case LapOverlayMetric.heartRate:
         return smoothed3sHeartRateBpm;
       case LapOverlayMetric.power:

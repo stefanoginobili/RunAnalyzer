@@ -1,12 +1,15 @@
 import 'dart:math' as math;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../domain/models/analyzed_activity.dart';
 import '../../domain/models/app_locale.dart';
+import '../../domain/models/chart_zoom_viewport.dart';
 import '../../domain/models/sample_point.dart';
 import '../../domain/services/chart_reading_guide_builder.dart';
 import '../../l10n/app_strings.dart';
 import '../common/chart_hover_readout.dart';
+import '../common/chart_zoom_controls.dart';
 import '../common/discontinuity_painter.dart';
 import '../common/responsive.dart';
 import '../common/section_card.dart';
@@ -27,21 +30,74 @@ class AerobicDecouplingChart extends StatefulWidget {
 }
 
 class _AerobicDecouplingChartState extends State<AerobicDecouplingChart> {
+  static const double _kPadX = 20.0;
+
   int? _hoveredIndex;
+  ChartZoomViewport1D _viewport = ChartZoomViewport1D.identity;
+  ChartZoomViewport1D? _panStartViewport;
+  double? _panStartFocalDx;
+  double? _pinchBaseZoom;
+  double? _pinchAnchorGlobalNorm;
 
   @override
   void didUpdateWidget(covariant AerobicDecouplingChart oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.activity != oldWidget.activity) {
       _hoveredIndex = null;
+      _viewport = ChartZoomViewport1D.identity;
+      _clearGestureModes();
     }
+  }
+
+  void _clearGestureModes() {
+    _panStartViewport = null;
+    _panStartFocalDx = null;
+    _pinchBaseZoom = null;
+    _pinchAnchorGlobalNorm = null;
+  }
+
+  void _handlePinchStart(ScaleStartDetails details, double plotW) {
+    _clearGestureModes();
+    _pinchBaseZoom = _viewport.zoom;
+    final localFrac = plotW > 0.0
+        ? ((details.localFocalPoint.dx - _kPadX) / plotW).clamp(0.0, 1.0)
+        : 0.5;
+    _pinchAnchorGlobalNorm = _viewport.fromViewportFraction(localFrac);
+  }
+
+  void _handlePinchUpdate(ScaleUpdateDetails details, double plotW) {
+    if (plotW <= 0.0) return;
+    _pinchBaseZoom ??= _viewport.zoom;
+    final focalFrac =
+        ((details.localFocalPoint.dx - _kPadX) / plotW).clamp(0.0, 1.0);
+    _pinchAnchorGlobalNorm ??= _viewport.fromViewportFraction(focalFrac);
+    final rawNext = (_pinchBaseZoom! * math.max(0.1, details.scale))
+        .clamp(ChartZoomViewport1D.minZoom, ChartZoomViewport1D.maxZoom)
+        .toDouble();
+    final snappedZoom = (rawNext < _viewport.zoom &&
+            rawNext <= ChartZoomViewport1D.snapResetThreshold)
+        ? ChartZoomViewport1D.minZoom
+        : rawNext;
+    if (snappedZoom <= 1.0001) {
+      setState(() => _viewport = ChartZoomViewport1D.identity);
+      return;
+    }
+    final nextSpan = 1.0 / snappedZoom;
+    final maxStart = math.max(0.0, 1.0 - nextSpan);
+    final nextStart = (_pinchAnchorGlobalNorm! - focalFrac * nextSpan)
+        .clamp(0.0, maxStart)
+        .toDouble();
+    setState(() {
+      _viewport = ChartZoomViewport1D(zoom: snappedZoom, viewStart: nextStart);
+    });
   }
 
   void _updateHoverFromDx(double dx, double width, int count) {
     if (count < 2 || width <= 0.0) return;
-    final plotW = math.max(1.0, width - 40.0);
-    final frac = ((dx - 20.0) / plotW).clamp(0.0, 1.0);
-    final idx = (frac * (count - 1)).round().clamp(0, count - 1);
+    final plotW = math.max(1.0, width - (2.0 * _kPadX));
+    final viewportFrac = ((dx - _kPadX) / plotW).clamp(0.0, 1.0);
+    final globalFrac = _viewport.fromViewportFraction(viewportFrac);
+    final idx = (globalFrac * (count - 1)).round().clamp(0, count - 1);
     if (_hoveredIndex != idx) {
       setState(() => _hoveredIndex = idx);
     }
@@ -163,6 +219,16 @@ class _AerobicDecouplingChartState extends State<AerobicDecouplingChart> {
                   '(${ef1.toStringAsFixed(2)} -> ${ef2.toStringAsFixed(2)} m/beat)',
                   style: const TextStyle(color: LabTheme.textMuted, fontSize: 11),
                 ),
+                ChartZoomToolbar(
+                  keyPrefix: 'chart5',
+                  zoom: _viewport.zoom,
+                  locale: locale,
+                  compact: isMobile,
+                  onZoomIn: () => setState(() => _viewport = _viewport.zoomIn()),
+                  onZoomOut: () =>
+                      setState(() => _viewport = _viewport.zoomOut()),
+                  onReset: () => setState(() => _viewport = _viewport.reset()),
+                ),
               ],
             ),
       child: Column(
@@ -252,43 +318,121 @@ class _AerobicDecouplingChartState extends State<AerobicDecouplingChart> {
               height: 220,
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  return MouseRegion(
-                    onHover: (e) => _updateHoverFromDx(
-                      e.localPosition.dx,
-                      constraints.maxWidth,
-                      steady.length,
+                  final width = constraints.maxWidth;
+                  final plotW = math.max(1.0, width - (2.0 * _kPadX));
+                  final gestures = <Type, GestureRecognizerFactory>{
+                    ChartSinglePointerHorizontalDragGestureRecognizer:
+                        GestureRecognizerFactoryWithHandlers<
+                            ChartSinglePointerHorizontalDragGestureRecognizer>(
+                      () => ChartSinglePointerHorizontalDragGestureRecognizer(
+                        debugOwner: this,
+                      ),
+                      (ChartSinglePointerHorizontalDragGestureRecognizer inst) {
+                        inst.onStart = (d) {
+                          if (_viewport.isZoomed) {
+                            _panStartViewport = _viewport;
+                            _panStartFocalDx = d.localPosition.dx;
+                          } else {
+                            _updateHoverFromDx(
+                              d.localPosition.dx,
+                              width,
+                              steady.length,
+                            );
+                          }
+                        };
+                        inst.onUpdate = (d) {
+                          if (_viewport.isZoomed &&
+                              _panStartViewport != null &&
+                              _panStartFocalDx != null &&
+                              plotW > 0.0) {
+                            final deltaFrac =
+                                (d.localPosition.dx - _panStartFocalDx!) /
+                                    plotW;
+                            final next = _panStartViewport!
+                                .panByNormalizedDelta(deltaFrac);
+                            if (next != _viewport) {
+                              setState(() => _viewport = next);
+                            }
+                          } else {
+                            _updateHoverFromDx(
+                              d.localPosition.dx,
+                              width,
+                              steady.length,
+                            );
+                          }
+                        };
+                        inst.onEnd = (_) => _clearGestureModes();
+                        inst.onCancel = _clearGestureModes;
+                      },
                     ),
-                    onExit: (_) {
-                      if (!useTouch && _hoveredIndex != null) {
-                        setState(() => _hoveredIndex = null);
-                      }
+                    ChartPinchScaleGestureRecognizer:
+                        GestureRecognizerFactoryWithHandlers<
+                            ChartPinchScaleGestureRecognizer>(
+                      () => ChartPinchScaleGestureRecognizer(debugOwner: this),
+                      (ChartPinchScaleGestureRecognizer inst) {
+                        inst.onStart = (d) => _handlePinchStart(d, plotW);
+                        inst.onUpdate = (d) => _handlePinchUpdate(d, plotW);
+                        inst.onEnd = (_) => _clearGestureModes();
+                      },
+                    ),
+                    TapGestureRecognizer: GestureRecognizerFactoryWithHandlers<
+                        TapGestureRecognizer>(
+                      () => TapGestureRecognizer(debugOwner: this),
+                      (TapGestureRecognizer inst) {
+                        inst.onTapDown = (d) => _updateHoverFromDx(
+                              d.localPosition.dx,
+                              width,
+                              steady.length,
+                            );
+                      },
+                    ),
+                  };
+
+                  return Listener(
+                    onPointerSignal: (e) {
+                      handleChartZoomPointerSignal(
+                        event: e,
+                        currentZoom: _viewport.zoom,
+                        plotBounds: Rect.fromLTWH(_kPadX, 0.0, plotW, 220.0),
+                        onZoom: (nextZoom, anchorX, _) {
+                          if (!mounted) return;
+                          setState(() {
+                            _viewport = _viewport.zoomAtAnchor(
+                              nextZoom: nextZoom,
+                              anchorFraction: anchorX,
+                            );
+                          });
+                        },
+                      );
                     },
-                    child: GestureDetector(
-                      key: const ValueKey('chart5_touch_scrub_area'),
-                      behavior: HitTestBehavior.opaque,
-                      onTapDown: (d) => _updateHoverFromDx(
-                        d.localPosition.dx,
-                        constraints.maxWidth,
+                    child: MouseRegion(
+                      cursor: _viewport.isZoomed
+                          ? SystemMouseCursors.grab
+                          : MouseCursor.defer,
+                      onHover: (e) => _updateHoverFromDx(
+                        e.localPosition.dx,
+                        width,
                         steady.length,
                       ),
-                      onHorizontalDragStart: (d) => _updateHoverFromDx(
-                        d.localPosition.dx,
-                        constraints.maxWidth,
-                        steady.length,
-                      ),
-                      onHorizontalDragUpdate: (d) => _updateHoverFromDx(
-                        d.localPosition.dx,
-                        constraints.maxWidth,
-                        steady.length,
-                      ),
-                      child: RepaintBoundary(
-                        child: CustomPaint(
-                          size: Size(constraints.maxWidth, 220),
-                          painter: _DecouplingPainter(
-                            steadySamples: steady,
-                            ef1: ef1,
-                            ef2: ef2,
-                            hoveredIndex: _hoveredIndex,
+                      onExit: (_) {
+                        if (!useTouch && _hoveredIndex != null) {
+                          setState(() => _hoveredIndex = null);
+                        }
+                      },
+                      child: RawGestureDetector(
+                        key: const ValueKey('chart5_touch_scrub_area'),
+                        behavior: HitTestBehavior.opaque,
+                        gestures: gestures,
+                        child: RepaintBoundary(
+                          child: CustomPaint(
+                            size: Size(width, 220),
+                            painter: _DecouplingPainter(
+                              steadySamples: steady,
+                              ef1: ef1,
+                              ef2: ef2,
+                              hoveredIndex: _hoveredIndex,
+                              viewport: _viewport,
+                            ),
                           ),
                         ),
                       ),
@@ -296,6 +440,13 @@ class _AerobicDecouplingChartState extends State<AerobicDecouplingChart> {
                   );
                 },
               ),
+            ),
+            const SizedBox(height: 4),
+            ChartZoomViewportBar(
+              indicatorKey: const ValueKey('chart5_viewport_indicator'),
+              isZoomed: _viewport.isZoomed,
+              startFraction: _viewport.clampedViewStart,
+              widthFraction: _viewport.visibleSpan,
             ),
             const SizedBox(height: 8),
             Wrap(
@@ -383,12 +534,14 @@ class _DecouplingPainter extends CustomPainter {
   final double ef1;
   final double ef2;
   final int? hoveredIndex;
+  final ChartZoomViewport1D viewport;
 
   _DecouplingPainter({
     required this.steadySamples,
     required this.ef1,
     required this.ef2,
     required this.hoveredIndex,
+    this.viewport = ChartZoomViewport1D.identity,
   });
 
   @override
@@ -397,6 +550,9 @@ class _DecouplingPainter extends CustomPainter {
     final h = size.height;
     final n = steadySamples.length;
     if (n < 2) return;
+
+    const double padX = 20.0;
+    final double plotW = math.max(1.0, w - (2.0 * padX));
 
     // Background Grid
     final gridPaint = Paint()
@@ -407,6 +563,7 @@ class _DecouplingPainter extends CustomPainter {
       canvas.drawLine(Offset(0, y), Offset(w, y), gridPaint);
     }
 
+    // Global Y-Axis bounds computed across ALL steadySamples (never subset)
     final efVals = steadySamples
         .map((s) => s.smoothedEfGap ?? s.efficiencyFactorGap)
         .whereType<double>()
@@ -422,27 +579,38 @@ class _DecouplingPainter extends CustomPainter {
         math.max(ef1, math.max(ef2, efVals.reduce(math.max))) * 1.08;
     final rangeEf = math.max(0.1, maxEf - minEf);
 
-    double xFor(int idx) => 20.0 + (idx / (n - 1)) * math.max(1.0, w - 40.0);
+    double xForFrac(double globalFrac) =>
+        padX + viewport.toViewportFraction(globalFrac) * plotW;
+    double xFor(int idx) => xForFrac(idx / (n - 1));
     double yFor(double val) => (h - 25) - ((val - minEf) / rangeEf) * (h - 50);
 
-    // Shaded H1 vs H2 horizontal reference lines
-    final midX = w / 2.0;
+    canvas.save();
+    canvas.clipRect(Rect.fromLTWH(padX, 0.0, plotW, h));
+
+    // Session-level H1 vs H2 horizontal reference lines (projected & clipped)
+    final startX = xForFrac(0.0);
+    final midX = xForFrac(0.5);
+    final endX = xForFrac(1.0);
     if (ef1 > 0) {
       final y1 = yFor(ef1);
       final p1 = Paint()
         ..color = LabTheme.optimalGreen.withOpacity(0.6)
         ..strokeWidth = 1.5;
-      canvas.drawLine(Offset(20, y1), Offset(midX - 10, y1), p1);
+      if (midX - 10.0 > startX) {
+        canvas.drawLine(Offset(startX, y1), Offset(midX - 10, y1), p1);
+      }
     }
     if (ef2 > 0) {
       final y2 = yFor(ef2);
       final p2 = Paint()
         ..color = LabTheme.actionRed.withOpacity(0.6)
         ..strokeWidth = 1.5;
-      canvas.drawLine(Offset(midX + 10, y2), Offset(w - 20, y2), p2);
+      if (endX > midX + 10.0) {
+        canvas.drawLine(Offset(midX + 10, y2), Offset(endX, y2), p2);
+      }
     }
 
-    // Midpoint divider line
+    // Session-level H1/H2 midpoint divider line
     canvas.drawLine(
       Offset(midX, 10),
       Offset(midX, h - 20),
@@ -466,12 +634,14 @@ class _DecouplingPainter extends CustomPainter {
         ));
         if (i < n) {
           final xDiv = 0.5 * (xFor(i - 1) + xFor(i));
-          paintDiscontinuityDivider(
-            canvas,
-            x: xDiv,
-            topY: 16.0,
-            bottomY: h - 22.0,
-          );
+          if (xDiv >= padX - 4.0 && xDiv <= w - padX + 4.0) {
+            paintDiscontinuityDivider(
+              canvas,
+              x: xDiv,
+              topY: 16.0,
+              bottomY: h - 22.0,
+            );
+          }
         }
         spanStart = i;
       }
@@ -484,16 +654,22 @@ class _DecouplingPainter extends CustomPainter {
         fontWeight: FontWeight.w700,
         fontFamily: 'Roboto',
       );
-      double lastRightX = -100.0;
+      double lastRightX = -10000.0;
       for (final (lapIdx, x0, x1) in boutSpans) {
         final tp = TextPainter(
           text: TextSpan(text: 'L$lapIdx', style: tagStyle),
           textDirection: TextDirection.ltr,
         )..layout();
         final centerX = 0.5 * (x0 + x1) - tp.width / 2.0;
-        final double drawX = centerX
-            .clamp(20.0, math.max(20.0, w - 20.0 - tp.width))
-            .toDouble();
+        final double drawX = viewport.isZoomed
+            ? centerX
+            : centerX
+                .clamp(padX, math.max(padX, w - padX - tp.width))
+                .toDouble();
+        if (viewport.isZoomed &&
+            (drawX + tp.width < padX - 8.0 || drawX > w - padX + 8.0)) {
+          continue;
+        }
         if (drawX >= lastRightX + 8.0) {
           tp.paint(canvas, Offset(drawX, 4.0));
           lastRightX = drawX + tp.width;
@@ -534,7 +710,7 @@ class _DecouplingPainter extends CustomPainter {
       ..style = PaintingStyle.stroke;
     canvas.drawPath(tracePath, tracePaint);
 
-    // Global OLS linear regression drift trendline
+    // Session-level OLS linear regression drift trendline (NEVER recomputed on zoomed subset)
     double sumX = 0;
     double sumY = 0;
     double sumXY = 0;
@@ -567,45 +743,49 @@ class _DecouplingPainter extends CustomPainter {
           ..color = LabTheme.monitorAmber
           ..strokeWidth = 1.8
           ..style = PaintingStyle.stroke;
-        canvas.drawLine(Offset(20, startY), Offset(w - 20, endY), trendPaint);
+        canvas.drawLine(Offset(startX, startY), Offset(endX, endY), trendPaint);
       }
     }
 
     // Interactive Crosshair & Point Marker
     if (hoveredIndex != null && hoveredIndex! >= 0 && hoveredIndex! < n) {
       final hx = xFor(hoveredIndex!);
-      canvas.drawLine(
-        Offset(hx, 12.0),
-        Offset(hx, h - 20.0),
-        Paint()
-          ..color = LabTheme.textPrimary.withOpacity(0.65)
-          ..strokeWidth = 1.2,
-      );
-
-      final s = steadySamples[hoveredIndex!];
-      final val = s.smoothedEfGap ?? s.efficiencyFactorGap;
-      if (val != null) {
-        final hy = yFor(val);
-        canvas.drawCircle(
-          Offset(hx, hy),
-          7.5,
-          Paint()..color = LabTheme.primaryCyan.withOpacity(0.28),
-        );
-        canvas.drawCircle(
-          Offset(hx, hy),
-          4.2,
-          Paint()..color = LabTheme.primaryCyan,
-        );
-        canvas.drawCircle(
-          Offset(hx, hy),
-          4.2,
+      if (hx >= padX - 2.0 && hx <= w - padX + 2.0) {
+        canvas.drawLine(
+          Offset(hx, 12.0),
+          Offset(hx, h - 20.0),
           Paint()
-            ..color = Colors.white
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.5,
+            ..color = LabTheme.textPrimary.withOpacity(0.65)
+            ..strokeWidth = 1.2,
         );
+
+        final s = steadySamples[hoveredIndex!];
+        final val = s.smoothedEfGap ?? s.efficiencyFactorGap;
+        if (val != null) {
+          final hy = yFor(val);
+          canvas.drawCircle(
+            Offset(hx, hy),
+            7.5,
+            Paint()..color = LabTheme.primaryCyan.withOpacity(0.28),
+          );
+          canvas.drawCircle(
+            Offset(hx, hy),
+            4.2,
+            Paint()..color = LabTheme.primaryCyan,
+          );
+          canvas.drawCircle(
+            Offset(hx, hy),
+            4.2,
+            Paint()
+              ..color = Colors.white
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.5,
+          );
+        }
       }
     }
+
+    canvas.restore();
   }
 
   @override
@@ -614,6 +794,7 @@ class _DecouplingPainter extends CustomPainter {
         oldDelegate.steadySamples.length != steadySamples.length ||
         oldDelegate.ef1 != ef1 ||
         oldDelegate.ef2 != ef2 ||
-        oldDelegate.hoveredIndex != hoveredIndex;
+        oldDelegate.hoveredIndex != hoveredIndex ||
+        oldDelegate.viewport != viewport;
   }
 }

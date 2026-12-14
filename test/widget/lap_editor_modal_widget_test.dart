@@ -1,7 +1,7 @@
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:run_analyzer/data/fit/activity_ingestor.dart';
@@ -549,33 +549,49 @@ void main() {
       );
       expect(badgeAfterMerge.data, contains('28/28 laps'));
 
-      // 4. Timeline Zoom buttons (+ / - / 1.0x Reset), Mouse-Wheel Zoom, Pinch, Pan & Pin Drag while Zoomed
-      expect(find.text('1.0×'), findsOneWidget);
+      // 4. Timeline Zoom buttons (+ / - / 1.0x Reset), Ctrl+Wheel Zoom, Pinch, Pan & Pin Drag while Zoomed
+      String? timelineZoomBadge() => tester
+          .widget<Text>(
+            find.descendant(
+              of: find.byKey(const ValueKey('lap_timeline_zoom_badge')),
+              matching: find.byType(Text),
+            ),
+          )
+          .data;
+
+      expect(timelineZoomBadge(), equals('1.0×'));
       expect(find.byKey(const ValueKey('lap_timeline_viewport_indicator')), findsNothing);
 
-      // Tap + twice -> 1.0 * 1.5 * 1.5 = 2.25 -> 2.3x
+      // Tap + twice -> 1.0 * 1.35 * 1.35 = 1.8225 -> 1.8x
       await tester.tap(find.byKey(const ValueKey('lap_timeline_zoom_in_btn')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('lap_timeline_zoom_in_btn')));
       await tester.pumpAndSettle();
-      expect(find.text('2.3×'), findsOneWidget);
+      expect(timelineZoomBadge(), equals('1.8×'));
       expect(find.byKey(const ValueKey('lap_timeline_viewport_indicator')), findsOneWidget);
 
-      // Tap - once -> returns to 1.5x
+      // Tap - once -> returns to 1.4x (1.35)
       await tester.tap(find.byKey(const ValueKey('lap_timeline_zoom_out_btn')));
       await tester.pumpAndSettle();
-      expect(find.text('1.5×'), findsOneWidget);
+      expect(timelineZoomBadge(), equals('1.4×'));
 
-      // Mouse-wheel scroll up over top lane zooms in further cleanly (1.5 * exp(120 * 0.0012) -> 1.7x)
+      // Unmodified wheel scroll NEVER zooms (US-13 scroll-safety); Ctrl+wheel zooms smoothly!
       final topLaneRect =
           tester.getRect(find.byKey(const ValueKey('lap_editor_top_lane')));
       final wheelPtr = TestPointer(10, PointerDeviceKind.mouse);
       await tester.sendEventToBinding(wheelPtr.hover(topLaneRect.center));
       await tester.sendEventToBinding(wheelPtr.scroll(const Offset(0, -120)));
       await tester.pumpAndSettle();
-      expect(find.text('1.7×'), findsOneWidget);
+      expect(timelineZoomBadge(), equals('1.4×'));
 
-      // Pinch-to-zoom on top lane adjusts zoom cleanly from 1.7x upward
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendEventToBinding(wheelPtr.scroll(const Offset(0, -120)));
+      await tester.pumpAndSettle();
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(timelineZoomBadge(), equals('1.6×'));
+
+      // Pinch-to-zoom on top lane adjusts zoom cleanly from 1.6x upward
       final leftFinger = await tester.startGesture(
         Offset(topLaneRect.center.dx - 30, topLaneRect.center.dy),
         pointer: 21,
@@ -591,8 +607,8 @@ void main() {
       await leftFinger.up();
       await rightFinger.up();
       await tester.pumpAndSettle();
-      expect(find.text('1.7×'), findsNothing);
-      expect(find.text('1.0×'), findsNothing);
+      expect(timelineZoomBadge(), isNot(equals('1.6×')));
+      expect(timelineZoomBadge(), isNot(equals('1.0×')));
 
       // Pan horizontally away from pins across middle lane when zoomed
       final midLaneRect =
@@ -607,32 +623,33 @@ void main() {
       // Reset zoom back to 1.0x cleanly via Reset pill
       await tester.tap(find.byKey(const ValueKey('lap_timeline_zoom_reset_btn')));
       await tester.pumpAndSettle();
-      expect(find.text('1.0×'), findsOneWidget);
+      expect(timelineZoomBadge(), equals('1.0×'));
       expect(find.byKey(const ValueKey('lap_timeline_viewport_indicator')), findsNothing);
 
-      // Fine trackpad scroll deltas (-10 px each) must escape 1.0x smoothly without getting trapped
+      // Fine trackpad Ctrl+scroll deltas (-10 px each) must escape 1.0x smoothly without getting trapped
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       for (int i = 0; i < 15; i++) {
         await tester.sendEventToBinding(wheelPtr.scroll(const Offset(0, -10)));
       }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pumpAndSettle();
-      expect(find.text('1.0×'), findsNothing);
+      expect(timelineZoomBadge(), isNot(equals('1.0×')));
       expect(
         find.byKey(const ValueKey('lap_timeline_viewport_indicator')),
         findsOneWidget,
       );
       await tester.tap(find.byKey(const ValueKey('lap_timeline_zoom_reset_btn')));
       await tester.pumpAndSettle();
-      expect(find.text('1.0×'), findsOneWidget);
+      expect(timelineZoomBadge(), equals('1.0×'));
 
-      // Zoom to 2.3x and drag a visible boundary pin -> verifies pin drag STILL shifts boundary cleanly while zoomed!
+      // Zoom to 1.8x (1.35 * 1.35) and drag a visible boundary pin -> verifies pin drag STILL shifts boundary cleanly while zoomed!
       await tester.tap(find.byKey(const ValueKey('lap_timeline_zoom_in_btn')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('lap_timeline_zoom_in_btn')));
       await tester.pumpAndSettle();
-      // Zoom centered around 0.50 (14.45 km). Locate a boundary pin inside the visible 2.25x window!
+      // Zoom centered around 0.50 (14.45 km). Locate a boundary pin inside the visible 1.8225x window!
       final zoomedLaps = LapEditorDraftController.fromAppController(controller).draftLaps;
-      // Compute visible window around center 14.45 km, span = 28.90/2.25 = 12.84 km -> [8.03, 20.87 km]
-      final vSpan = rawTotal / 2.25;
+      final vSpan = rawTotal / (1.35 * 1.35);
       final vStart = (rawTotal / 2.0) - (vSpan / 2.0);
       final pin14Dist = zoomedLaps[13].endDistanceM; // ~14.0 km right near center!
       final zoomedPinX = topLaneRect.left +

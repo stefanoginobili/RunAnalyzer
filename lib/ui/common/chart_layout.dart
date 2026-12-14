@@ -84,3 +84,67 @@ AdaptiveBarLayout computeAdaptiveBarLayout({
     needsScroll: true,
   );
 }
+
+/// Zoom-aware discrete bar projection shared by Charts 3 and 4 (`1.0×`–`10.0×`).
+class ZoomedBarProjection {
+  final AdaptiveBarLayout layout;
+  final double canvasWidth;
+  final double shiftPx;
+  final bool isZoomed;
+
+  const ZoomedBarProjection({
+    required this.layout,
+    required this.canvasWidth,
+    required this.shiftPx,
+    required this.isZoomed,
+  });
+
+  double barLeft(int index) =>
+      layout.sideMargin + index * layout.pitch - shiftPx;
+
+  int hitTestBar(double localDx, int count) {
+    if (count <= 0) return 0;
+    final virtualDx = localDx + shiftPx;
+    final raw =
+        ((virtualDx - layout.sideMargin) / math.max(1.0, layout.pitch)).floor();
+    return raw.clamp(0, count - 1);
+  }
+}
+
+ZoomedBarProjection computeZoomedBarProjection({
+  required AdaptiveBarLayout baseLayout,
+  required int count,
+  required double viewportWidth,
+  required double zoom,
+  required double viewStart,
+  bool hasDiscontinuities = false,
+}) {
+  if (zoom <= 1.0001 || count <= 0 || viewportWidth <= 0.0) {
+    return ZoomedBarProjection(
+      layout: baseLayout,
+      canvasWidth: baseLayout.canvasWidth,
+      shiftPx: 0.0,
+      isZoomed: false,
+    );
+  }
+  final virtualTotalW = viewportWidth * zoom;
+  final sideMargin = baseLayout.sideMargin;
+  final double maxGap = hasDiscontinuities ? 16.0 : 12.0;
+  final gap = math.min(baseLayout.gap * zoom, maxGap);
+  final usable = math.max(10.0, virtualTotalW - 2.0 * sideMargin);
+  final barWidth =
+      math.max(2.0, (usable - math.max(0, count - 1) * gap) / count);
+  final shiftPx = viewStart * virtualTotalW;
+  return ZoomedBarProjection(
+    layout: AdaptiveBarLayout(
+      sideMargin: sideMargin,
+      barWidth: barWidth,
+      gap: gap,
+      canvasWidth: virtualTotalW,
+      needsScroll: false,
+    ),
+    canvasWidth: viewportWidth,
+    shiftPx: shiftPx,
+    isZoomed: true,
+  );
+}

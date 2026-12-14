@@ -79,6 +79,7 @@ class LapEditorCursorTelemetry {
   final LapPhase lapPhase;
   final bool isIncluded;
   final double? altitudeM;
+  final double? gradePercent;
   final double? smoothed5sPaceSecPerKm;
   final double? smoothed5sGapSecPerKm;
   final double? heartRateBpm;
@@ -93,6 +94,7 @@ class LapEditorCursorTelemetry {
     required this.lapPhase,
     required this.isIncluded,
     this.altitudeM,
+    this.gradePercent,
     this.smoothed5sPaceSecPerKm,
     this.smoothed5sGapSecPerKm,
     this.heartRateBpm,
