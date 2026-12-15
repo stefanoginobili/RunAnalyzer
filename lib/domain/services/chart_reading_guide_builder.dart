@@ -181,13 +181,15 @@ class ChartReadingGuideBuilder {
         return ChartReadingGuideSpec(
           chartId: chartId,
           tierBadge: 'TIER 2 • CHART 1',
-          title: isIt ? 'Esploratore Serie Temporali Sincronizzate Multi-Traccia' : 'Multi-Stream Synchronized Time-Series Explorer',
+          title: isIt
+              ? 'Esploratore Serie Temporali Sincronizzate Multi-Traccia'
+              : 'Multi-Stream Synchronized Time-Series Explorer',
           whatItShows: isIt
-              ? 'Tracce longitudinali sincronizzate delle Metriche Primarie (GAP, Passo, Frequenza Cardiaca, Potenza, Cadenza) e della Biomeccanica Secondaria (Rigidezza k_leg, TCS, Oscillazione Verticale, Lunghezza Passo, Bilanciamento S/D) lungo la timeline concatenata dei lap inclusi, sovrapposte al profilo altimetrico.'
-              : 'Synchronized longitudinal traces of Primary Metrics (GAP, Pace, Heart Rate, Power, Cadence) and Secondary Biomechanics (Leg Stiffness k_leg, GCT, Vertical Oscillation, Step Length, L/R Balance) plotted along the concatenated timeline of included laps over a shaded terrain elevation profile.',
+              ? 'Seleziona 1 o 2 tracce qualsiasi da sovrapporre al profilo altimetrico (toccando una 3ª traccia viene sostituita la meno recente). La Traccia 1 usa l\'asse Y sinistro colorato (linea continua) e la Traccia 2 l\'asse Y destro (linea tratteggiata); selezionando insieme Passo e GAP, i due segnali condividono automaticamente un unico asse invertito (min/km, più veloce in alto) per mostrare il reale costo della pendenza.'
+              : 'Select any 1 or 2 tracks to overlay atop the shaded elevation profile (tapping a 3rd track replaces the oldest). Track 1 plots on the color-coded Left Y-axis (solid line) and Track 2 on the Right Y-axis (dashed line); when Pace and GAP are paired, they automatically merge onto one shared inverted scale (min/km, faster at top) so the vertical gap reflects true hill cost.',
           howToReadIt: isIt
-              ? 'Muovi il cursore o scorri sul grafico per leggere sia la coordinata analizzata che la distanza grezza originale (es. Grezzo 4.55 km). Quando escludi dei lap di recupero/riscaldamento, le curve si interrompono nettamente e compaiono divisori verticali doppi (║) al posto di false rampe di collegamento.'
-              : 'Move your cursor or scrub horizontally to inspect both the analyzed coordinate and original raw distance (e.g., Raw 4.55 km). When warm-up or rest laps are excluded by phase filtering, traces break cleanly with paired double-line discontinuity dividers (║) instead of misleading bridging lines.',
+              ? 'Coppie classiche: GAP + Freq. Cardiaca (deriva cardiaca), Cadenza + Falcata (meccanica della velocità), Freq. Cardiaca + Rigidezza (accoppiamento fatica). Confrontando unità diverse, osserva l\'andamento e la divergenza delle curve nel tempo, non il punto in cui si incrociano visivamente. Muovi il cursore o scorri sul grafico per leggere coordinata analizzata e distanza grezza originale; escludendo dei lap, le curve si interrompono nettamente con divisori doppi (||).'
+              : 'Classic pairings: GAP + Heart Rate (cardiac drift), Cadence + Step Length (speed mechanics), Heart Rate + Leg Stiffness (fatigue coupling). When comparing two unrelated units, focus on how trends rise, fall, or diverge over time—not on where the two lines visually cross. Move your cursor or scrub horizontally to inspect the analyzed coordinate and original raw distance; when warm-up or rest laps are excluded, traces break cleanly with double-line discontinuity dividers (||).',
           targetAndInterpretation: isIt
               ? '🟢 Pattern Ottimale: Tracce di k_leg ($klegOptMin–$klegOptMax kN/m) e TCS (<=$gctOptMax ms) stabili e orizzontali anche nell\'ultimo terzo con FC entro $hrOptMin–$hrOptMax bpm | 🔴 Pattern Critico: Divergenza finale in cui FC e TCS salgono progressivamente mentre k_leg e Cadenza calano.'
               : '🟢 Optimal Pattern: Steady k_leg ($klegOptMin–$klegOptMax kN/m) and GCT (<=$gctOptMax ms) traces that remain horizontal in the final third while HR stays within $hrOptMin–$hrOptMax bpm | 🔴 Warning Pattern: Late-run divergence where HR and GCT climb steadily upward while k_leg and Cadence sag downward.',
@@ -195,8 +197,8 @@ class ChartReadingGuideBuilder {
             ChartSymbolLegendItem(
               symbol: 'GAP',
               meaning: isIt
-                  ? 'Passo Equivalente in Piano corretto per la pendenza (min/km)'
-                  : 'Grade-Adjusted Pace (flat-equivalent effort pace, min/km)',
+                  ? 'Passo Equivalente in Piano corretto per la pendenza (min/km, più veloce in alto)'
+                  : 'Grade-Adjusted Pace (flat-equivalent effort pace, min/km, faster at top)',
             ),
             ChartSymbolLegendItem(
               symbol: isIt ? 'FC / HR' : 'HR',
@@ -205,7 +207,13 @@ class ChartReadingGuideBuilder {
                   : 'Heart Rate (beats per minute, bpm)',
             ),
             ChartSymbolLegendItem(
-              symbol: 'RE_GAP',
+              symbol: 'EF (GAP)',
+              meaning: isIt
+                  ? 'Efficiency Factor corretto per pendenza (m/min/bpm)'
+                  : 'Grade-Adjusted Efficiency Factor (m/min/bpm)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: 'RE (GAP)',
               meaning: isIt
                   ? 'Efficacia di Corsa corretta per pendenza (velocità ÷ potenza/kg, kg/N)'
                   : 'Grade-Adjusted Running Effectiveness (graded speed ÷ W/kg, kg/N)',
@@ -229,7 +237,7 @@ class ChartReadingGuideBuilder {
                   : 'Left / Right Ground Contact Time Balance (%)',
             ),
             ChartSymbolLegendItem(
-              symbol: '║',
+              symbol: '||',
               meaning: isIt
                   ? 'Divisore di discontinuità: indica uno o più lap esclusi dal filtro fasi'
                   : 'Discontinuity divider marking excluded laps (e.g., warm-up/rest)',

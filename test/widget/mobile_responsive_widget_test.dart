@@ -595,12 +595,14 @@ void main() {
         );
         expect(errors, isEmpty);
 
-        // 1. Chart 1 external legend, touch hint & horizontal scrub
+        // 1. Chart 1 14-chip selector, touch hint & horizontal scrub
         final chart1Area =
             find.byKey(const ValueKey('chart1_touch_scrub_area'));
         await tester.ensureVisible(chart1Area);
         await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey('chart1_external_legend')),
+        expect(find.byKey(const ValueKey('chart1_track_chips_wrap')),
+            findsOneWidget);
+        expect(find.byKey(const ValueKey('chart1_max_two_hint')),
             findsOneWidget);
         expect(find.byKey(const ValueKey('chart1_touch_hint')), findsOneWidget);
 

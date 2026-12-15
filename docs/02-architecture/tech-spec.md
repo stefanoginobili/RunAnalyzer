@@ -2275,3 +2275,148 @@ Because `SignalCleaner` defaults missing altitude to `0.0` in `CleanedRecordData
 4. **Tri-Fixture Diagnostic Invariance (`lib/domain/services/diagnostic_exporter.dart` & `test/reports/diagnostic_report_generator_test.dart`)**:
    - Add `sprint11Ergonomics` audit block confirming exact Sprint 1–10 invariance (`84/100`, `71/100`, `83/100`).
 5. **Sprint 11 Golden Visual Evidence (`docs/04-reviews/screenshots/49`–`54`, `test/goldens/dashboard_screenshots_test.dart`)**.
+
+
+---
+
+## 16. Sprint 12 (`v1.11 Evolution`) Architecture — Tier 2 Chart 1 Free Individual Track Selection, Max-2 FIFO & Smart Dual-Axis (`US-67` – `US-69`)
+
+> **Author**: `tech-lead`  
+> **Status**: `APPROVED_FOR_DEVELOPMENT`  
+> **Scope**: `US-67` (Pure-Dart 14-track `ExplorerMetric` catalog, block-clamped rolling smoother, sensor-availability resolver, Max-2 FIFO queue, load/continuity defaults & smart dual/unified Y-axis framing engine), `US-68` (Refactor of `SynchronizedExplorerChart` replacing the 7-preset `ExplorerTrackType` dropdown with 14 individual toggleable chips, strictly NO preset bar, smart Left solid / Right dashed dual Y-axis vs. unified inverted `Pace + GAP` axis, `min/km ↑ faster` cues, `50.0%` symmetry & `0.0%` grade reference guards, `0`-track elevation-only hint, live dynamic scrub readout & updated Reading Guide), `US-69` (Sprint 12 `EN`/`IT` localization, legacy test migration, Pure-Dart unit/counter suite, 4-viewport Docker widget regression suite, tri-fixture invariance audit & Golden PNGs `55`–`58`).
+
+---
+
+### 16.1 Architectural Philosophy & Non-Negotiable Constraints
+
+1. **Zero New `pubspec.yaml` Dependencies**: Strictly `flutter` + `archive`. All 14-track smoothing, availability scanning, FIFO state reduction, axis framing, and dashed polyline rendering use Pure-Dart and standard Flutter primitives.
+2. **Strict Layer Purity (`lib/AGENTS.md`)**: `lib/domain/` maintains **zero** `package:flutter/` imports. All track metadata, block-clamped smoothing, sensor availability, FIFO queue transitions, axis bounds, and value formatting live in `lib/domain/models/explorer_metric.dart` and `lib/domain/services/explorer_track_service.dart`. Color mapping (`Color explorerMetricColor(ExplorerMetric)`) lives in the UI layer.
+3. **KISS / YAGNI + Strategic Foresight**:
+   - *KISS*: Keep Chart 1's active track list (`List<ExplorerMetric> _activeTracks`) local to `_SynchronizedExplorerChartState` (matching Chart 1's local `_viewport` zoom state and avoiding unnecessary `AppController` bloat).
+   - *Strategic Foresight*: Precompute a single immutable `ExplorerRenderPlan` whenever `widget.activity`, `_activeTracks`, or `useSmoothed` changes so `_ExplorerChartPainter.paint()` stays strictly $O(N)$ with zero smoothing allocations per hover/scrub frame. Use `!identical(widget.activity.rawActivity, oldWidget.activity.rawActivity)` to distinguish a **new file load** (reset to default `[pace, gap]` / indoor fallback) from **phase filtering or lap editing on the same file** (preserve user-selected tracks, pruning only tracks that lose valid samples).
+4. **Bit-for-Bit Sprint 1–11 Invariance**: Zero modifications to `SignalCleaner`, `BiomechanicsEngine`, `ThresholdEvaluator`, `DurabilityEngine`, `RunTypeDetector`, `SplitCalculator`, or `VirtualCoach`. All 3 real fixtures (`24915433799.zip` `84/100`, `25271317917.zip` `71/100`, `25136401457.zip` `83/100`) remain bit-for-bit identical.
+
+---
+
+### 16.2 Pure-Dart Domain Models & Service (`US-67`, 0 Flutter Imports)
+
+#### 16.2.1 `lib/domain/models/explorer_metric.dart`
+
+1. **`enum ExplorerMetric`** (14 values in canonical 3-group domain order: Speed & Terrain → Cardio & Power → Biomechanics & Spring-Mass):
+   - `pace`, `gap`, `grade`, `heartRate`, `efGap`, `power`, `reGap`, `cadence`, `stepLength`, `gct`, `flightTime`, `legStiffness`, `verticalOscillation`, `gctBalance`.
+   - Pure-Dart metadata getters on `ExplorerMetric`:
+     - `bool get isInvertedAxis => this == ExplorerMetric.pace || this == ExplorerMetric.gap;`
+     - `bool get requiresElevation => this == ExplorerMetric.gap || this == ExplorerMetric.grade;`
+     - `String get unit`: `'min/km'` (`pace`, `gap`), `'%'` (`grade`), `'bpm'` (`heartRate`), `'m/min/bpm'` (`efGap`), `'W'` (`power`), `'kg/N'` (`reGap`), `'spm'` (`cadence`), `'m'` (`stepLength`), `'ms'` (`gct`, `flightTime`), `'kN/m'` (`legStiffness`), `'cm'` (`verticalOscillation`), `'% L'` (`gctBalance`).
+     - `double get minAxisSpan`: `30.0` (`pace`, `gap`), `2.0` (`grade`), `10.0` (`heartRate`), `0.15` (`efGap`), `20.0` (`power`), `0.05` (`reGap`), `6.0` (`cadence`), `0.10` (`stepLength`), `15.0` (`gct`, `flightTime`), `1.0` (`legStiffness`, `verticalOscillation`, `gctBalance`).
+2. **Immutable Value Models**:
+   - `ExplorerTrackAvailability`: `final ExplorerMetric metric; final bool isAvailable; final bool missingElevation; final int validSampleCount;`
+   - `ExplorerAxisBounds`: `final double min; final double max; final double range; final bool isInverted; final bool showSymmetryRef50; final bool showZeroRef;`
+   - `ExplorerResolvedSeries`: `final ExplorerMetric metric; final List<double?> values; final ExplorerAxisBounds bounds;`
+   - `ExplorerElevationBackdropBounds`: `final bool hasValidElevation; final double minM; final double maxM; final double spanM;`
+   - `ExplorerRenderPlan`:
+     - `final List<ExplorerMetric> activeTracks;` (`0..2`)
+     - `final bool isUnifiedPaceGap;`
+     - `final ExplorerResolvedSeries? leftSeries;`
+     - `final ExplorerResolvedSeries? rightSeries;`
+     - `final ExplorerAxisBounds? leftAxisBounds;` (unified union bounds when `isUnifiedPaceGap == true`)
+     - `final ExplorerAxisBounds? rightAxisBounds;` (`null` when `activeTracks.length <= 1` or `isUnifiedPaceGap == true`)
+     - `final ExplorerElevationBackdropBounds elevationBounds;`
+
+#### 16.2.2 `lib/domain/services/explorer_track_service.dart`
+
+Stateless pure-Dart service (`const ExplorerTrackService()` or static helpers):
+
+1. **Elevation Validity (`hasValidElevationStream(AnalyzedActivity activity)`)**:
+   - Mirrors Sprint 11's `LapTrackStreamAvailability` rule: inspects `activity.rawActivity.records` when non-empty (`>= 2` finite non-null `altitudeM` samples), falling back to `activity.detectedHardware.streams.hasAltitude` / finite non-zero `activeSamples` variance in synthetic tests so indoor runs with zero-filled `altitudeM = 0.0` truthfully return `false`.
+2. **Raw Extraction & Block-Clamped Rolling Smoothing (`resolveSeriesValues`)**:
+   - **Active Speed & Domain Clamping (§15.1)**:
+     - `pace`: active $v \ge 1.80\text{ m/s}$, finite `> 0`, clamped `[150.0, 600.0] s/km`.
+     - `gap`: requires `hasValidElevation`, active $v \ge 1.80\text{ m/s}$, finite `> 0`, clamped `[150.0, 600.0] s/km`.
+     - `grade`: requires `hasValidElevation`, Stage 3 `gradePercent` clamped `[-25.0, +25.0]%` (direct in both Raw and Smoothed modes — zero double-smoothing).
+     - `stepLength`: `s.stepLengthM` (`stepLengthMm / 1000.0`); `verticalOscillation`: `s.verticalOscillationCm` (`verticalOscillationMm / 10.0`).
+   - **Smoothed Mode (`useSmoothed == true`)**:
+     - Reuses existing block-clamped pre-smoothed `SamplePoint` fields where available (`smoothedPaceSecPerKm`, `smoothedHeartRateBpm`, `smoothedEfGap`, `smoothedPowerWatts`, `smoothedCadenceSpm`, `smoothedStanceTimeMs`, `smoothedLegStiffnessKNm`, `smoothedVerticalOscillationMm / 10.0`, falling back to raw if null).
+     - For `gap`, `reGap`, `stepLength`, `flightTime`, and `gctBalance`, applies a **15 s centered block-clamped rolling mean** (`halfWindowSec = 7.5` over `s.elapsedSec`, strictly bounded inside identical `s.segmentId` contiguous blocks so there is **zero smoothing across excluded-lap discontinuity gaps** per §10.4.2).
+3. **Sensor-Availability Map (`resolveAvailability(AnalyzedActivity activity)`)**:
+   - Evaluates all 14 `ExplorerMetric` values over `activity.activeSamples`; `isAvailable = validSampleCount >= 2` (and `hasValidElevation` for `gap` and `grade`, setting `missingElevation = true` when unavailable due to missing altitude).
+4. **Max-2 FIFO Queue, Defaults & Continuity (§15.2)**:
+   - `defaultTracksFor(availability)`: `[pace, gap]` if both available → `[pace]` if `pace` available → `[heartRate]` if `heartRate` available → `[firstAvailable]` → `const []`.
+   - `reconcileSelection(current, availability, {bool fallbackIfEmpty = false})`: keeps still-available tracks in order; falls back to `defaultTracksFor(availability)` only if `current` was non-empty and all selected tracks became unavailable (or `fallbackIfEmpty == true`), preserving an intentional `0`-track empty selection cleanly.
+   - `toggleTrackFifo(current, tapped, availability)`: ignores unavailable chips; removes `tapped` if already active (`2 → 1` or `1 → 0`); appends if `current.length < 2`; otherwise evicts `current[0]` and returns `[current[1], tapped]`.
+5. **Smart Dual-Axis & Unified `{pace, gap}` Framing (`buildRenderPlan`)**:
+   - `isUnifiedPaceGapPair(activeTracks)`: `true` iff `activeTracks.length == 2` and contains both `pace` and `gap` (in either `[pace, gap]` or `[gap, pace]` order).
+   - `computeAxisBounds(metric, values)`:
+     - Computes global `[minVal, maxVal]` over all finite non-null samples (zoom-invariant per §14.3.2).
+     - Enforces `metric.minAxisSpan` centered on midpoint (clamping `min >= 0.0` for non-`grade` metrics).
+     - For `gctBalance`: clamps `min <= 49.5` and `max >= 50.5`, sets `showSymmetryRef50 = true`.
+     - For `grade`: sets `showZeroRef = (min < 0.0 && max > 0.0)`.
+   - `computeUnifiedPaceGapBounds(paceValues, gapValues)`: computes union `[min(p_pace, p_gap), max(p_pace, p_gap)]` with `minSpan >= 30.0 s/km` and `isInverted = true`.
+   - `computeElevationBounds(activeSamples, hasValidElevation)`: enforces `12.0 m` minimum span floor (`deltaPlot = math.max(12.0, 1.30 * (maxAlt - minAlt))`) per §14.1.2 & §15.3.
+   - When `isUnifiedPaceGap == true`: assigns `pace` to `leftSeries` (solid `#0EA5E9`) and `gap` to `rightSeries` (dashed `#38BDF8`) both referencing the single `leftAxisBounds = unifiedBounds`, and sets `rightAxisBounds = null` so the Right Y-Axis is suppressed.
+6. **Value & Tick Formatters**:
+   - `formatValue(ExplorerMetric metric, double? value)` and `formatAxisTick(ExplorerMetric metric, double value)` for consistent scrub readout and Y-axis formatting (`m:ss` for `pace`/`gap`, signed `+2.4%` for `grade`, `156 bpm`, `1.28 m/min/bpm`, `285 W`, `0.92 kg/N`, `174 spm`, `1.14 m`, `248 ms`, `95 ms`, `11.40 kN/m`, `8.6 cm`, `50.2% L`, or `—`).
+
+---
+
+### 16.3 Tier 2 Chart 1 UI Refactor Plan (`lib/ui/tier2_timeseries/synchronized_explorer_chart.dart`, `US-68`)
+
+1. **Retirement of Legacy 7-Preset Model**:
+   - Remove `ExplorerTrackType`, `ExplorerTrackTypeExtension`, the legacy `DropdownButton<ExplorerTrackType>`, and old `computeExplorerPrimaryAxisBounds` / `formatExplorerPrimaryAxisLabels` helpers.
+   - Strictly **NO** preset bar, preset dropdown, or quick-pair shortcut strip anywhere in Chart 1.
+2. **Accent Color Palette (`explorerMetricColor(ExplorerMetric)`)**:
+   - `pace`: `#0EA5E9` (Primary Cyan), `gap`: `#38BDF8` (Sky; `#22D3EE` when sole active track), `grade`: `#A3E635` (Lime-400, high contrast over slate elevation backdrop), `heartRate`: `#EF4444` (Action Red), `efGap`: `#F472B6` (Pink-400), `power`: `#F59E0B` (Monitor Amber), `reGap`: `#FB923C` (Orange-400), `cadence`: `#6366F1` (Accent Indigo), `stepLength`: `#818CF8` (Indigo-400), `gct`: `#8B5CF6` (Accent Purple), `flightTime`: `#C084FC` (Purple-400), `legStiffness`: `#10B981` (Optimal Green), `verticalOscillation`: `#34D399` (Emerald-400), `gctBalance`: `#2DD4BF` (Teal-400).
+3. **Header & 14-Chip Selector Layout**:
+   - **`SectionCard.trailing`**: Retains X-Axis toggle (`Distance`/`Time`), Smoothing toggle (`Smoothed`/`Raw`), and `ChartZoomToolbar(keyPrefix: 'chart1', ...)`.
+   - **14-Chip Wrap (`ValueKey('chart1_track_chips_wrap')`)**: Renders all 14 `ExplorerMetric.values` chips (`ValueKey('chart1_track_chip_${metric.name}')`) plus the compact `Max 2 tracks` / `Max 2 tracce` badge (`ValueKey('chart1_max_two_hint')`).
+     - Active Left / Track 1 chip displays a solid stroke swatch; active Right / Track 2 chip displays a dashed stroke swatch; inactive available chips display a subtle colored dot; unavailable chips render at `0.38` opacity with `Tooltip` (`s.explorerRequiresElevationTooltip` vs. `s.explorerSensorUnavailable`) and null `onTap`.
+   - **Unified-Axis Pill (`ValueKey('chart1_unified_pace_gap_pill')`)**: Shown cleanly below/beside the chips whenever `renderPlan.isUnifiedPaceGap == true` (`s.explorerUnifiedPaceGapHint`).
+4. **Fixed-Height Dynamic Scrub Readout (`ValueKey('chart1_scrub_readout')`)**:
+   - Displays `Lap {k} ({PhaseLabel})` • Analyzed Coordinate (`{km} km` or `{MM:SS}`) • `Raw {RawKm} km` (when leading laps excluded, `ValueKey('chart1_crosshair_coord')`) • Altitude (`{z_m} m` if `hasValidElevation`).
+   - Appends each active track's localized label and formatted value in its exact accent color (or Altitude + Smoothed Grade `{+g.g%}` when `activeTracks.isEmpty`).
+5. **Canvas & `_ExplorerChartPainter` Upgrades**:
+   - **Elevation Backdrop**: Passive shaded `#64748B` (`0.20` fill) + `#94A3B8` (`1.0 px` ridge) framed by `renderPlan.elevationBounds` (`12.0 m` floor) with hard `segmentId` breaks.
+   - **`0`-Track Empty State**: Renders pure Elevation backdrop + lap dividers + centered non-intrusive pill (`ValueKey('chart1_empty_tracks_hint')`, `s.explorerEmptyTracksHint`).
+   - **Traces & Dashed Path Rendering**:
+     - Left trace (`leftSeries`): solid `2.0 px` stroke with hard `moveTo` breaks on `segmentId` changes or `null` gaps.
+     - Right trace (`rightSeries`): dashed `[5.0, 3.0]` `1.8 px` stroke (`2.0 px` `#38BDF8` for `GAP` in unified mode) via pure-Flutter segment dashing helper (zero `path_drawing` package).
+   - **Reference Guardrails**:
+     - **`50.0%` Symmetry Line (`gctBalance`)**: Horizontal dashed line in `gctBalance`'s accent color (`0.55` opacity) + `50.0%` label anchored to `gctBalance`'s Y-axis side (`Left` or `Right`).
+     - **`0.0%` Flat-Terrain Line (`grade`)**: Whenever `bounds.showZeroRef == true`, subtle horizontal dashed line in `grade`'s accent color (`0.40` opacity) + `0%` tick anchored to `grade`'s Y-axis side.
+   - **Color-Coded Left & Right Y-Axes & Direction Cues**:
+     - Left Y-Axis: top/bottom ticks + unit header (showing `s.explorerInvertedPaceCue` or compact `s.explorerInvertedPaceCueCompact` on `< 600 px` whenever `leftAxisBounds.isInverted`) in Left track's accent color.
+     - Right Y-Axis (rendered only when `rightAxisBounds != null`, suppressed for `0`/`1` tracks and unified `{pace, gap}`): top/bottom ticks + unit header (with inverted cue if `rightAxisBounds.isInverted`) in Right track's accent color.
+   - **Preserved Controls**: X-axis Distance/Time, Raw/Smoothed, `1.0×`–`10.0×` `Ctrl`/`Cmd` + wheel zoom & clamped pan with Global Y-Axis Framing, `ChartZoomViewportBar`, touch scrub, and `║` discontinuity dividers remain 100% intact.
+
+---
+
+### 16.4 Bilingual Copy & Reading Guide Updates (`US-68`, `US-69`)
+
+1. **`lib/l10n/app_strings.dart`**:
+   - Add all 19 Sprint 12 localization getters matching PRD §16.4 (`explorerMaxTwoHint`, `explorerEmptyTracksHint`, `explorerUnifiedPaceGapHint`, `explorerInvertedPaceCue`, `explorerInvertedPaceCueCompact`, all 14 `explorerTrack*` labels, `explorerSensorUnavailable`, `explorerRequiresElevationTooltip`) plus `String explorerTrackLabel(ExplorerMetric metric)` switch helper.
+2. **`lib/domain/services/chart_reading_guide_builder.dart`**:
+   - Update `'chart1_explorer'` / `'chart1_timeseries'` `howToReadIt` / `whatItShows` copy in `EN` and `IT` to incorporate Domain Guidelines §15.4.2 verbatim (free 1–2 track Max-2 FIFO selection, Left solid vs. Right dashed axes, automatic unified inverted `Pace + GAP` scale, classic cross-domain pairings, and reading trend divergence rather than visual crossings on unrelated units).
+
+---
+
+### 16.5 Testing, Legacy Migration, Tri-Fixture Invariance & Golden Visual Evidence (`55`–`58`)
+
+1. **Legacy Test Migration**:
+   - Update any existing tests referencing removed `ExplorerTrackType`, `computeExplorerPrimaryAxisBounds`, or `formatExplorerPrimaryAxisLabels` (e.g., `test/unit/mobile_chart_axis_test.dart`, `test/widget/mobile_responsive_widget_test.dart`, `test/widget/hardware_and_tcx_widget_test.dart`, `test/widget/sprint11_ergonomics_widget_test.dart`, `test/goldens/dashboard_screenshots_test.dart`) to target `ExplorerMetric`, `ExplorerTrackService`, and `chart1_track_chip_*`.
+2. **Pure-Dart Unit & Counter-Tests (`test/unit/sprint12_explorer_tracks_test.dart`)**:
+   - All 14 `ExplorerMetric` raw & block-clamped smoothed resolvers (verifying zero smoothing across `segmentId` discontinuity breaks).
+   - Sensor-availability matrix across `24915433799.zip` (all 14 available), `25136401457.zip` TCX (RD & Power tracks cleanly unavailable), and synthetic indoor activity (`gap` & `grade` unavailable with `missingElevation == true`, defaulting to `[pace]`).
+   - Max-2 FIFO queue (`[A, B]` + tap `C` → `[B, C]`; tap `B` → `[C]`; tap `C` → `[]` zero-track state; tapping unavailable chip is a no-op).
+   - Phase-filter continuity pruning (`reconcileSelection` retains valid user tracks and prunes lost tracks).
+   - Smart dual-axis & unified `{pace, gap}` union bounds in both `[pace, gap]` and `[gap, pace]` order (`minSpan >= 30.0`, `rightAxisBounds == null`), `gctBalance` `[49.5, 50.5]` clamping (`showSymmetryRef50 == true`), `grade` `showZeroRef` (climbing-only `false` vs. straddling zero `true`), and `12.0 m` elevation backdrop floor.
+3. **4-Viewport Widget & Interaction Tests (`test/widget/sprint12_explorer_tracks_widget_test.dart`)**:
+   - Zero `RenderFlex` overflows across `375×812`, `812×375`, `768×1024`, and `1440×900` in both `EN` and `IT`.
+   - Asserts all 14 `chart1_track_chip_*` chips + `chart1_max_two_hint` present and **zero** legacy `DropdownButton<ExplorerTrackType>` / preset bars.
+   - Verifies default `[pace, gap]` unified pill (`chart1_unified_pace_gap_pill`), cross-domain `GAP + HR` dual-axis switching via FIFO, `0`-track empty elevation hint (`chart1_empty_tracks_hint`), TCX disabled RD chips, updated Reading Guide copy, and full compatibility with Distance/Time, Raw/Smoothed, `Ctrl`/`Cmd` + wheel zoom, and `║` discontinuity breaks.
+4. **Tri-Fixture Diagnostic Invariance (`lib/domain/services/diagnostic_exporter.dart` & `test/reports/diagnostic_report_generator_test.dart`)**:
+   - Add `sprint12ExplorerTracks` audit block confirming exact Sprint 1–11 tri-fixture invariance (`84/100`, `71/100`, `83/100`) and reporting 14-track availability counts per fixture.
+5. **Sprint 12 Golden Visual Evidence (`docs/04-reviews/screenshots/55`–`58`, `test/goldens/dashboard_screenshots_test.dart`)**:
+   - `55-sprint12-chart1-default-pace-gap-unified-axis.png` (`1440×900`)
+   - `56-sprint12-chart1-cross-domain-dual-axis-and-guards.png` (`1440×900`)
+   - `57-sprint12-chart1-italian-and-tcx-sensor-guards.png` (`1440×900`)
+   - `58-sprint12-chart1-mobile-portrait-free-tracks.png` (`390×844`)

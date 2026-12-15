@@ -1587,3 +1587,142 @@ Implements 100% of the canonical localization keys defined in [`docs/01-product/
 | `lap_track_no_hr_tooltip` | `No HR Data` | `Nessun Dato FC` |
 | `chart_zoom_reset_label` | `Reset` | `Reset` |
 | `lap_track_grade_label` | `Grade` | `Pendenza` |
+
+
+---
+
+## 16. Sprint 12 (RunAnalyzer v1.11): Tier 2 Chart 1 Free Individual Track Selection, Max-2 FIFO & Smart Dual-Axis
+
+Following Client direction (**Approach 2**) and Sports-Science specification ([`docs/01-product/domain-guidelines.md`](./domain-guidelines.md) §15), **Sprint 12 (`v1.11`)** upgrades **Tier 2 Chart 1 (`SynchronizedExplorerChart`)** from 7 preconfigured fixed pairs (`ExplorerTrackType`) to **14 pure individual toggleable track chips governed by a Max-2 FIFO concurrency cap** over the passive Elevation backdrop — with **strictly NO preset bar or preset shortcuts**, matching the clean, uncluttered UX of the Lap Detail Inspector (`LapElevationOverlayChart`, §14.4) while enforcing **strict Sprint 1–11 mathematical and scoring invariance**.
+
+---
+
+### 16.1 Sprint 12 UX & Interaction Design
+
+1. **Pure 14-Chip Individual Track Selector (Strictly NO Preset Bar)**:
+   - Replaces the legacy 7-preset selector with **14 compact, color-coded individual toggle chips** arranged in three implicit domain groupings (**Speed & Terrain**: `Pace`, `GAP`, `Grade` → **Cardio & Power**: `Heart Rate`, `EF (GAP)`, `Power`, `RE (GAP)` → **Biomechanics & Spring-Mass**: `Cadence`, `Step Length`, `GCT`, `Flight Time`, `Leg Stiffness`, `Vertical Osc.`, `L/R Balance`).
+   - **No Preset Row / Shortcuts**: Strictly omits any preset bar, preset dropdown, or quick-pair shortcut strip to keep Chart 1's header compact and consistent with `LapElevationOverlayChart`.
+   - **Max-2 FIFO Indicator Badge**: Displays a compact status pill (`Max 2 tracks` / `Max 2 tracce`) alongside the chip wrap so the concurrency rule is immediately clear.
+   - **Sensor-Availability Guards (§15.1)**: Any track with `< 2` valid samples in the analyzed activity (or missing valid elevation for `GAP` and `Grade`) renders dimmed and disabled with an explicit localized tooltip (`"Requires Elevation Data"` / `"Richiede Dati Altimetrici"` or `"Sensor data unavailable for this activity"` / `"Dati sensore non disponibili per questa attività"`), and cannot enter the active queue.
+
+2. **Deterministic Load Defaults, Max-2 FIFO & Zero-Track Elevation-Only State (§15.2)**:
+   - **Default on Activity Load**:
+     - Outdoor / elevation-available activity: **`[pace, gap]`** (preserving Sprints 1–11 visual parity on a unified inverted `min/km` axis).
+     - Indoor / no-elevation fallback: **`[pace]`** → else **`[heartRate]`** → else first available track.
+   - **Phase-Filter & Lap-Edit Continuity**: Preserves the runner's active track chips across Lap Phase Filter changes and lap edits, automatically pruning any chip that loses valid samples in the newly filtered subset (falling back cleanly if needed).
+   - **Max-2 FIFO Toggle Rules**:
+     - Tapping an **inactive** available chip appends it if `activeTracks.length < 2`; if `activeTracks.length == 2`, it **evicts `activeTracks[0]` (oldest)**, shifts `activeTracks[1]` to primary Left Y-Axis, and appends the newly tapped chip as secondary Right Y-Axis.
+     - Tapping an **active** chip deselects it cleanly.
+   - **Zero-Track State Permitted (`0` Active Tracks)**: Deselecting all chips renders the pure shaded **Elevation backdrop** (`12.0 m` minimum span floor per §14.1.2) with a subtle, non-intrusive hint (`"Select up to 2 tracks to overlay"` / `"Seleziona fino a 2 tracce da sovrapporre"`).
+
+3. **Smart Dual Y-Axis vs. Unified `Pace + GAP` Axis & Scientific Guardrails (§15.3)**:
+   - **Standard Dual Y-Axis (2 Distinct Non-Unified Tracks)**:
+     - **Track 1 (`activeTracks[0]`) → Left Y-Axis**: Solid `2.0 px` stroke with color-coded Left Y-Axis ticks and unit header.
+     - **Track 2 (`activeTracks[1]`) → Right Y-Axis**: Dashed `[5, 3]` `1.8 px` stroke (visually distinct even for color-blind users) with color-coded Right Y-Axis ticks and unit header.
+     - **Single Track (`1` active)**: Assigned to Left Y-Axis (solid `2.0 px`); Right Y-Axis stays hidden/uncluttered.
+   - **Mandatory Unified Inverted Axis (`{pace, gap}` in Either Order)**:
+     - Whenever `pace` AND `gap` are both active (`[pace, gap]` or `[gap, pace]`), both **MUST merge onto a single shared inverted Left Y-Axis (`min/km`)** spanning $[\min(p_{\text{pace}}, p_{\text{gap}}),\; \max(p_{\text{pace}}, p_{\text{gap}})]$ with min span $\ge 30\text{ s/km}$, suppressing the Right Y-Axis and displaying the compact **`Shared Pace/GAP Axis (min/km)`** / **`Asse Condiviso Passo/GAP (min/km)`** pill (`Pace` solid `2.0 px` `#0EA5E9`; `GAP` dashed `[5, 3]` `2.0 px` `#38BDF8`). Independent auto-scaling of `Pace` and `GAP` is **strictly forbidden**.
+   - **Explicit Inverted-Axis Direction Cue**: Whenever `pace` or `gap` is active — especially when paired with a non-inverted metric (`Heart Rate`, `Power`, `GCT`, `Leg Stiffness`) — its color-coded Y-axis label displays **`min/km ↑ faster`** / **`min/km ↑ più veloce`** (compact **`↑ faster`** / **`↑ più veloce`** on narrow mobile viewports).
+   - **`50.0%` Symmetry Reference Guard (`gctBalance`)**: Clamps Y-axis bounds to at least **`[49.5%, 50.5%]`** and renders a horizontal dashed **`50.0%`** reference line in `gctBalance`'s exact accent color (`~55%` opacity) with a `50.0%` label anchored to `gctBalance`'s Y-axis side.
+   - **`0.0%` Flat-Terrain Reference Guard (`grade`)**: Whenever `grade` spans climbs and descents ($g_{\min} < 0.0 < g_{\max}$), renders a subtle horizontal dashed **`0.0%`** reference line in `grade`'s accent color (`~40%` opacity) with a compact `0%` tick anchored to `grade`'s Y-axis side.
+
+4. **Dynamic Scrub Readout, Updated Reading Guide & Full Control Compatibility (§15.4)**:
+   - **Fixed-Height Live Hover / Touch Scrub Readout Strip**: Displays `Lap {k} ({PhaseLabel})` • Analyzed Coordinate (`{km} km` or `{MM:SS}`) • `Raw {RawKm} km` (when leading laps are excluded, §10.7.1) • Altitude (`{z_m} m`, if available) • each active track's localized short label and formatted value in its exact accent color (or Altitude + Smoothed Grade `{+g.g%}` when `0` tracks are active).
+   - **Updated Bilingual Reading Guide (`en` / `it`)**: Replaces preset-specific copy with §15.4.2's free Max-2 explorer guidance (explaining FIFO replacement, Left solid vs. Right dashed axes, automatic unified `Pace + GAP` inverted scale, classic cross-domain pairings, and reading trend divergence rather than visual line crossings on unrelated units).
+   - **100% Compatibility with Existing Chart 1 Controls**: Preserves X-axis **Distance (`km`) / Elapsed Time (`min`)** toggle, **Smoothed (block-clamped 15 s / 30 s) / Raw (1 Hz)** toggle, **`1.0×`–`10.0×`** scroll-safe `Ctrl`/`Cmd` + wheel zoom & clamped H-pan with **Global Y-Axis Framing** (§14.3), passive Elevation backdrop (`12.0 m` floor), and non-contiguous excluded-lap hard stroke breaks + `║` discontinuity dividers (§10.7.1).
+
+---
+
+### 16.2 Sprint 12 Prioritized Backlog Summary (`US-67` – `US-69`)
+
+| ID | User Story / Functional Requirement | Priority | Status |
+| :--- | :--- | :---: | :--- |
+| `US-67` | **Pure-Dart 14-Track `ExplorerMetric` Catalog, Block-Clamped Stream Resolver, Max-2 FIFO Queue & Smart Dual/Unified Y-Axis Framing Engine** | `P0 - Critical` | `READY` |
+| `US-68` | **Tier 2 Chart 1 (`SynchronizedExplorerChart`) 14-Chip Free-Selection UI (No Preset Bar), Dual-Axis & Guardrail Rendering, Dynamic Scrub Readout & Updated Reading Guide** | `P0 - Critical` | `READY` |
+| `US-69` | **Sprint 12 Bilingual Localization (`EN`/`IT`), Tri-Fixture Invariance Verification, Automated 4-Viewport Docker Suite & Golden Visual Evidence (`55`–`58`)** | `P0 - Critical` | `READY` |
+
+---
+
+### 16.3 Detailed User Stories & Acceptance Criteria (`US-67` – `US-69`)
+
+#### `US-67` — Pure-Dart 14-Track `ExplorerMetric` Catalog, Block-Clamped Stream Resolver, Max-2 FIFO Queue & Smart Dual/Unified Y-Axis Framing Engine
+- **As a** runner comparing any two telemetry streams across pace, terrain, physiology, power, and running dynamics,
+- **I want** a deterministic, pure-Dart domain engine defining all 14 individual tracks, sensor availability, Max-2 FIFO selection state, block-clamped smoothing, and smart dual/unified Y-axis framing,
+- **So that** every cross-domain pairing (`GAP + HR`, `HR + Leg Stiffness`, `Cadence + VO`, `Grade + L/R Balance`) and `Pace + GAP` unified view is mathematically exact, immune to cross-gap smoothing contamination, and 100% testable in isolation.
+- **Acceptance Criteria**:
+  1. **Canonical 14-Track Enum & Metadata (`ExplorerMetric`, §15.1)**: Defines all 14 tracks (`pace`, `gap`, `grade`, `heartRate`, `efGap`, `power`, `reGap`, `cadence`, `stepLength`, `gct`, `flightTime`, `legStiffness`, `verticalOscillation`, `gctBalance`) with unit, inversion flag (`pace`, `gap` = inverted), canonical accent color, minimum axis span guard, and sensor-availability predicate (`>= 2` valid samples; `gap` & `grade` also require `hasValidElevationStream == true`).
+  2. **Block-Clamped Smoothed & Raw Stream Resolution (§15.1, §10.4.2)**: Resolves both Smoothed (15 s / 30 s block-clamped with **zero smoothing across excluded-lap discontinuity gaps**) and Raw (1 Hz) values for all 14 tracks, clamping `pace`/`gap` to `[150, 600] s/km` on active samples ($v \ge 1.80\text{ m/s}$) and `grade` to `[-25.0, +25.0]%`.
+  3. **Max-2 FIFO State Machine & Default/Continuity Rules (§15.2)**:
+     - Deterministic initial default: `[pace, gap]` (outdoor) → `[pace]` (indoor) → `[heartRate]` → first available track.
+     - Pure FIFO toggle function: adding a 3rd track evicts `activeTracks[0]`, shifts `activeTracks[1]` → `activeTracks[0]`, appends new track as `activeTracks[1]`; toggling an active track removes it; `0`-track empty state is explicitly valid.
+     - Re-analysis continuity: prunes tracks that lose valid samples after lap/phase filtering without unnecessarily resetting still-valid user selections.
+  4. **Smart Dual-Axis & Guardrail Framing Engine (§15.3)**:
+     - Detects `{pace, gap}` (in either order) and computes unified inverted union bounds $[\min(p_{\text{pace}}, p_{\text{gap}}),\; \max(p_{\text{pace}}, p_{\text{gap}})]$ with min span $\ge 30\text{ s/km}$.
+     - Computes global zoom-invariant Y-axis bounds with §15.1 min span guards for all 14 tracks, enforcing `gctBalance` $\supseteq [49.5\%, 50.5\%]$ (`showSymmetryRef50 = true`) and `grade` zero-line flag (`showZeroRef = gMin < 0 && gMax > 0`).
+  5. **Strict Pure-Dart Isolation & Zero Sprint 1–11 Regression**: `0` Flutter imports in `lib/domain/`; zero modifications to any Sprint 1–11 biomechanical, physiological, threshold, or scoring equation.
+
+#### `US-68` — Tier 2 Chart 1 (`SynchronizedExplorerChart`) 14-Chip Free-Selection UI (No Preset Bar), Dual-Axis & Guardrail Rendering, Dynamic Scrub Readout & Updated Reading Guide
+- **As a** runner exploring my workout telemetry in Tier 2 Chart 1 on desktop or mobile,
+- **I want** 14 clean, color-coded individual track chips (with no preset clutter), clear color-matched Left/Right Y-axes, automatic unified `Pace + GAP` scaling, inverted-axis cues, `50.0%` symmetry and `0.0%` grade reference lines, and a live scrub readout,
+- **So that** I can visually diagnose any cross-domain relationship (such as cardiac drift, cadence-bounce coupling, or hill-induced asymmetry) with laboratory clarity.
+- **Acceptance Criteria**:
+  1. **14-Chip Selector & Strictly NO Preset Bar (§15.1–15.2)**:
+     - Renders all 14 individual toggle chips in domain order with a compact `Max 2 tracks` / `Max 2 tracce` badge and **zero** preset buttons or shortcut bars.
+     - Disabled/unavailable chips render dimmed with localized tooltip (`Requires Elevation Data` or `Sensor data unavailable for this activity`) and ignore taps.
+     - Zero-track state renders pure shaded Elevation backdrop (`12.0 m` floor) + centered unobtrusive `"Select up to 2 tracks to overlay"` / `"Seleziona fino a 2 tracce da sovrapporre"` hint.
+  2. **Smart Dual-Axis & Unified `Pace + GAP` Rendering (§15.3)**:
+     - 1 active track → Left Y-Axis (solid `2.0 px`), Right Y-Axis hidden.
+     - 2 non-unified tracks → Track 1 on Left Y-Axis (solid `2.0 px`, color-coded ticks/unit), Track 2 on Right Y-Axis (dashed `[5, 3]` `1.8 px`, color-coded ticks/unit).
+     - `{pace, gap}` in either order → merged onto single inverted Left Y-Axis (`min/km`), Right Y-Axis suppressed, `Shared Pace/GAP Axis (min/km)` pill displayed, `Pace` solid `#0EA5E9` + `GAP` dashed `#38BDF8`.
+     - Inverted-axis cue (`min/km ↑ faster` / `min/km ↑ più veloce`, or compact `↑ faster` / `↑ più veloce` on mobile) rendered whenever `pace` or `gap` is active.
+     - `gctBalance` renders color-matched dashed `50.0%` symmetry line + `50.0%` tick on its own axis side; `grade` renders subtle dashed `0.0%` line + `0%` tick when straddling zero.
+  3. **Dynamic Scrub Readout & Updated Reading Guide (§15.4)**:
+     - Fixed-height zero-flicker hover/touch scrub readout shows Lap/Phase, Analyzed X-coordinate (`km` or `MM:SS`), `Raw {km}` (when leading laps excluded), Altitude (`m`), and active track values in exact accent colors (or Altitude + Smoothed Grade when `0` tracks active).
+     - Chart 1's `ⓘ` Reading Guide displays §15.4.2's updated EN/IT free-explorer copy (pointer-transparent `IgnorePointer`, never trapping scroll).
+  4. **Full Preservation of Chart 1 Controls**: Distance/Time X-axis toggle, Raw/Smoothed toggle, `1.0×`–`10.0×` scroll-safe `Ctrl`/`Cmd` + wheel zoom & clamped pan (with Global Y-Axis Framing), Elevation backdrop, and non-contiguous excluded-lap hard breaks + `║` dividers remain 100% functional.
+
+#### `US-69` — Sprint 12 Bilingual Localization (`EN`/`IT`), Tri-Fixture Invariance Verification, Automated 4-Viewport Docker Suite & Golden Visual Evidence (`55`–`58`)
+- **As a** sports scientist (`domain-expert`) and runner (`user`) validating Sprint 12,
+- **I want** 100% `EN`/`IT` localization, verified Sprint 1–11 tri-fixture invariance, comprehensive automated Docker unit/widget tests across all 4 viewports, and 4 Golden PNG screenshots (`55`–`58`),
+- **So that** every cross-domain pairing, sensor-availability guard, dual/unified axis rule, and responsive layout is verified before release.
+- **Acceptance Criteria**:
+  1. **100% Bilingual Localization (`EN` / `IT`)**: Implements every canonical key in `domain-guidelines.md` §15.5.2 and `prd.md` §16.4 across all 14 track chips, tooltips, axis cues, unified pill, empty-track hint, scrub readout, and Reading Guide.
+  2. **Automated Docker Test Suite (`0` `dart analyze` warnings, 100% passing)** & **Tri-Fixture Invariance (`diagnostic-report.{json,md}`)**:
+     - Confirms exact Sprint 1–11 bit-for-bit invariance across `24915433799.zip` (`84/100`), `25271317917.zip` (`71/100`), and `25136401457.zip` (`83/100`, `Partial Telemetry 2/4 Pillars`).
+     - **Pure-Dart Unit & Counter-Tests**: All 14 `ExplorerMetric` resolvers (Smoothed block-clamped & Raw), Max-2 FIFO eviction order (`[A, B]` + tap `C` → `[B, C]`), deselection to `0` tracks, unified `{pace, gap}` union bounds in both `[pace, gap]` and `[gap, pace]` order, min-span guards, `gctBalance` `[49.5, 50.5]` clamping, `grade` zero-crossing predicate, indoor/TCX sensor-availability guards, and phase-filter continuity pruning.
+     - **Widget & 4-Viewport Regression Tests (`375×812`, `812×375`, `768×1024`, `1440×900` in `EN` & `IT`)**: Zero RenderFlex overflows; asserts strictly zero preset buttons rendered; verifies 14 chips, TCX disabled RD chips, FIFO replacement, unified `Pace + GAP` pill, cross-domain `GAP + HR` dual axes, zero-track elevation hint, and full compatibility with Distance/Time toggle, Raw/Smoothed toggle, `Ctrl`/`Cmd` + wheel zoom, and non-contiguous `║` breaks.
+  3. **Sprint 12 Golden Visual Evidence Suite (`docs/04-reviews/screenshots/55`–`58`)**:
+     - `55-sprint12-chart1-default-pace-gap-unified-axis.png` (`1440×900` — Tier 2 Chart 1 on `24915433799.zip` showing the 14 pure individual track chips with strictly NO preset bar, `Max 2 tracks` badge, default `[pace, gap]` merged on the unified inverted Left Y-Axis with `Shared Pace/GAP Axis (min/km)` pill, `min/km ↑ faster` cue, shaded Elevation backdrop, and live scrub readout).
+     - `56-sprint12-chart1-cross-domain-dual-axis-and-guards.png` (`1440×900` — Cross-domain dual-axis verification showing `GAP + Heart Rate` [inverted Left solid `GAP` vs. non-inverted Right dashed `Heart Rate`] with `1.0×`–`10.0×` zoom / non-contiguous `║` breaks on `25271317917.zip` or `24915433799.zip`, plus `L/R Balance` `50.0%` symmetry reference & `Grade` `0.0%` flat-terrain reference guardrails).
+     - `57-sprint12-chart1-italian-and-tcx-sensor-guards.png` (`1440×900` — Full Italian (`IT`) localization across all 14 track chips, `Max 2 tracce`, `Asse Condiviso Passo/GAP (min/km)`, `min/km ↑ più veloce`, updated Reading Guide, and TCX fixture `25136401457.zip` showing cleanly disabled Running Dynamics chips `TCS`, `Volo`, `Rigidezza (k_leg)`, `Osc. Verticale`, `Bilanc. S/D`).
+     - `58-sprint12-chart1-mobile-portrait-free-tracks.png` (`390×844` — Smartphone Portrait verifying zero-overflow 14-chip wrapping, compact `↑ faster` inverted cue, dual Y-axis legibility, scrub readout, and responsive X-axis/Raw-Smoothed/zoom controls).
+
+---
+
+### 16.4 Sprint 12 Bilingual Copy Keys (`en` / `it`)
+
+Implements 100% of the canonical localization keys defined in [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md) §15.5.2 (`explorer_max_two_hint` through `explorer_sensor_unavailable`), plus the following supplementary UI keys:
+
+| Key | English (`en`) | Italian (`it`) |
+| :--- | :--- | :--- |
+| `explorer_max_two_hint` | `Max 2 tracks` | `Max 2 tracce` |
+| `explorer_empty_tracks_hint` | `Select up to 2 tracks to overlay` | `Seleziona fino a 2 tracce da sovrapporre` |
+| `explorer_unified_pace_gap_hint` | `Shared Pace/GAP Axis (min/km)` | `Asse Condiviso Passo/GAP (min/km)` |
+| `explorer_inverted_pace_cue` | `min/km ↑ faster` | `min/km ↑ più veloce` |
+| `explorer_inverted_pace_cue_compact` | `↑ faster` | `↑ più veloce` |
+| `explorer_track_pace` | `Pace` | `Passo` |
+| `explorer_track_gap` | `GAP` | `GAP` |
+| `explorer_track_grade` | `Grade` | `Pendenza` |
+| `explorer_track_hr` | `Heart Rate` | `Freq. Cardiaca` |
+| `explorer_track_ef_gap` | `EF (GAP)` | `EF (GAP)` |
+| `explorer_track_power` | `Power` | `Potenza` |
+| `explorer_track_re_gap` | `RE (GAP)` | `RE (GAP)` |
+| `explorer_track_cadence` | `Cadence` | `Cadenza` |
+| `explorer_track_step_length` | `Step Length` | `Falcata` |
+| `explorer_track_gct` | `GCT` | `TCS` |
+| `explorer_track_flight_time` | `Flight Time` | `Volo` |
+| `explorer_track_leg_stiffness` | `Leg Stiffness` | `Rigidezza (k_leg)` |
+| `explorer_track_vo` | `Vertical Osc.` | `Osc. Verticale` |
+| `explorer_track_gct_balance` | `L/R Balance` | `Bilanc. S/D` |
+| `explorer_sensor_unavailable` | `Sensor data unavailable for this activity` | `Dati sensore non disponibili per questa attività` |
+| `explorer_requires_elevation_tooltip` | `Requires Elevation Data` | `Richiede Dati Altimetrici` |

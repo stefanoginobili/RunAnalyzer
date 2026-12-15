@@ -183,6 +183,7 @@ void main() {
     expect(jsonStr, contains('sprint9HardwareAndTcxAudit'));
     expect(jsonStr, contains('sprint10PrecisionEditor'));
     expect(jsonStr, contains('sprint11Ergonomics'));
+    expect(jsonStr, contains('sprint12ExplorerTracks'));
 
     // Verify zero (orig) anywhere in report and zero Partial telemetry on full-RD FIT runs
     expect(mdStr, isNot(contains('(orig)')));
@@ -447,5 +448,63 @@ void main() {
     final s11Zoom = sprint11['zoomViewportEngine'] as Map<String, dynamic>;
     expect(s11Zoom['zoom1DFocalError'] as double, lessThan(1e-9));
     expect(s11Zoom['zoom2DAspectRatioPreserved'], isTrue);
+
+    // Sprint 12 Tier 2 Chart 1 14-Track Free Selection, Max-2 FIFO & Tri-Fixture Invariance Audit
+    expect(mdStr, contains('Sprint 12 Tier 2 Chart 1 Free 14-Track Selection'));
+    final sprint12 = decoded['sprint12ExplorerTracks'] as Map<String, dynamic>;
+    final s12Scores =
+        sprint12['triFixtureInvarianceScores'] as Map<String, dynamic>;
+    expect(s12Scores['24915433799_zip'], equals(84));
+    expect(s12Scores['25271317917_zip'], equals(71));
+    expect(s12Scores['25136401457_zip'], equals(83));
+
+    final s12Fixtures =
+        sprint12['fixtureTrackAvailability'] as Map<String, dynamic>;
+    final s12Long = s12Fixtures['24915433799_zip'] as Map<String, dynamic>;
+    expect(s12Long['availableCount'], equals(14));
+    expect(s12Long['defaultTracks'], equals(['pace', 'gap']));
+    expect(s12Long['defaultIsUnifiedPaceGap'], isTrue);
+    expect(
+      s12Long['defaultUnifiedAxisSpanSecPerKm'] as double,
+      greaterThanOrEqualTo(30.0),
+    );
+
+    final s12Thresh = s12Fixtures['25271317917_zip'] as Map<String, dynamic>;
+    expect(s12Thresh['availableCount'], equals(14));
+    expect(s12Thresh['elevationFloorSpanM'] as double, greaterThanOrEqualTo(12.0));
+
+    final s12Tcx = s12Fixtures['25136401457_zip'] as Map<String, dynamic>;
+    expect(s12Tcx['availableCount'], equals(7));
+    expect(
+      s12Tcx['unavailableTracks'],
+      equals([
+        'power',
+        'reGap',
+        'gct',
+        'flightTime',
+        'legStiffness',
+        'verticalOscillation',
+        'gctBalance',
+      ]),
+    );
+
+    final s12Fifo =
+        sprint12['max2FifoAndCrossDomainCheck'] as Map<String, dynamic>;
+    expect(s12Fifo['fifoDefaultTapHr'], equals(['gap', 'heartRate']));
+    expect(s12Fifo['fifoThenTapCadence'], equals(['heartRate', 'cadence']));
+    expect(s12Fifo['deselectToZeroCount'], equals(0));
+    expect(s12Fifo['gapHrIsUnified'], isFalse);
+    expect(s12Fifo['gapHrLeftInverted'], isTrue);
+    expect(s12Fifo['gapHrRightInverted'], isFalse);
+    expect(s12Fifo['gctBalanceShowSymmetryRef50'], isTrue);
+    expect(s12Fifo['gctBalanceMin'] as double, lessThanOrEqualTo(49.5));
+    expect(s12Fifo['gctBalanceMax'] as double, greaterThanOrEqualTo(50.5));
+
+    final s12Indoor =
+        sprint12['indoorFallbackCounterTest'] as Map<String, dynamic>;
+    expect(s12Indoor['hasValidElevation'], isFalse);
+    expect(s12Indoor['gapMissingElevation'], isTrue);
+    expect(s12Indoor['gradeMissingElevation'], isTrue);
+    expect(s12Indoor['defaultTracks'], equals(['pace']));
   });
 }

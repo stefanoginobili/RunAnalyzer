@@ -7,12 +7,14 @@ import '../models/chart_zoom_viewport.dart';
 import '../models/coaching_insight.dart';
 import '../models/detected_hardware.dart';
 import '../models/editable_lap.dart';
+import '../models/explorer_metric.dart';
 import '../models/heuristic_phase_detection.dart';
 import '../models/lap_inspector_data.dart';
 import '../models/lap_track_telemetry.dart';
 import '../models/raw_fit_activity.dart';
 import '../models/split_summary.dart';
 import 'activity_analyzer.dart';
+import 'explorer_track_service.dart';
 import 'hardware_detection_service.dart';
 import 'lap_editor_map_service.dart';
 import 'lap_editor_service.dart';
@@ -71,6 +73,10 @@ class DiagnosticExporter {
     map['sprint11Ergonomics'] = _buildSprint11AuditJson(
       baseline: baseline,
       baselinePrepared: baselinePrepared,
+      scenarios: scenarios,
+    );
+    map['sprint12ExplorerTracks'] = _buildSprint12AuditJson(
+      baseline: baseline,
       scenarios: scenarios,
     );
     return encoder.convert(map);
@@ -932,6 +938,12 @@ class DiagnosticExporter {
       buf,
       baseline: baseline,
       baselinePrepared: baselinePrepared,
+      scenarios: scenarios,
+    );
+
+    _appendSprint12MarkdownSection(
+      buf,
+      baseline: baseline,
       scenarios: scenarios,
     );
 
@@ -2089,6 +2101,190 @@ class DiagnosticExporter {
     );
     buf.writeln(
       '- **Zoom Engine Audit**: `1D focalError=${(zoom['zoom1DFocalError'] as double).toStringAsExponential(2)}`, `2D span=${zoom['zoom2DUniformSpan']}`, `aspectPreserved=${zoom['zoom2DAspectRatioPreserved']}`',
+    );
+  }
+
+  Map<String, dynamic> _buildSprint12AuditJson({
+    required AnalyzedActivity baseline,
+    required List<DiagnosticScenarioReport> scenarios,
+  }) {
+    const explorer = ExplorerTrackService();
+    const analyzer = ActivityAnalyzer();
+
+    AnalyzedActivity? activeThresh;
+    AnalyzedActivity? tcxAct;
+    for (final s in scenarios) {
+      if (s.key == '25271317917_defaultActiveOnly') {
+        activeThresh = s.activity;
+      } else if (s.key == '25136401457_tcxTrackRun') {
+        tcxAct = s.activity;
+      }
+    }
+
+    Map<String, dynamic> summarizeFixture(AnalyzedActivity act) {
+      final avail = explorer.resolveAvailability(act);
+      final defaults = explorer.defaultTracksFor(avail);
+      final plan = explorer.buildRenderPlan(
+        activity: act,
+        activeTracks: defaults,
+        useSmoothed: true,
+        availability: avail,
+      );
+      final available = <String>[];
+      final unavailable = <String>[];
+      for (final m in ExplorerMetric.values) {
+        if (avail[m]?.isAvailable == true) {
+          available.add(m.name);
+        } else {
+          unavailable.add(m.name);
+        }
+      }
+      return {
+        'hasValidElevation': explorer.hasValidElevationStream(act),
+        'availableCount': available.length,
+        'availableTracks': available,
+        'unavailableTracks': unavailable,
+        'defaultTracks': defaults.map((m) => m.name).toList(),
+        'defaultIsUnifiedPaceGap': plan.isUnifiedPaceGap,
+        'defaultUnifiedAxisSpanSecPerKm':
+            plan.isUnifiedPaceGap ? plan.leftAxisBounds?.range : null,
+        'elevationFloorSpanM': plan.elevationBounds.spanM,
+      };
+    }
+
+    final longAvail = explorer.resolveAvailability(baseline);
+    final longDef = explorer.defaultTracksFor(longAvail);
+    final fifoStep1 = explorer.toggleTrackFifo(
+      longDef,
+      ExplorerMetric.heartRate,
+      longAvail,
+    );
+    final fifoStep2 = explorer.toggleTrackFifo(
+      fifoStep1,
+      ExplorerMetric.cadence,
+      longAvail,
+    );
+    final emptyStep = explorer.toggleTrackFifo(
+      explorer.toggleTrackFifo(fifoStep2, ExplorerMetric.heartRate, longAvail),
+      ExplorerMetric.cadence,
+      longAvail,
+    );
+
+    final gapHrPlan = explorer.buildRenderPlan(
+      activity: baseline,
+      activeTracks: fifoStep1,
+      useSmoothed: true,
+      availability: longAvail,
+    );
+    final guardsPlan = explorer.buildRenderPlan(
+      activity: baseline,
+      activeTracks: const [ExplorerMetric.grade, ExplorerMetric.gctBalance],
+      useSmoothed: true,
+      availability: longAvail,
+    );
+
+    // Synthetic indoor / altitude-less fallback audit
+    final t0 = DateTime.utc(2026, 12, 15, 8, 0, 0);
+    final indoorRaw = RawFitActivity(
+      fileName: 'synthetic_indoor_sprint12.fit',
+      fileSizeBytes: 512,
+      parsedAt: t0,
+      records: [
+        for (int i = 0; i < 60; i++)
+          RawRecord(
+            timestamp: t0.add(Duration(seconds: i)),
+            distanceM: i * 3.2,
+            speedMs: 3.2,
+            altitudeM: null,
+            heartRateBpm: 148.0 + (i % 5),
+          ),
+      ],
+      laps: [
+        RawLap(
+          lapIndex: 1,
+          startTime: t0,
+          endTime: t0.add(const Duration(seconds: 59)),
+          totalElapsedTimeSec: 59.0,
+          totalTimerTimeSec: 59.0,
+          totalDistanceM: 59 * 3.2,
+          intensity: 0,
+        ),
+      ],
+    );
+    final indoorAct = analyzer.analyze(indoorRaw, baseline.profile);
+    final indoorAvail = explorer.resolveAvailability(indoorAct);
+    final indoorDef = explorer.defaultTracksFor(indoorAvail);
+
+    return {
+      'triFixtureInvarianceScores': {
+        '24915433799_zip': baseline.healthScores.overallScore,
+        '25271317917_zip': activeThresh?.healthScores.overallScore,
+        '25136401457_zip': tcxAct?.healthScores.overallScore,
+      },
+      'fixtureTrackAvailability': {
+        '24915433799_zip': summarizeFixture(baseline),
+        if (activeThresh != null)
+          '25271317917_zip': summarizeFixture(activeThresh),
+        if (tcxAct != null) '25136401457_zip': summarizeFixture(tcxAct),
+      },
+      'max2FifoAndCrossDomainCheck': {
+        'fifoDefaultTapHr': fifoStep1.map((m) => m.name).toList(),
+        'fifoThenTapCadence': fifoStep2.map((m) => m.name).toList(),
+        'deselectToZeroCount': emptyStep.length,
+        'gapHrIsUnified': gapHrPlan.isUnifiedPaceGap,
+        'gapHrLeftInverted': gapHrPlan.leftAxisBounds?.isInverted,
+        'gapHrRightInverted': gapHrPlan.rightAxisBounds?.isInverted,
+        'gradeShowZeroRef': guardsPlan.leftAxisBounds?.showZeroRef,
+        'gctBalanceShowSymmetryRef50':
+            guardsPlan.rightAxisBounds?.showSymmetryRef50,
+        'gctBalanceMin': guardsPlan.rightAxisBounds?.min,
+        'gctBalanceMax': guardsPlan.rightAxisBounds?.max,
+      },
+      'indoorFallbackCounterTest': {
+        'hasValidElevation': explorer.hasValidElevationStream(indoorAct),
+        'gapMissingElevation':
+            indoorAvail[ExplorerMetric.gap]?.missingElevation == true,
+        'gradeMissingElevation':
+            indoorAvail[ExplorerMetric.grade]?.missingElevation == true,
+        'defaultTracks': indoorDef.map((m) => m.name).toList(),
+      },
+    };
+  }
+
+  void _appendSprint12MarkdownSection(
+    StringBuffer buf, {
+    required AnalyzedActivity baseline,
+    required List<DiagnosticScenarioReport> scenarios,
+  }) {
+    final audit = _buildSprint12AuditJson(
+      baseline: baseline,
+      scenarios: scenarios,
+    );
+    final scores = audit['triFixtureInvarianceScores'] as Map<String, dynamic>;
+    final fixtures = audit['fixtureTrackAvailability'] as Map<String, dynamic>;
+    final fifo = audit['max2FifoAndCrossDomainCheck'] as Map<String, dynamic>;
+    final indoor = audit['indoorFallbackCounterTest'] as Map<String, dynamic>;
+
+    buf.writeln();
+    buf.writeln('---');
+    buf.writeln(
+      '## 13. Sprint 12 Tier 2 Chart 1 Free 14-Track Selection, Max-2 FIFO & Smart Dual-Axis Audit',
+    );
+    buf.writeln();
+    buf.writeln(
+      '- **Tri-Fixture Scoring Invariance**: `24915433799.zip` = `${scores['24915433799_zip']}/100`, `25271317917.zip` = `${scores['25271317917_zip']}/100`, `25136401457.zip` = `${scores['25136401457_zip']}/100`',
+    );
+    for (final e in fixtures.entries) {
+      final m = e.value as Map<String, dynamic>;
+      buf.writeln(
+        '- **`${e.key}` Chart 1 Tracks**: `available=${m['availableCount']}/14`, `defaults=${m['defaultTracks']}`, `unifiedPaceGap=${m['defaultIsUnifiedPaceGap']}`, `elevFloorSpan=${(m['elevationFloorSpanM'] as double).toStringAsFixed(2)} m`, `unavailable=${m['unavailableTracks']}`',
+      );
+    }
+    buf.writeln(
+      '- **Max-2 FIFO & Cross-Domain Dual Axis**: `tapHr=${fifo['fifoDefaultTapHr']}`, `tapCadence=${fifo['fifoThenTapCadence']}`, `zeroCount=${fifo['deselectToZeroCount']}`, `gapHrUnified=${fifo['gapHrIsUnified']}`, `leftInverted=${fifo['gapHrLeftInverted']}`, `rightInverted=${fifo['gapHrRightInverted']}`, `gradeZeroRef=${fifo['gradeShowZeroRef']}`, `gct50Ref=${fifo['gctBalanceShowSymmetryRef50']}`',
+    );
+    buf.writeln(
+      '- **Indoor Fallback Counter-Test**: `hasElev=${indoor['hasValidElevation']}`, `gapMissingElev=${indoor['gapMissingElevation']}`, `gradeMissingElev=${indoor['gradeMissingElevation']}`, `defaults=${indoor['defaultTracks']}`',
     );
   }
 

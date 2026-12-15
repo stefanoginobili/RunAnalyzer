@@ -389,3 +389,45 @@
    - `LapInspectorService.computeUnifiedPaceGapStats` enforces a single unified inverted Right Y-Axis (`minSpan >= 30.0 s/km`) whenever `{pace, gap}` are both active, solid `#22D3EE` when `gap` is sole overlay, Max-2 FIFO replacement, default `[pace, gap]` outdoor, and `[pace]` + disabled `GAP` (`Requires Elevation Data`) indoor.
 
 - **Final Verdict (`CREV-12`)**: **`APPROVED`** — Ready for Pre-Demo Domain Validation (`DREV-11`).
+
+
+---
+
+## `CREV-13` — Sprint 12 (`RunAnalyzer v1.11`): Tier 2 Chart 1 Free Individual Track Selection, Max-2 FIFO & Smart Dual-Axis (`TASK-64` – `TASK-67`)
+
+- **Reviewer**: `tech-lead`
+- **Date**: 2026-12-15
+- **Linked Tasks**: `TASK-64`, `TASK-65`, `TASK-66`, `TASK-67` (`US-67` – `US-69`)
+- **Docker Verification**:
+  - `./scripts/analyze.sh`: **`0` errors, `0` warnings**
+  - `./scripts/test.sh`: **`237 / 237` passing tests** (`118` unit + `60` widget + `1` report + `58` golden)
+  - `./scripts/generate-reports.sh`: Updated `diagnostic-report.{json,md}` confirming exact Sprint 1–11 tri-fixture invariance (`24915433799.zip` `84/100`, `25271317917.zip` `71/100`, `25136401457.zip` `83/100` `2/4 Pillars`) and emitted all **`58 / 58` Golden PNGs** (`55`–`58` newly added and visually audited).
+- **Verdict**: **`APPROVED`**
+
+### Detailed Inspection Findings
+
+1. **Pure-Dart Domain Engine (`lib/domain/models/explorer_metric.dart`, `lib/domain/services/explorer_track_service.dart`)**:
+   - **Layer Purity**: Strictly `0` Flutter imports; `pubspec.yaml` remains untouched (`flutter` + `archive: ^3.6.1`).
+   - **14-Track Catalog & Block-Clamped Smoother**: All 14 `ExplorerMetric` tracks are ordered canonically (`pace` → `gctBalance`) with exact `unit`, `isInvertedAxis`, `requiresElevation`, and `minAxisSpan` guards. `_applyBlockClampedRollingMean15s` strictly isolates contiguous `segmentId` blocks (zero smoothing leakage across excluded-lap discontinuities).
+   - **Sensor Availability & Indoor Detection**: `hasValidElevationStream` accurately detects both `null` and zero-filled indoor altitudes, disabling `gap` and `grade` (`missingElevation: true`) and falling back cleanly to `[pace]` → `[heartRate]`.
+   - **Max-2 FIFO & Smart Axis Framing**: `toggleTrackFifo`, `defaultTracksFor`, `reconcileSelection` (preserving intentional `0`-track empty states while pruning lost tracks), unified `{pace, gap}` union bounds in both `[pace, gap]` and `[gap, pace]` order (`minSpan >= 30.0 s/km`, `rightAxisBounds == null`), `gctBalance` `[49.5, 50.5]` clamping (`showSymmetryRef50: true`), `grade` `showZeroRef = (min < 0 && max > 0)`, and the `12.0 m` elevation backdrop floor are mathematically exact.
+
+2. **Tier 2 Chart 1 UI Refactor (`lib/ui/tier2_timeseries/synchronized_explorer_chart.dart`)**:
+   - **Clean Retirement & Zero Preset Clutter**: `ExplorerTrackType` and the legacy `DropdownButton` are completely removed; all 14 individual toggle chips (`chart1_track_chip_*`) + `Max 2 tracks` badge (`chart1_max_two_hint`) render with strictly NO preset bar.
+   - **Performance & Lifecycle Hygiene**: `ExplorerRenderPlan` is cached in state and rebuilt only on `activity`, `_activeTracks`, or `useSmoothedStream` changes (zero rolling-mean allocations inside `paint()`). New-file load vs. phase-filter/lap-edit continuity is cleanly distinguished via `!identical(widget.activity.rawActivity, oldWidget.activity.rawActivity)`.
+   - **Visual Craft & Guardrails**: Pure-Flutter `_appendDashedPolyline` renders crisp `[5.0, 3.0]` dashed secondary strokes; `_paintAxisHeader` draws a crisp vector up-arrow for `min/km ↑ faster` / `↑ faster` avoiding missing-glyph boxes; dynamic `leftGuardX`/`rightGuardX` prevent `L*` lap labels from colliding with axis headers; `50.0%` and `0%` reference lines anchor cleanly to their track's axis side; `0`-track empty state shows the passive Elevation backdrop + `IgnorePointer` hint (`chart1_empty_tracks_hint`); Distance/Time, Raw/Smoothed, `1.0×`–`10.0×` `Ctrl`/`Cmd` + wheel zoom, and `║` discontinuity dividers remain 100% intact.
+
+3. **Bilingual Parity & Reading Guide (`lib/l10n/app_strings.dart`, `lib/domain/services/chart_reading_guide_builder.dart`)**:
+   - All 19 Sprint 12 keys (`PRD §16.4`) and `explorerTrackLabel(ExplorerMetric)` are implemented in both `EN` and `IT`.
+   - Chart 1's Reading Guide accurately reflects Domain Guidelines §15.4.2 in both `EN` and `IT`.
+
+4. **Test Coverage & Golden Evidence (`test/unit/sprint12_explorer_tracks_test.dart`, `test/widget/sprint12_explorer_tracks_widget_test.dart`, PNGs `55`–`58`)**:
+   - Comprehensive unit & counter-tests verify every pure-Dart invariant (`segmentId` isolation, speed/grade clamping, indoor null & zero-filled altitude, FIFO eviction, reversed `[gap, pace]` unification, `50.0%`/`0%`/`12.0 m` guards).
+   - 4-viewport (`375×812`, `812×375`, `768×1024`, `1440×900`) `EN`/`IT` widget tests confirm zero `RenderFlex` overflows, zero preset widgets, disabled TCX chips, `0`-track hint, phase-filter continuity, and `Ctrl`/`Cmd`-only scroll-safe wheel zoom.
+   - Visual inspection of Golden PNGs `55`–`58` confirms crisp dark-lab rendering across desktop unified `Pace + GAP`, cross-domain `GAP + HR` with `║` breaks & `Grade + L/R Balance`, Italian TCX sensor guards + Reading Guide, and `390×844` mobile portrait.
+
+### Non-Blocking Observations
+- None blocking. In `57-sprint12-chart1-italian-and-tcx-sensor-guards.png`, the headless test Roboto font renders Unicode `↑` inside the Reading Guide body text as a fallback glyph box (standard browser fonts on Web render `↑` natively, and the chart canvas already uses a crisp vector arrow).
+
+### Decision
+**`APPROVED`** — Ready for **Phase 4 Pre-Demo Domain Review (`DREV-12`)** by `domain-expert`.

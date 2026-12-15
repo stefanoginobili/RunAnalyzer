@@ -1232,3 +1232,69 @@ Allowed task statuses: `TODO` | `IN_PROGRESS` | `IN_REVIEW` | `CHANGES_REQUESTED
   - [ ] `./scripts/analyze.sh` passes inside Docker with `0` errors and `0` warnings.
   - [ ] `./scripts/test.sh` passes `100%` of existing and new Sprint 11 unit, counter, and 4-viewport widget tests inside Docker with zero external network calls.
   - [ ] `./scripts/generate-reports.sh` updates `diagnostic-report.json` / `diagnostic-report.md` and emits all `54/54` Golden PNGs (`01`–`54`, including Sprint 11 `49`–`54`) cleanly inside Docker.
+
+
+---
+
+## Sprint 12 — Tier 2 Chart 1 Free Individual Track Selection, Max-2 FIFO & Smart Dual-Axis (`US-67` – `US-69`)
+
+| Task ID | Title | Linked Stories | Status |
+| :--- | :--- | :---: | :---: |
+| `TASK-64` | Pure-Dart 14-Track `ExplorerMetric` Models & `ExplorerTrackService` (Block-Clamped Smoother, Availability, Max-2 FIFO, Continuity & Smart Dual/Unified Axis Framing) | `US-67` | `DONE` |
+| `TASK-65` | Sprint 12 Bilingual Localization (`EN`/`IT`) in `AppStrings` & Updated Free-Explorer Chart 1 Reading Guide in `ChartReadingGuideBuilder` | `US-68`, `US-69` | `DONE` |
+| `TASK-66` | Tier 2 Chart 1 (`SynchronizedExplorerChart`) Refactor — 14 Individual Chips (No Preset Bar), Smart Dual/Unified Y-Axis Painter, `50.0%` & `0.0%` Guards, `0`-Track Hint & Live Scrub Readout | `US-68` | `DONE` |
+| `TASK-67` | Legacy Test Migration, Sprint 12 Pure-Dart Unit/Counter Suite, 4-Viewport Widget Regression Suite, Tri-Fixture Diagnostic Invariance & Golden PNGs (`55`–`58`) inside Docker | `US-67`–`US-69` | `DONE` |
+
+---
+
+### `TASK-64` — Pure-Dart 14-Track `ExplorerMetric` Models & `ExplorerTrackService` (Block-Clamped Smoother, Availability, Max-2 FIFO, Continuity & Smart Dual/Unified Axis Framing)
+- **Linked Requirements**: `US-67`, `Domain Guidelines §15.1–15.3`, `Tech-Spec §16.2`
+- **Technical Goal**: Create Pure-Dart `explorer_metric.dart` (14-value `ExplorerMetric` enum, `ExplorerTrackAvailability`, `ExplorerAxisBounds`, `ExplorerResolvedSeries`, `ExplorerElevationBackdropBounds`, `ExplorerRenderPlan`) and `explorer_track_service.dart` (elevation validity detector, raw + 15 s block-clamped rolling smoother respecting `segmentId` boundaries, sensor-availability resolver, default/indoor fallback & phase-filter continuity reconciler, Max-2 FIFO queue reducer, unified `{pace, gap}` union-bounds calculator, `gctBalance` `[49.5, 50.5]` & `grade` zero-crossing reference metadata, `12.0 m` elevation floor, and value/tick formatters).
+- **Involved Files / Modules**:
+  - `lib/domain/models/explorer_metric.dart` (new — 0 Flutter imports)
+  - `lib/domain/services/explorer_track_service.dart` (new — 0 Flutter imports)
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] Zero Flutter UI imports in `lib/domain/`; `pubspec.yaml` untouched.
+  - [x] Block-clamped smoothing never averages across `segmentId` discontinuity boundaries.
+  - [x] `{pace, gap}` in either `[pace, gap]` or `[gap, pace]` order merges onto a single unified inverted `leftAxisBounds` (`minSpan >= 30.0 s/km`) with `rightAxisBounds == null`.
+  - [x] `gctBalance` enforces `[49.5, 50.5]` + `showSymmetryRef50 == true`; `grade` sets `showZeroRef = (min < 0 && max > 0)`; `0`-track empty state is cleanly represented.
+
+---
+
+### `TASK-65` — Sprint 12 Bilingual Localization (`EN`/`IT`) in `AppStrings` & Updated Free-Explorer Chart 1 Reading Guide in `ChartReadingGuideBuilder`
+- **Linked Requirements**: `US-68`, `US-69`, `Domain Guidelines §15.4.2, §15.5.2`, `PRD §16.4`, `Tech-Spec §16.4`
+- **Technical Goal**: Add all 19 Sprint 12 bilingual (`EN`/`IT`) copy keys and `explorerTrackLabel(ExplorerMetric)` helper to `AppStrings`, and update `ChartReadingGuideBuilder` `'chart1_explorer'` / `'chart1_timeseries'` with §15.4.2's free Max-2 explorer reading guide in both English and Italian.
+- **Involved Files / Modules**:
+  - `lib/l10n/app_strings.dart`
+  - `lib/domain/services/chart_reading_guide_builder.dart`
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] All 19 keys in PRD §16.4 are implemented in both `EN` and `IT` with zero untranslated strings.
+  - [x] Chart 1's Reading Guide accurately documents Max-2 FIFO selection, Left solid / Right dashed dual axes, unified inverted `Pace + GAP` scaling, classic pairings, and reading trend divergence rather than visual crossings.
+
+---
+
+### `TASK-66` — Tier 2 Chart 1 (`SynchronizedExplorerChart`) Refactor — 14 Individual Chips (No Preset Bar), Smart Dual/Unified Y-Axis Painter, `50.0%` & `0.0%` Guards, `0`-Track Hint & Live Scrub Readout
+- **Linked Requirements**: `US-68`, `Domain Guidelines §15.1–15.4`, `PRD §16.1`, `Tech-Spec §16.3`
+- **Technical Goal**: Retire `ExplorerTrackType` and the legacy 7-preset dropdown in `SynchronizedExplorerChart`; build the 14-chip individual toggle wrap (`chart1_track_chip_*`) + `Max 2 tracks` badge (`chart1_max_two_hint`) with strictly NO preset bar; wire cached `ExplorerRenderPlan` + new-file vs. phase-filter continuity; render smart Left solid / Right dashed dual Y-axes vs. unified inverted `Pace + GAP` Left Y-Axis (`chart1_unified_pace_gap_pill`), `min/km ↑ faster` / compact `↑ faster` cues, `50.0%` symmetry & `0.0%` grade reference lines, `0`-track elevation-only hint (`chart1_empty_tracks_hint`), and fixed-height dynamic scrub readout (`chart1_scrub_readout`) while preserving Distance/Time, Raw/Smoothed, `1.0×`–`10.0×` zoom, `12.0 m` Elevation backdrop, and `║` discontinuity breaks.
+- **Involved Files / Modules**:
+  - `lib/ui/tier2_timeseries/synchronized_explorer_chart.dart`
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] Zero references to removed `ExplorerTrackType` remain in `lib/`; strictly zero preset buttons or preset rows rendered.
+  - [x] Default load activates `[pace, gap]` on unified inverted Left Y-Axis (outdoor) or `[pace]` (indoor); tapping a 3rd chip triggers FIFO replacement; deselecting all shows pure Elevation backdrop + hint.
+  - [x] Dashed secondary stroke renders visibly dashed; `50.0%` and `0.0%` reference lines anchor to their track's axis side; zero RenderFlex overflow across `375×812`, `812×375`, `768×1024`, `1440×900` in `EN` and `IT`.
+
+---
+
+### `TASK-67` — Legacy Test Migration, Sprint 12 Pure-Dart Unit/Counter Suite, 4-Viewport Widget Regression Suite, Tri-Fixture Diagnostic Invariance & Golden PNGs (`55`–`58`) inside Docker
+- **Linked Requirements**: `US-67`, `US-68`, `US-69`, `Domain Guidelines §15.5`, `AGENTS.md §1.6`, `Tech-Spec §16.5`
+- **Technical Goal**: Migrate any legacy tests referencing `ExplorerTrackType` / old Chart 1 axis helpers; author Pure-Dart unit & counter-tests (`test/unit/sprint12_explorer_tracks_test.dart`) and 4-viewport (`375×812`, `812×375`, `768×1024`, `1440×900`, `EN` & `IT`) widget regression tests (`test/widget/sprint12_explorer_tracks_widget_test.dart`); extend `DiagnosticExporter` & `diagnostic_report_generator_test.dart` with `sprint12ExplorerTracks` confirming exact Sprint 1–11 tri-fixture invariance (`84/100`, `71/100`, `83/100`); and append Sprint 12 Golden PNGs `55`–`58` to `test/goldens/dashboard_screenshots_test.dart` — verified 100% inside Docker.
+- **Involved Files / Modules**:
+  - `test/unit/sprint12_explorer_tracks_test.dart` (new)
+  - `test/widget/sprint12_explorer_tracks_widget_test.dart` (new)
+  - Legacy test files referencing `ExplorerTrackType` (migrate cleanly)
+  - `lib/domain/services/diagnostic_exporter.dart` & `test/reports/diagnostic_report_generator_test.dart`
+  - `test/goldens/dashboard_screenshots_test.dart` (append PNGs `55`–`58`)
+- **Docker Verification Commands & DoD**:
+  - [x] `./scripts/analyze.sh` passes inside Docker with `0` errors and `0` warnings.
+  - [x] `./scripts/test.sh` passes `100%` of existing and new Sprint 12 unit, counter, and 4-viewport widget tests inside Docker with zero external network calls.
+  - [x] `./scripts/generate-reports.sh` updates `diagnostic-report.json` / `diagnostic-report.md` and emits all `58/58` Golden PNGs (`01`–`58`, including Sprint 12 `55`–`58`) cleanly inside Docker.

@@ -1,6 +1,6 @@
 # RunAnalyzer Biomechanical & Physiological Diagnostic Report
 
-> **Generated**: 2026-12-14T21:20:03.969119Z  
+> **Generated**: 2026-12-15T09:30:16.099312Z  
 > **Activity File**: `24915433799_ACTIVITY.fit` (419.9 KB)  
 > **Active Runner Profile**: `Default Runner` (mass=91.0 kg, height=172.0 cm, L0=0.80 m)  
 > **Session Run Type**: `Long Endurance Run (LL)` (Auto-detected: `Long Endurance Run (LL)`, Manual Override: false)  
@@ -526,3 +526,13 @@
 - **Indoor Fallback Counter-Test**: `trackHasElev=false`, `trackDefaults=(elev=false, pace=true, hr=false)`, `inspectorGapAvail=false`, `inspectorDefaults=[pace]`
 - **Separated Pace & GAP Inspector (Lap 28)**: `defaults=[pace, gap]`, `unifiedPair=true`, `unifiedSpan=270.3 s/km`, `climbGapFaster=true`
 - **Zoom Engine Audit**: `1D focalError=1.11e-16`, `2D span=0.25`, `aspectPreserved=true`
+
+---
+## 13. Sprint 12 Tier 2 Chart 1 Free 14-Track Selection, Max-2 FIFO & Smart Dual-Axis Audit
+
+- **Tri-Fixture Scoring Invariance**: `24915433799.zip` = `84/100`, `25271317917.zip` = `71/100`, `25136401457.zip` = `83/100`
+- **`24915433799_zip` Chart 1 Tracks**: `available=14/14`, `defaults=[pace, gap]`, `unifiedPaceGap=true`, `elevFloorSpan=85.54 m`, `unavailable=[]`
+- **`25271317917_zip` Chart 1 Tracks**: `available=14/14`, `defaults=[pace, gap]`, `unifiedPaceGap=true`, `elevFloorSpan=12.00 m`, `unavailable=[]`
+- **`25136401457_zip` Chart 1 Tracks**: `available=7/14`, `defaults=[pace, gap]`, `unifiedPaceGap=true`, `elevFloorSpan=12.00 m`, `unavailable=[power, reGap, gct, flightTime, legStiffness, verticalOscillation, gctBalance]`
+- **Max-2 FIFO & Cross-Domain Dual Axis**: `tapHr=[gap, heartRate]`, `tapCadence=[heartRate, cadence]`, `zeroCount=0`, `gapHrUnified=false`, `leftInverted=true`, `rightInverted=false`, `gradeZeroRef=true`, `gct50Ref=true`
+- **Indoor Fallback Counter-Test**: `hasElev=false`, `gapMissingElev=true`, `gradeMissingElev=true`, `defaults=[pace]`

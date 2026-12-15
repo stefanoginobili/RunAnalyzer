@@ -522,3 +522,40 @@ Inspected all 6 Sprint 11 Golden PNG screenshots (`49`–`54`):
 
 #### 4. Verdict
 - **Status**: **`APPROVED_FOR_DEMO`** — Sprint 11 (`RunAnalyzer v1.10`) satisfies 100% of Section 14's scientific, invariance, ergonomic, responsive, and bilingual validation criteria and is approved for Client Demo.
+
+
+---
+
+## DREV-12 — Sprint 12 (v1.11) Pre-Demo Domain Validation: Tier 2 Chart 1 Free 14-Track Selection, Max-2 FIFO & Smart Dual-Axis Semantics
+
+- **Date**: 2026-12-15
+- **Reviewer**: Domain Expert (Running & Biomechanics Consultant)
+- **Reference Specification**: [`docs/01-product/domain-guidelines.md`](../01-product/domain-guidelines.md) (§15)
+- **Audited Artifacts**:
+  - [`docs/04-reviews/screenshots/diagnostic-report.md`](./screenshots/diagnostic-report.md) (§1–§13, specifically §13 `Sprint 12 Tier 2 Chart 1 Free 14-Track Selection, Max-2 FIFO & Smart Dual-Axis Audit`)
+  - [`55-sprint12-chart1-default-pace-gap-unified-axis.png`](./screenshots/55-sprint12-chart1-default-pace-gap-unified-axis.png)
+  - [`56-sprint12-chart1-cross-domain-dual-axis-and-guards.png`](./screenshots/56-sprint12-chart1-cross-domain-dual-axis-and-guards.png)
+  - [`57-sprint12-chart1-italian-and-tcx-sensor-guards.png`](./screenshots/57-sprint12-chart1-italian-and-tcx-sensor-guards.png)
+  - [`58-sprint12-chart1-mobile-portrait-free-tracks.png`](./screenshots/58-sprint12-chart1-mobile-portrait-free-tracks.png)
+- **Verdict**: **`APPROVED_FOR_DEMO`**
+
+### 1. Quantitative & Tri-Fixture Mathematical Invariance Audit (§15.5.1)
+Verified zero drift across all Sprint 1–11 biomechanical, physiological, and Health Pillar Score outputs in `diagnostic-report.md`:
+- **`24915433799.zip` (`29/29` Unstructured Long Run)**: Overall **`84 / 100`** (`81 / 85 / 84 / 86`), `28.90 km`, `Avg Pace 5:13 /km`, `GAP 5:09 /km`, `Avg HR 153.6 bpm`, `Pa:Hr 4.20%`, `BFDI 0.9 / 100`. Chart 1 reports `available=14/14`, `defaults=[pace, gap]`, `unifiedPaceGap=true`, `elevFloorSpan=85.54 m`. **PASS.**
+- **`25271317917.zip` (`Active`-Only `L2, L4, L6, L8`, `4/10` laps, `3` gaps)**: Overall **`71 / 100`**, `6.38 km`, `Avg Pace / GAP 4:26 /km`, `Avg HR 160.7 bpm`, `Work-Bout Pa:Hr 0.80%`, `BFDI 26.2 / 100`. Chart 1 reports `available=14/14`, `defaults=[pace, gap]`, `unifiedPaceGap=true`, `elevFloorSpan=12.00 m`. **PASS.**
+- **`25136401457.zip` (TCX `27/27`, `No Running Dynamics`)**: Overall **`83 / 100`** (`2/4 Pillars`, `Spring = N/A`, `Symmetry = N/A`), `10.08 km`, `Avg Pace / GAP 5:12 /km`, `Avg HR 141.2 bpm`, `Pa:Hr 2.92%`. Chart 1 reports `available=7/14`, `defaults=[pace, gap]`, `unavailable=[power, reGap, gct, flightTime, legStiffness, verticalOscillation, gctBalance]`. **PASS.**
+- **Max-2 FIFO, Dual-Axis & Indoor Counter-Tests**: Verified FIFO eviction (`[pace, gap]` → tap HR → `[gap, heartRate]` → tap Cadence → `[heartRate, cadence]`), zero-track deselection (`zeroCount=0`), inverted Left / non-inverted Right axis separation (`leftInverted=true`, `rightInverted=false`), reference line triggers (`gradeZeroRef=true`, `gct50Ref=true`), and indoor no-elevation fallback (`hasElev=false`, `gapMissingElev=true`, `gradeMissingElev=true`, `defaults=[pace]`). **PASS.**
+
+### 2. Visual & Biomechanical Chart Inspection (Golden PNGs 55–58)
+- **PNG 55 (`default-pace-gap-unified-axis`)**: Strictly **no preset bar or shortcuts**; all 14 individual track chips render in a single scannable row alongside `Max 2 tracks`. Default `[Pace, GAP]` merges cleanly onto a **single shared inverted Left Y-Axis** (`min/km ↑ faster`, `3:19`–`9:39`) with the `Shared Pace/GAP Axis (min/km)` pill and zero Right Y-Axis duplication. On the climb at `Lap 18 (17.45 km)`, `GAP 4:44 /km` plots accurately above `Pace 5:23 /km` over the shaded elevation backdrop. **PASS.**
+- **PNG 56 (`cross-domain-dual-axis-and-guards`)**:
+  - *Left Panel (`25271317917.zip`, `GAP + Heart Rate`, `1.4×` zoom)*: `GAP` plots on the inverted solid Left Y-Axis (`min/km ↑ faster`, `3:57`–`5:45`) and `Heart Rate` on the non-inverted dashed Right Y-Axis (`bpm`, `172`–`139`), preserving dual coordinates (`3.51 km (Raw 6.46 km)`) and clean `║` discontinuity breaks across `L4 | L6 | L8`. **PASS.**
+  - *Right Panel (`24915433799.zip`, `Grade + L/R Balance`)*: `Grade` (`+15.5%` to `-14.7%`) renders its color-matched horizontal dashed `0%` flat-terrain reference line, and `L/R Balance` (`54.4%` to `45.8%`, enclosing `[49.5%, 50.5%]`) renders its color-matched dashed `50.0%` bilateral symmetry reference line cleanly without scale confusion. **PASS.**
+- **PNG 57 (`italian-and-tcx-sensor-guards`)**: All 14 Italian labels match §15.5.2 verbatim (`Passo`, `GAP`, `Pendenza`, `Freq. Cardiaca`, `EF (GAP)`, `Potenza`, `RE (GAP)`, `Cadenza`, `Falcata`, `TCS`, `Volo`, `Rigidezza (k_leg)`, `Osc. Verticale`, `Bilanc. S/D`, `Asse Condiviso Passo/GAP (min/km)`, `min/km ↑ più veloce`). All 7 unavailable TCX chips (`Potenza`, `RE (GAP)`, `TCS`, `Volo`, `Rigidezza (k_leg)`, `Osc. Verticale`, `Bilanc. S/D`) are cleanly disabled/dimmed. The Italian Reading Guide accurately conveys Max-2 FIFO selection, classic pairings, and the non-crossing trend-comparison rule. **PASS.**
+- **PNG 58 (`mobile-portrait-free-tracks`, `390×844`)**: Clean 4-row chip wrap with zero horizontal clipping, crisp 2-line scrub readout (`Lap 15 • 14.50 km • Alt 168.4 m` / `GAP 5:10 /km • Heart Rate 156 bpm`), compact `↑ faster` Left Y-Axis cue, and `bpm` Right Y-Axis. **PASS.**
+
+### 3. Minor Non-Blocking Cosmetic Note
+- In headless Linux Golden rendering (`PNG 57`, Reading Guide drawer text only), the test-runner fallback font lacks Unicode glyphs for `↑` and `║` (rendering tofu boxes inside the Reading Guide text, whereas the chart canvas renders `↑` cleanly). In real desktop/mobile browsers, system fonts render both glyphs natively; zero impact on scientific accuracy or demo readiness.
+
+### 4. Sign-Off
+All Sprint 12 (§15) scientific, biomechanical, dual-axis, sensor-guard, localization, and responsive criteria are satisfied with **100% Sprint 1–11 tri-fixture invariance**. Cleared for Client Demo (**`APPROVED_FOR_DEMO`**).

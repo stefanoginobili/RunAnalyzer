@@ -1,6 +1,7 @@
 import '../domain/models/app_locale.dart';
 import '../domain/models/detected_hardware.dart';
 import '../domain/models/editable_lap.dart';
+import '../domain/models/explorer_metric.dart';
 import '../domain/models/heuristic_phase_detection.dart';
 import '../domain/models/lap_filter_state.dart';
 import '../domain/models/lap_inspector_data.dart';
@@ -1282,4 +1283,90 @@ class AppStrings {
   String get lapInspectorUnifiedPaceAxisHint => isIt
       ? 'Asse Condiviso Passo/GAP (min/km)'
       : 'Shared Pace/GAP Axis (min/km)';
+
+  // Sprint 12 v1.11: Tier 2 Chart 1 Free Individual Track Selection & Smart Dual-Axis
+  String get explorerMaxTwoHint => isIt ? 'Max 2 tracce' : 'Max 2 tracks';
+
+  String get explorerEmptyTracksHint => isIt
+      ? 'Seleziona fino a 2 tracce da sovrapporre'
+      : 'Select up to 2 tracks to overlay';
+
+  String get explorerUnifiedPaceGapHint => isIt
+      ? 'Asse Condiviso Passo/GAP (min/km)'
+      : 'Shared Pace/GAP Axis (min/km)';
+
+  String get explorerInvertedPaceCue =>
+      isIt ? 'min/km ↑ più veloce' : 'min/km ↑ faster';
+
+  String get explorerInvertedPaceCueCompact =>
+      isIt ? '↑ più veloce' : '↑ faster';
+
+  String get explorerTrackPace => isIt ? 'Passo' : 'Pace';
+
+  String get explorerTrackGap => 'GAP';
+
+  String get explorerTrackGrade => isIt ? 'Pendenza' : 'Grade';
+
+  String get explorerTrackHr => isIt ? 'Freq. Cardiaca' : 'Heart Rate';
+
+  String get explorerTrackEfGap => 'EF (GAP)';
+
+  String get explorerTrackPower => isIt ? 'Potenza' : 'Power';
+
+  String get explorerTrackReGap => 'RE (GAP)';
+
+  String get explorerTrackCadence => isIt ? 'Cadenza' : 'Cadence';
+
+  String get explorerTrackStepLength => isIt ? 'Falcata' : 'Step Length';
+
+  String get explorerTrackGct => isIt ? 'TCS' : 'GCT';
+
+  String get explorerTrackFlightTime => isIt ? 'Volo' : 'Flight Time';
+
+  String get explorerTrackLegStiffness =>
+      isIt ? 'Rigidezza (k_leg)' : 'Leg Stiffness';
+
+  String get explorerTrackVo => isIt ? 'Osc. Verticale' : 'Vertical Osc.';
+
+  String get explorerTrackGctBalance => isIt ? 'Bilanc. S/D' : 'L/R Balance';
+
+  String get explorerSensorUnavailable => isIt
+      ? 'Dati sensore non disponibili per questa attività'
+      : 'Sensor data unavailable for this activity';
+
+  String get explorerRequiresElevationTooltip =>
+      isIt ? 'Richiede Dati Altimetrici' : 'Requires Elevation Data';
+
+  String explorerTrackLabel(ExplorerMetric metric) {
+    switch (metric) {
+      case ExplorerMetric.pace:
+        return explorerTrackPace;
+      case ExplorerMetric.gap:
+        return explorerTrackGap;
+      case ExplorerMetric.grade:
+        return explorerTrackGrade;
+      case ExplorerMetric.heartRate:
+        return explorerTrackHr;
+      case ExplorerMetric.efGap:
+        return explorerTrackEfGap;
+      case ExplorerMetric.power:
+        return explorerTrackPower;
+      case ExplorerMetric.reGap:
+        return explorerTrackReGap;
+      case ExplorerMetric.cadence:
+        return explorerTrackCadence;
+      case ExplorerMetric.stepLength:
+        return explorerTrackStepLength;
+      case ExplorerMetric.gct:
+        return explorerTrackGct;
+      case ExplorerMetric.flightTime:
+        return explorerTrackFlightTime;
+      case ExplorerMetric.legStiffness:
+        return explorerTrackLegStiffness;
+      case ExplorerMetric.verticalOscillation:
+        return explorerTrackVo;
+      case ExplorerMetric.gctBalance:
+        return explorerTrackGctBalance;
+    }
+  }
 }

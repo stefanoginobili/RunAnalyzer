@@ -2777,3 +2777,143 @@ Sprint 11 introduces **zero modifications** to any biomechanical, physiological,
 | `lap_inspector_overlay_gap` | `GAP` | `GAP` |
 | `lap_inspector_overlay_gap_no_elev` | `Requires Elevation Data` | `Richiede Dati Altimetrici` |
 | `lap_inspector_unified_pace_axis_hint` | `Shared Pace/GAP Axis (min/km)` | `Asse Condiviso Passo/GAP (min/km)` |
+
+
+---
+
+## 15. Sprint 12 (v1.11) — Tier 2 Chart 1 Free Individual Track Selection, Max-2 FIFO & Smart Dual-Axis Semantics
+
+In Sprints 1–11, **Tier 2 Chart 1 (`SynchronizedExplorerChart`)** restricted runners to 7 mutually exclusive preconfigured track pairs (`ExplorerTrackType`). While those presets introduced guided biomechanical pairings, they prevented high-value cross-domain diagnostics widely used in endurance coaching (such as `GAP vs. Heart Rate` for direct visual aerobic decoupling, `Pace/GAP vs. Cadence`, `Heart Rate vs. Leg Spring Stiffness`, `Cadence vs. Vertical Oscillation`, and `Grade vs. GCT / L/R Balance`).
+
+Following the proven UX pattern established in the Lap Inspector (`LapElevationOverlayChart`, §11.4 & §14.4), **Sprint 12 replaces the 7 fixed preset buttons with 14 pure individual toggleable track chips governed by a strict Max-2 FIFO concurrency cap** over the passive Elevation backdrop — with **strictly NO preset bar or preset shortcuts** to keep the interface clean and uncluttered. Section 15 defines the exact track catalog, default/fallback states, dual-axis & unified-axis guardrails, scrub readout, bilingual Reading Guide, and invariance criteria.
+
+---
+
+### 15.1 Canonical 14-Track Catalog & Sensor-Availability Guards
+
+Expose all **14 individual tracks** as compact, color-coded toggle chips ordered logically in three implicit domain groups (**Speed & Terrain → Cardio & Power → Biomechanics & Spring-Mass**) without adding visual clutter or preset rows.
+
+| # | Canonical ID (`ExplorerMetric`) | Display Label (`EN` / `IT`) | Unit | Inverted Y-Axis | Primary Stream Source (`SamplePoint`) & Smoothing | Min Axis Span Guard | Sensor-Availability Guard Condition |
+| :-: | :--- | :--- | :---: | :---: | :--- | :---: | :--- |
+| 1 | `pace` | `Pace` / `Passo` | `min/km` | **YES** (faster ↑) | `smoothedPaceSecPerKm` (15 s active; fallback `paceSecPerKm`), active $v \ge 1.80\text{ m/s}$, clamped $[150, 600]\text{ s/km}$ | $\ge 30\text{ s/km}$ | Disabled if `< 2` valid active pace samples |
+| 2 | `gap` | `GAP` / `GAP` | `min/km` | **YES** (faster ↑) | 15 s block-clamped rolling mean of `gapPaceSecPerKm` (Minetti 2002), active $v \ge 1.80\text{ m/s}$, clamped $[150, 600]\text{ s/km}$ | $\ge 30\text{ s/km}$ | Disabled (`Requires Elevation Data`) if `hasValidElevationStream == false` OR `< 2` valid GAP samples |
+| 3 | `grade` | `Grade` / `Pendenza` | `%` | No | `gradePercent` (Stage 3 terrain-smoothed slope, §2.2), clamped $[-25.0, +25.0]\%$ | $\ge 2.0\%$ | Disabled (`Requires Elevation Data`) if `hasValidElevationStream == false` |
+| 4 | `heartRate` | `Heart Rate` / `Freq. Cardiaca` | `bpm` | No | `smoothedHeartRateBpm` (15 s; fallback `heartRateBpm`) | $\ge 10\text{ bpm}$ | Disabled if `< 2` valid HR samples |
+| 5 | `efGap` | `EF (GAP)` / `EF (GAP)` | `m/min/bpm` | No | `smoothedEfGap` (30 s; fallback `efficiencyFactorGap`), active steady samples | $\ge 0.15$ | Disabled if `< 2` valid `EF_GAP` samples (requires Speed + HR) |
+| 6 | `power` | `Power` / `Potenza` | `W` | No | `smoothedPowerWatts` (15 s; fallback `powerWatts`) | $\ge 20\text{ W}$ | Disabled if `< 2` valid Power samples |
+| 7 | `reGap` | `RE (GAP)` / `RE (GAP)` | `kg/N` | No | 15 s block-clamped rolling mean of `gradeAdjustedRunningEffectiveness` | $\ge 0.05$ | Disabled if `< 2` valid `RE_GAP` samples (requires Power + Speed) |
+| 8 | `cadence` | `Cadence` / `Cadenza` | `spm` | No | `smoothedCadenceSpm` (15 s; fallback `cadenceSpm`) | $\ge 6\text{ spm}$ | Disabled if `< 2` valid Cadence samples |
+| 9 | `stepLength` | `Step Length` / `Falcata` | `m` | No | 15 s block-clamped rolling mean of `stepLengthMm / 1000.0` | $\ge 0.10\text{ m}$ | Disabled if `< 2` valid Step Length samples |
+| 10 | `gct` | `GCT` / `TCS` | `ms` | No | `smoothedStanceTimeMs` (15 s; fallback `stanceTimeMs`) | $\ge 15\text{ ms}$ | Disabled if `< 2` valid GCT samples (no Running Dynamics) |
+| 11 | `flightTime` | `Flight Time` / `Volo` | `ms` | No | 15 s block-clamped rolling mean of `flightTimeMs` | $\ge 15\text{ ms}$ | Disabled if `< 2` valid Flight Time samples (requires GCT + Cadence) |
+| 12 | `legStiffness` | `Leg Stiffness` / `Rigidezza (k_leg)` | `kN/m` | No | `smoothedLegStiffnessKNm` (15 s; fallback `legStiffnessKNm`) | $\ge 1.0\text{ kN/m}$ | Disabled if `< 2` valid $k_{\text{leg}}$ samples (requires Running Dynamics) |
+| 13 | `verticalOscillation` | `Vertical Osc.` / `Osc. Verticale` | `cm` | No | `smoothedVerticalOscillationMm / 10.0` (15 s; fallback `verticalOscillationMm / 10.0`) | $\ge 1.0\text{ cm}$ | Disabled if `< 2` valid VO samples |
+| 14 | `gctBalance` | `L/R Balance` / `Bilanc. S/D` | `% L` | No | 15 s block-clamped rolling mean of `stanceTimeBalancePercent` | Clamped $\supseteq [49.5, 50.5]\%$ | Disabled if `< 2` valid bilateral L/R GCT Balance samples |
+
+*(Note: All block-clamped rolling averages strictly obey §10.4.2 — zero smoothing across non-contiguous excluded-lap gaps. Disabled chips render dimmed with an explicit localized sensor-unavailable tooltip and cannot enter the active selection queue.)*
+
+---
+
+### 15.2 Default Active Pair on Load & 0 / 1 / 2 Toggle Semantics
+
+1. **Deterministic Default on Activity Load**:
+   - **Outdoor / Elevation-Available Activity**: Default to **`[pace, gap]`** (matching Lap Inspector §14.4.2 and preserving visual parity with Sprint 1–11 initial load on a unified inverted `min/km` axis).
+   - **Indoor / No-Elevation Fallback**: If `gap` is unavailable, default to **`[pace]`**; if `pace` is also unavailable, default to **`[heartRate]`**; otherwise select the first available track.
+   - **Phase-Filter / Re-Analysis Continuity**: When the runner changes Lap Phase Filters or edits laps, preserve their currently selected chips, automatically pruning any chip that loses valid samples in the newly filtered subset (and falling back cleanly if needed).
+2. **0 / 1 / 2 Active Chips Behavior (Consistent with Lap Inspector)**:
+   - Tapping an **inactive** available chip adds it to `activeTracks`:
+     - If `activeTracks.length < 2`: append to `activeTracks`.
+     - If `activeTracks.length == 2`: **FIFO replacement** — evict `activeTracks[0]` (oldest), shift `activeTracks[1]` to `activeTracks[0]`, and append the newly tapped track as `activeTracks[1]`.
+   - Tapping an **active** chip removes it cleanly.
+   - **Zero-Track State Permitted (`activeTracks.isEmpty`)**: Consistent with `LapElevationOverlayChart`, the runner MAY deselect down to **`0` active tracks**, displaying the pure shaded **Elevation backdrop** (or flat baseline on indoor runs) with a compact, unobtrusive hint (`"Select up to 2 tracks to overlay"` / `"Seleziona fino a 2 tracce da sovrapporre"`).
+
+---
+
+### 15.3 Max-2 Dual Y-Axis Semantics & Mandatory Sports-Science Guardrails
+
+All plotted streams continue to render over the passive shaded **Elevation backdrop** (`#64748B`, `~18–22%` fill, `12.0 m` minimum span floor per §14.1.2) on the **Concatenated Analyzed X-Axis** (with §10.7.1 hard stroke breaks + `║` discontinuity dividers across excluded laps, and §14.3.2 `1.0×`–`10.0×` 1D X-axis zoom with **Global Y-Axis Framing**).
+
+1. **Standard Dual Y-Axis Assignment (2 Distinct Tracks, Non-Unified)**:
+   - **Track 1 (`activeTracks[0]`) → Left Y-Axis**: Solid `2.0 px` stroke; Left Y-Axis top/bottom tick labels and unit header rendered in Track 1's exact accent color.
+   - **Track 2 (`activeTracks[1]`) → Right Y-Axis**: Dashed `[5, 3]` `1.8 px` stroke (visually distinct from Track 1 even for color-blind users); Right Y-Axis top/bottom tick labels and unit header rendered in Track 2's exact accent color.
+   - **Single Track (`activeTracks.length == 1`)**: Assigned to the **Left Y-Axis** with a solid `2.0 px` stroke; Right Y-Axis remains empty/uncluttered.
+
+2. **Mandatory Unified Inverted Axis Rule (`{pace, gap}` in Either Order)**:
+   - Whenever `activeTracks` contains **both** `pace` and `gap` (regardless of selection order `[pace, gap]` or `[gap, pace]`):
+     - **Merge onto a single shared inverted Left Y-Axis (`min/km`)** whose global bounds span the union of both streams:
+       $$p_{\min} = \min\!\Big(\min_i p_{\text{pace},i},\; \min_i p_{\text{gap},i}\Big), \qquad p_{\max} = \max\!\Big(\max_i p_{\text{pace},i},\; \max_i p_{\text{gap},i}\Big)$$
+       enforcing a minimum span $\ge 30\text{ s/km}$.
+     - Suppress the Right Y-Axis to avoid duplicate scales and display a compact unified-axis pill (`"Shared Pace/GAP Axis (min/km)"` / `"Asse Condiviso Passo/GAP (min/km)"`).
+     - Render `Pace` as solid `2.0 px` `#0EA5E9` (Cyan) and `GAP` as dashed `[5, 3]` `2.0 px` `#38BDF8` (Sky).
+     - *Physical Fidelity Invariant*: Plotting `Pace` and `GAP` on separate auto-scaled axes is **strictly forbidden** because it destroys the visual pace-vs-effort terrain gap.
+
+3. **Explicit Inverted-Axis Direction Cue (`Pace` or `GAP`)**:
+   - Whenever `pace` or `gap` is active — especially when paired with a non-inverted metric such as `Heart Rate`, `GCT`, or `Power` — its color-coded Y-axis label MUST include a clear direction cue (`min/km ↑ faster` / `min/km ↑ più veloce`, or compact `↑ faster` / `↑ più veloce` on narrow mobile widths) so the runner never misinterprets an upward-moving pace curve as slowing down.
+
+4. **Symmetry Reference Guard for `L/R GCT Balance` (`gctBalance`)**:
+   - Whenever `gctBalance` is active (alone or paired with any second metric):
+     - Clamp its Y-axis bounds to at least **`[49.5%, 50.5%]`** ($\min \le 49.5$, $\max \ge 50.5$) so tiny $0.1\%$ noise is not amplified and the `50.0%` baseline always plots inside the viewport.
+     - Draw a horizontal dashed **`50.0%` symmetry reference line** in **`gctBalance`'s exact accent color** (`~55%` opacity) with a small `50.0%` label anchored to `gctBalance`'s Y-axis side so it is never visually confused with the paired track's scale.
+
+5. **Zero-Line Flat Reference Guard for `Grade (%)` (`grade`)**:
+   - Whenever `grade` is active and its global Y-axis bounds strictly straddle zero ($g_{\min} < 0.0 < g_{\max}$), draw a subtle horizontal dashed **`0.0%` flat-terrain reference line** in `grade`'s accent color (`~40%` opacity) with a compact `0%` tick anchored to `grade`'s Y-axis side so climbs (`> 0%`) and descents (`< 0%`) remain immediately distinguishable.
+
+---
+
+### 15.4 Dynamic Scrub Readout & Bilingual Reading Guide
+
+#### 15.4.1 Live Hover / Touch Scrub Readout Strip
+Hovering (desktop) or horizontally scrubbing (mobile) across Chart 1 displays a compact, non-overflowing readout strip containing:
+- **Context**: `Lap {k} ({PhaseLabel})` • Analyzed Coordinate (`{km} km` or `{MM:SS}`) • `Raw {RawKm} km` (when leading laps are excluded, §10.7.1) • Altitude (`{z_m} m`, if available).
+- **Active Tracks (`1` or `2` values)**: Each active track's localized short label and formatted value in its exact accent color (e.g., `GAP 5:04 /km • HR 156 bpm` or `Cadence 174 spm • VO 8.6 cm`).
+- **Zero Active Tracks (`0` values)**: Context + Altitude + Smoothed Grade (`{+g.g%}` if available).
+
+#### 15.4.2 Updated Bilingual Reading Guide (`en` / `it`)
+Replace the preset-specific static guide text on Chart 1 with a concise, scientifically grounded Reading Guide reflecting the free Max-2 explorer model:
+
+- **English (`en`)**:
+  > *"Select any 1 or 2 tracks to overlay atop the shaded elevation profile (tapping a 3rd track replaces the oldest). Track 1 plots on the color-coded Left Y-axis (solid line) and Track 2 on the Right Y-axis (dashed line); when Pace and GAP are paired, they automatically merge onto one shared inverted scale (`min/km ↑ faster`) so the vertical gap reflects true hill cost. Classic pairings: **GAP + Heart Rate** (cardiac drift), **Cadence + Step Length** (speed mechanics), **Heart Rate + Leg Stiffness** (fatigue coupling). When comparing two unrelated units, focus on how trends rise, fall, or diverge over time—not on where the two lines visually cross."*
+- **Italian (`it`)**:
+  > *"Seleziona 1 o 2 tracce qualsiasi da sovrapporre al profilo altimetrico (toccando una 3ª traccia viene sostituita la meno recente). La Traccia 1 usa l'asse Y sinistro colorato (linea continua) e la Traccia 2 l'asse Y destro (linea tratteggiata); selezionando insieme Passo e GAP, i due segnali condividono automaticamente un unico asse invertito (`min/km ↑ più veloce`) per mostrare il reale costo della pendenza. Coppie classiche: **GAP + Freq. Cardiaca** (deriva cardiaca), **Cadenza + Falcata** (meccanica della velocità), **Freq. Cardiaca + Rigidezza** (accoppiamento fatica). Confrontando unità diverse, osserva l'andamento e la divergenza delle curve nel tempo, non il punto in cui si incrociano visivamente."*
+
+---
+
+### 15.5 Scientific Invariance, Pre-Demo Validation Criteria (`DREV-12`) & Bilingual Glossary
+
+#### 15.5.1 Strict Sprint 1–11 Mathematical & Scoring Invariance
+Sprint 12 is strictly a Tier 2 Chart 1 visualization and interaction upgrade. It introduces **zero modifications** to any biomechanical, physiological, signal-cleaning, threshold, or scoring equation from Sections 1–14. Before `APPROVED_FOR_DEMO`, `DREV-12` will audit:
+
+1. **Bit-for-Bit Tri-Fixture Invariance**:
+   - `test/fixtures/24915433799.zip` (`29/29`): **`84 / 100`** (`81/85/84/86`), `28.90 km`, `Avg Pace 5:13 /km`, `GAP 5:09 /km`, `Pa:Hr 4.20%`, `BFDI 0.9 / 100`.
+   - `test/fixtures/25271317917.zip` (`Active`-Only `L2, L4, L6, L8`): **`71 / 100`**, `6.38 km`, `Avg Pace / GAP 4:26 /km`, `Avg HR 160.7 bpm`, `Work-Bout Pa:Hr 0.80%`.
+   - `test/fixtures/25136401457.zip` (TCX `27/27`, `No Running Dynamics`): **`83 / 100`** (`Partial Telemetry 2/4 Pillars`, `~10.08 km`, `Spring = N/A`, `Symmetry = N/A`).
+2. **Chart 1 Free-Selection & Guardrail Audit (`1440 px` Desktop & `375 px` Mobile)**:
+   - **No preset bar / shortcuts** rendered; all 14 individual track chips visible, scannable, and properly sensor-guarded (on TCX fixture `25136401457.zip`, Running Dynamics chips `GCT`, `Flight Time`, `Leg Stiffness`, `Vertical Osc.`, `L/R Balance` are cleanly disabled).
+   - **Default load**: `[pace, gap]` active on a **single unified inverted `min/km` Left Y-Axis** with `Shared Pace/GAP Axis (min/km)` indicator and zero Right Y-Axis duplication.
+   - **Cross-domain pairing**: `GAP + Heart Rate` renders `GAP` on the inverted Left Y-Axis (`min/km ↑ faster`, solid) and `Heart Rate` on the non-inverted Right Y-Axis (`bpm`, dashed) with color-coded labels.
+   - **Symmetry & Grade references**: `L/R Balance` clamps to $\supseteq [49.5\%, 50.5\%]$ with a color-matched dashed `50.0%` reference line; `Grade` draws a subtle `0.0%` line when spanning climbs and descents.
+   - **Zero-track & Zoom/Discontinuity**: Deselecting down to `0` tracks shows pure Elevation backdrop + hint; `1.0×`–`10.0×` zoom + `║` discontinuity breaks on `25271317917.zip` remain 100% intact.
+
+#### 15.5.2 Canonical Bilingual (`en` / `it`) Sprint 12 Glossary
+
+| Localization Key | English (`en`) | Italian (`it`) |
+| :--- | :--- | :--- |
+| `explorer_max_two_hint` | `Max 2 tracks` | `Max 2 tracce` |
+| `explorer_empty_tracks_hint` | `Select up to 2 tracks to overlay` | `Seleziona fino a 2 tracce da sovrapporre` |
+| `explorer_unified_pace_gap_hint` | `Shared Pace/GAP Axis (min/km)` | `Asse Condiviso Passo/GAP (min/km)` |
+| `explorer_inverted_pace_cue` | `min/km ↑ faster` | `min/km ↑ più veloce` |
+| `explorer_track_pace` | `Pace` | `Passo` |
+| `explorer_track_gap` | `GAP` | `GAP` |
+| `explorer_track_grade` | `Grade` | `Pendenza` |
+| `explorer_track_hr` | `Heart Rate` | `Freq. Cardiaca` |
+| `explorer_track_ef_gap` | `EF (GAP)` | `EF (GAP)` |
+| `explorer_track_power` | `Power` | `Potenza` |
+| `explorer_track_re_gap` | `RE (GAP)` | `RE (GAP)` |
+| `explorer_track_cadence` | `Cadence` | `Cadenza` |
+| `explorer_track_step_length` | `Step Length` | `Falcata` |
+| `explorer_track_gct` | `GCT` | `TCS` |
+| `explorer_track_flight_time` | `Flight Time` | `Volo` |
+| `explorer_track_leg_stiffness` | `Leg Stiffness` | `Rigidezza (k_leg)` |
+| `explorer_track_vo` | `Vertical Osc.` | `Osc. Verticale` |
+| `explorer_track_gct_balance` | `L/R Balance` | `Bilanc. S/D` |
+| `explorer_sensor_unavailable` | `Sensor data unavailable for this activity` | `Dati sensore non disponibili per questa attività` |

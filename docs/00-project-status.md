@@ -1,9 +1,9 @@
 # Project Status — RunAnalyzer
 
-- **Current Phase**: `COMPLETED — Sprint 11 (RunAnalyzer v1.10 — Elevation-First Lap Editor Timeline, Sticky Tier 4 Header, Unified Scroll-Safe Chart Zoom & Separated Pace/GAP Lap Inspector Overlays)`
-- **Iteration / Sprint**: `Sprint 11 (RunAnalyzer v1.10)`
+- **Current Phase**: `COMPLETED — Sprint 12 (RunAnalyzer v1.11 — Tier 2 Chart 1 Free Individual Track Selection, Max-2 FIFO & Smart Dual-Axis)`
+- **Iteration / Sprint**: `Sprint 12 (RunAnalyzer v1.11)`
 - **Active Agent**: `None (Milestone Complete & Validated)`
-- **Last Updated**: 2026-12-14
+- **Last Updated**: 2026-12-15
 
 ---
 
@@ -12,30 +12,32 @@
 | Phase | Status | Reference Document | Owner |
 | :--- | :--- | :--- | :--- |
 | 1. Agent Profiles & Skills Definition | `COMPLETED` | [`.agents/agents/`](../.agents/agents/) | Initial Setup |
-| 2. Discovery, Domain Consulting & PRD (Sprint 11) | `COMPLETED` | [`docs/01-product/feedback-log.md`](./01-product/feedback-log.md), [`docs/01-product/domain-guidelines.md`](./01-product/domain-guidelines.md) (§14), [`docs/01-product/prd.md`](./01-product/prd.md) (§15) | `user` ↔ `analyst` ↔ `domain-expert` |
-| 3. Architecture & Technical Specs (Sprint 11) | `COMPLETED` | [`docs/02-architecture/tech-spec.md`](./02-architecture/tech-spec.md) (§15), [`docs/03-tasks/backlog.md`](./03-tasks/backlog.md) (`TASK-58`–`TASK-63`) | `tech-lead` |
-| 4. Development & Technical Code Review (Sprint 11) | `COMPLETED` | [`docs/03-tasks/backlog.md`](./03-tasks/backlog.md) (`TASK-58`–`TASK-63`: `DONE`), [`docs/04-reviews/code-reviews.md`](./04-reviews/code-reviews.md) (`CREV-12: APPROVED`) | `tech-lead` ↔ `developer` |
-| 5. Pre-Demo Domain Review (Sprint 11) | `COMPLETED` | [`docs/04-reviews/domain-reviews.md`](./04-reviews/domain-reviews.md) (`DREV-11: APPROVED_FOR_DEMO`) | `analyst` ↔ `domain-expert` |
-| 6. User Validation & Feedback (Sprint 11) | `COMPLETED` | [`docs/01-product/feedback-log.md`](./01-product/feedback-log.md) (`SPRINT_11_VALIDATED`) | `analyst` ↔ `user` |
+| 2. Discovery, Domain Consulting & PRD (Sprint 12) | `COMPLETED` | [`docs/01-product/domain-guidelines.md`](./01-product/domain-guidelines.md) (§15), [`docs/01-product/prd.md`](./01-product/prd.md) (§16, `US-67`–`US-69`) | `user` ↔ `analyst` ↔ `domain-expert` |
+| 3. Architecture & Technical Specs (Sprint 12) | `COMPLETED` | [`docs/02-architecture/tech-spec.md`](./02-architecture/tech-spec.md) (§16), [`docs/03-tasks/backlog.md`](./03-tasks/backlog.md) (`TASK-64`–`TASK-67`) | `tech-lead` |
+| 4. Development & Technical Code Review (Sprint 12) | `COMPLETED` | [`docs/03-tasks/backlog.md`](./03-tasks/backlog.md) (`TASK-64`–`TASK-67` `DONE`), [`docs/04-reviews/code-reviews.md`](./04-reviews/code-reviews.md) (`CREV-13: APPROVED`) | `tech-lead` ↔ `developer` |
+| 5. Pre-Demo Domain Review (Sprint 12) | `COMPLETED` | [`docs/04-reviews/domain-reviews.md`](./04-reviews/domain-reviews.md) (`DREV-12: APPROVED_FOR_DEMO`) | `analyst` ↔ `domain-expert` |
+| 6. User Validation & Feedback (Sprint 12) | `COMPLETED` | [`docs/01-product/feedback-log.md`](./01-product/feedback-log.md) (`SPRINT_12_VALIDATED`) | `analyst` ↔ `user` |
 
 ---
 
-## Checkpoint 5 Summary (Sprint 11 / RunAnalyzer v1.10 — Completed & Validated)
+## Checkpoint 5 Summary (Sprint 12 / RunAnalyzer v1.11 — Completed & Validated)
 
-1. **Discovery, Sports-Science Consulting & PRD (`US-63`–`US-66`)**:
-   - Formalized Elevation-first `LapEditorTrack` (`12.0 m` global span floor, independent `Elevation`/`Pace`/`HR` toggles, indoor fallback, live altitude & smoothed grade strip), sticky 18-column TIER 4 header (`CustomScrollView` + `SliverPersistentHeader` + zero-drift horizontal sync), unified `1.0×`–`10.0×` scroll-safe zoom (`Ctrl`/`Cmd` + wheel across TIER 2 Chart 1, TIER 3 Charts 2–5, and `LapEditorTrack`; Charts 6 & 7A excluded), and separated `Pace` & `GAP` Lap Inspector overlays with unified inverted Right Y-Axis in [`docs/01-product/domain-guidelines.md`](./01-product/domain-guidelines.md) §14 (`domain-expert`) and [`docs/01-product/prd.md`](./01-product/prd.md) §15 (`analyst`).
-2. **Architecture, 100% Dockerized Implementation & Code Review (`TASK-58`–`TASK-63`, `CREV-12: APPROVED`)**:
-   - Authored §15 of [`docs/02-architecture/tech-spec.md`](./02-architecture/tech-spec.md) (`tech-lead`) preserving **zero new `pubspec.yaml` dependencies** and **`0` Flutter imports in `lib/domain/`**.
-   - Implemented [`chart_zoom_viewport.dart`](../lib/domain/models/chart_zoom_viewport.dart), [`chart_zoom_controls.dart`](../lib/ui/common/chart_zoom_controls.dart), [`lap_track_telemetry.dart`](../lib/domain/models/lap_track_telemetry.dart), upgraded [`lap_editor_track.dart`](../lib/ui/header/lap_editor_track.dart), [`dashboard_screen.dart`](../lib/ui/dashboard_screen.dart) + [`splits_heatmap_table.dart`](../lib/ui/tier4_splits/splits_heatmap_table.dart) (`SliverSplitsHeatmapTable`), Tier 2/3 zoomable charts (Charts 1–5), and separated `LapOverlayMetric.pace` / `gap` in [`lap_inspector_data.dart`](../lib/domain/models/lap_inspector_data.dart), [`lap_inspector_service.dart`](../lib/domain/services/lap_inspector_service.dart), [`app_controller.dart`](../lib/state/app_controller.dart), and [`lap_elevation_overlay_chart.dart`](../lib/ui/tier4_splits/lap_inspector/lap_elevation_overlay_chart.dart).
-   - Passed Tech Lead Code Review (`CREV-12: APPROVED`) inside Docker with **`0` `dart analyze` warnings**, **`223 / 223` passing tests** (across `375×812`, `812×375`, `768×1024`, `1440×900` in `EN` & `IT`), updated tri-fixture `diagnostic-report.{json,md}`, and **`54 / 54` Golden PNGs (`01`–`54`, including Sprint 11 `49`–`54`)**.
-3. **Pre-Demo Domain Validation (`DREV-11: APPROVED_FOR_DEMO`)**:
-   - Audited by `domain-expert` in [`docs/04-reviews/domain-reviews.md`](./04-reviews/domain-reviews.md): confirmed exact Sprint 1–10 tri-fixture bit-for-bit invariance (`24915433799.zip`: `84/100`, `25271317917.zip`: `71/100`, `25136401457.zip`: `83/100` `2/4` pillars), exact `12.0 m` elevation span floor, machine-epsilon `1.11e-16` focal zoom invariance, climb GAP > Pace unified axis fidelity on Lap 28, and visual perfection across Golden PNGs `49`–`54`.
-4. **Client Demo & User Sign-Off (`SPRINT_11_VALIDATED`)**:
-   - Reviewed and officially validated (`SPRINT_11_VALIDATED`) by `user` in [`docs/01-product/feedback-log.md`](./01-product/feedback-log.md).
+1. **Discovery, Sports-Science Consulting & PRD (`US-67`–`US-69`)**:
+   - Formalized Approach 2 for Tier 2 Chart 1 (`SynchronizedExplorerChart`) in [`docs/01-product/domain-guidelines.md`](./01-product/domain-guidelines.md) §15 (`domain-expert`) and [`docs/01-product/prd.md`](./01-product/prd.md) §16 (`analyst`): 14 pure individual toggleable track chips with Max-2 FIFO cap and strictly NO preset bar, default unified inverted `Pace + GAP` Left Y-Axis, smart Left solid / Right dashed dual Y-Axes, `min/km ↑ faster` cues, `50.0%` symmetry & `0%` grade reference guardrails, `0`-track Elevation-only state, TCX/indoor sensor guards, and updated `EN`/`IT` Reading Guide.
+2. **Architecture, 100% Dockerized Implementation & Code Review (`TASK-64`–`TASK-67`, `CREV-13: APPROVED`)**:
+   - Authored §16 of [`docs/02-architecture/tech-spec.md`](./02-architecture/tech-spec.md) (`tech-lead`) preserving **zero new `pubspec.yaml` dependencies** and **`0` Flutter imports in `lib/domain/`**.
+   - Implemented [`explorer_metric.dart`](../lib/domain/models/explorer_metric.dart), [`explorer_track_service.dart`](../lib/domain/services/explorer_track_service.dart), refactored [`synchronized_explorer_chart.dart`](../lib/ui/tier2_timeseries/synchronized_explorer_chart.dart), updated [`app_strings.dart`](../lib/l10n/app_strings.dart), [`chart_reading_guide_builder.dart`](../lib/domain/services/chart_reading_guide_builder.dart), and [`diagnostic_exporter.dart`](../lib/domain/services/diagnostic_exporter.dart).
+   - Passed Tech Lead Code Review (`CREV-13: APPROVED`) and Client Demo visual polish loop inside Docker with **`0` `dart analyze` warnings**, **`237 / 237` passing tests** (across `375×812`, `812×375`, `768×1024`, `1440×900` in `EN` & `IT`), updated tri-fixture `diagnostic-report.{json,md}`, and **`58 / 58` Golden PNGs (`01`–`58`, including Sprint 12 `55`–`58`)**.
+3. **Pre-Demo Domain Validation (`DREV-12: APPROVED_FOR_DEMO`) & Client Sign-Off (`SPRINT_12_VALIDATED`)**:
+   - Audited by `domain-expert` in [`docs/04-reviews/domain-reviews.md`](./04-reviews/domain-reviews.md) confirming exact Sprint 1–11 tri-fixture bit-for-bit invariance (`24915433799.zip`: `84/100`, `25271317917.zip`: `71/100`, `25136401457.zip`: `83/100` `2/4` pillars).
+   - Validated (`SPRINT_12_VALIDATED`) by `user` in [`docs/01-product/feedback-log.md`](./01-product/feedback-log.md) after final polish of font-safe Reading Guide symbols and dark rounded pills behind `0%` / `50.0%` reference labels.
 
 ---
 
 ## Previous Milestone Checkpoints
+
+### Sprint 11 / RunAnalyzer v1.10 — Elevation-First Lap Editor Timeline, Sticky Tier 4 Header, Unified Scroll-Safe Chart Zoom & Separated Pace/GAP Lap Inspector Overlays (`US-63`–`US-66`, `TASK-58`–`TASK-63`)
+- **Status**: `COMPLETED & VALIDATED` (`223 / 223` passing Docker tests across `375×812`, `812×375`, `768×1024`, `1440×900` in `EN` & `IT`, `0` `dart analyze` warnings, `CREV-12: APPROVED`, `DREV-11: APPROVED_FOR_DEMO`, Client `SPRINT_11_VALIDATED`, `54 / 54` Golden PNGs `01`–`54`).
 
 ### Sprint 10 + v1.9.3 / RunAnalyzer v1.9.3 — Dedicated Lap, Phase & Map Editor Modal + Compact Dashboard Summary (`US-57`–`US-62`, `TASK-51`–`TASK-57`)
 - **Status**: `COMPLETED & VALIDATED` (`206 / 206` passing Docker tests across `375×812`, `812×375`, `768×1024`, `1440×900` in `EN` & `IT`, `0` `dart analyze` warnings, `CREV-11: APPROVED`, `DREV-10: APPROVED_FOR_DEMO`, Client `SPRINT_10_VALIDATED`, `48 / 48` Golden PNGs `01`–`48`; plus `v1.9.1` full-width modal & unified bottom sheet, `v1.9.2` map auto-zoom / merge-prev / zoomable timeline, and `v1.9.3` single lap bottom sheet & zero-flicker scrollbar).

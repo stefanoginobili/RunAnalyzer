@@ -9,8 +9,11 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:run_analyzer/data/fit/activity_ingestor.dart';
 import 'package:run_analyzer/domain/models/app_locale.dart';
+import 'package:run_analyzer/domain/models/explorer_metric.dart';
 import 'package:run_analyzer/domain/models/lap_inspector_data.dart';
 import 'package:run_analyzer/domain/models/raw_fit_activity.dart';
+import 'package:run_analyzer/domain/models/session_run_type.dart';
+import 'package:run_analyzer/domain/services/chart_reading_guide_builder.dart';
 import 'package:run_analyzer/domain/services/split_tooltip_builder.dart';
 import 'package:run_analyzer/l10n/app_strings.dart';
 import 'package:run_analyzer/platform/storage_adapter_stub.dart';
@@ -2431,6 +2434,213 @@ void main() {
           );
           await tester.ensureVisible(zoomInFinder);
           await tester.tap(zoomInFinder);
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('55: Sprint 12 Chart 1 Default [Pace, GAP] Unified Inverted Axis & 14 Pure Chips (1440x900)', (tester) async {
+      final act = controller.analyzedActivity!;
+      // Pick a mid-to-late hilly active sample (L21 climb) clear of Y-axis ticks
+      int hillySampleIdx = (act.activeSamples.length * 0.68).round();
+      for (int i = (act.activeSamples.length * 0.60).round();
+          i < act.activeSamples.length;
+          i++) {
+        if (act.activeSamples[i].gradePercent >= 3.0) {
+          hillySampleIdx = i;
+          break;
+        }
+      }
+
+      await captureWidget(
+        tester: tester,
+        widget: Container(
+          color: LabTheme.background,
+          padding: const EdgeInsets.all(20),
+          child: Center(
+            child: SynchronizedExplorerChart(
+              activity: act,
+              controller: controller,
+            ),
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/55-sprint12-chart1-default-pace-gap-unified-axis.png',
+        size: const Size(1440, 900),
+        beforeCapture: () async {
+          controller.setHoveredIndex(hillySampleIdx);
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('56: Sprint 12 Chart 1 Cross-Domain Dual Axes (GAP+HR Zoomed w/ Discontinuities & Grade+L/R Guardrails) (1440x900)', (tester) async {
+      final longAct = controller.analyzedActivity!;
+
+      final threshCtrl = AppController(storage: InMemoryStorageAdapter());
+      await threshCtrl.profileRepo.initialize();
+      threshCtrl.ingestAndAnalyzeBytes(
+        File('test/fixtures/25271317917.zip').readAsBytesSync(),
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+      final threshAct = threshCtrl.analyzedActivity!;
+
+      await captureWidget(
+        tester: tester,
+        widget: Container(
+          color: LabTheme.background,
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Container(
+                  key: const ValueKey('golden56_left_chart'),
+                  child: SynchronizedExplorerChart(
+                    activity: threshAct,
+                    controller: threshCtrl,
+                    initialTracks: const [
+                      ExplorerMetric.gap,
+                      ExplorerMetric.heartRate,
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Container(
+                  key: const ValueKey('golden56_right_chart'),
+                  child: SynchronizedExplorerChart(
+                    activity: longAct,
+                    controller: controller,
+                    initialTracks: const [
+                      ExplorerMetric.grade,
+                      ExplorerMetric.gctBalance,
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/56-sprint12-chart1-cross-domain-dual-axis-and-guards.png',
+        size: const Size(1440, 900),
+        beforeCapture: () async {
+          final leftZoomBtn = find.descendant(
+            of: find.byKey(const ValueKey('golden56_left_chart')),
+            matching: find.byKey(const ValueKey('chart1_zoom_in_btn')),
+          );
+          await tester.tap(leftZoomBtn);
+          await tester.pump();
+          threshCtrl.setHoveredIndex(
+            (threshAct.activeSamples.length * 0.55).round(),
+          );
+          controller.setHoveredIndex(
+            (longAct.activeSamples.length * 0.65).round(),
+          );
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('57: Sprint 12 Chart 1 Italian Localization, TCX Sensor Guards & Updated Reading Guide (1440x900)', (tester) async {
+      final tcxCtrl = AppController(storage: InMemoryStorageAdapter());
+      await tcxCtrl.profileRepo.initialize();
+      tcxCtrl.ingestAndAnalyzeBytes(
+        File('test/fixtures/25136401457.zip').readAsBytesSync(),
+        '25136401457.zip',
+        sampleFixture: SampleFixtureId.tcxTrackRun25136401457,
+      );
+      await tcxCtrl.setLocale(AppLocale.it);
+      final tcxAct = tcxCtrl.analyzedActivity!;
+
+      const guideBuilder = ChartReadingGuideBuilder();
+      final guideSpec = guideBuilder.buildGuide(
+        chartId: 'chart1_explorer',
+        profile: tcxCtrl.activeProfile,
+        runType: SessionRunType.intervalSpeed,
+        locale: AppLocale.it,
+        isHillyCourse: tcxAct.isHillyCourse,
+      );
+
+      await captureWidget(
+        tester: tester,
+        widget: Container(
+          color: LabTheme.background,
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                flex: 6,
+                child: SingleChildScrollView(
+                  child: SynchronizedExplorerChart(
+                    activity: tcxAct,
+                    controller: tcxCtrl,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                flex: 4,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: LabTheme.cardSurface,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: LabTheme.border),
+                  ),
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(12),
+                    child: ChartReadingGuideCard(
+                      spec: guideSpec,
+                      locale: AppLocale.it,
+                      isBottomSheet: true,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/57-sprint12-chart1-italian-and-tcx-sensor-guards.png',
+        size: const Size(1440, 900),
+        beforeCapture: () async {
+          tcxCtrl.setHoveredIndex((tcxAct.activeSamples.length * 0.45).round());
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('58: Sprint 12 Chart 1 Mobile Portrait (390x844) Free 14-Chip Wrapping & Dual Y-Axes', (tester) async {
+      final act = controller.analyzedActivity!;
+
+      await captureWidget(
+        tester: tester,
+        widget: MediaQuery(
+          data: const MediaQueryData(size: Size(390, 844)),
+          child: Container(
+            color: LabTheme.background,
+            padding: const EdgeInsets.all(10),
+            child: SingleChildScrollView(
+              child: SynchronizedExplorerChart(
+                activity: act,
+                controller: controller,
+                initialTracks: const [
+                  ExplorerMetric.gap,
+                  ExplorerMetric.heartRate,
+                ],
+              ),
+            ),
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/58-sprint12-chart1-mobile-portrait-free-tracks.png',
+        size: const Size(390, 844),
+        beforeCapture: () async {
+          controller.setHoveredIndex((act.activeSamples.length * 0.50).round());
           await tester.pumpAndSettle();
         },
       );

@@ -530,3 +530,20 @@ This document tracks all alignment, discovery, and milestone validation sessions
   - Validated Separated `Pace` and `GAP` independent chips in the Lap Detail Inspector with shared inverted `min/km` axis when both are active and free pairing (`GAP + HR`, etc.).
   - Validated full Italian (`IT`) localization and mobile portrait (`390×844`) responsive ergonomics.
 - **Status**: **`SPRINT_11_VALIDATED`** — Sprint 11 (`RunAnalyzer v1.10`) officially approved and closed.
+
+
+---
+
+## Sprint 12 (`RunAnalyzer v1.11`) Client Demo & Validation — Tier 2 Chart 1 Free Individual Track Selection, Max-2 FIFO & Smart Dual-Axis (`US-67` – `US-69`)
+
+- **Date**: 2026-12-15
+- **Participants**: `analyst` ↔ `user` (following `CREV-13: APPROVED` & `DREV-12: APPROVED_FOR_DEMO`)
+- **Reviewed Evidence**: Golden PNGs [`55-sprint12-chart1-default-pace-gap-unified-axis.png`](../04-reviews/screenshots/55-sprint12-chart1-default-pace-gap-unified-axis.png), [`56-sprint12-chart1-cross-domain-dual-axis-and-guards.png`](../04-reviews/screenshots/56-sprint12-chart1-cross-domain-dual-axis-and-guards.png), [`57-sprint12-chart1-italian-and-tcx-sensor-guards.png`](../04-reviews/screenshots/57-sprint12-chart1-italian-and-tcx-sensor-guards.png), and [`58-sprint12-chart1-mobile-portrait-free-tracks.png`](../04-reviews/screenshots/58-sprint12-chart1-mobile-portrait-free-tracks.png)
+- **Status**: **`SPRINT_12_VALIDATED`**
+
+### Client Feedback Summary
+1. **Initial Visual Review Polish Loop (Resolved & Re-Verified)**:
+   - Requested eliminating missing-glyph boxes (`▯`) for `↑` and `║` inside Chart 1's `EN`/`IT` Reading Guide text (`57`) and adding a dark rounded pill backdrop behind the `0%` and `50.0%` reference labels on the canvas (`56`).
+   - Both fixes were implemented, verified inside Docker (`0` `dart analyze` warnings, `237/237` passing tests, `58/58` Golden PNGs), and re-inspected on updated PNGs `56` and `57`.
+2. **Final Sign-Off (`SPRINT_12_VALIDATED`)**:
+   - Approved **Approach 2** (14 pure individual toggleable track chips with Max-2 FIFO concurrency and strictly NO preset bar), default unified inverted `Pace + GAP` axis, cross-domain dual Y-axes (`GAP + Heart Rate`, `Grade + L/R Balance`) with crisp `0%`/`50.0%` pills, accurate TCX sensor-availability guards (`7/14` disabled), font-safe `EN`/`IT` Reading Guide, and zero-overflow `390×844` mobile portrait layout.

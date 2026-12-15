@@ -1,47 +1,53 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:run_analyzer/domain/models/explorer_metric.dart';
+import 'package:run_analyzer/domain/services/explorer_track_service.dart';
 import 'package:run_analyzer/ui/common/chart_layout.dart';
-import 'package:run_analyzer/ui/tier2_timeseries/synchronized_explorer_chart.dart';
 
 void main() {
-  group('TASK-30 / TASK-31: Sprint 6 Responsive Chart Math & Y-Axis Invariants', () {
-    test('Chart 1 primary Y-axis puts faster pace on top for paceGap and max-on-top for all 6 non-pace tracks', () {
-      // paceGap: lower sec/km (faster) must be on top, higher sec/km (slower) on bottom
-      final (paceTop, paceBot) = formatExplorerPrimaryAxisLabels(
-        ExplorerTrackType.paceGap,
-        255.0, // 4:15 /km (faster)
-        315.0, // 5:15 /km (slower)
-      );
-      expect(paceTop, equals('4:15'));
-      expect(paceBot, equals('5:15'));
-      expect(paceTop, isNot(equals('5:15')));
+  const explorerService = ExplorerTrackService();
 
-      // All 6 non-pace tracks must display maxPrimary on top and minPrimary on bottom
-      final nonPaceTracks = ExplorerTrackType.values
-          .where((t) => t != ExplorerTrackType.paceGap)
-          .toList();
-      expect(nonPaceTracks.length, equals(6));
+  group('TASK-30 / TASK-31 / TASK-67: Responsive Chart Math & Y-Axis Invariants', () {
+    test('Chart 1 Y-axis puts faster pace on top for inverted tracks (pace, gap) and max-on-top for all 12 non-inverted tracks', () {
+      // Inverted pace & gap: lower sec/km (faster) must be on top, higher sec/km (slower) on bottom
+      for (final invertedTrack in [ExplorerMetric.pace, ExplorerMetric.gap]) {
+        final top = explorerService.formatAxisTick(invertedTrack, 255.0);
+        final bot = explorerService.formatAxisTick(invertedTrack, 315.0);
+        expect(top, equals('4:15'));
+        expect(bot, equals('5:15'));
+        expect(top, isNot(equals('5:15')));
+      }
 
-      for (final track in nonPaceTracks) {
-        final (top, bot) = formatExplorerPrimaryAxisLabels(track, 120.4, 182.7);
-        expect(top, equals('182.7'), reason: 'Track $track must show max on top');
-        expect(bot, equals('120.4'), reason: 'Track $track must show min on bottom');
+      // All 12 non-inverted tracks must place max on top and min on bottom
+      final nonInvertedTracks =
+          ExplorerMetric.values.where((m) => !m.isInvertedAxis).toList();
+      expect(nonInvertedTracks.length, equals(12));
+
+      for (final track in nonInvertedTracks) {
+        final bounds = explorerService.computeAxisBounds(track, [120.4, 182.7]);
+        final topVal = bounds.isInverted ? bounds.min : bounds.max;
+        final botVal = bounds.isInverted ? bounds.max : bounds.min;
         expect(
-          double.parse(top),
-          greaterThan(double.parse(bot)),
-          reason: 'Counter-test: top label must numerically exceed bottom label for $track',
+          topVal,
+          greaterThan(botVal),
+          reason: 'Counter-test: top bound must exceed bottom bound for $track',
+        );
+        expect(
+          explorerService.formatAxisTick(track, topVal),
+          isNotEmpty,
         );
       }
     });
 
-    test('Counter-Test: Chart 1 gctBalance expands primary bounds to include 50.0% reference on shared scale', () {
+    test('Counter-Test: Chart 1 gctBalance expands bounds to include [49.5, 50.5] and 50.0% symmetry reference', () {
       // Purely left-biased session (> 50%) must still include 49.5..50.0
-      final leftBiased = computeExplorerPrimaryAxisBounds(
-        ExplorerTrackType.gctBalance,
+      final leftBiased = explorerService.computeAxisBounds(
+        ExplorerMetric.gctBalance,
         [51.2, 51.8, 52.4],
       );
       expect(leftBiased.min, equals(49.5));
       expect(leftBiased.max, equals(52.4));
+      expect(leftBiased.showSymmetryRef50, isTrue);
       expect(50.0, greaterThan(leftBiased.min));
       expect(50.0, lessThan(leftBiased.max));
 
@@ -51,22 +57,24 @@ void main() {
       expect(normY50, lessThan(0.90));
 
       // Purely right-biased session (< 50%) must expand max to at least 50.5
-      final rightBiased = computeExplorerPrimaryAxisBounds(
-        ExplorerTrackType.gctBalance,
+      final rightBiased = explorerService.computeAxisBounds(
+        ExplorerMetric.gctBalance,
         [48.1, 48.6, 49.0],
       );
       expect(rightBiased.min, equals(48.1));
       expect(rightBiased.max, equals(50.5));
+      expect(rightBiased.showSymmetryRef50, isTrue);
       expect(50.0, greaterThan(rightBiased.min));
       expect(50.0, lessThan(rightBiased.max));
 
       // Non-gctBalance tracks do not expand to [49.5, 50.5]
-      final hrBounds = computeExplorerPrimaryAxisBounds(
-        ExplorerTrackType.heartRate,
+      final hrBounds = explorerService.computeAxisBounds(
+        ExplorerMetric.heartRate,
         [142.0, 168.0],
       );
       expect(hrBounds.min, equals(142.0));
       expect(hrBounds.max, equals(168.0));
+      expect(hrBounds.showSymmetryRef50, isFalse);
     });
 
     test('Charts 3 & 4 computeAdaptiveBarLayout activates scroll for 29 laps on 327px with zero clipping while 7 laps fits cleanly', () {
