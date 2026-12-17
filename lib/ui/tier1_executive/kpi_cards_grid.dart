@@ -29,6 +29,8 @@ class KpiCardsGrid extends StatelessWidget {
     final v = activity.avgSpeedMs;
     final profile = activity.profile;
     final runType = activity.sessionRunType;
+    final runTypeMode = activity.runTypeMode;
+    final distinctRunTypes = activity.distinctActiveLapRunTypes;
     final hardware = activity.detectedHardware;
     final streams = hardware.streams;
     final isStryd = hardware.isStrydPower;
@@ -36,10 +38,30 @@ class KpiCardsGrid extends StatelessWidget {
     final hasPower = streams.hasPower || activity.avgPowerWatts != null;
     final kpi = KpiTooltipBuilder(evaluator: evaluator);
 
+    MetricStatusZone resolveZone(
+      String kpiKey,
+      MetricStatusZone Function() fallback,
+    ) {
+      if (activity.isPerLapMode) {
+        return activity.kpiStatusZones[kpiKey] ?? fallback();
+      }
+      return fallback();
+    }
+
     final cadBand = evaluator.getCadenceBand(v, profile, runType);
-    final cadRef = cadBand.optimalMin != null && cadBand.optimalMax != null
+    String cadRef = cadBand.optimalMin != null && cadBand.optimalMax != null
         ? ((cadBand.optimalMin! + cadBand.optimalMax!) / 2.0).toStringAsFixed(0)
         : '178';
+    if (activity.isPerLapMode && distinctRunTypes.length >= 2) {
+      final refVals = activity.activeSamples
+          .map((pt) => pt.referenceCadenceSpm)
+          .whereType<double>()
+          .toList();
+      if (refVals.isNotEmpty) {
+        final meanRef = refVals.reduce((a, b) => a + b) / refVals.length;
+        cadRef = meanRef.toStringAsFixed(0);
+      }
+    }
     final gctBand = evaluator.getGctBand(v, profile, runType);
     final gctRef = (gctBand.optimalMax != null ? (gctBand.optimalMax! - runType.coefficients.gctAllowanceMs) : 241.0).toStringAsFixed(0);
 
@@ -52,37 +74,37 @@ class KpiCardsGrid extends StatelessWidget {
           // 1.1 Leg Stiffness
           _kpiCard(
             context: context,
-            spec: kpi.buildLegStiffness(profile: profile, runType: runType, locale: locale),
+            spec: kpi.buildLegStiffness(profile: profile, runType: runType, locale: locale, runTypeMode: runTypeMode, distinctActiveRunTypes: distinctRunTypes),
             value: activity.legStiffnessKNm != null ? '${activity.legStiffnessKNm!.toStringAsFixed(2)} kN/m' : 'N/A',
             subValue: activity.massNormalizedLegStiffness != null ? '${activity.massNormalizedLegStiffness!.toStringAsFixed(3)} kN/m/kg' : '',
-            zone: activity.legStiffnessKNm != null ? evaluator.evaluateLegStiffness(activity.legStiffnessKNm!, profile, runType) : MetricStatusZone.optimal,
+            zone: activity.legStiffnessKNm != null ? resolveZone('legStiffness', () => evaluator.evaluateLegStiffness(activity.legStiffnessKNm!, profile, runType)) : MetricStatusZone.optimal,
             unavailablePill: activity.legStiffnessKNm == null ? s.telemetryRequiresRd : null,
           ),
           // 1.2 Vertical Stiffness
           _kpiCard(
             context: context,
-            spec: kpi.buildVerticalStiffness(profile: profile, runType: runType, locale: locale),
+            spec: kpi.buildVerticalStiffness(profile: profile, runType: runType, locale: locale, runTypeMode: runTypeMode, distinctActiveRunTypes: distinctRunTypes),
             value: activity.verticalStiffnessKNm != null ? '${activity.verticalStiffnessKNm!.toStringAsFixed(1)} kN/m' : 'N/A',
             subValue: activity.massNormalizedVerticalStiffness != null ? '${activity.massNormalizedVerticalStiffness!.toStringAsFixed(3)} kN/m/kg' : '',
-            zone: activity.verticalStiffnessKNm != null ? evaluator.evaluateVerticalStiffness(activity.verticalStiffnessKNm!, profile, runType) : MetricStatusZone.optimal,
+            zone: activity.verticalStiffnessKNm != null ? resolveZone('verticalStiffness', () => evaluator.evaluateVerticalStiffness(activity.verticalStiffnessKNm!, profile, runType)) : MetricStatusZone.optimal,
             unavailablePill: activity.verticalStiffnessKNm == null ? s.telemetryRequiresRd : null,
           ),
           // 1.3 Peak vGRF
           _kpiCard(
             context: context,
-            spec: kpi.buildPeakForce(profile: profile, runType: runType, locale: locale),
+            spec: kpi.buildPeakForce(profile: profile, runType: runType, locale: locale, runTypeMode: runTypeMode, distinctActiveRunTypes: distinctRunTypes),
             value: activity.peakForceN != null ? '${activity.peakForceN!.toStringAsFixed(0)} N' : 'N/A',
             subValue: activity.peakForceBw != null ? '${activity.peakForceBw!.toStringAsFixed(2)} BW' : '',
-            zone: activity.peakForceBw != null ? evaluator.evaluatePeakForceBw(activity.peakForceBw!, runType) : MetricStatusZone.optimal,
+            zone: activity.peakForceBw != null ? resolveZone('peakForce', () => evaluator.evaluatePeakForceBw(activity.peakForceBw!, runType)) : MetricStatusZone.optimal,
             unavailablePill: activity.peakForceN == null ? s.telemetryRequiresRd : null,
           ),
           // 1.4 Stance Elastic Fraction (SEF)
           _kpiCard(
             context: context,
-            spec: kpi.buildSef(profile: profile, runType: runType, locale: locale, hardware: hardware),
+            spec: kpi.buildSef(profile: profile, runType: runType, locale: locale, hardware: hardware, runTypeMode: runTypeMode, distinctActiveRunTypes: distinctRunTypes),
             value: activity.stanceElasticFractionPercent != null ? '${activity.stanceElasticFractionPercent!.toStringAsFixed(1)}%' : 'N/A',
             subValue: activity.stanceElasticFractionPercent != null ? (s.isIt ? 'Ritorno Passivo' : 'Passive Recoil') : '',
-            zone: activity.stanceElasticFractionPercent != null ? evaluator.evaluateStanceElasticFraction(activity.stanceElasticFractionPercent!, runType) : MetricStatusZone.optimal,
+            zone: activity.stanceElasticFractionPercent != null ? resolveZone('sef', () => evaluator.evaluateStanceElasticFraction(activity.stanceElasticFractionPercent!, runType)) : MetricStatusZone.optimal,
             unavailablePill: activity.stanceElasticFractionPercent == null ? s.telemetryRequiresRd : null,
           ),
         ]),
@@ -94,37 +116,37 @@ class KpiCardsGrid extends StatelessWidget {
           // 2.1 Cadence
           _kpiCard(
             context: context,
-            spec: kpi.buildCadence(profile: profile, runType: runType, speedMs: v, locale: locale),
+            spec: kpi.buildCadence(profile: profile, runType: runType, speedMs: v, locale: locale, runTypeMode: runTypeMode, distinctActiveRunTypes: distinctRunTypes),
             value: activity.avgCadenceSpm != null ? '${activity.avgCadenceSpm!.toStringAsFixed(0)} spm' : 'N/A',
             subValue: activity.avgCadenceSpm != null ? 'Ref: $cadRef spm' : '',
-            zone: activity.avgCadenceSpm != null ? evaluator.evaluateCadence(activity.avgCadenceSpm!, v, profile, runType) : MetricStatusZone.optimal,
+            zone: activity.avgCadenceSpm != null ? resolveZone('cadence', () => evaluator.evaluateCadence(activity.avgCadenceSpm!, v, profile, runType)) : MetricStatusZone.optimal,
             unavailablePill: activity.avgCadenceSpm == null ? (s.isIt ? 'Nessuna Cadenza' : 'No Cadence') : null,
           ),
           // 2.2 Ground Contact Time (GCT)
           _kpiCard(
             context: context,
-            spec: kpi.buildGct(profile: profile, runType: runType, speedMs: v, locale: locale),
+            spec: kpi.buildGct(profile: profile, runType: runType, speedMs: v, locale: locale, runTypeMode: runTypeMode, distinctActiveRunTypes: distinctRunTypes),
             value: activity.avgStanceTimeMs != null ? '${activity.avgStanceTimeMs!.toStringAsFixed(0)} ms' : 'N/A',
             subValue: activity.avgStanceTimeMs != null ? 'Ref: $gctRef ms' : '',
-            zone: activity.avgStanceTimeMs != null ? evaluator.evaluateGct(activity.avgStanceTimeMs!, v, profile, runType) : MetricStatusZone.optimal,
+            zone: activity.avgStanceTimeMs != null ? resolveZone('gct', () => evaluator.evaluateGct(activity.avgStanceTimeMs!, v, profile, runType)) : MetricStatusZone.optimal,
             unavailablePill: activity.avgStanceTimeMs == null ? s.telemetryRequiresRd : null,
           ),
           // 2.3 Flight Time
           _kpiCard(
             context: context,
-            spec: kpi.buildFlightTime(runType: runType, locale: locale),
+            spec: kpi.buildFlightTime(runType: runType, locale: locale, runTypeMode: runTypeMode, distinctActiveRunTypes: distinctRunTypes),
             value: activity.avgFlightTimeMs != null ? '${activity.avgFlightTimeMs!.toStringAsFixed(0)} ms' : 'N/A',
             subValue: activity.avgStrideDutyFactor != null ? 'Stride DF: ${activity.avgStrideDutyFactor!.toStringAsFixed(2)}' : '',
-            zone: activity.avgFlightTimeMs != null ? evaluator.evaluateFlightTime(activity.avgFlightTimeMs!, runType) : MetricStatusZone.optimal,
+            zone: activity.avgFlightTimeMs != null ? resolveZone('flightTime', () => evaluator.evaluateFlightTime(activity.avgFlightTimeMs!, runType)) : MetricStatusZone.optimal,
             unavailablePill: activity.avgFlightTimeMs == null ? s.telemetryRequiresRd : null,
           ),
           // 2.4 Step Duty Factor
           _kpiCard(
             context: context,
-            spec: kpi.buildDutyFactor(runType: runType, locale: locale),
+            spec: kpi.buildDutyFactor(runType: runType, locale: locale, runTypeMode: runTypeMode, distinctActiveRunTypes: distinctRunTypes),
             value: activity.avgStepDutyFactorPercent != null ? '${activity.avgStepDutyFactorPercent!.toStringAsFixed(1)}%' : 'N/A',
             subValue: activity.avgStepDutyFactorPercent != null ? (s.isIt ? 'Appoggio Singolo' : 'Single-Limb Stance') : '',
-            zone: activity.avgStepDutyFactorPercent != null ? evaluator.evaluateDutyFactor(activity.avgStepDutyFactorPercent!, runType) : MetricStatusZone.optimal,
+            zone: activity.avgStepDutyFactorPercent != null ? resolveZone('dutyFactor', () => evaluator.evaluateDutyFactor(activity.avgStepDutyFactorPercent!, runType)) : MetricStatusZone.optimal,
             unavailablePill: activity.avgStepDutyFactorPercent == null ? s.telemetryRequiresRd : null,
           ),
         ]),
@@ -136,25 +158,25 @@ class KpiCardsGrid extends StatelessWidget {
           // 3.1 Step Length
           _kpiCard(
             context: context,
-            spec: kpi.buildStepLength(profile: profile, runType: runType, speedMs: v, locale: locale),
+            spec: kpi.buildStepLength(profile: profile, runType: runType, speedMs: v, locale: locale, runTypeMode: runTypeMode, distinctActiveRunTypes: distinctRunTypes),
             value: activity.avgStepLengthM != null ? '${activity.avgStepLengthM!.toStringAsFixed(2)} m' : 'N/A',
             subValue: activity.avgStepLengthM != null && profile.effectiveLegLengthM > 0 ? 'L / L0: ${(activity.avgStepLengthM! / profile.effectiveLegLengthM).toStringAsFixed(2)}' : '',
-            zone: activity.avgStepLengthM != null ? evaluator.evaluateStepLength(activity.avgStepLengthM!, v, profile, runType) : MetricStatusZone.optimal,
+            zone: activity.avgStepLengthM != null ? resolveZone('stepLength', () => evaluator.evaluateStepLength(activity.avgStepLengthM!, v, profile, runType)) : MetricStatusZone.optimal,
             unavailablePill: activity.avgStepLengthM == null ? (s.isIt ? 'Nessuna Cadenza' : 'No Cadence') : null,
           ),
           // 3.2 Vertical Ratio
           _kpiCard(
             context: context,
-            spec: kpi.buildVerticalRatio(profile: profile, runType: runType, locale: locale, hardware: hardware),
+            spec: kpi.buildVerticalRatio(profile: profile, runType: runType, locale: locale, hardware: hardware, runTypeMode: runTypeMode, distinctActiveRunTypes: distinctRunTypes),
             value: activity.avgVerticalRatioPercent != null ? '${activity.avgVerticalRatioPercent!.toStringAsFixed(1)}%' : 'N/A',
             subValue: activity.avgVerticalOscillationCm != null ? '${activity.avgVerticalOscillationCm!.toStringAsFixed(1)} cm bounce' : '',
-            zone: activity.avgVerticalRatioPercent != null ? evaluator.evaluateVerticalRatio(activity.avgVerticalRatioPercent!, runType) : MetricStatusZone.optimal,
+            zone: activity.avgVerticalRatioPercent != null ? resolveZone('verticalRatio', () => evaluator.evaluateVerticalRatio(activity.avgVerticalRatioPercent!, runType)) : MetricStatusZone.optimal,
             unavailablePill: activity.avgVerticalRatioPercent == null ? s.telemetryRequiresRd : null,
           ),
           // 3.3 ORI
           _kpiCard(
             context: context,
-            spec: kpi.buildOri(profile: profile, runType: runType, speedMs: v, locale: locale),
+            spec: kpi.buildOri(profile: profile, runType: runType, speedMs: v, locale: locale, runTypeMode: runTypeMode, distinctActiveRunTypes: distinctRunTypes),
             value: activity.overstridingRiskIndex != null ? '${activity.overstridingRiskIndex!.toStringAsFixed(0)} / 100' : 'N/A',
             subValue: activity.overstridingRiskIndex != null
                 ? (activity.overstridingRiskIndex! < 25 ? (s.isIt ? 'Basso Rischio Frenata' : 'Low Braking Risk') : (s.isIt ? 'Frenata Elevata' : 'Elevated Braking'))
@@ -165,10 +187,10 @@ class KpiCardsGrid extends StatelessWidget {
           // 3.4 Running Effectiveness
           _kpiCard(
             context: context,
-            spec: kpi.buildRunningEffectiveness(profile: profile, runType: runType, locale: locale, hardware: hardware),
+            spec: kpi.buildRunningEffectiveness(profile: profile, runType: runType, locale: locale, hardware: hardware, runTypeMode: runTypeMode, distinctActiveRunTypes: distinctRunTypes),
             value: activity.runningEffectivenessGap != null ? '${activity.runningEffectivenessGap!.toStringAsFixed(2)} kg/N' : 'N/A',
             subValue: activity.specificMechanicalCostJPerKgPerM != null ? '${activity.specificMechanicalCostJPerKgPerM!.toStringAsFixed(2)} J/kg/m' : '',
-            zone: activity.runningEffectivenessGap != null ? evaluator.evaluateRunningEffectiveness(activity.runningEffectivenessGap!, runType, isStrydPower: isStryd) : MetricStatusZone.optimal,
+            zone: activity.runningEffectivenessGap != null ? resolveZone('runningEffectiveness', () => evaluator.evaluateRunningEffectiveness(activity.runningEffectivenessGap!, runType, isStrydPower: isStryd)) : MetricStatusZone.optimal,
             unavailablePill: activity.runningEffectivenessGap == null ? (!hasPower ? s.telemetryRequiresPower : s.telemetryRequiresRd) : null,
           ),
         ]),

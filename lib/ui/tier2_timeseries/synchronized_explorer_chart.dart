@@ -247,6 +247,8 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
           runType: widget.controller.activeRunType,
           locale: widget.controller.locale,
           isHillyCourse: act.isHillyCourse,
+          runTypeMode: act.runTypeMode,
+          distinctActiveRunTypes: act.distinctActiveLapRunTypes,
         );
 
         final isSoleGap = plan.activeTracks.length == 1 &&
@@ -732,6 +734,20 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
     final hoveredPhaseLabel = hoveredPhase != null
         ? (s.lapPhaseLabel(hoveredPhase) ?? s.phaseChipUnstructured)
         : s.phaseChipUnstructured;
+    String? hoveredRunTypeCode;
+    if (act.isPerLapMode) {
+      for (final sp in act.includedLapSummaries) {
+        if ((sp.originalLapIndex ?? sp.splitIndex) == hoveredSample.lapIndex) {
+          hoveredRunTypeCode = sp.effectiveRunType?.shortLabel(widget.controller.locale);
+          break;
+        }
+      }
+      hoveredRunTypeCode ??=
+          act.autoDetectedLapRunTypes[hoveredSample.lapIndex]?.shortLabel(widget.controller.locale);
+    }
+    final lapIdentity = hoveredRunTypeCode != null
+        ? 'Lap ${hoveredSample.lapIndex} ($hoveredPhaseLabel • $hoveredRunTypeCode)'
+        : 'Lap ${hoveredSample.lapIndex} ($hoveredPhaseLabel)';
     final analyzedCoordStr = widget.controller.useDistanceXAxis
         ? '${(hoveredSample.filteredDistanceM / 1000.0).toStringAsFixed(2)} km'
         : _formatMmSs(hoveredSample.filteredElapsedSec);
@@ -739,8 +755,8 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
         (hoveredSample.rawDistanceM - hoveredSample.filteredDistanceM).abs() >
             5.0;
     final String dualCursorStr = hasRawOffset
-        ? 'Lap ${hoveredSample.lapIndex} ($hoveredPhaseLabel) • $analyzedCoordStr (${s.chartCrosshairRawCoord((hoveredSample.rawDistanceM / 1000.0).toStringAsFixed(2))})'
-        : 'Lap ${hoveredSample.lapIndex} ($hoveredPhaseLabel) • $analyzedCoordStr';
+        ? '$lapIdentity • $analyzedCoordStr (${s.chartCrosshairRawCoord((hoveredSample.rawDistanceM / 1000.0).toStringAsFixed(2))})'
+        : '$lapIdentity • $analyzedCoordStr';
 
     final hasValidElev = plan.elevationBounds.hasValidElevation;
     final gradeVal = hoveredSample.gradePercent.clamp(

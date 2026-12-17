@@ -169,6 +169,8 @@ class _AerobicDecouplingChartState extends State<AerobicDecouplingChart> {
       runType: activity.sessionRunType,
       locale: locale,
       isHillyCourse: activity.isHillyCourse,
+      runTypeMode: activity.runTypeMode,
+      distinctActiveRunTypes: activity.distinctActiveLapRunTypes,
     );
 
     final bool showGateWarmupExcluded =

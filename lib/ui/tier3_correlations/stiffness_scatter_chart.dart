@@ -513,6 +513,8 @@ class _StiffnessScatterChartState extends State<StiffnessScatterChart> {
       runType: act.sessionRunType,
       locale: widget.locale,
       isHillyCourse: act.isHillyCourse,
+      runTypeMode: act.runTypeMode,
+      distinctActiveRunTypes: act.distinctActiveLapRunTypes,
     );
 
     if (!act.detectedHardware.hasRunningDynamics) {

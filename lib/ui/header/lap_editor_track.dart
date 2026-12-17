@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -10,6 +11,7 @@ import '../../domain/models/heuristic_phase_detection.dart';
 import '../../domain/models/lap_filter_state.dart';
 import '../../domain/models/lap_track_telemetry.dart';
 import '../../domain/models/raw_fit_activity.dart';
+import '../../domain/models/session_run_type.dart';
 import '../../domain/services/lap_editor_map_service.dart';
 import '../../domain/services/lap_editor_service.dart';
 import '../../l10n/app_strings.dart';
@@ -30,6 +32,9 @@ class LapEditorTrack extends StatefulWidget {
   final LapFilterState filterState;
   final int? selectedLapIndex;
   final ValueNotifier<double?>? cursorDistanceM;
+  final Map<int, SessionRunType> lapEffectiveRunTypes;
+  final Set<int> manualRunTypeLapIndices;
+  final bool showPerLapCodes;
   final void Function(int markerIndex, double newDistanceM) onMoveLapBoundary;
   final void Function(double distanceM, int? hitMarkerIndex) onTimelineTap;
 
@@ -42,6 +47,9 @@ class LapEditorTrack extends StatefulWidget {
     required this.filterState,
     this.selectedLapIndex,
     this.cursorDistanceM,
+    this.lapEffectiveRunTypes = const {},
+    this.manualRunTypeLapIndices = const {},
+    this.showPerLapCodes = false,
     required this.onMoveLapBoundary,
     required this.onTimelineTap,
   });
@@ -481,6 +489,7 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                                 ? SystemMouseCursors.grab
                                 : SystemMouseCursors.click),
                         painter: _TopLapRibbonPainter(
+                          locale: widget.locale,
                           laps: previewLaps,
                           filterState: filterState,
                           viewStartM: vStart,
@@ -489,6 +498,10 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                               dragIdx ?? _hoveredMarkerIndex,
                           selectedLapIndex: widget.selectedLapIndex,
                           clampedLapIndex: clampedLapIndex,
+                          lapEffectiveRunTypes: widget.lapEffectiveRunTypes,
+                          manualRunTypeLapIndices:
+                              widget.manualRunTypeLapIndices,
+                          showPerLapCodes: widget.showPerLapCodes,
                         ),
                       ),
 
@@ -775,6 +788,22 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                   ],
                 ],
               ),
+              if (widget.showPerLapCodes &&
+                  widget.lapEffectiveRunTypes.containsKey(t.lapIndex))
+                Builder(
+                  builder: (_) {
+                    final hoverRt = widget.lapEffectiveRunTypes[t.lapIndex]!;
+                    final isManual =
+                        widget.manualRunTypeLapIndices.contains(t.lapIndex);
+                    return _telemetryReadoutChip(
+                      label:
+                          '${hoverRt.shortLabel(widget.locale)} (${isManual ? s.runTypeManualBadge : s.runTypeAutoBadge})',
+                      accent: isManual
+                          ? LabTheme.monitorAmber
+                          : LabTheme.optimalGreen,
+                    );
+                  },
+                ),
               _telemetryReadoutChip(
                 label: '${_fmtKm(t.distanceM)} km',
                 accent: LabTheme.primaryCyan,
@@ -1296,6 +1325,7 @@ Color _lapPhaseColor(LapPhase phase) {
 }
 
 class _TopLapRibbonPainter extends CustomPainter {
+  final AppLocale locale;
   final List<EditableLap> laps;
   final LapFilterState filterState;
   final double viewStartM;
@@ -1303,8 +1333,12 @@ class _TopLapRibbonPainter extends CustomPainter {
   final int? highlightedMarkerIndex;
   final int? selectedLapIndex;
   final int? clampedLapIndex;
+  final Map<int, SessionRunType> lapEffectiveRunTypes;
+  final Set<int> manualRunTypeLapIndices;
+  final bool showPerLapCodes;
 
   _TopLapRibbonPainter({
+    required this.locale,
     required this.laps,
     required this.filterState,
     required this.viewStartM,
@@ -1312,6 +1346,9 @@ class _TopLapRibbonPainter extends CustomPainter {
     this.highlightedMarkerIndex,
     this.selectedLapIndex,
     this.clampedLapIndex,
+    this.lapEffectiveRunTypes = const {},
+    this.manualRunTypeLapIndices = const {},
+    this.showPerLapCodes = false,
   });
 
   @override
@@ -1386,18 +1423,27 @@ class _TopLapRibbonPainter extends CustomPainter {
       final double visX1 = math.min(w, x1);
       final double visW = visX1 - visX0;
       if (visW >= 24.0) {
-        final tp = TextPainter(
-          text: TextSpan(
-            text: 'L${lap.lapIndex}',
-            style: TextStyle(
-              color: isExcluded ? LabTheme.textMuted : Colors.white,
-              fontSize: 9.5,
-              fontWeight: FontWeight.w700,
-              fontFamily: 'Roboto',
-            ),
-          ),
+        final lapRt = showPerLapCodes ? lapEffectiveRunTypes[lap.lapIndex] : null;
+        final isManualRt = manualRunTypeLapIndices.contains(lap.lapIndex);
+        final String fullLabel = (showPerLapCodes && lapRt != null && visW >= 46.0)
+            ? 'L${lap.lapIndex} • ${lapRt.shortLabel(locale)}${isManualRt ? '*' : ''}'
+            : 'L${lap.lapIndex}';
+        final baseStyle = TextStyle(
+          color: isExcluded ? LabTheme.textMuted : Colors.white,
+          fontSize: 9.5,
+          fontWeight: FontWeight.w700,
+          fontFamily: 'Roboto',
+        );
+        var tp = TextPainter(
+          text: TextSpan(text: fullLabel, style: baseStyle),
           textDirection: TextDirection.ltr,
         )..layout();
+        if (tp.width > visW - 6.0 && fullLabel != 'L${lap.lapIndex}') {
+          tp = TextPainter(
+            text: TextSpan(text: 'L${lap.lapIndex}', style: baseStyle),
+            textDirection: TextDirection.ltr,
+          )..layout();
+        }
         if (tp.width <= visW - 6.0) {
           tp.paint(
             canvas,
@@ -1449,13 +1495,18 @@ class _TopLapRibbonPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _TopLapRibbonPainter oldDelegate) {
-    return oldDelegate.laps != laps ||
+    return oldDelegate.locale != locale ||
+        oldDelegate.laps != laps ||
         oldDelegate.filterState != filterState ||
         oldDelegate.viewStartM != viewStartM ||
         oldDelegate.viewEndM != viewEndM ||
         oldDelegate.highlightedMarkerIndex != highlightedMarkerIndex ||
         oldDelegate.selectedLapIndex != selectedLapIndex ||
-        oldDelegate.clampedLapIndex != clampedLapIndex;
+        oldDelegate.clampedLapIndex != clampedLapIndex ||
+        oldDelegate.showPerLapCodes != showPerLapCodes ||
+        !mapEquals(oldDelegate.lapEffectiveRunTypes, lapEffectiveRunTypes) ||
+        !setEquals(
+            oldDelegate.manualRunTypeLapIndices, manualRunTypeLapIndices);
   }
 }
 

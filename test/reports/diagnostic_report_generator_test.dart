@@ -184,6 +184,7 @@ void main() {
     expect(jsonStr, contains('sprint10PrecisionEditor'));
     expect(jsonStr, contains('sprint11Ergonomics'));
     expect(jsonStr, contains('sprint12ExplorerTracks'));
+    expect(jsonStr, contains('sprint13PerLapRunType'));
 
     // Verify zero (orig) anywhere in report and zero Partial telemetry on full-RD FIT runs
     expect(mdStr, isNot(contains('(orig)')));
@@ -506,5 +507,60 @@ void main() {
     expect(s12Indoor['gapMissingElevation'], isTrue);
     expect(s12Indoor['gradeMissingElevation'], isTrue);
     expect(s12Indoor['defaultTracks'], equals(['pace']));
+
+    // Sprint 13 Per-Lap Run Type & Hybrid Tier 1-4 Calibration Audit
+    expect(mdStr, contains('Sprint 13 Per-Lap Run Type & Hybrid Tier 1'));
+    final sprint13 = decoded['sprint13PerLapRunType'] as Map<String, dynamic>;
+    final s13Tri = sprint13['triFixtureInvariance'] as Map<String, dynamic>;
+    final s13Long = s13Tri['24915433799_zip'] as Map<String, dynamic>;
+    expect(s13Long['runTypeMode'], equals('singleSession'));
+    expect(s13Long['overall'], equals(84));
+    expect(s13Long['spring'], equals(81));
+    expect(s13Long['economy'], equals(85));
+    expect(s13Long['symmetry'], equals(84));
+    expect(s13Long['durability'], equals(86));
+
+    final s13Active =
+        s13Tri['25271317917_zip_activeOnly'] as Map<String, dynamic>;
+    expect(s13Active['runTypeMode'], equals('singleSession'));
+    expect(s13Active['overall'], equals(71));
+    expect(s13Active['spring'], equals(67));
+    expect(s13Active['economy'], equals(73));
+    expect(s13Active['symmetry'], equals(62));
+    expect(s13Active['durability'], equals(81));
+
+    final s13Tcx = s13Tri['25136401457_zip_tcx'] as Map<String, dynamic>;
+    expect(s13Tcx['runTypeMode'], equals('singleSession'));
+    expect(s13Tcx['overall'], equals(83));
+    expect(s13Tcx['spring'], isNull);
+    expect(s13Tcx['economy'], equals(81));
+    expect(s13Tcx['symmetry'], isNull);
+    expect(s13Tcx['durability'], equals(85));
+
+    final s13AllLaps =
+        sprint13['intervalAllLapsPerLapAudit'] as Map<String, dynamic>;
+    expect(s13AllLaps['runTypeMode'], equals('perLap'));
+    expect(s13AllLaps['recommendedMode'], equals('perLap'));
+    expect(s13AllLaps['isWorkBoutBfdi'], isTrue);
+    expect(
+      (s13AllLaps['distinctActiveRunTypes'] as List<dynamic>).length,
+      greaterThanOrEqualTo(2),
+    );
+    expect(
+      s13AllLaps['overall'] as int,
+      greaterThanOrEqualTo(s13AllLaps['forcedSingleSessionOverallScore'] as int),
+    );
+
+    final s13Syn = sprint13['syntheticCounterTests'] as Map<String, dynamic>;
+    expect(s13Syn['longRunGuardMode'], equals('singleSession'));
+    expect(s13Syn['longRunRecommendedMode'], equals('singleSession'));
+    expect(s13Syn['mixedIntervalRecommendedMode'], equals('perLap'));
+    expect(s13Syn['standingRestIsRunningActive'], isFalse);
+    expect(s13Syn['standingRestAutoRunType'], equals('recovery'));
+    expect(s13Syn['standingRestActiveSamples'], equals(0));
+    expect(s13Syn['workBoutBfdiActivated'], isTrue);
+    final s13Parity = s13Syn['singleSessionParity'] as Map<String, dynamic>;
+    expect(s13Parity['absDiff'] as int, lessThanOrEqualTo(1));
+    expect(s13Syn['auto1KmOverlapMappedCount'] as int, greaterThan(0));
   });
 }

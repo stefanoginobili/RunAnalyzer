@@ -431,3 +431,53 @@
 
 ### Decision
 **`APPROVED`** — Ready for **Phase 4 Pre-Demo Domain Review (`DREV-12`)** by `domain-expert`.
+
+
+---
+
+## `CREV-14` — Sprint 13 (`RunAnalyzer v1.12`): Per-Lap Run Type Evaluation, Smart Multi-Intensity Auto-Activation & Hybrid Tier 1–4 Calibration (`TASK-68` – `TASK-72`)
+
+- **Reviewer**: `tech-lead`
+- **Date**: 2026-12-17
+- **Linked Tasks**: `TASK-68`, `TASK-69`, `TASK-70`, `TASK-71`, `TASK-72` (`US-70` – `US-74`)
+- **Review Rounds**: 2 (Round 1: `CHANGES_REQUESTED` on `LapEditorDraftController._lapRunTypeTouched` revert-to-Auto / split-clear edge case + missing counter-tests; Round 2: `APPROVED`)
+- **Docker Verification**:
+  - `./scripts/analyze.sh`: **`0` errors, `0` warnings**
+  - `./scripts/test.sh`: **`251 / 251` passing tests** (`0` failures, `0` skipped)
+  - `./scripts/generate-reports.sh`: Updated `diagnostic-report.{json,md}` (including Section 14 Sprint 13 audit) confirming exact Sprint 1–12 default tri-fixture invariance (`24915433799.zip` `84/100`, `25271317917.zip` Active-Only `71/100`, `25136401457.zip` TCX `83/100` `2/4 Pillars`) and emitted all **`63 / 63` Golden PNGs** (`59`–`63` newly added and visually audited alongside updated `17`, `18`, `44`, `46`, `47`).
+- **Verdict**: **`APPROVED`**
+
+### Detailed Inspection Findings
+
+1. **Pure-Dart Domain Architecture & Layer Purity (`TASK-68`)**:
+   - Strictly **`0` Flutter imports** across `lib/domain/` and **`0` new `pubspec.yaml` dependencies**.
+   - `SessionRunType` remains strictly the 6 physiological intensity zones (`recovery`..`intervalSpeed`) with deterministic `intensityOrder` (`0..5`), cleanly decoupled from scope via `enum RunTypeMode { singleSession, perLap }`.
+   - `EditableLap.manualRunType` remains profile-independent (`clearManualRunType` flag, equality & hashCode updated). `LapEditorService` correctly resets both children to `null` on split (`addMarkerAt`), preserves overrides on merge iff `left.manualRunType == right.manualRunType` (`removeMarkerAt`), preserves overrides on boundary/phase edits, and clears newly synthesized heuristic Warm-Up/Cool-Down laps.
+   - `RunTypeDetector` implements the exact 5-zone `detectLapRunType` decision tree (never returning `longRun`, standing/walk-rest guard blocking EPOC HR, 4-condition `isHrSteadyEligible` gate, `hasAdjacentSlowerRestLap`, Minetti GAP priority), single-pass O(N) `detectPerLapRunTypes` with `precomputedOwners`, and `detectRecommendedRunTypeMode` (minimum lap guard, Long Run protection guard, Condition A mixed phases, Condition B qualifying heterogeneity).
+
+2. **Hybrid Tier 1 Calibration, Work-Bout `BFDI` Guard & Sample Binding (`TASK-69`)**:
+   - `SplitSummary` & `SplitCalculator` accurately compute discontinuity-safe `activeRunningSec`, `activeSampleCount`, all 6 additional active spring-mass/efficiency aggregates, `isRunningActiveLap`, and §16.5.1 `mapAutoKmSplitsToPerLapRunTypes` with max distance overlap and higher `intensityOrder` tie-breaking.
+   - `ActivityAnalyzer` executes a clean 2-pass pipeline: `singleSession` runs the exact unmodified Sprint 1–12 code path (`84/100`, `71/100`, `83/100`), while `perLap` binds sample-level `ORI`/`referenceCadenceSpm` to each lap's effective run type, evaluates Tier 1 Pillars 1–2 via active-time-weighted compliance (`ThresholdEvaluator.computeHybridPerLapHealthScores`), precomputes 16-metric `kpiStatusZones` (`computePerLapKpiStatusZones`), isolates Work-Bout `BFDI` across concatenated active-work bouts when non-active phases are included (`isWorkBoutBfdi = true` on `25271317917.zip` All Laps → `73/100` vs. forced single-session `70/100`), and passes composite active-time-weighted VR/`normKLeg` thresholds & mean `refSpm` into `VirtualCoach`.
+   - `KpiTooltipBuilder`, `SplitTooltipBuilder`, and `ChartReadingGuideBuilder` cleanly format multi-intensity `Per-Lap Target` / `Target Per-Lap` summaries while keeping intensity-invariant metrics (`GCT Balance`, `Asymmetry Shift`, `ORI`, `Pa:Hr`, `BFDI`) strictly numeric.
+
+3. **Header Mode Control, Non-Destructive State & Lap Editor UX (`TASK-70`)**:
+   - `TopControlBar` renders the unified 7-option dropdown (`Per-Lap Run Type` Cyan + 6 `SessionRunType` Green/Amber items with a single `Auto` badge on the recommended option), backed by non-destructive `AppController` mode switching that preserves `EditableLap.manualRunType` overrides across `Per-Lap ↔ Single-Session` round-trips and auto-re-evaluates on `All Laps` / phase-filter edits.
+   - `ActivityLapSummaryBar` displays the Cyan intensity-mix pill (`Per-Lap: 3×CV • 3×RM • 2×CR • 1×INT • 1×CL`) cleanly in Per-Lap mode.
+   - `LapEditorDraftController` injects `RunnerProfile` and shares a single `precomputedOwners` array across `computePhaseSummaries` and `detectPerLapRunTypes` (`< 15 ms` verified). Following Round 1 review, `_hasNetManualRunTypeDiffFromInitial` ensures `didEditAnyLapRunType`, `showPerLapLabelsOnRibbon`, and `commitToApp(activatePerLapMode: ...)` never spuriously flip `singleSession` to `perLap` when an override is reverted back to `Auto` (`isDirty == false`) or cleared by a lap split.
+   - `LapActionBottomSheet` mounts the always-visible Green/Amber per-lap dropdown with live `GAP • HR` context and `◀ Prev / Next ▶` stepper; `LapEditorTrack` renders `L2 • CV` / `L4 • CV*` labels in `_TopLapRibbonPainter` and hover-strip run-type chips; `LapPhaseMapEditorModal` shows `Reset Lap Types (Auto)` whenever manual overrides exist.
+
+4. **Tier 4 Conditional `TYPE`/`TIPO` Column, Sticky Sync & Per-Lap Inspector/Chart 1 Coherence (`TASK-71`)**:
+   - `SplitsHeatmapTable` and `SliverSplitsHeatmapTable` conditionally insert the `66.0 px` `TYPE`/`TIPO` column right after `SPLIT` in Per-Lap mode (`1344.0 px` vs. `1278.0 px`), evaluating each row's 15 dynamic heatmap cells against `sp.effectiveRunType` with muted pace cells on standing laps and `ScientificHeaderTooltip` alignment intact. `_StickySplitsHeaderDelegate.shouldRebuild` checks `activity`, `showRunTypeCol`, and `metricTooltips` with post-frame horizontal offset clamping.
+   - `LapInspectorService`, `LapInspectorHeader`, and `LapGpsMapView` (`runType: data.paceTargetBracket.runType`, repainted cleanly in `_LapRoutePainter.shouldRepaint`) calibrate pace coloring and display the `Lap Target: CR (Auto)` / `Target Lap: CR (Auto)` badge.
+   - `SynchronizedExplorerChart` appends the active lap's short run-type code to the live scrub readout (`Lap 2 (Active • CV)`).
+
+5. **Bilingual Parity, Diagnostic Audit, Tests & Golden Visual Evidence (`TASK-72`)**:
+   - All Sprint 13 `EN`/`IT` localization strings in `lib/l10n/app_strings.dart` are accurate and concise.
+   - `test/unit/sprint13_per_lap_run_type_test.dart` (7 comprehensive unit/counter-test suites including `LapEditorDraftController` revert-to-Auto & split-clear counter-tests) and `test/widget/sprint13_per_lap_run_type_widget_test.dart` (4-viewport `375×812`, `812×375`, `768×1024`, `1440×900` `EN`/`IT` zero-overflow sweeps & end-to-end interactive flows) provide thorough regression protection.
+   - Visual audit of Golden PNGs `59`–`63` (plus updated `17`, `18`, `44`, `46`, `47`) confirms zero overflows, crisp dark-lab contrast, and exact column alignment.
+
+### Non-Blocking Observations
+- None blocking. `s.chart7bSubtitle` still reads `"18-column ..."` / `"Tabella a 18 colonne ..."` when the conditional 19th `TYPE`/`TIPO` column is active in Per-Lap mode; noted for future copy polish.
+
+### Decision
+**`APPROVED`** — Ready for **Phase 4 Pre-Demo Domain Review (`DREV-13`)** by `domain-expert`.

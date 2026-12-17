@@ -179,6 +179,8 @@ class _PaceBucketProfileChartState extends State<PaceBucketProfileChart> {
       runType: widget.activity.sessionRunType,
       locale: widget.locale,
       isHillyCourse: widget.activity.isHillyCourse,
+      runTypeMode: widget.activity.runTypeMode,
+      distinctActiveRunTypes: widget.activity.distinctActiveLapRunTypes,
     );
 
     final readoutTokens = _buildReadoutTokens(buckets, isIt);

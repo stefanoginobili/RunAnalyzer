@@ -210,6 +210,8 @@ class _FatigueDriftRadarChartState extends State<FatigueDriftRadarChart> {
       runType: activity.sessionRunType,
       locale: locale,
       isHillyCourse: activity.isHillyCourse,
+      runTypeMode: activity.runTypeMode,
+      distinctActiveRunTypes: activity.distinctActiveLapRunTypes,
     );
 
     if (!activity.detectedHardware.hasRunningDynamics) {

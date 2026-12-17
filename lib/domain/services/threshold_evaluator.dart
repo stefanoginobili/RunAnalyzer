@@ -4,6 +4,7 @@ import '../models/coaching_insight.dart';
 import '../models/dynamic_target_band.dart';
 import '../models/runner_profile.dart';
 import '../models/session_run_type.dart';
+import '../models/split_summary.dart';
 
 class ThresholdEvaluator {
   const ThresholdEvaluator();
@@ -587,9 +588,8 @@ class ThresholdEvaluator {
     }
   }
 
-  ({int? score, double availableWeightFraction}) _aggregatePillar(
-    List<(double?, double)> terms,
-  ) {
+  ({double? continuousScore, double availableWeightFraction})
+      _aggregatePillarContinuous(List<(double?, double)> terms) {
     double wSum = 0.0;
     double weightedSum = 0.0;
     for (final (subScore, weight) in terms) {
@@ -599,42 +599,43 @@ class ThresholdEvaluator {
       }
     }
     if (wSum <= 0.0) {
-      return (score: null, availableWeightFraction: 0.0);
+      return (continuousScore: null, availableWeightFraction: 0.0);
     }
     return (
-      score: (weightedSum / wSum).round().clamp(20, 100),
+      continuousScore: (weightedSum / wSum).clamp(20.0, 100.0),
       availableWeightFraction: wSum.clamp(0.0, 1.0),
     );
   }
 
-  HealthPillarScores computeHealthScores({
+  ({int? score, double availableWeightFraction}) _aggregatePillar(
+    List<(double?, double)> terms,
+  ) {
+    final cont = _aggregatePillarContinuous(terms);
+    if (cont.continuousScore == null) {
+      return (score: null, availableWeightFraction: 0.0);
+    }
+    return (
+      score: cont.continuousScore!.round().clamp(20, 100),
+      availableWeightFraction: cont.availableWeightFraction,
+    );
+  }
+
+  ({double? continuousScore, double availableWeightFraction})
+      _computeSpringContinuous({
     required RunnerProfile profile,
     required SessionRunType runType,
+    required double avgSpeedMs,
     double? normKLeg,
     double? normKVert,
-    double? sefPct,
-    double? dfPct,
     double? gctMs,
     double? tfMs,
-    double? spm,
-    double? vrPct,
-    double? reGap,
-    double? ori,
-    double? bLPct,
-    double? deltaTcLR,
-    double? deltaAsymShift,
-    double? decouplingPaHr,
-    double? decouplingPwHr,
-    double? bfdi,
-    double avgSpeedMs = 3.2,
-    bool isStrydPower = false,
   }) {
     final coef = runType.coefficients;
-    final l0 = profile.effectiveLegLengthM > 0.1 ? profile.effectiveLegLengthM : 0.80;
+    final l0 =
+        profile.effectiveLegLengthM > 0.1 ? profile.effectiveLegLengthM : 0.80;
     final betaL0 = math.sqrt(l0 / 0.85);
     final tcRef = (325.0 - (24.0 * avgSpeedMs)) * betaL0;
 
-    // 1. Spring-Mass Elasticity (S_spring) §5.4: 0.40 k_leg + 0.25 k_vert + 0.20 tc + 0.15 tf
     final sKLeg = _scoreSubMetric(
       value: normKLeg,
       optMin: coef.normKLegOptMin,
@@ -667,23 +668,33 @@ class ThresholdEvaluator {
       warnMax: 200.0,
       isHigherBetter: true,
     );
-    final springAgg = _aggregatePillar([
+    return _aggregatePillarContinuous([
       (sKLeg, 0.40),
       (sKVert, 0.25),
       (sGct, 0.20),
       (sTf, 0.15),
     ]);
-    final springDetail = PillarScoreDetail(
-      score: springAgg.score,
-      availableWeightFraction: springAgg.availableWeightFraction,
-      scope: springAgg.score == null
-          ? PillarTelemetryScope.unavailable
-          : (springAgg.availableWeightFraction >= 0.999
-              ? PillarTelemetryScope.full
-              : PillarTelemetryScope.partialGeneric),
-    );
+  }
 
-    // 2. Gait & Propulsion Economy (S_economy) §5.4: 0.25 VR + 0.25 ORI + 0.20 SPM + 0.15 DF + 0.15 RE_GAP
+  ({
+    double? continuousScore,
+    double availableWeightFraction,
+    bool isCadenceOnly,
+  }) _computeEconomyContinuous({
+    required RunnerProfile profile,
+    required SessionRunType runType,
+    required double avgSpeedMs,
+    double? vrPct,
+    double? ori,
+    double? spm,
+    double? dfPct,
+    double? reGap,
+    bool isStrydPower = false,
+  }) {
+    final coef = runType.coefficients;
+    final l0 =
+        profile.effectiveLegLengthM > 0.1 ? profile.effectiveLegLengthM : 0.80;
+
     final sVr = _scoreSubMetric(
       value: vrPct,
       optMin: 4.5,
@@ -700,7 +711,8 @@ class ThresholdEvaluator {
       warnMax: 50.0,
       isLowerBetter: true,
     );
-    final spmRef = (152.0 + (6.5 * avgSpeedMs)) * math.sqrt(0.85 / l0) + coef.cadenceShiftSpm;
+    final spmRef =
+        (152.0 + (6.5 * avgSpeedMs)) * math.sqrt(0.85 / l0) + coef.cadenceShiftSpm;
     final sSpm = _scoreSubMetric(
       value: spm,
       optMin: spmRef - 5.0,
@@ -716,7 +728,9 @@ class ThresholdEvaluator {
       warnMax: coef.dfWarnMax,
       isLowerBetter: true,
     );
-    final reOptMin = isStrydPower ? 0.95 : (runType == SessionRunType.marathonSteady ? 0.74 : 0.73);
+    final reOptMin = isStrydPower
+        ? 0.95
+        : (runType == SessionRunType.marathonSteady ? 0.74 : 0.73);
     final reWarnMin = isStrydPower ? 0.88 : 0.67;
     final sRe = _scoreSubMetric(
       value: reGap,
@@ -726,34 +740,30 @@ class ThresholdEvaluator {
       warnMax: 1.30,
       isHigherBetter: true,
     );
-    final economyAgg = _aggregatePillar([
+    final agg = _aggregatePillarContinuous([
       (sVr, 0.25),
       (sOri, 0.25),
       (sSpm, 0.20),
       (sDf, 0.15),
       (sRe, 0.15),
     ]);
-    final PillarTelemetryScope economyScope;
-    if (economyAgg.score == null) {
-      economyScope = PillarTelemetryScope.unavailable;
-    } else if (economyAgg.availableWeightFraction >= 0.999) {
-      economyScope = PillarTelemetryScope.full;
-    } else if (sSpm != null &&
+    final isCadenceOnly = sSpm != null &&
         sVr == null &&
         sOri == null &&
         sDf == null &&
-        sRe == null) {
-      economyScope = PillarTelemetryScope.partialCadenceOnly;
-    } else {
-      economyScope = PillarTelemetryScope.partialGeneric;
-    }
-    final economyDetail = PillarScoreDetail(
-      score: economyAgg.score,
-      availableWeightFraction: economyAgg.availableWeightFraction,
-      scope: economyScope,
+        sRe == null;
+    return (
+      continuousScore: agg.continuousScore,
+      availableWeightFraction: agg.availableWeightFraction,
+      isCadenceOnly: isCadenceOnly,
     );
+  }
 
-    // 3. Bilateral Symmetry (S_symmetry) §5.4: 0.50 B_L + 0.25 Δtc_LR + 0.25 Δ|AI_GCT|
+  PillarScoreDetail _buildSymmetryDetail({
+    double? bLPct,
+    double? deltaTcLR,
+    double? deltaAsymShift,
+  }) {
     final double? devBal = bLPct != null ? (bLPct - 50.0).abs() : null;
     final sBL = _scoreSubMetric(
       value: devBal,
@@ -784,7 +794,7 @@ class ThresholdEvaluator {
       (sDeltaTc, 0.25),
       (sAsymShift, 0.25),
     ]);
-    final symmetryDetail = PillarScoreDetail(
+    return PillarScoreDetail(
       score: symmetryAgg.score,
       availableWeightFraction: symmetryAgg.availableWeightFraction,
       scope: symmetryAgg.score == null
@@ -793,8 +803,15 @@ class ThresholdEvaluator {
               ? PillarTelemetryScope.full
               : PillarTelemetryScope.partialGeneric),
     );
+  }
 
-    // 4. Durability (S_durability) §5.4: 0.45 BFDI + 0.40 Pa:Hr + 0.15 Pw:Hr
+  PillarScoreDetail _buildDurabilityDetail({
+    required SessionRunType runType,
+    double? decouplingPaHr,
+    double? decouplingPwHr,
+    double? bfdi,
+  }) {
+    final coef = runType.coefficients;
     final sBfdi = _scoreSubMetric(
       value: bfdi,
       optMin: 0.0,
@@ -834,13 +851,19 @@ class ThresholdEvaluator {
     } else {
       durabilityScope = PillarTelemetryScope.partialGeneric;
     }
-    final durabilityDetail = PillarScoreDetail(
+    return PillarScoreDetail(
       score: durabilityAgg.score,
       availableWeightFraction: durabilityAgg.availableWeightFraction,
       scope: durabilityScope,
     );
+  }
 
-    // 5. Overall Health Score §12.4.1: Available-weight renormalization over [0.28, 0.27, 0.20, 0.25]
+  int? _computeOverallScore(
+    PillarScoreDetail springDetail,
+    PillarScoreDetail economyDetail,
+    PillarScoreDetail symmetryDetail,
+    PillarScoreDetail durabilityDetail,
+  ) {
     double pillarWeightSum = 0.0;
     double pillarWeightedSum = 0.0;
     for (final (pScore, pWeight) in [
@@ -854,9 +877,105 @@ class ThresholdEvaluator {
         pillarWeightedSum += pWeight * pScore;
       }
     }
-    final int? overall = pillarWeightSum > 0.0
+    return pillarWeightSum > 0.0
         ? (pillarWeightedSum / pillarWeightSum).round().clamp(0, 100)
         : null;
+  }
+
+  HealthPillarScores computeHealthScores({
+    required RunnerProfile profile,
+    required SessionRunType runType,
+    double? normKLeg,
+    double? normKVert,
+    double? sefPct,
+    double? dfPct,
+    double? gctMs,
+    double? tfMs,
+    double? spm,
+    double? vrPct,
+    double? reGap,
+    double? ori,
+    double? bLPct,
+    double? deltaTcLR,
+    double? deltaAsymShift,
+    double? decouplingPaHr,
+    double? decouplingPwHr,
+    double? bfdi,
+    double avgSpeedMs = 3.2,
+    bool isStrydPower = false,
+  }) {
+    // 1. Spring-Mass Elasticity (S_spring) §5.4: 0.40 k_leg + 0.25 k_vert + 0.20 tc + 0.15 tf
+    final springCont = _computeSpringContinuous(
+      profile: profile,
+      runType: runType,
+      avgSpeedMs: avgSpeedMs,
+      normKLeg: normKLeg,
+      normKVert: normKVert,
+      gctMs: gctMs,
+      tfMs: tfMs,
+    );
+    final springScore = springCont.continuousScore?.round().clamp(20, 100);
+    final springDetail = PillarScoreDetail(
+      score: springScore,
+      availableWeightFraction: springCont.availableWeightFraction,
+      scope: springScore == null
+          ? PillarTelemetryScope.unavailable
+          : (springCont.availableWeightFraction >= 0.999
+              ? PillarTelemetryScope.full
+              : PillarTelemetryScope.partialGeneric),
+    );
+
+    // 2. Gait & Propulsion Economy (S_economy) §5.4: 0.25 VR + 0.25 ORI + 0.20 SPM + 0.15 DF + 0.15 RE_GAP
+    final econCont = _computeEconomyContinuous(
+      profile: profile,
+      runType: runType,
+      avgSpeedMs: avgSpeedMs,
+      vrPct: vrPct,
+      ori: ori,
+      spm: spm,
+      dfPct: dfPct,
+      reGap: reGap,
+      isStrydPower: isStrydPower,
+    );
+    final econScore = econCont.continuousScore?.round().clamp(20, 100);
+    final PillarTelemetryScope economyScope;
+    if (econScore == null) {
+      economyScope = PillarTelemetryScope.unavailable;
+    } else if (econCont.availableWeightFraction >= 0.999) {
+      economyScope = PillarTelemetryScope.full;
+    } else if (econCont.isCadenceOnly) {
+      economyScope = PillarTelemetryScope.partialCadenceOnly;
+    } else {
+      economyScope = PillarTelemetryScope.partialGeneric;
+    }
+    final economyDetail = PillarScoreDetail(
+      score: econScore,
+      availableWeightFraction: econCont.availableWeightFraction,
+      scope: economyScope,
+    );
+
+    // 3. Bilateral Symmetry (S_symmetry) §5.4
+    final symmetryDetail = _buildSymmetryDetail(
+      bLPct: bLPct,
+      deltaTcLR: deltaTcLR,
+      deltaAsymShift: deltaAsymShift,
+    );
+
+    // 4. Durability (S_durability) §5.4
+    final durabilityDetail = _buildDurabilityDetail(
+      runType: runType,
+      decouplingPaHr: decouplingPaHr,
+      decouplingPwHr: decouplingPwHr,
+      bfdi: bfdi,
+    );
+
+    // 5. Overall Health Score §12.4.1
+    final overall = _computeOverallScore(
+      springDetail,
+      economyDetail,
+      symmetryDetail,
+      durabilityDetail,
+    );
 
     return HealthPillarScores(
       overallScore: overall,
@@ -869,5 +988,385 @@ class ThresholdEvaluator {
       symmetryDetail: symmetryDetail,
       durabilityDetail: durabilityDetail,
     );
+  }
+
+  /// Hybrid Per-Lap Health Score calibration (§16.4.1–16.4.2):
+  /// Pillars 1 & 2 aggregate active-time-weighted per-lap compliance over running
+  /// laps R; Pillar 3 stays session-level; Pillar 4 evaluates against
+  /// [fallbackRunType] (autoDetectedSessionRunType).
+  HealthPillarScores computeHybridPerLapHealthScores({
+    required RunnerProfile profile,
+    required List<SplitSummary> includedLapSummaries,
+    required SessionRunType fallbackRunType,
+    double? bLPct,
+    double? deltaTcLR,
+    double? deltaAsymShift,
+    double? decouplingPaHr,
+    double? decouplingPwHr,
+    double? bfdi,
+    bool isStrydPower = false,
+    double? fallbackNormKLeg,
+    double? fallbackNormKVert,
+    double? fallbackSefPct,
+    double? fallbackDfPct,
+    double? fallbackGctMs,
+    double? fallbackTfMs,
+    double? fallbackSpm,
+    double? fallbackVrPct,
+    double? fallbackReGap,
+    double? fallbackOri,
+    double fallbackAvgSpeedMs = 3.2,
+  }) {
+    final runningLaps =
+        includedLapSummaries.where((l) => l.isRunningActiveLap).toList();
+    if (runningLaps.isEmpty) {
+      return computeHealthScores(
+        profile: profile,
+        runType: fallbackRunType,
+        normKLeg: fallbackNormKLeg,
+        normKVert: fallbackNormKVert,
+        sefPct: fallbackSefPct,
+        dfPct: fallbackDfPct,
+        gctMs: fallbackGctMs,
+        tfMs: fallbackTfMs,
+        spm: fallbackSpm,
+        vrPct: fallbackVrPct,
+        reGap: fallbackReGap,
+        ori: fallbackOri,
+        bLPct: bLPct,
+        deltaTcLR: deltaTcLR,
+        deltaAsymShift: deltaAsymShift,
+        decouplingPaHr: decouplingPaHr,
+        decouplingPwHr: decouplingPwHr,
+        bfdi: bfdi,
+        avgSpeedMs: fallbackAvgSpeedMs,
+        isStrydPower: isStrydPower,
+      );
+    }
+
+    double springWeightSum = 0.0;
+    double springWeightedScore = 0.0;
+    double springWeightedAvail = 0.0;
+
+    double econWeightSum = 0.0;
+    double econWeightedScore = 0.0;
+    double econWeightedAvail = 0.0;
+    bool allEconCadenceOnly = true;
+
+    for (final lap in runningLaps) {
+      final tk = lap.activeRunningSec;
+      final rt = lap.effectiveRunType ?? lap.autoDetectedRunType ?? fallbackRunType;
+
+      final springLap = _computeSpringContinuous(
+        profile: profile,
+        runType: rt,
+        avgSpeedMs: lap.avgSpeedMs,
+        normKLeg: lap.avgMassNormalizedLegStiffness,
+        normKVert: lap.avgMassNormalizedVerticalStiffness,
+        gctMs: lap.avgStanceTimeMs,
+        tfMs: lap.avgFlightTimeMs,
+      );
+      if (springLap.continuousScore != null) {
+        springWeightSum += tk;
+        springWeightedScore += tk * springLap.continuousScore!;
+        springWeightedAvail += tk * springLap.availableWeightFraction;
+      }
+
+      final econLap = _computeEconomyContinuous(
+        profile: profile,
+        runType: rt,
+        avgSpeedMs: lap.avgSpeedMs,
+        vrPct: lap.avgVerticalRatioPercent,
+        ori: lap.avgOverstridingRiskIndex,
+        spm: lap.avgCadenceSpm,
+        dfPct: lap.avgStepDutyFactorPercent,
+        reGap: lap.avgRunningEffectiveness,
+        isStrydPower: isStrydPower,
+      );
+      if (econLap.continuousScore != null) {
+        econWeightSum += tk;
+        econWeightedScore += tk * econLap.continuousScore!;
+        econWeightedAvail += tk * econLap.availableWeightFraction;
+        if (!econLap.isCadenceOnly) {
+          allEconCadenceOnly = false;
+        }
+      }
+    }
+
+    final int? springScore = springWeightSum > 0.0
+        ? (springWeightedScore / springWeightSum).round().clamp(20, 100)
+        : null;
+    final double springAvail = springWeightSum > 0.0
+        ? (springWeightedAvail / springWeightSum).clamp(0.0, 1.0)
+        : 0.0;
+    final springDetail = PillarScoreDetail(
+      score: springScore,
+      availableWeightFraction: springAvail,
+      scope: springScore == null
+          ? PillarTelemetryScope.unavailable
+          : (springAvail >= 0.999
+              ? PillarTelemetryScope.full
+              : PillarTelemetryScope.partialGeneric),
+    );
+
+    final int? econScore = econWeightSum > 0.0
+        ? (econWeightedScore / econWeightSum).round().clamp(20, 100)
+        : null;
+    final double econAvail = econWeightSum > 0.0
+        ? (econWeightedAvail / econWeightSum).clamp(0.0, 1.0)
+        : 0.0;
+    final PillarTelemetryScope econScope;
+    if (econScore == null) {
+      econScope = PillarTelemetryScope.unavailable;
+    } else if (econAvail >= 0.999) {
+      econScope = PillarTelemetryScope.full;
+    } else if (allEconCadenceOnly) {
+      econScope = PillarTelemetryScope.partialCadenceOnly;
+    } else {
+      econScope = PillarTelemetryScope.partialGeneric;
+    }
+    final economyDetail = PillarScoreDetail(
+      score: econScore,
+      availableWeightFraction: econAvail,
+      scope: econScope,
+    );
+
+    final symmetryDetail = _buildSymmetryDetail(
+      bLPct: bLPct,
+      deltaTcLR: deltaTcLR,
+      deltaAsymShift: deltaAsymShift,
+    );
+    final durabilityDetail = _buildDurabilityDetail(
+      runType: fallbackRunType,
+      decouplingPaHr: decouplingPaHr,
+      decouplingPwHr: decouplingPwHr,
+      bfdi: bfdi,
+    );
+    final overall = _computeOverallScore(
+      springDetail,
+      economyDetail,
+      symmetryDetail,
+      durabilityDetail,
+    );
+
+    return HealthPillarScores(
+      overallScore: overall,
+      springMassElasticity: springDetail.score,
+      gaitPropulsionEconomy: economyDetail.score,
+      bilateralSymmetry: symmetryDetail.score,
+      cardiovascularNeuromuscularDurability: durabilityDetail.score,
+      springDetail: springDetail,
+      economyDetail: economyDetail,
+      symmetryDetail: symmetryDetail,
+      durabilityDetail: durabilityDetail,
+    );
+  }
+
+  double? _scoreBand(double? value, DynamicTargetBand band) {
+    if (value == null) return null;
+    if (band.isLowerBetter && band.optimalMax != null && band.monitorMax != null) {
+      return _scoreSubMetric(
+        value: value,
+        optMin: 0.0,
+        optMax: band.optimalMax!,
+        warnMin: 0.0,
+        warnMax: band.monitorMax!,
+        isLowerBetter: true,
+      );
+    }
+    if (band.isHigherBetter && band.optimalMin != null && band.monitorMin != null) {
+      return _scoreSubMetric(
+        value: value,
+        optMin: band.optimalMin!,
+        optMax: band.optimalMin! * 2.0,
+        warnMin: band.monitorMin!,
+        warnMax: band.optimalMin! * 2.0,
+        isHigherBetter: true,
+      );
+    }
+    if (band.optimalMin != null && band.optimalMax != null) {
+      return _scoreSubMetric(
+        value: value,
+        optMin: band.optimalMin!,
+        optMax: band.optimalMax!,
+        warnMin: band.monitorMin ?? band.optimalMin!,
+        warnMax: band.monitorMax ?? band.optimalMax!,
+      );
+    }
+    return null;
+  }
+
+  /// Continuous [20.0, 100.0] per-metric compliance score for a single lap [lap]
+  /// evaluated against [profile] and [runType] (§16.4.3).
+  double? scoreMetricValueForLap({
+    required String metricKey,
+    required SplitSummary lap,
+    required RunnerProfile profile,
+    required SessionRunType runType,
+    bool isStrydPower = false,
+  }) {
+    final vLt = profile.thresholdSpeedMs > 0.1
+        ? profile.thresholdSpeedMs
+        : (1000.0 / 275.0);
+    final coef = runType.coefficients;
+
+    switch (metricKey) {
+      case 'legStiffness':
+        return _scoreBand(
+          lap.avgLegStiffnessKNm,
+          getLegStiffnessBand(profile, runType),
+        );
+      case 'verticalStiffness':
+        return _scoreBand(
+          lap.avgVerticalStiffnessKNm,
+          getVerticalStiffnessBand(profile, runType),
+        );
+      case 'peakForce':
+        return _scoreBand(
+          lap.avgPeakForceBw,
+          getPeakForceBwBand(runType),
+        );
+      case 'sef':
+        return _scoreBand(
+          lap.avgStanceElasticFractionPercent,
+          getSefBand(runType),
+        );
+      case 'cadence':
+        return _scoreBand(
+          lap.avgCadenceSpm,
+          getCadenceBand(lap.avgSpeedMs, profile, runType),
+        );
+      case 'gct':
+        return _scoreBand(
+          lap.avgStanceTimeMs,
+          getGctBand(lap.avgSpeedMs, profile, runType),
+        );
+      case 'flightTime':
+        return _scoreBand(
+          lap.avgFlightTimeMs,
+          getFlightTimeBand(runType),
+        );
+      case 'dutyFactor':
+        return _scoreBand(
+          lap.avgStepDutyFactorPercent,
+          getDutyFactorBand(runType),
+        );
+      case 'stepLength':
+        return _scoreBand(
+          lap.avgStepLengthM,
+          getStepLengthBand(lap.avgSpeedMs, profile, runType),
+        );
+      case 'verticalRatio':
+        return _scoreBand(
+          lap.avgVerticalRatioPercent,
+          getVerticalRatioBand(runType),
+        );
+      case 'runningEffectiveness':
+        return _scoreBand(
+          lap.avgRunningEffectiveness,
+          getReBand(runType, isStrydPower: isStrydPower),
+        );
+      case 'specificMechanicalCost':
+        return _scoreBand(
+          lap.avgSpecificMechanicalCostJPerKgPerM,
+          getSpecificMechanicalCostBand(runType, isStrydPower: isStrydPower),
+        );
+      case 'pace':
+        if (lap.avgSpeedMs <= 0.1) return null;
+        return _scoreSubMetric(
+          value: lap.avgSpeedMs,
+          optMin: coef.ifMin * vLt,
+          optMax: coef.ifMax * vLt,
+          warnMin: (coef.ifMin - coef.deltaIfWarn) * vLt,
+          warnMax: (coef.ifMax + coef.deltaIfWarn) * vLt,
+        );
+      case 'gap':
+        final vGap = lap.avgGapSpeedMs > 0.1 ? lap.avgGapSpeedMs : lap.avgSpeedMs;
+        if (vGap <= 0.1) return null;
+        return _scoreSubMetric(
+          value: vGap,
+          optMin: coef.ifMin * vLt,
+          optMax: coef.ifMax * vLt,
+          warnMin: (coef.ifMin - coef.deltaIfWarn) * vLt,
+          warnMax: (coef.ifMax + coef.deltaIfWarn) * vLt,
+        );
+      case 'heartRate':
+        return _scoreBand(
+          lap.avgHeartRateBpm,
+          getHeartRateBand(profile, runType),
+        );
+      case 'power':
+        return _scoreBand(
+          lap.avgPowerWatts,
+          getPowerBand(profile, runType, isStrydPower: isStrydPower),
+        );
+      default:
+        return null;
+    }
+  }
+
+  static const List<String> perLapKpiMetricKeys = [
+    'legStiffness',
+    'verticalStiffness',
+    'peakForce',
+    'sef',
+    'cadence',
+    'gct',
+    'flightTime',
+    'dutyFactor',
+    'stepLength',
+    'verticalRatio',
+    'runningEffectiveness',
+    'specificMechanicalCost',
+    'pace',
+    'gap',
+    'heartRate',
+    'power',
+  ];
+
+  /// Active-time-weighted per-lap compliance status zones across running laps R
+  /// for all 16 intensity-dependent Tier 1 KPI cards (§16.4.3).
+  Map<String, MetricStatusZone> computePerLapKpiStatusZones({
+    required List<SplitSummary> includedLapSummaries,
+    required RunnerProfile profile,
+    required bool isStrydPower,
+    SessionRunType fallbackRunType = SessionRunType.easyAerobic,
+  }) {
+    final runningLaps =
+        includedLapSummaries.where((l) => l.isRunningActiveLap).toList();
+    if (runningLaps.isEmpty) return const {};
+
+    final zones = <String, MetricStatusZone>{};
+    for (final key in perLapKpiMetricKeys) {
+      double wSum = 0.0;
+      double weightedSum = 0.0;
+      for (final lap in runningLaps) {
+        final rt =
+            lap.effectiveRunType ?? lap.autoDetectedRunType ?? fallbackRunType;
+        final score = scoreMetricValueForLap(
+          metricKey: key,
+          lap: lap,
+          profile: profile,
+          runType: rt,
+          isStrydPower: isStrydPower,
+        );
+        if (score != null) {
+          final tk = lap.activeRunningSec;
+          wSum += tk;
+          weightedSum += tk * score;
+        }
+      }
+      if (wSum > 0.0) {
+        final barS = weightedSum / wSum;
+        if (barS >= 80.0) {
+          zones[key] = MetricStatusZone.optimal;
+        } else if (barS >= 55.0) {
+          zones[key] = MetricStatusZone.monitor;
+        } else {
+          zones[key] = MetricStatusZone.actionNeeded;
+        }
+      }
+    }
+    return zones;
   }
 }

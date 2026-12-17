@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../domain/models/lap_inspector_data.dart';
 import '../../../domain/models/raw_fit_activity.dart';
+import '../../../domain/models/session_run_type.dart';
 import '../../../l10n/app_strings.dart';
 import '../../../state/app_controller.dart';
 import '../../theme/lab_theme.dart';
@@ -84,6 +85,41 @@ class LapInspectorHeader extends StatelessWidget {
                             ),
                           ),
                         ),
+                        if (data.runTypeMode == RunTypeMode.perLap)
+                          Builder(
+                            builder: (_) {
+                              final rt = data.paceTargetBracket.runType;
+                              final badgeColor = data.isRunTypeManualOverride
+                                  ? LabTheme.monitorAmber
+                                  : LabTheme.optimalGreen;
+                              final modeTag = data.isRunTypeManualOverride
+                                  ? s.runTypeManualBadge
+                                  : s.runTypeAutoBadge;
+                              return Container(
+                                key: const ValueKey(
+                                    'lap_inspector_run_type_pill'),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: badgeColor.withOpacity(0.16),
+                                  borderRadius: BorderRadius.circular(5),
+                                  border: Border.all(
+                                    color: badgeColor.withOpacity(0.55),
+                                  ),
+                                ),
+                                child: Text(
+                                  '${s.lapInspectorPerLapBadge}: ${rt.shortLabel(controller.locale)} ($modeTag)',
+                                  style: TextStyle(
+                                    color: badgeColor,
+                                    fontSize: 10.0,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
                         Text(
                           '$startKm – $endKm km ($distKm km)',
                           style: const TextStyle(

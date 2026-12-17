@@ -1,4 +1,5 @@
 import 'raw_fit_activity.dart';
+import 'session_run_type.dart';
 
 class SplitSummary {
   final int splitIndex;
@@ -34,6 +35,19 @@ class SplitSummary {
   final double elevationGainM;
   final double elevationLossM;
 
+  // Sprint 13: Exact per-lap active aggregates & per-lap run-type metadata
+  final double activeRunningSec;
+  final int activeSampleCount;
+  final double? avgVerticalStiffnessKNm;
+  final double? avgMassNormalizedLegStiffness;
+  final double? avgMassNormalizedVerticalStiffness;
+  final double? avgPeakForceBw;
+  final double? avgStanceElasticFractionPercent;
+  final double? avgSpecificMechanicalCostJPerKgPerM;
+  final SessionRunType? autoDetectedRunType;
+  final SessionRunType? effectiveRunType;
+  final bool isRunTypeManualOverride;
+
   const SplitSummary({
     required this.splitIndex,
     required this.name,
@@ -67,11 +81,78 @@ class SplitSummary {
     this.avgOverstridingRiskIndex,
     this.elevationGainM = 0.0,
     this.elevationLossM = 0.0,
+    this.activeRunningSec = 0.0,
+    this.activeSampleCount = 0,
+    this.avgVerticalStiffnessKNm,
+    this.avgMassNormalizedLegStiffness,
+    this.avgMassNormalizedVerticalStiffness,
+    this.avgPeakForceBw,
+    this.avgStanceElasticFractionPercent,
+    this.avgSpecificMechanicalCostJPerKgPerM,
+    this.autoDetectedRunType,
+    this.effectiveRunType,
+    this.isRunTypeManualOverride = false,
   })  : filteredStartDistanceM = filteredStartDistanceM ?? startDistanceM,
         filteredEndDistanceM = filteredEndDistanceM ?? endDistanceM;
+
+  bool get isRunningActiveLap =>
+      activeSampleCount > 0 && activeRunningSec > 0.0 && avgSpeedMs >= 1.80;
 
   double? get avgRightStanceTimeBalancePercent =>
       avgStanceTimeBalancePercent != null
           ? 100.0 - avgStanceTimeBalancePercent!
           : null;
+
+  SplitSummary copyWithRunType({
+    SessionRunType? autoDetectedRunType,
+    SessionRunType? effectiveRunType,
+    bool? isRunTypeManualOverride,
+  }) {
+    return SplitSummary(
+      splitIndex: splitIndex,
+      name: name,
+      isGarminLap: isGarminLap,
+      originalLapIndex: originalLapIndex,
+      segmentId: segmentId,
+      startDistanceM: startDistanceM,
+      endDistanceM: endDistanceM,
+      filteredStartDistanceM: filteredStartDistanceM,
+      filteredEndDistanceM: filteredEndDistanceM,
+      distanceM: distanceM,
+      lapPhase: lapPhase,
+      durationSec: durationSec,
+      avgSpeedMs: avgSpeedMs,
+      avgPaceSecPerKm: avgPaceSecPerKm,
+      avgGapSpeedMs: avgGapSpeedMs,
+      avgGapPaceSecPerKm: avgGapPaceSecPerKm,
+      avgGradePercent: avgGradePercent,
+      avgHeartRateBpm: avgHeartRateBpm,
+      avgPowerWatts: avgPowerWatts,
+      avgRunningEffectiveness: avgRunningEffectiveness,
+      avgCadenceSpm: avgCadenceSpm,
+      avgStepLengthM: avgStepLengthM,
+      avgStanceTimeMs: avgStanceTimeMs,
+      avgFlightTimeMs: avgFlightTimeMs,
+      avgStepDutyFactorPercent: avgStepDutyFactorPercent,
+      avgVerticalOscillationCm: avgVerticalOscillationCm,
+      avgVerticalRatioPercent: avgVerticalRatioPercent,
+      avgStanceTimeBalancePercent: avgStanceTimeBalancePercent,
+      avgLegStiffnessKNm: avgLegStiffnessKNm,
+      avgOverstridingRiskIndex: avgOverstridingRiskIndex,
+      elevationGainM: elevationGainM,
+      elevationLossM: elevationLossM,
+      activeRunningSec: activeRunningSec,
+      activeSampleCount: activeSampleCount,
+      avgVerticalStiffnessKNm: avgVerticalStiffnessKNm,
+      avgMassNormalizedLegStiffness: avgMassNormalizedLegStiffness,
+      avgMassNormalizedVerticalStiffness: avgMassNormalizedVerticalStiffness,
+      avgPeakForceBw: avgPeakForceBw,
+      avgStanceElasticFractionPercent: avgStanceElasticFractionPercent,
+      avgSpecificMechanicalCostJPerKgPerM: avgSpecificMechanicalCostJPerKgPerM,
+      autoDetectedRunType: autoDetectedRunType ?? this.autoDetectedRunType,
+      effectiveRunType: effectiveRunType ?? this.effectiveRunType,
+      isRunTypeManualOverride:
+          isRunTypeManualOverride ?? this.isRunTypeManualOverride,
+    );
+  }
 }

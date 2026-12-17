@@ -41,6 +41,7 @@ mixin _SplitsHeatmapTableMixin<T extends StatefulWidget> on State<T> {
   static const double kDataRowHeight = 52.0;
   static const double kSeparatorRowHeight = 28.0;
   static const double kFrozenColWidth = 108.0;
+  static const double kRunTypeColWidth = 66.0;
 
   static const List<double> kMetricColWidths = [
     64.0, // 2. DIST
@@ -63,6 +64,12 @@ mixin _SplitsHeatmapTableMixin<T extends StatefulWidget> on State<T> {
   ];
 
   static const double kTotalMetricsWidth = 1278.0;
+
+  static List<double> metricColWidths(bool showRunTypeCol) =>
+      showRunTypeCol ? [kRunTypeColWidth, ...kMetricColWidths] : kMetricColWidths;
+
+  static double totalMetricsWidth(bool showRunTypeCol) =>
+      kTotalMetricsWidth + (showRunTypeCol ? kRunTypeColWidth : 0.0);
 
   int? _hoveredLapIndex;
 
@@ -242,10 +249,12 @@ mixin _SplitsHeatmapTableMixin<T extends StatefulWidget> on State<T> {
   static Widget buildMetricsHeaderRow({
     required List<SplitColumnTooltipSpec> metricTooltips,
     required AppLocale locale,
+    bool showRunTypeCol = false,
     bool isPinned = false,
   }) {
+    final widths = metricColWidths(showRunTypeCol);
     return Container(
-      width: kTotalMetricsWidth,
+      width: totalMetricsWidth(showRunTypeCol),
       height: kHeadingRowHeight,
       decoration: BoxDecoration(
         color: LabTheme.cardSurfaceLight,
@@ -262,7 +271,7 @@ mixin _SplitsHeatmapTableMixin<T extends StatefulWidget> on State<T> {
         children: [
           for (int c = 0; c < metricTooltips.length; c++)
             SizedBox(
-              width: kMetricColWidths[c],
+              width: widths[c],
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 child: Align(
@@ -344,8 +353,9 @@ mixin _SplitsHeatmapTableMixin<T extends StatefulWidget> on State<T> {
     required AppStrings s,
     List<SplitColumnTooltipSpec>? headerTooltips,
   }) {
+    final bool showRunTypeCol = activity.isPerLapMode;
     return SizedBox(
-      width: kTotalMetricsWidth,
+      width: totalMetricsWidth(showRunTypeCol),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -353,6 +363,7 @@ mixin _SplitsHeatmapTableMixin<T extends StatefulWidget> on State<T> {
             buildMetricsHeaderRow(
               metricTooltips: headerTooltips,
               locale: controller.locale,
+              showRunTypeCol: showRunTypeCol,
             ),
           for (final entry in entries)
             switch (entry) {
@@ -362,9 +373,10 @@ mixin _SplitsHeatmapTableMixin<T extends StatefulWidget> on State<T> {
                   controller,
                   profile,
                   isStryd,
+                  s,
                 ),
               _DiscontinuityRowEntry(:final discontinuity) =>
-                _buildDiscontinuityRow(discontinuity, s),
+                _buildDiscontinuityRow(discontinuity, s, showRunTypeCol),
             },
         ],
       ),
@@ -423,13 +435,14 @@ mixin _SplitsHeatmapTableMixin<T extends StatefulWidget> on State<T> {
   Widget _buildDiscontinuityRow(
     ExclusionDiscontinuity d,
     AppStrings s,
+    bool showRunTypeCol,
   ) {
     final skippedKm = (d.skippedDistanceM / 1000.0).toStringAsFixed(2);
     return Container(
       key: ValueKey(
         'tier4_discontinuity_row_${d.afterLapIndex}_${d.beforeLapIndex}',
       ),
-      width: kTotalMetricsWidth,
+      width: totalMetricsWidth(showRunTypeCol),
       height: kSeparatorRowHeight,
       padding: const EdgeInsets.symmetric(horizontal: 14),
       alignment: Alignment.centerLeft,
@@ -528,14 +541,19 @@ mixin _SplitsHeatmapTableMixin<T extends StatefulWidget> on State<T> {
     AppController controller,
     RunnerProfile profile,
     bool isStryd,
+    AppStrings s,
   ) {
     final lapIdx = sp.originalLapIndex ?? sp.splitIndex;
+    final bool showRunTypeCol = activity.isPerLapMode;
     final isClickable = _isLapRowClickable(activity, sp);
     final isInspected = isClickable && controller.inspectedLapIndex == lapIdx;
     final isHovered = isClickable && _hoveredLapIndex == lapIdx;
     final evaluator = tableEvaluator;
     final v = sp.avgSpeedMs;
-    final runType = controller.activeRunType;
+    final SessionRunType runType = showRunTypeCol
+        ? (sp.effectiveRunType ?? controller.activeRunType)
+        : controller.activeRunType;
+    final bool isStandingRow = !sp.isRunningActiveLap || sp.avgSpeedMs < 1.80;
 
     final paceZone = sp.avgPaceSecPerKm > 0
         ? evaluator.evaluatePace(sp.avgPaceSecPerKm, profile, runType)
@@ -601,10 +619,29 @@ mixin _SplitsHeatmapTableMixin<T extends StatefulWidget> on State<T> {
         ? evaluator.evaluateOri(sp.avgOverstridingRiskIndex!)
         : MetricStatusZone.optimal;
 
+    final widths = metricColWidths(showRunTypeCol);
     final cells = <Widget>[
+      if (showRunTypeCol)
+        _buildRunTypeBadgeCell(
+          lapIdx: lapIdx,
+          runType: runType,
+          isManual: sp.isRunTypeManualOverride,
+          s: s,
+          locale: controller.locale,
+        ),
       Text('${(sp.distanceM / 1000.0).toStringAsFixed(2)}k', style: _cellStyle),
-      _tintedCell(_formatPace(sp.avgPaceSecPerKm), paceZone),
-      _tintedCell(_formatPace(sp.avgGapPaceSecPerKm), gapZone),
+      isStandingRow
+          ? Text(
+              _formatPace(sp.avgPaceSecPerKm),
+              style: const TextStyle(color: LabTheme.textMuted, fontSize: 10.5),
+            )
+          : _tintedCell(_formatPace(sp.avgPaceSecPerKm), paceZone),
+      isStandingRow
+          ? Text(
+              _formatPace(sp.avgGapPaceSecPerKm),
+              style: const TextStyle(color: LabTheme.textMuted, fontSize: 10.5),
+            )
+          : _tintedCell(_formatPace(sp.avgGapPaceSecPerKm), gapZone),
       Text(
         '${sp.avgGradePercent >= 0 ? '+' : ''}${sp.avgGradePercent.toStringAsFixed(1)}%',
         style: _cellStyle,
@@ -726,7 +763,7 @@ mixin _SplitsHeatmapTableMixin<T extends StatefulWidget> on State<T> {
             children: [
               for (int c = 0; c < cells.length; c++)
                 SizedBox(
-                  width: kMetricColWidths[c],
+                  width: widths[c],
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     child: Align(
@@ -867,6 +904,39 @@ mixin _SplitsHeatmapTableMixin<T extends StatefulWidget> on State<T> {
       case LapPhase.unknown:
         return LabTheme.textSecondary;
     }
+  }
+
+  Widget _buildRunTypeBadgeCell({
+    required int lapIdx,
+    required SessionRunType runType,
+    required bool isManual,
+    required AppStrings s,
+    required AppLocale locale,
+  }) {
+    final color = isManual ? LabTheme.monitorAmber : LabTheme.optimalGreen;
+    final modeTag = isManual ? s.runTypeManualBadge : s.runTypeAutoBadge;
+    return Tooltip(
+      message: '${runType.label(locale)} ($modeTag)',
+      child: Container(
+        key: ValueKey('tier4_lap_run_type_pill_$lapIdx'),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          color: color.withOpacity(0.16),
+          borderRadius: BorderRadius.circular(4),
+          border: Border.all(color: color.withOpacity(0.60)),
+        ),
+        child: Text(
+          '${runType.shortLabel(locale)}${isManual ? '*' : ''}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: color,
+            fontSize: 10.0,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _mutedDashCell() {
@@ -1051,12 +1121,15 @@ class _SliverSplitsHeatmapTableState extends State<SliverSplitsHeatmapTable>
     final useTouch = Responsive.useTouchSheets(context);
     final bodyPad = Responsive.cardBodyPadding(context);
 
+    final bool showRunTypeCol = activity.isPerLapMode;
     final tooltips = widget.tooltipBuilder.buildAllTooltips(
       activity: activity,
       profile: profile,
       runType: runType,
       locale: controller.locale,
       showGarminLaps: true,
+      runTypeMode: activity.runTypeMode,
+      distinctActiveRunTypes: activity.distinctActiveLapRunTypes,
     );
 
     const guideBuilder = ChartReadingGuideBuilder();
@@ -1066,10 +1139,20 @@ class _SliverSplitsHeatmapTableState extends State<SliverSplitsHeatmapTable>
       runType: runType,
       locale: controller.locale,
       isHillyCourse: activity.isHillyCourse,
+      runTypeMode: activity.runTypeMode,
+      distinctActiveRunTypes: activity.distinctActiveLapRunTypes,
     );
 
     final splitTooltip = tooltips.first;
-    final metricTooltips = tooltips.skip(1).toList();
+    final metricTooltips = showRunTypeCol
+        ? [
+            widget.tooltipBuilder.buildRunTypeColumnTooltip(
+              locale: controller.locale,
+              distinctActiveRunTypes: activity.distinctActiveLapRunTypes,
+            ),
+            ...tooltips.skip(1),
+          ]
+        : tooltips.skip(1).toList();
 
     _ensureAlignedAfterBuild();
 
@@ -1123,6 +1206,7 @@ class _SliverSplitsHeatmapTableState extends State<SliverSplitsHeatmapTable>
             locale: controller.locale,
             profile: profile,
             runType: runType,
+            showRunTypeCol: showRunTypeCol,
             splitTooltip: splitTooltip,
             metricTooltips: metricTooltips,
             headerHorizontalController: _headerHorizontalController,
@@ -1200,6 +1284,7 @@ class _StickySplitsHeaderDelegate extends SliverPersistentHeaderDelegate {
   final AppLocale locale;
   final RunnerProfile profile;
   final SessionRunType runType;
+  final bool showRunTypeCol;
   final SplitColumnTooltipSpec splitTooltip;
   final List<SplitColumnTooltipSpec> metricTooltips;
   final ScrollController headerHorizontalController;
@@ -1210,6 +1295,7 @@ class _StickySplitsHeaderDelegate extends SliverPersistentHeaderDelegate {
     required this.locale,
     required this.profile,
     required this.runType,
+    this.showRunTypeCol = false,
     required this.splitTooltip,
     required this.metricTooltips,
     required this.headerHorizontalController,
@@ -1266,6 +1352,7 @@ class _StickySplitsHeaderDelegate extends SliverPersistentHeaderDelegate {
               child: _SplitsHeatmapTableMixin.buildMetricsHeaderRow(
                 metricTooltips: metricTooltips,
                 locale: locale,
+                showRunTypeCol: showRunTypeCol,
                 isPinned: isPinned,
               ),
             ),
@@ -1281,6 +1368,7 @@ class _StickySplitsHeaderDelegate extends SliverPersistentHeaderDelegate {
         locale != oldDelegate.locale ||
         profile != oldDelegate.profile ||
         runType != oldDelegate.runType ||
+        showRunTypeCol != oldDelegate.showRunTypeCol ||
         bodyPad != oldDelegate.bodyPad ||
         headerHorizontalController != oldDelegate.headerHorizontalController ||
         !listEquals(metricTooltips, oldDelegate.metricTooltips);
@@ -1347,12 +1435,15 @@ class _SplitsHeatmapTableState extends State<SplitsHeatmapTable>
     final isStryd = activity.detectedHardware.isStrydPower;
     final useTouch = Responsive.useTouchSheets(context);
 
+    final bool showRunTypeCol = activity.isPerLapMode;
     final tooltips = widget.tooltipBuilder.buildAllTooltips(
       activity: activity,
       profile: profile,
       runType: runType,
       locale: controller.locale,
       showGarminLaps: true,
+      runTypeMode: activity.runTypeMode,
+      distinctActiveRunTypes: activity.distinctActiveLapRunTypes,
     );
 
     const guideBuilder = ChartReadingGuideBuilder();
@@ -1362,10 +1453,20 @@ class _SplitsHeatmapTableState extends State<SplitsHeatmapTable>
       runType: runType,
       locale: controller.locale,
       isHillyCourse: activity.isHillyCourse,
+      runTypeMode: activity.runTypeMode,
+      distinctActiveRunTypes: activity.distinctActiveLapRunTypes,
     );
 
     final splitTooltip = tooltips.first;
-    final metricTooltips = tooltips.skip(1).toList();
+    final metricTooltips = showRunTypeCol
+        ? [
+            widget.tooltipBuilder.buildRunTypeColumnTooltip(
+              locale: controller.locale,
+              distinctActiveRunTypes: activity.distinctActiveLapRunTypes,
+            ),
+            ...tooltips.skip(1),
+          ]
+        : tooltips.skip(1).toList();
 
     return SectionCard(
       title: s.chart7bTitle,

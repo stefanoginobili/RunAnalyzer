@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import '../models/editable_lap.dart';
 import '../models/heuristic_phase_detection.dart';
 import '../models/raw_fit_activity.dart';
+import '../models/session_run_type.dart';
 import 'heuristic_warmup_detector.dart';
 import 'signal_cleaner.dart';
 
@@ -417,8 +418,8 @@ class LapEditorService {
 
     final updated = <EditableLap>[
       ...laps.sublist(0, targetIdx),
-      target.copyWith(endDistanceM: clampedDist),
-      target.copyWith(startDistanceM: clampedDist),
+      target.copyWith(endDistanceM: clampedDist, clearManualRunType: true),
+      target.copyWith(startDistanceM: clampedDist, clearManualRunType: true),
       ...laps.sublist(targetIdx + 1),
     ];
     return _renumberSequentially(updated);
@@ -432,6 +433,8 @@ class LapEditorService {
     final left = laps[markerIndex];
     final right = laps[markerIndex + 1];
     final takeRight = right.distanceM > left.distanceM;
+    final mergedManualRunType =
+        (left.manualRunType == right.manualRunType) ? left.manualRunType : null;
     final merged = EditableLap(
       lapIndex: left.lapIndex,
       startDistanceM: left.startDistanceM,
@@ -439,6 +442,7 @@ class LapEditorService {
       phase: takeRight ? right.phase : left.phase,
       isPhaseManuallyEdited:
           takeRight ? right.isPhaseManuallyEdited : left.isPhaseManuallyEdited,
+      manualRunType: mergedManualRunType,
     );
 
     final updated = <EditableLap>[
@@ -548,6 +552,29 @@ class LapEditorService {
     return laps
         .map((lap) => lap.lapIndex == lapIndex
             ? lap.copyWith(phase: phase, isPhaseManuallyEdited: true)
+            : lap)
+        .toList();
+  }
+
+  List<EditableLap> setLapRunType(
+    List<EditableLap> laps,
+    int lapIndex,
+    SessionRunType? manualRunType,
+  ) {
+    return laps
+        .map((lap) => lap.lapIndex == lapIndex
+            ? lap.copyWith(
+                manualRunType: manualRunType,
+                clearManualRunType: manualRunType == null,
+              )
+            : lap)
+        .toList();
+  }
+
+  List<EditableLap> clearAllManualRunTypes(List<EditableLap> laps) {
+    return laps
+        .map((lap) => lap.manualRunType != null
+            ? lap.copyWith(clearManualRunType: true)
             : lap)
         .toList();
   }
@@ -688,6 +715,7 @@ class LapEditorService {
           endDistanceM: segEnd,
           phase: lap.phase,
           isPhaseManuallyEdited: lap.isPhaseManuallyEdited,
+          manualRunType: lap.manualRunType,
         ));
       }
     }

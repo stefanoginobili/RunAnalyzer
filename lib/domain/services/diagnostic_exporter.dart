@@ -9,9 +9,12 @@ import '../models/detected_hardware.dart';
 import '../models/editable_lap.dart';
 import '../models/explorer_metric.dart';
 import '../models/heuristic_phase_detection.dart';
+import '../models/lap_filter_state.dart';
 import '../models/lap_inspector_data.dart';
 import '../models/lap_track_telemetry.dart';
 import '../models/raw_fit_activity.dart';
+import '../models/runner_profile.dart';
+import '../models/session_run_type.dart';
 import '../models/split_summary.dart';
 import 'activity_analyzer.dart';
 import 'explorer_track_service.dart';
@@ -19,7 +22,9 @@ import 'hardware_detection_service.dart';
 import 'lap_editor_map_service.dart';
 import 'lap_editor_service.dart';
 import 'lap_inspector_service.dart';
+import 'run_type_detector.dart';
 import 'signal_cleaner.dart';
+import 'split_calculator.dart';
 import 'threshold_evaluator.dart';
 
 class DiagnosticScenarioReport {
@@ -76,6 +81,10 @@ class DiagnosticExporter {
       scenarios: scenarios,
     );
     map['sprint12ExplorerTracks'] = _buildSprint12AuditJson(
+      baseline: baseline,
+      scenarios: scenarios,
+    );
+    map['sprint13PerLapRunType'] = _buildSprint13AuditJson(
       baseline: baseline,
       scenarios: scenarios,
     );
@@ -201,7 +210,17 @@ class DiagnosticExporter {
         'activeDisplayName': a.sessionRunType.displayName,
         'autoDetected': a.autoDetectedRunType.name,
         'isManualOverride': a.isRunTypeManualOverride,
+        'mode': a.runTypeMode.name,
+        'recommendedMode': a.recommendedRunTypeMode.name,
+        'isModeManualOverride': a.isRunTypeModeManualOverride,
+        'isWorkBoutBfdi': a.isWorkBoutBfdi,
+        'distinctActiveLapRunTypes':
+            a.distinctActiveLapRunTypes.map((t) => t.name).toList(),
       },
+      if (a.kpiStatusZones.isNotEmpty)
+        'perLapKpiStatusZones': {
+          for (final e in a.kpiStatusZones.entries) e.key: e.value.displayName,
+        },
       'metricStatusZones': {
         'power': a.avgPowerWatts != null
             ? const ThresholdEvaluator()
@@ -947,6 +966,12 @@ class DiagnosticExporter {
       scenarios: scenarios,
     );
 
+    _appendSprint13MarkdownSection(
+      buf,
+      baseline: baseline,
+      scenarios: scenarios,
+    );
+
     return buf.toString();
   }
 
@@ -1281,6 +1306,11 @@ class DiagnosticExporter {
       'filteredEndDistanceM': s.filteredEndDistanceM,
       'distanceM': s.distanceM,
       'lapPhase': s.lapPhase.name,
+      'autoDetectedRunType': s.autoDetectedRunType?.name,
+      'effectiveRunType': s.effectiveRunType?.name,
+      'isRunTypeManualOverride': s.isRunTypeManualOverride,
+      'activeSampleCount': s.activeSampleCount,
+      'isRunningActiveLap': s.isRunningActiveLap,
       'durationSec': s.durationSec,
       'pace': _formatPace(s.avgPaceSecPerKm),
       'gapPace': _formatPace(s.avgGapPaceSecPerKm),
@@ -2285,6 +2315,337 @@ class DiagnosticExporter {
     );
     buf.writeln(
       '- **Indoor Fallback Counter-Test**: `hasElev=${indoor['hasValidElevation']}`, `gapMissingElev=${indoor['gapMissingElevation']}`, `gradeMissingElev=${indoor['gradeMissingElevation']}`, `defaults=${indoor['defaultTracks']}`',
+    );
+  }
+
+  Map<String, dynamic> _buildSprint13AuditJson({
+    required AnalyzedActivity baseline,
+    required List<DiagnosticScenarioReport> scenarios,
+  }) {
+    const analyzer = ActivityAnalyzer();
+    AnalyzedActivity? activeOnly;
+    AnalyzedActivity? allLaps;
+    AnalyzedActivity? tcxAct;
+    PreparedRawActivity? allLapsPrepared;
+    for (final s in scenarios) {
+      if (s.key == '25271317917_defaultActiveOnly') {
+        activeOnly = s.activity;
+      } else if (s.key == '25271317917_allPhasesUnfiltered') {
+        allLaps = s.activity;
+        allLapsPrepared = s.prepared;
+      } else if (s.key == '25136401457_tcxTrackRun') {
+        tcxAct = s.activity;
+      }
+    }
+
+    Map<String, dynamic> summarizeScore(AnalyzedActivity act) => {
+          'runTypeMode': act.runTypeMode.name,
+          'recommendedMode': act.recommendedRunTypeMode.name,
+          'sessionRunType': act.sessionRunType.name,
+          'overall': act.healthScores.overallScore,
+          'spring': act.healthScores.springMassElasticity,
+          'economy': act.healthScores.gaitPropulsionEconomy,
+          'symmetry': act.healthScores.bilateralSymmetry,
+          'durability': act.healthScores.cardiovascularNeuromuscularDurability,
+          'isWorkBoutBfdi': act.isWorkBoutBfdi,
+        };
+
+    int? allLapsForcedSingleScore;
+    if (allLaps != null && allLapsPrepared != null) {
+      final forcedSingle = analyzer.analyzePrepared(
+        allLapsPrepared,
+        allLaps.profile,
+        editableLaps: allLaps.editableLaps,
+        filterState: allLaps.filterState,
+        manualRunTypeMode: RunTypeMode.singleSession,
+      );
+      allLapsForcedSingleScore = forcedSingle.healthScores.overallScore;
+    }
+
+    final synthetic = _runSprint13SyntheticCounterTests();
+
+    return {
+      'triFixtureInvariance': {
+        '24915433799_zip': summarizeScore(baseline),
+        if (activeOnly != null)
+          '25271317917_zip_activeOnly': summarizeScore(activeOnly),
+        if (tcxAct != null) '25136401457_zip_tcx': summarizeScore(tcxAct),
+      },
+      if (allLaps != null)
+        'intervalAllLapsPerLapAudit': {
+          ...summarizeScore(allLaps),
+          'forcedSingleSessionOverallScore': allLapsForcedSingleScore,
+          'overallRecoveryDelta': (allLaps.healthScores.overallScore != null &&
+                  allLapsForcedSingleScore != null)
+              ? (allLaps.healthScores.overallScore! - allLapsForcedSingleScore)
+              : null,
+          'bfdi': allLaps.biomechanicalFatigueDriftIndex,
+          'paHrPercent': allLaps.aerobicDecouplingPaHrPercent,
+          'distinctActiveRunTypes':
+              allLaps.distinctActiveLapRunTypes.map((t) => t.name).toList(),
+          'includedLapRunTypeCounts': {
+            for (final e in allLaps.includedLapRunTypeCounts.entries)
+              e.key.name: e.value,
+          },
+          'laps': [
+            for (final sp in allLaps.includedLapSummaries)
+              {
+                'lapIndex': sp.originalLapIndex ?? sp.splitIndex,
+                'phase': sp.lapPhase.name,
+                'activeSampleCount': sp.activeSampleCount,
+                'isRunningActiveLap': sp.isRunningActiveLap,
+                'avgGapPaceSecPerKm': sp.avgGapPaceSecPerKm,
+                'avgHeartRateBpm': sp.avgHeartRateBpm,
+                'autoDetectedRunType': sp.autoDetectedRunType?.name,
+                'effectiveRunType': sp.effectiveRunType?.name,
+                'isManualOverride': sp.isRunTypeManualOverride,
+              },
+          ],
+        },
+      'syntheticCounterTests': synthetic,
+    };
+  }
+
+  Map<String, dynamic> _runSprint13SyntheticCounterTests() {
+    const analyzer = ActivityAnalyzer();
+    const detector = RunTypeDetector();
+    const profile = RunnerProfile(
+      id: 'sprint13-synthetic',
+      name: 'Synthetic Runner',
+      weightKg: 70.0,
+      heightCm: 178.0,
+      restingHr: 50,
+      maxHr: 190,
+      lthr: 170,
+      thresholdPaceSecPerKm: 250.0,
+    );
+    final t0 = DateTime.utc(2026, 12, 17, 7, 0, 0);
+
+    // 1. Long-Run Guard: 100-min long run (85% LL/CL + slow WU + fast strides) -> stays singleSession
+    final longRecs = <RawRecord>[];
+    final longLaps = <RawLap>[];
+    double d = 0.0;
+    int sec = 0;
+    void addSeg(int durSec, double v, double hr) {
+      final startSec = sec;
+      final startD = d;
+      for (int i = 0; i < durSec; i++) {
+        d += v;
+        longRecs.add(RawRecord(
+          timestamp: t0.add(Duration(seconds: sec++)),
+          distanceM: d,
+          speedMs: v,
+          altitudeM: 50.0,
+          heartRateBpm: hr,
+          cadenceSpm: 174.0,
+          stanceTimeMs: 245.0,
+          verticalOscillationMm: 85.0,
+          stepLengthMm: (v * 60.0 / 174.0) * 1000.0,
+          powerWatts: 70.0 * 1.04 * v,
+          stanceTimeBalancePercent: 50.0,
+        ));
+      }
+      longLaps.add(RawLap(
+        lapIndex: longLaps.length + 1,
+        startTime: t0.add(Duration(seconds: startSec)),
+        endTime: t0.add(Duration(seconds: sec - 1)),
+        totalElapsedTimeSec: durSec.toDouble(),
+        totalTimerTimeSec: durSec.toDouble(),
+        totalDistanceM: d - startD,
+        intensity: 0,
+      ));
+    }
+
+    addSeg(450, 2.75, 125.0);
+    addSeg(5100, 3.25, 144.0);
+    addSeg(90, 4.65, 172.0);
+    addSeg(360, 2.75, 130.0);
+    final longRaw = RawFitActivity(
+      fileName: 'synthetic_long_guard.fit',
+      fileSizeBytes: 2048,
+      parsedAt: t0,
+      records: longRecs,
+      laps: longLaps,
+    );
+    final longAct = analyzer.analyze(longRaw, profile);
+
+    // 2. Single-Session Parity, Standing-Rest Zero-Weight & Work-Bout BFDI Guard
+    final mixRecs = <RawRecord>[];
+    final mixLaps = <RawLap>[];
+    d = 0.0;
+    sec = 0;
+    void addMixSeg(int durSec, double v, double hr, {int intensity = 0}) {
+      final startSec = sec;
+      final startD = d;
+      for (int i = 0; i < durSec; i++) {
+        d += v;
+        mixRecs.add(RawRecord(
+          timestamp: t0.add(Duration(seconds: sec++)),
+          distanceM: d,
+          speedMs: v,
+          altitudeM: 20.0,
+          heartRateBpm: hr,
+          cadenceSpm: v >= 1.8 ? 178.0 : null,
+          stanceTimeMs: v >= 1.8 ? 225.0 : null,
+          verticalOscillationMm: v >= 1.8 ? 82.0 : null,
+          stepLengthMm: v >= 1.8 ? (v * 60.0 / 178.0) * 1000.0 : null,
+          powerWatts: v >= 1.8 ? 70.0 * 1.04 * v : null,
+          stanceTimeBalancePercent: v >= 1.8 ? 50.0 : null,
+        ));
+      }
+      mixLaps.add(RawLap(
+        lapIndex: mixLaps.length + 1,
+        startTime: t0.add(Duration(seconds: startSec)),
+        endTime: t0.add(Duration(seconds: sec - 1)),
+        totalElapsedTimeSec: durSec.toDouble(),
+        totalTimerTimeSec: durSec.toDouble(),
+        totalDistanceM: d - startD,
+        intensity: intensity,
+      ));
+    }
+
+    addMixSeg(300, 3.00, 130.0, intensity: 2);
+    addMixSeg(420, 4.10, 171.0, intensity: 0);
+    addMixSeg(60, 0.40, 128.0, intensity: 3);
+    addMixSeg(420, 4.10, 172.0, intensity: 0);
+    addMixSeg(300, 2.95, 132.0, intensity: 4);
+    final mixRaw = RawFitActivity(
+      fileName: 'synthetic_interval_mixed.fit',
+      fileSizeBytes: 2048,
+      parsedAt: t0,
+      records: mixRecs,
+      laps: mixLaps,
+    );
+    final mixPrepared = analyzer.prepare(mixRaw);
+    final mixUnfiltered = LapFilterState(
+      selectedPhases: PhaseFilterGroup.values.toSet(),
+    );
+    final mixAuto = analyzer.analyzePrepared(
+      mixPrepared,
+      profile,
+      filterState: mixUnfiltered,
+    );
+
+    final forcedEqualLaps = [
+      for (final l in mixAuto.editableLaps)
+        l.copyWith(manualRunType: SessionRunType.marathonSteady),
+    ];
+    final mixPerLapEqual = analyzer.analyzePrepared(
+      mixPrepared,
+      profile,
+      filterState: mixUnfiltered,
+      editableLaps: forcedEqualLaps,
+      manualRunTypeMode: RunTypeMode.perLap,
+    );
+    final mixSingleEqual = analyzer.analyzePrepared(
+      mixPrepared,
+      profile,
+      filterState: mixUnfiltered,
+      manualRunType: SessionRunType.marathonSteady,
+      manualRunTypeMode: RunTypeMode.singleSession,
+    );
+
+    final mappedAutoSplits =
+        const SplitCalculator().mapAutoKmSplitsToPerLapRunTypes(
+      autoKmSplits: mixAuto.autoKmSplits,
+      includedLapSummaries: mixAuto.includedLapSummaries,
+      profile: profile,
+    );
+
+    final standingLap = mixAuto.includedLapSummaries[2];
+    final recommendedForStand = detector.detectRecommendedRunTypeMode(
+      autoDetectedSessionRunType: mixAuto.autoDetectedRunType,
+      includedLaps: mixAuto.includedLapSummaries,
+      profile: profile,
+    );
+
+    return {
+      'longRunGuardMode': longAct.runTypeMode.name,
+      'longRunRecommendedMode': longAct.recommendedRunTypeMode.name,
+      'mixedIntervalRecommendedMode': recommendedForStand.name,
+      'standingRestIsRunningActive': standingLap.isRunningActiveLap,
+      'standingRestAutoRunType': standingLap.autoDetectedRunType?.name,
+      'standingRestActiveSamples': standingLap.activeSampleCount,
+      'workBoutBfdiActivated': mixAuto.isWorkBoutBfdi,
+      'singleSessionParity': {
+        'perLapOverall': mixPerLapEqual.healthScores.overallScore,
+        'singleSessionOverall': mixSingleEqual.healthScores.overallScore,
+        'absDiff': ((mixPerLapEqual.healthScores.overallScore ?? 0) -
+                (mixSingleEqual.healthScores.overallScore ?? 0))
+            .abs(),
+      },
+      'auto1KmOverlapMappedCount': mappedAutoSplits.length,
+      'auto1KmFirstMappedRunType': mappedAutoSplits.isNotEmpty
+          ? mappedAutoSplits.first.effectiveRunType?.name
+          : null,
+    };
+  }
+
+  void _appendSprint13MarkdownSection(
+    StringBuffer buf, {
+    required AnalyzedActivity baseline,
+    required List<DiagnosticScenarioReport> scenarios,
+  }) {
+    final audit = _buildSprint13AuditJson(
+      baseline: baseline,
+      scenarios: scenarios,
+    );
+    final tri = audit['triFixtureInvariance'] as Map<String, dynamic>;
+    final longTri = tri['24915433799_zip'] as Map<String, dynamic>;
+    final activeTri =
+        tri['25271317917_zip_activeOnly'] as Map<String, dynamic>?;
+    final tcxTri = tri['25136401457_zip_tcx'] as Map<String, dynamic>?;
+    final allLaps =
+        audit['intervalAllLapsPerLapAudit'] as Map<String, dynamic>?;
+    final syn = audit['syntheticCounterTests'] as Map<String, dynamic>;
+    final parity = syn['singleSessionParity'] as Map<String, dynamic>;
+
+    buf.writeln();
+    buf.writeln('---');
+    buf.writeln(
+      '## 14. Sprint 13 Per-Lap Run Type & Hybrid Tier 1–4 Calibration Audit',
+    );
+    buf.writeln();
+    buf.writeln(
+      '- **Tri-Fixture Default Invariance (`RunTypeMode.singleSession`)**: '
+      '`24915433799.zip` = `${longTri['overall']}/100` (`${longTri['runTypeMode']}` / `${longTri['sessionRunType']}`)'
+      '${activeTri != null ? ', `25271317917.zip` Active-Only = `${activeTri['overall']}/100` (`${activeTri['runTypeMode']}` / `${activeTri['sessionRunType']}`)' : ''}'
+      '${tcxTri != null ? ', `25136401457.zip` TCX = `${tcxTri['overall']}/100` (`${tcxTri['runTypeMode']}` / `${tcxTri['sessionRunType']}`)' : ''}',
+    );
+    if (allLaps != null) {
+      buf.writeln(
+        '- **`25271317917.zip` All Laps (10/10) Per-Lap Auto-Activation**: '
+        '`mode=${allLaps['runTypeMode']}` (`recommended=${allLaps['recommendedMode']}`), '
+        '`Overall=${allLaps['overall']}/100` vs Forced Single-Session `${allLaps['forcedSingleSessionOverallScore']}/100` '
+        '(`delta=${allLaps['overallRecoveryDelta']} pts`), '
+        'Pillars=`(${allLaps['spring']}/${allLaps['economy']}/${allLaps['symmetry']}/${allLaps['durability']})`, '
+        '`isWorkBoutBfdi=${allLaps['isWorkBoutBfdi']}`, '
+        '`BFDI=${(allLaps['bfdi'] as double?)?.toStringAsFixed(2) ?? 'N/A'}`, '
+        '`types=${allLaps['distinctActiveRunTypes']}`',
+      );
+      buf.writeln();
+      buf.writeln('| Lap | Phase | Active Samples | GAP | HR | Auto Run Type | Effective |');
+      buf.writeln('| :---: | :---: | :---: | :---: | :---: | :---: | :---: |');
+      final lapList = allLaps['laps'] as List<dynamic>;
+      for (final rawRow in lapList) {
+        final r = rawRow as Map<String, dynamic>;
+        final gap =
+            _formatPace((r['avgGapPaceSecPerKm'] as num?)?.toDouble() ?? 0.0);
+        final hr = (r['avgHeartRateBpm'] as num?)?.toDouble();
+        buf.writeln(
+          '| L${r['lapIndex']} | ${r['phase']} | ${r['activeSampleCount']} | $gap | ${hr != null ? '${hr.toStringAsFixed(0)} bpm' : '—'} | `${r['autoDetectedRunType'] ?? 'standing'}` | `${r['effectiveRunType'] ?? '—'}` |',
+        );
+      }
+      buf.writeln();
+    }
+    buf.writeln(
+      '- **Synthetic Counter-Tests**: '
+      '`longRunGuardMode=${syn['longRunGuardMode']}`, '
+      '`mixedIntervalRecommended=${syn['mixedIntervalRecommendedMode']}`, '
+      '`standingRestActive=${syn['standingRestActiveSamples']} (isRunningActive=${syn['standingRestIsRunningActive']}, auto=${syn['standingRestAutoRunType']})`, '
+      '`workBoutBfdiActivated=${syn['workBoutBfdiActivated']}`, '
+      '`singleSessionParity=${parity['perLapOverall']} vs ${parity['singleSessionOverall']} (diff=${parity['absDiff']})`, '
+      '`auto1KmMapped=${syn['auto1KmOverlapMappedCount']} splits (${syn['auto1KmFirstMappedRunType']})`',
     );
   }
 

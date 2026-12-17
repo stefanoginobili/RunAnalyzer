@@ -8,9 +8,12 @@ import '../../../domain/models/lap_editor_map_data.dart';
 import '../../../domain/models/lap_filter_state.dart';
 import '../../../domain/models/lap_inspector_data.dart';
 import '../../../domain/models/raw_fit_activity.dart';
+import '../../../domain/models/runner_profile.dart';
+import '../../../domain/models/session_run_type.dart';
 import '../../../domain/services/activity_analyzer.dart';
 import '../../../domain/services/lap_editor_map_service.dart';
 import '../../../domain/services/lap_editor_service.dart';
+import '../../../domain/services/run_type_detector.dart';
 import '../../../state/app_controller.dart';
 
 /// Isolated in-memory draft controller for `LapPhaseMapEditorModal` (§14.5.2).
@@ -18,7 +21,9 @@ import '../../../state/app_controller.dart';
 class LapEditorDraftController extends ChangeNotifier {
   final PreparedRawActivity prepared;
   final ActivityAnalyzer activityAnalyzer;
+  final RunnerProfile profile;
   final AppLocale locale;
+  final RunTypeMode initialRunTypeMode;
   final LapEditorMapService _mapService;
 
   final List<EditableLap> _initialLaps;
@@ -32,8 +37,10 @@ class LapEditorDraftController extends ChangeNotifier {
   MapTileStyle _mapTileStyle;
   FilterGuardrailReason? _guardrailReason;
   int _draftRevision = 0;
+  bool _lapRunTypeTouched = false;
 
   List<PhaseGroupSummary> _phaseSummaries = const [];
+  Map<int, LapQuickDetection> _lapDetections = const {};
   LapEditorMapSnapshot _mapSnapshot = const LapEditorMapSnapshot.empty();
 
   /// Lightweight 60 FPS pointer/drag distance notifier driving map beacon & telemetry strip.
@@ -42,7 +49,9 @@ class LapEditorDraftController extends ChangeNotifier {
   LapEditorDraftController({
     required this.prepared,
     required this.activityAnalyzer,
+    required this.profile,
     required this.locale,
+    this.initialRunTypeMode = RunTypeMode.singleSession,
     required List<EditableLap> initialLaps,
     required LapSource initialSource,
     required LapFilterState initialFilterState,
@@ -73,7 +82,9 @@ class LapEditorDraftController extends ChangeNotifier {
     return LapEditorDraftController(
       prepared: prepared,
       activityAnalyzer: appController.activityAnalyzer,
+      profile: appController.activeProfile,
       locale: appController.locale,
+      initialRunTypeMode: appController.activeRunTypeMode,
       initialLaps: appController.editableLaps,
       initialSource: appController.lapSource,
       initialFilterState: appController.filterState,
@@ -96,6 +107,47 @@ class LapEditorDraftController extends ChangeNotifier {
 
   bool get hasFitLaps =>
       prepared.resolvedRawLaps.any((l) => l.rawDistanceM > 1e-6);
+
+  LapQuickDetection? lapDetectionFor(int lapIndex) => _lapDetections[lapIndex];
+
+  SessionRunType autoDetectedRunTypeFor(int lapIndex) =>
+      _lapDetections[lapIndex]?.autoDetectedRunType ??
+      SessionRunType.easyAerobic;
+
+  SessionRunType effectiveRunTypeFor(EditableLap lap) =>
+      lap.manualRunType ?? autoDetectedRunTypeFor(lap.lapIndex);
+
+  Map<int, SessionRunType> get effectiveLapRunTypes => {
+        for (final lap in _draftLaps) lap.lapIndex: effectiveRunTypeFor(lap),
+      };
+
+  Set<int> get manualRunTypeLapIndices => {
+        for (final lap in _draftLaps)
+          if (lap.manualRunType != null) lap.lapIndex,
+      };
+
+  bool get hasAnyManualRunTypeOverride =>
+      _draftLaps.any((l) => l.manualRunType != null);
+
+  bool get _hasNetManualRunTypeDiffFromInitial {
+    if (_draftLaps.length != _initialLaps.length) {
+      return hasAnyManualRunTypeOverride;
+    }
+    for (int i = 0; i < _draftLaps.length; i++) {
+      if (_draftLaps[i].manualRunType != _initialLaps[i].manualRunType) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool get didEditAnyLapRunType =>
+      _lapRunTypeTouched &&
+      hasAnyManualRunTypeOverride &&
+      _hasNetManualRunTypeDiffFromInitial;
+
+  bool get showPerLapLabelsOnRibbon =>
+      initialRunTypeMode == RunTypeMode.perLap || hasAnyManualRunTypeOverride;
 
   bool get isDirty =>
       !listEquals(_draftLaps, _initialLaps) ||
@@ -286,6 +338,7 @@ class LapEditorDraftController extends ChangeNotifier {
       editableLaps: _draftLaps,
       fullCleaned: prepared.fullCleanedRecords,
     );
+    _lapRunTypeTouched = false;
     _guardrailReason = null;
     _selectedLapIndex = _pickDefaultSelectedLap(_draftLaps, _draftFilterState);
     _commitDraftMutation();
@@ -301,6 +354,7 @@ class LapEditorDraftController extends ChangeNotifier {
     _draftFilterState = const LapFilterState(
       selectedPhases: {PhaseFilterGroup.unstructured},
     );
+    _lapRunTypeTouched = false;
     _guardrailReason = null;
     _selectedLapIndex = _pickDefaultSelectedLap(_draftLaps, _draftFilterState);
     _commitDraftMutation();
@@ -327,6 +381,30 @@ class LapEditorDraftController extends ChangeNotifier {
     }
     _draftLaps = List<EditableLap>.unmodifiable(updated);
     _draftSource = LapSource.custom;
+    _guardrailReason = null;
+    _commitDraftMutation();
+  }
+
+  void updateLapRunType(int lapIndex, SessionRunType selected) {
+    final autoRt = autoDetectedRunTypeFor(lapIndex);
+    final SessionRunType? manual = (selected == autoRt) ? null : selected;
+    final updated = activityAnalyzer.lapEditor.setLapRunType(
+      _draftLaps,
+      lapIndex,
+      manual,
+    );
+    if (listEquals(updated, _draftLaps)) return;
+    _draftLaps = List<EditableLap>.unmodifiable(updated);
+    _lapRunTypeTouched = true;
+    _guardrailReason = null;
+    _commitDraftMutation();
+  }
+
+  void resetAllLapRunTypesToAuto() {
+    final updated =
+        activityAnalyzer.lapEditor.clearAllManualRunTypes(_draftLaps);
+    _draftLaps = List<EditableLap>.unmodifiable(updated);
+    _lapRunTypeTouched = false;
     _guardrailReason = null;
     _commitDraftMutation();
   }
@@ -480,6 +558,8 @@ class LapEditorDraftController extends ChangeNotifier {
       lapSource: _draftSource,
       filterState: _draftFilterState,
       mapTileStyle: _mapTileStyle,
+      activatePerLapMode:
+          didEditAnyLapRunType && initialRunTypeMode != RunTypeMode.perLap,
     );
   }
 
@@ -501,10 +581,21 @@ class LapEditorDraftController extends ChangeNotifier {
   }
 
   void _recomputeMemoized() {
+    final owners = activityAnalyzer.phaseFilter.assignRecordsToLaps(
+      _draftLaps,
+      prepared.fullCleanedRecords,
+    );
     _phaseSummaries = activityAnalyzer.phaseFilter.computePhaseSummaries(
       editableLaps: _draftLaps,
       filterState: _draftFilterState,
       fullCleaned: prepared.fullCleanedRecords,
+      precomputedOwners: owners,
+    );
+    _lapDetections = activityAnalyzer.runTypeDetector.detectPerLapRunTypes(
+      editableLaps: _draftLaps,
+      fullCleaned: prepared.fullCleanedRecords,
+      profile: profile,
+      precomputedOwners: owners,
     );
     _mapSnapshot = _mapService.buildFullRunSnapshot(
       prepared: prepared,

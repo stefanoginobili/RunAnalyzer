@@ -154,6 +154,14 @@ class AnalyzedActivity {
   final GpsTrackQuality gpsTrackQuality;
   final DetectedHardwareProfile detectedHardware;
 
+  // Sprint 13: Per-Lap Run Type mode & Hybrid Tier 1 calibration state
+  final RunTypeMode runTypeMode;
+  final RunTypeMode recommendedRunTypeMode;
+  final bool isRunTypeModeManualOverride;
+  final Map<int, SessionRunType> autoDetectedLapRunTypes;
+  final Map<String, MetricStatusZone> kpiStatusZones;
+  final bool isWorkBoutBfdi;
+
   const AnalyzedActivity({
     required this.rawActivity,
     required this.profile,
@@ -248,6 +256,12 @@ class AnalyzedActivity {
     this.t3EndFrac = 0.95,
     this.gpsTrackQuality = const GpsTrackQuality.empty(),
     this.detectedHardware = const DetectedHardwareProfile.empty(),
+    this.runTypeMode = RunTypeMode.singleSession,
+    this.recommendedRunTypeMode = RunTypeMode.singleSession,
+    this.isRunTypeModeManualOverride = false,
+    this.autoDetectedLapRunTypes = const {},
+    this.kpiStatusZones = const {},
+    this.isWorkBoutBfdi = false,
   })  : includedLapSummaries = includedLapSummaries ?? garminLaps,
         rawTotalDistanceM = rawTotalDistanceM ?? totalDistanceM,
         rawTotalElapsedSec = rawTotalElapsedSec ?? totalElapsedSec,
@@ -285,6 +299,43 @@ class AnalyzedActivity {
       (elevationGainM /
           (totalDistanceM > 0 ? (totalDistanceM / 1000.0) : 1.0)) >=
       8.0;
+
+  bool get isPerLapMode => runTypeMode == RunTypeMode.perLap;
+
+  List<SessionRunType> get distinctActiveLapRunTypes {
+    final runningTypes = includedLapSummaries
+        .where((l) => l.isRunningActiveLap)
+        .map((l) => l.effectiveRunType)
+        .whereType<SessionRunType>()
+        .toSet();
+    final source = runningTypes.isNotEmpty
+        ? runningTypes
+        : includedLapSummaries
+            .map((l) => l.effectiveRunType)
+            .whereType<SessionRunType>()
+            .toSet();
+    final list = source.toList()
+      ..sort((a, b) => a.intensityOrder.compareTo(b.intensityOrder));
+    return list;
+  }
+
+  Map<SessionRunType, int> get includedLapRunTypeCounts {
+    final counts = <SessionRunType, int>{};
+    for (final summary in includedLapSummaries) {
+      final rt = summary.effectiveRunType;
+      if (rt != null) {
+        counts[rt] = (counts[rt] ?? 0) + 1;
+      }
+    }
+    if (counts.isEmpty) return const {};
+    final entries = counts.entries.toList()
+      ..sort((a, b) {
+        final byCount = b.value.compareTo(a.value);
+        if (byCount != 0) return byCount;
+        return b.key.intensityOrder.compareTo(a.key.intensityOrder);
+      });
+    return Map<SessionRunType, int>.fromEntries(entries);
+  }
 
   double? get avgRightStanceTimeBalancePercent =>
       avgStanceTimeBalancePercent != null

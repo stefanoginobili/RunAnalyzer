@@ -186,6 +186,8 @@ class _GctAsymmetryChartState extends State<GctAsymmetryChart> {
       runType: widget.activity.sessionRunType,
       locale: widget.locale,
       isHillyCourse: widget.activity.isHillyCourse,
+      runTypeMode: widget.activity.runTypeMode,
+      distinctActiveRunTypes: widget.activity.distinctActiveLapRunTypes,
     );
 
     if (!widget.activity.detectedHardware.streams.hasGctBalance &&

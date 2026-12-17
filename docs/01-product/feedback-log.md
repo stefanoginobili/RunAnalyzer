@@ -547,3 +547,24 @@ This document tracks all alignment, discovery, and milestone validation sessions
    - Both fixes were implemented, verified inside Docker (`0` `dart analyze` warnings, `237/237` passing tests, `58/58` Golden PNGs), and re-inspected on updated PNGs `56` and `57`.
 2. **Final Sign-Off (`SPRINT_12_VALIDATED`)**:
    - Approved **Approach 2** (14 pure individual toggleable track chips with Max-2 FIFO concurrency and strictly NO preset bar), default unified inverted `Pace + GAP` axis, cross-domain dual Y-axes (`GAP + Heart Rate`, `Grade + L/R Balance`) with crisp `0%`/`50.0%` pills, accurate TCX sensor-availability guards (`7/14` disabled), font-safe `EN`/`IT` Reading Guide, and zero-overflow `390×844` mobile portrait layout.
+
+
+---
+
+## Sprint 13 (`RunAnalyzer v1.12`) Client Demo & Validation — Per-Lap Run Type Evaluation, Smart Multi-Intensity Auto-Activation & Hybrid Tier 1–4 Calibration (`US-70` – `US-74`)
+
+- **Date**: 2026-12-17
+- **Participants**: `analyst` ↔ `user` (following `CREV-14: APPROVED` & `DREV-13: APPROVED_FOR_DEMO`)
+- **Reviewed Evidence**: Golden PNGs [`59-sprint13-per-lap-auto-activated-header-and-tier1.png`](../04-reviews/screenshots/59-sprint13-per-lap-auto-activated-header-and-tier1.png), [`60-sprint13-lap-editor-per-lap-dropdown-stepper-and-ribbon.png`](../04-reviews/screenshots/60-sprint13-lap-editor-per-lap-dropdown-stepper-and-ribbon.png), [`61-sprint13-tier4-type-col-tooltip-inspector-and-chart1.png`](../04-reviews/screenshots/61-sprint13-tier4-type-col-tooltip-inspector-and-chart1.png), [`62-sprint13-italian-per-lap-localization.png`](../04-reviews/screenshots/62-sprint13-italian-per-lap-localization.png), and [`63-sprint13-mobile-portrait-per-lap.png`](../04-reviews/screenshots/63-sprint13-mobile-portrait-per-lap.png)
+- **Status**: **`SPRINT_13_VALIDATED`**
+
+### Client Feedback Summary
+1. **Smart Auto-Activation & Cyan Header Visibility (`59`)**:
+   - Validated the Cyan `Per-Lap Run Type` (`Tipo Corsa per Lap`) header option with automatic activation on mixed-phase/multi-intensity views (`25271317917.zip` `All Laps 10/10`) while preserving Single-Session defaults on steady runs (`24915433799.zip` `LL`, `25271317917.zip` `Active`-Only `CV`, `25136401457.zip` `RM`).
+   - Praised the Cyan intensity-mix summary pill (`Per-Lap: 3×CV • 3×RM • 2×CR • 1×INT • 1×CL`) above Tier 1 and the Hybrid Tier 1 calibration (`73/100` vs forced single-session `70/100`, `Durability = 81/100` with Work-Bout `BFDI` isolation).
+2. **Upgraded Lap Editor Ergonomics (`60`)**:
+   - Approved the always-visible Green (`Auto`) / Amber (`Manual`) `Lap Run Type` dropdown with `GAP • HR` context and auto-switch to `Per-Lap` on `Apply`, the `< 3 / 10 >` lap stepper, timeline ribbon labels (`L1 • RM`, `L9 • RM`), and the conditional `Reset Lap Types (Auto)` button.
+3. **Coherent Multi-Tier Calibration (`61`)**:
+   - Validated Chart 1's scrub readout (`Lap 2 (Active • CV)`), Tier 4's dedicated `TYPE` column with Green Auto & Amber Manual (`CR*`) badges and truthful per-lap heatmap grading, and the Lap Inspector's `Lap Target: CR (Auto)` calibration & GPS pace coloring.
+4. **Italian Localization & Mobile Responsiveness (`62`, `63`)**:
+   - Confirmed authentic Italian terminology (`Tipo Corsa per Lap`, `TIPO`, `RIP`, `Target Per-Lap (CR • CL • RM • CV • RIP)`) and zero-overflow `390×844` smartphone portrait layout. Zero changes requested; Sprint 13 (`RunAnalyzer v1.12`) signed off.

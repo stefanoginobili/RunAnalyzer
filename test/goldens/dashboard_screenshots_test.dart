@@ -14,6 +14,8 @@ import 'package:run_analyzer/domain/models/lap_inspector_data.dart';
 import 'package:run_analyzer/domain/models/raw_fit_activity.dart';
 import 'package:run_analyzer/domain/models/session_run_type.dart';
 import 'package:run_analyzer/domain/services/chart_reading_guide_builder.dart';
+import 'package:run_analyzer/domain/services/kpi_tooltip_builder.dart';
+import 'package:run_analyzer/domain/services/lap_editor_service.dart';
 import 'package:run_analyzer/domain/services/split_tooltip_builder.dart';
 import 'package:run_analyzer/l10n/app_strings.dart';
 import 'package:run_analyzer/platform/storage_adapter_stub.dart';
@@ -2645,5 +2647,333 @@ void main() {
         },
       );
     });
+
+    // =========================================================================
+    // Sprint 13 (v1.12) Visual Golden Suite — Screenshots 59–63
+    // =========================================================================
+
+    testWidgets('59: Sprint 13 Per-Lap Auto-Activated Header, Summary Mix Pill & Hybrid Tier 1 (1440x900)', (tester) async {
+      final threshCtrl = AppController(storage: InMemoryStorageAdapter());
+      await threshCtrl.initialize();
+      threshCtrl.ingestAndAnalyzeBytes(
+        File('test/fixtures/25271317917.zip').readAsBytesSync(),
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+      threshCtrl.selectAllLaps();
+
+      await captureWidget(
+        tester: tester,
+        widget: DashboardScreen(controller: threshCtrl),
+        outputPath:
+            'docs/04-reviews/screenshots/59-sprint13-per-lap-auto-activated-header-and-tier1.png',
+        size: const Size(1440, 900),
+      );
+    });
+
+    testWidgets('60: Sprint 13 Lap Editor Per-Lap Dropdown, Prev/Next Stepper & Ribbon Badges (1440x900)', (tester) async {
+      final threshCtrl = AppController(storage: InMemoryStorageAdapter());
+      await threshCtrl.initialize();
+      threshCtrl.ingestAndAnalyzeBytes(
+        File('test/fixtures/25271317917.zip').readAsBytesSync(),
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+      threshCtrl.selectAllLaps();
+      // Pre-set an Amber manual override on L4 so ribbon & Reset Lap Types button display clearly
+      final tweakedLaps = const LapEditorService().setLapRunType(
+        threshCtrl.analyzedActivity!.editableLaps,
+        4,
+        SessionRunType.tempoThreshold,
+      );
+      threshCtrl.applyLapEditorDraft(
+        editableLaps: tweakedLaps,
+        lapSource: threshCtrl.analyzedActivity!.lapSource,
+        filterState: threshCtrl.analyzedActivity!.filterState,
+        activatePerLapMode: true,
+      );
+
+      await captureWidget(
+        tester: tester,
+        widget: DashboardScreen(controller: threshCtrl),
+        outputPath:
+            'docs/04-reviews/screenshots/60-sprint13-lap-editor-per-lap-dropdown-stepper-and-ribbon.png',
+        size: const Size(1440, 900),
+        beforeCapture: () async {
+          await tester.tap(find.byKey(const ValueKey('open_lap_editor_modal_btn')));
+          await tester.pumpAndSettle();
+
+          final laps = threshCtrl.analyzedActivity!.editableLaps;
+          final totalM = threshCtrl.analyzedActivity!.rawTotalDistanceM;
+          final lap3Mid = (laps[2].startDistanceM + laps[2].endDistanceM) / 2.0;
+          final topLaneRect =
+              tester.getRect(find.byKey(const ValueKey('lap_editor_top_lane')));
+          final clamped = (lap3Mid / totalM).clamp(0.0, 1.0);
+          await tester.tapAt(Offset(
+            topLaneRect.left + 14.0 + (clamped * (topLaneRect.width - 28.0)),
+            topLaneRect.center.dy,
+          ));
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('61: Sprint 13 Tier 4 TYPE Col, Lap Inspector Target Badge & Chart 1 Per-Lap Scrub (1440x900)', (tester) async {
+      final threshCtrl = AppController(storage: InMemoryStorageAdapter());
+      await threshCtrl.initialize();
+      threshCtrl.ingestAndAnalyzeBytes(
+        File('test/fixtures/25271317917.zip').readAsBytesSync(),
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+      threshCtrl.selectAllLaps();
+      final tweakedLaps = const LapEditorService().setLapRunType(
+        threshCtrl.analyzedActivity!.editableLaps,
+        3,
+        SessionRunType.recovery,
+      );
+      threshCtrl.applyLapEditorDraft(
+        editableLaps: tweakedLaps,
+        lapSource: threshCtrl.analyzedActivity!.lapSource,
+        filterState: threshCtrl.analyzedActivity!.filterState,
+        activatePerLapMode: true,
+      );
+      threshCtrl.openLapInspector(5);
+      final act = threshCtrl.analyzedActivity!;
+
+      await captureWidget(
+        tester: tester,
+        widget: Container(
+          color: LabTheme.background,
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                flex: 7,
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SynchronizedExplorerChart(
+                        activity: act,
+                        controller: threshCtrl,
+                      ),
+                      const SizedBox(height: 12),
+                      SplitsHeatmapTable(
+                        activity: act,
+                        controller: threshCtrl,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                flex: 4,
+                child: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: LabTheme.cardSurface,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: LabTheme.border),
+                  ),
+                  child: SingleChildScrollView(
+                    child: LapInspectorContent(
+                      controller: threshCtrl,
+                      data: threshCtrl.inspectedLapData!,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/61-sprint13-tier4-type-col-tooltip-inspector-and-chart1.png',
+        size: const Size(1440, 900),
+        beforeCapture: () async {
+          threshCtrl.setHoveredIndex((act.activeSamples.length * 0.25).round());
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('62: Sprint 13 Italian Per-Lap Localization Showcase (1440x900)', (tester) async {
+      final threshCtrl = AppController(storage: InMemoryStorageAdapter());
+      await threshCtrl.initialize(systemLanguageCode: 'it');
+      threshCtrl.ingestAndAnalyzeBytes(
+        File('test/fixtures/25271317917.zip').readAsBytesSync(),
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+      await threshCtrl.setLocale(AppLocale.it);
+      threshCtrl.selectAllLaps();
+      final act = threshCtrl.analyzedActivity!;
+
+      final overallTip = const KpiTooltipBuilder().buildOverallHealthScore(
+        profile: threshCtrl.activeProfile,
+        runType: act.sessionRunType,
+        locale: AppLocale.it,
+        runTypeMode: act.runTypeMode,
+        distinctActiveRunTypes: act.distinctActiveLapRunTypes,
+      );
+      final cadTip = const KpiTooltipBuilder().buildKpiSpec(
+        kpiId: '2.1_cadence',
+        profile: threshCtrl.activeProfile,
+        runType: act.sessionRunType,
+        locale: AppLocale.it,
+        speedMs: act.avgSpeedMs,
+        runTypeMode: act.runTypeMode,
+        distinctActiveRunTypes: act.distinctActiveLapRunTypes,
+      );
+
+      await captureWidget(
+        tester: tester,
+        widget: Container(
+          color: LabTheme.background,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TopControlBar(controller: threshCtrl),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ActivityLapSummaryBar(controller: threshCtrl),
+                      Expanded(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              flex: 7,
+                              child: SingleChildScrollView(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    HealthScorePanel(
+                                      scores: act.healthScores,
+                                      profile: threshCtrl.activeProfile,
+                                      runType: act.sessionRunType,
+                                      locale: AppLocale.it,
+                                      runTypeMode: act.runTypeMode,
+                                      distinctActiveRunTypes:
+                                          act.distinctActiveLapRunTypes,
+                                    ),
+                                    const SizedBox(height: 12),
+                                    SplitsHeatmapTable(
+                                      activity: act,
+                                      controller: threshCtrl,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              flex: 3,
+                              child: Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: LabTheme.cardSurface,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: LabTheme.border),
+                                ),
+                                child: SingleChildScrollView(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      _goldenMetricTooltipSummary(overallTip),
+                                      const SizedBox(height: 12),
+                                      _goldenMetricTooltipSummary(cadTip),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/62-sprint13-italian-per-lap-localization.png',
+        size: const Size(1440, 900),
+      );
+    });
+
+    testWidgets('63: Sprint 13 Mobile Portrait (390x844) Per-Lap Responsive Dashboard', (tester) async {
+      final threshCtrl = AppController(storage: InMemoryStorageAdapter());
+      await threshCtrl.initialize();
+      threshCtrl.ingestAndAnalyzeBytes(
+        File('test/fixtures/25271317917.zip').readAsBytesSync(),
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+      threshCtrl.selectAllLaps();
+
+      await captureWidget(
+        tester: tester,
+        widget: DashboardScreen(controller: threshCtrl),
+        outputPath:
+            'docs/04-reviews/screenshots/63-sprint13-mobile-portrait-per-lap.png',
+        size: const Size(390, 844),
+      );
+    });
   });
+}
+
+Widget _goldenMetricTooltipSummary(MetricTooltipSpec spec) {
+  return Container(
+    padding: const EdgeInsets.all(10),
+    decoration: BoxDecoration(
+      color: LabTheme.cardSurfaceLight,
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: LabTheme.primaryCyan.withOpacity(0.4)),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          spec.title,
+          style: const TextStyle(
+            color: LabTheme.primaryCyan,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          spec.whatItIs,
+          style: const TextStyle(color: LabTheme.textSecondary, fontSize: 11),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          spec.optimalRange,
+          style: const TextStyle(
+            color: LabTheme.optimalGreen,
+            fontSize: 10.5,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          spec.calibrationDrivers,
+          style: const TextStyle(
+            color: LabTheme.textMuted,
+            fontSize: 10,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    ),
+  );
 }

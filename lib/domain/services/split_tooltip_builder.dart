@@ -46,9 +46,19 @@ class SplitTooltipBuilder {
     required SessionRunType runType,
     required AppLocale locale,
     bool showGarminLaps = false,
+    RunTypeMode runTypeMode = RunTypeMode.singleSession,
+    List<SessionRunType> distinctActiveRunTypes = const [],
   }) {
     final isIt = locale == AppLocale.it;
-    final coef = runType.coefficients;
+    final uniqueSortedTypes = distinctActiveRunTypes.toSet().toList()
+      ..sort((a, b) => a.intensityOrder.compareTo(b.intensityOrder));
+    final bool isMultiPerLap =
+        runTypeMode == RunTypeMode.perLap && uniqueSortedTypes.length >= 2;
+    final SessionRunType effectiveSingleType =
+        (runTypeMode == RunTypeMode.perLap && uniqueSortedTypes.length == 1)
+            ? uniqueSortedTypes.first
+            : runType;
+    final coef = effectiveSingleType.coefficients;
     final hardware = activity.detectedHardware;
     final isStryd = hardware.isStrydPower;
     final placementLabel = _placementLabel(hardware, isIt);
@@ -57,7 +67,9 @@ class SplitTooltipBuilder {
     final t1End = math.max(1, (n * 0.35).round());
     final t3Start = math.min(n, (n * 0.70).round() + 1);
     final totalDistKm = (activity.totalDistanceM / 1000.0).toStringAsFixed(2);
-    final runTypeLabel = runType.label(locale);
+    final runTypeLabel = isMultiPerLap
+        ? uniqueSortedTypes.map((t) => t.shortLabel(locale)).join(' • ')
+        : effectiveSingleType.label(locale);
     final l0M = profile.effectiveLegLengthM > 0.1 ? profile.effectiveLegLengthM : 0.80;
     final l0Cm = (l0M * 100.0).toStringAsFixed(0);
     final massKg = profile.weightKg.toStringAsFixed(0);
@@ -89,16 +101,16 @@ class SplitTooltipBuilder {
     final wkgOptMax = ((coef.powerMaxFactor * pLT) / profile.weightKg).toStringAsFixed(2);
     final sensorPowerType = isStryd ? 'Stryd Footpod' : 'Garmin Native Power';
 
-    final reBand = _evaluator.getReBand(runType, isStrydPower: isStryd);
+    final reBand = _evaluator.getReBand(effectiveSingleType, isStrydPower: isStryd);
     final reOptMin = reBand.optimalMin?.toStringAsFixed(2) ?? '0.73';
     final reWarnMin = reBand.monitorMin?.toStringAsFixed(2) ?? '0.67';
-    final cmechOptMax = isStryd ? '1.05' : (runType == SessionRunType.marathonSteady ? '1.38' : '1.40');
+    final cmechOptMax = isStryd ? '1.05' : (effectiveSingleType == SessionRunType.marathonSteady ? '1.38' : '1.40');
     final cmechWarnMax = isStryd ? '1.14' : '1.52';
 
     final avgSpeed = activity.avgSpeedMs > 0.1 ? activity.avgSpeedMs : 3.1746;
     final splitPaceStr = _formatPace(activity.avgPaceSecPerKm);
 
-    final cadBand = _evaluator.getCadenceBand(avgSpeed, profile, runType);
+    final cadBand = _evaluator.getCadenceBand(avgSpeed, profile, effectiveSingleType);
     final spmRef = (152.0 + (6.5 * avgSpeed)) * math.sqrt(0.85 / l0M) + coef.cadenceShiftSpm;
     final cadOptMin = (cadBand.optimalMin ?? 170.0).toStringAsFixed(1);
     final cadOptMax = (cadBand.optimalMax ?? 190.0).toStringAsFixed(1);
@@ -106,7 +118,7 @@ class SplitTooltipBuilder {
     final cadWarnMax = (cadBand.monitorMax ?? 196.0).toStringAsFixed(1);
     final cadRefStr = spmRef.toStringAsFixed(1);
 
-    final stepBand = _evaluator.getStepLengthBand(avgSpeed, profile, runType);
+    final stepBand = _evaluator.getStepLengthBand(avgSpeed, profile, effectiveSingleType);
     final stepRef = spmRef > 0 ? (60.0 * avgSpeed) / spmRef : 1.0;
     final stepOptMin = (stepBand.optimalMin ?? 0.95).toStringAsFixed(2);
     final stepOptMax = (stepBand.optimalMax ?? 1.15).toStringAsFixed(2);
@@ -114,7 +126,7 @@ class SplitTooltipBuilder {
     final stepWarnMax = (stepBand.monitorMax ?? 1.20).toStringAsFixed(2);
     final stepRefStr = stepRef.toStringAsFixed(2);
 
-    final gctBand = _evaluator.getGctBand(avgSpeed, profile, runType);
+    final gctBand = _evaluator.getGctBand(avgSpeed, profile, effectiveSingleType);
     final gctOptMax = (gctBand.optimalMax ?? 255.0).toStringAsFixed(1);
     final gctWarnMax = (gctBand.monitorMax ?? 273.0).toStringAsFixed(1);
     final refGct = (325.0 - (24.0 * avgSpeed)) * math.sqrt(l0M / 0.85);
@@ -125,7 +137,7 @@ class SplitTooltipBuilder {
     final dfOptMax = coef.dfOptMax.toStringAsFixed(1);
     final dfWarnMax = coef.dfWarnMax.toStringAsFixed(1);
 
-    final voBand = _evaluator.getVerticalOscillationBand(profile, runType);
+    final voBand = _evaluator.getVerticalOscillationBand(profile, effectiveSingleType);
     final voOptMax = voBand.optimalMax?.toStringAsFixed(1) ?? '8.7';
     final voWarnMax = voBand.monitorMax?.toStringAsFixed(1) ?? '10.2';
 
@@ -139,7 +151,7 @@ class SplitTooltipBuilder {
     final normKlegMax = coef.normKLegOptMax.toStringAsFixed(3);
     final normKlegWarnMin = coef.normKLegWarnMin.toStringAsFixed(3);
 
-    return [
+    final rawSpecs = [
       // 1. SPLIT
       SplitColumnTooltipSpec(
         columnIndex: 0,
@@ -476,6 +488,191 @@ class SplitTooltipBuilder {
             : 'Leg Length L0=$l0Cm cm, Cadence Ref ($cadRefStr spm), Duty Factor Max ($dfOptMax%)',
       ),
     ];
+
+    if (!isMultiPerLap) {
+      return rawSpecs;
+    }
+
+    return [
+      for (final spec in rawSpecs)
+        _decoratePerLapTooltip(
+          spec: spec,
+          types: uniqueSortedTypes,
+          profile: profile,
+          isStryd: isStryd,
+          paceLT: paceLT,
+          lthr: lthr,
+          pLT: pLT,
+          vLT: vLT,
+          locale: locale,
+        ),
+    ];
+  }
+
+  /// Dedicated spec for the conditional Tier 4 `TYPE` / `TIPO` column rendered in Per-Lap mode.
+  SplitColumnTooltipSpec buildRunTypeColumnTooltip({
+    required AppLocale locale,
+    List<SessionRunType> distinctActiveRunTypes = const [],
+  }) {
+    final isIt = locale == AppLocale.it;
+    final sorted = distinctActiveRunTypes.toSet().toList()
+      ..sort((a, b) => a.intensityOrder.compareTo(b.intensityOrder));
+    final codes = sorted.isEmpty
+        ? 'CL, CR, CV'
+        : sorted.map((t) => t.shortLabel(locale)).join(', ');
+    return SplitColumnTooltipSpec(
+      columnIndex: 1,
+      shortHeaderLabel: isIt ? 'TIPO' : 'TYPE',
+      fullTitle: isIt
+          ? 'Tipo Corsa per Lap (Auto / Manuale)'
+          : 'Per-Lap Run Type (Auto / Manual)',
+      whatItIs: isIt
+          ? 'Codice dell\'intensità effettiva assegnata a ciascuna riga (lap o split 1 km) per calibrare tutte le soglie metaboliche e biomeccaniche.'
+          : 'Effective workout-intensity code assigned to each row (lap or 1 km split) to calibrate its physiological and biomechanical target bands.',
+      runningImpact: isIt
+          ? 'Evita che il riscaldamento lento o i recuperi vengano penalizzati dalle soglie delle ripetute veloci, isolando la vera meccanica di lavoro.'
+          : 'Prevents slow warm-ups or recovery jogs from being penalized by fast interval targets while isolating true work-bout mechanics.',
+      optimalRange: isIt
+          ? 'Badge Verde (Auto): rilevato automaticamente da GAP del lap e FC stazionaria ($codes)'
+          : 'Green Pill (Auto): auto-detected from lap GAP & steady-state HR ($codes)',
+      monitorRange: isIt
+          ? 'Badge Ambra (Manuale): sovrascritto manualmente nell\'Editor Lap'
+          : 'Amber Pill (Manual): manually overridden in the Lap Editor',
+      actionNeededRange: isIt
+          ? 'Clicca su una riga per aprire l\'Ispettore Lap con il Target Lap dedicato'
+          : 'Tap any row to open the Lap Inspector calibrated to that Lap Target',
+      calibrationDrivers: isIt
+          ? 'Rilevamento GAP + %SAN FC per lap (modificabile nell\'Editor Lap)'
+          : 'Per-lap GAP + %LTHR steady-state classifier (editable in Lap Editor)',
+    );
+  }
+
+  SplitColumnTooltipSpec _decoratePerLapTooltip({
+    required SplitColumnTooltipSpec spec,
+    required List<SessionRunType> types,
+    required RunnerProfile profile,
+    required bool isStryd,
+    required double paceLT,
+    required int lthr,
+    required double pLT,
+    required double vLT,
+    required AppLocale locale,
+  }) {
+    final isIt = locale == AppLocale.it;
+    final headerHint = isIt
+        ? 'Valutato per lap in base al Tipo Corsa di ciascun lap'
+        : 'Evaluated per lap using each lap\'s Run Type';
+    final codes = types.map((t) => t.shortLabel(locale)).join(', ');
+
+    String? perLapOptimal;
+    switch (spec.shortHeaderLabel) {
+      case 'PACE':
+      case 'GAP':
+        perLapOptimal = types.map((t) {
+          final c = t.coefficients;
+          return '${t.shortLabel(locale)} ${_formatPace(paceLT / c.ifMax)}–${_formatPace(paceLT / c.ifMin)}';
+        }).join(' • ');
+        break;
+      case 'HR':
+        perLapOptimal = types.map((t) {
+          final c = t.coefficients;
+          final lo = (c.hrMinFactor * lthr).round();
+          final hi = math.min(profile.maxHr, (c.hrMaxFactor * lthr).round());
+          return '${t.shortLabel(locale)} $lo–$hi bpm';
+        }).join(' • ');
+        break;
+      case 'POWER':
+        perLapOptimal = types.map((t) {
+          final c = t.coefficients;
+          final lo = (c.powerMinFactor * pLT).round();
+          final hi = (c.powerMaxFactor * pLT).round();
+          return '${t.shortLabel(locale)} $lo–$hi W';
+        }).join(' • ');
+        break;
+      case 'RE_GAP':
+        perLapOptimal = types.map((t) {
+          final b = _evaluator.getReBand(t, isStrydPower: isStryd);
+          return '${t.shortLabel(locale)} >=${(b.optimalMin ?? 0.73).toStringAsFixed(2)}';
+        }).join(' • ');
+        break;
+      case 'CADENCE':
+        perLapOptimal = types.map((t) {
+          final c = t.coefficients;
+          final sp = vLT * ((c.ifMin + c.ifMax) * 0.5);
+          final b = _evaluator.getCadenceBand(sp, profile, t);
+          return '${t.shortLabel(locale)} ${(b.optimalMin ?? 170).round()}–${(b.optimalMax ?? 190).round()}';
+        }).join(' • ');
+        break;
+      case 'STEP L':
+        perLapOptimal = types.map((t) {
+          final c = t.coefficients;
+          final sp = vLT * ((c.ifMin + c.ifMax) * 0.5);
+          final b = _evaluator.getStepLengthBand(sp, profile, t);
+          return '${t.shortLabel(locale)} ${(b.optimalMin ?? 0.95).toStringAsFixed(2)}–${(b.optimalMax ?? 1.15).toStringAsFixed(2)}m';
+        }).join(' • ');
+        break;
+      case 'GCT':
+        perLapOptimal = types.map((t) {
+          final c = t.coefficients;
+          final sp = vLT * ((c.ifMin + c.ifMax) * 0.5);
+          final b = _evaluator.getGctBand(sp, profile, t);
+          return '${t.shortLabel(locale)} <=${(b.optimalMax ?? 255).round()}ms';
+        }).join(' • ');
+        break;
+      case 'FLIGHT':
+        perLapOptimal = types
+            .map((t) =>
+                '${t.shortLabel(locale)} >=${t.coefficients.flightOptMinMs.round()}ms')
+            .join(' • ');
+        break;
+      case 'DUTY F':
+        perLapOptimal = types
+            .map((t) =>
+                '${t.shortLabel(locale)} <=${t.coefficients.dfOptMax.toStringAsFixed(1)}%')
+            .join(' • ');
+        break;
+      case 'V.OSC':
+        perLapOptimal = types.map((t) {
+          final b = _evaluator.getVerticalOscillationBand(profile, t);
+          return '${t.shortLabel(locale)} <=${(b.optimalMax ?? 8.7).toStringAsFixed(1)}cm';
+        }).join(' • ');
+        break;
+      case 'V.RATIO':
+        perLapOptimal = types
+            .map((t) =>
+                '${t.shortLabel(locale)} <=${t.coefficients.vrOptMax.toStringAsFixed(1)}%')
+            .join(' • ');
+        break;
+      case 'k_leg':
+        perLapOptimal = types.map((t) {
+          final c = t.coefficients;
+          final lo = (profile.weightKg * c.normKLegOptMin).toStringAsFixed(1);
+          final hi = (profile.weightKg * c.normKLegOptMax).toStringAsFixed(1);
+          return '${t.shortLabel(locale)} $lo–$hi';
+        }).join(' • ');
+        break;
+      default:
+        // Intensity-invariant columns (SPLIT, DIST, GRADE, L / R BAL, ORI)
+        return spec;
+    }
+
+    return SplitColumnTooltipSpec(
+      columnIndex: spec.columnIndex,
+      shortHeaderLabel: spec.shortHeaderLabel,
+      fullTitle: spec.fullTitle,
+      whatItIs: spec.whatItIs,
+      runningImpact: spec.runningImpact,
+      optimalRange: '$headerHint: $perLapOptimal',
+      monitorRange: isIt
+          ? 'Fascia monitor calcolata in base al Tipo Corsa effettivo della riga ($codes)'
+          : 'Monitor band computed per row using that lap\'s effective Run Type ($codes)',
+      actionNeededRange: isIt
+          ? 'Fuori soglia per il Tipo Corsa specifico del lap (colonna TIPO)'
+          : 'Outside threshold for that lap\'s specific Run Type (TYPE column)',
+      calibrationDrivers: isIt
+          ? 'Modalità Per-Lap ($codes) — Ogni lap usa la propria zona di intensità'
+          : 'Per-Lap Mode ($codes) — Each lap evaluated against its own intensity zone',
+    );
   }
 
   static String _placementLabel(DetectedHardwareProfile hardware, bool isIt) {

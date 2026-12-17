@@ -3,9 +3,12 @@ import 'dart:math' as math;
 import '../models/editable_lap.dart';
 import '../models/lap_filter_state.dart';
 import '../models/raw_fit_activity.dart';
+import '../models/runner_profile.dart';
 import '../models/sample_point.dart';
+import '../models/session_run_type.dart';
 import '../models/split_summary.dart';
 import 'activity_phase_filter_service.dart';
+import 'run_type_detector.dart';
 import 'signal_cleaner.dart';
 
 class SplitCalculator {
@@ -210,6 +213,8 @@ class SplitCalculator {
       avgCadenceSpm: avgCad,
       elevationGainM: gain,
       elevationLossM: loss,
+      activeRunningSec: 0.0,
+      activeSampleCount: 0,
     );
   }
 
@@ -379,6 +384,25 @@ class SplitCalculator {
     final avgBal = _mean(chunk.map((s) => s.stanceTimeBalancePercent));
     final avgKLeg = _mean(chunk.map((s) => s.legStiffnessKNm));
     final avgOri = _mean(chunk.map((s) => s.overstridingRiskIndex));
+    final avgKVert = _mean(chunk.map((s) => s.verticalStiffnessKNm));
+    final avgNormKLeg = _mean(chunk.map((s) => s.massNormalizedLegStiffness));
+    final avgNormKVert =
+        _mean(chunk.map((s) => s.massNormalizedVerticalStiffness));
+    final avgPeakForceBw = _mean(chunk.map((s) => s.peakForceBw));
+    final avgSef = _mean(chunk.map((s) => s.stanceElasticFractionPercent));
+    final avgCMech =
+        _mean(chunk.map((s) => s.specificMechanicalCostJPerKgPerM));
+
+    double activeRunningSec = 0.0;
+    for (int i = 0; i < chunk.length; i++) {
+      if (i == 0 || chunk[i].segmentId != chunk[i - 1].segmentId) {
+        activeRunningSec += 1.0;
+      } else {
+        activeRunningSec +=
+            (chunk[i].rawElapsedSec - chunk[i - 1].rawElapsedSec)
+                .clamp(0.0, 5.0);
+      }
+    }
 
     double gain = 0.0;
     double loss = 0.0;
@@ -422,6 +446,103 @@ class SplitCalculator {
       avgOverstridingRiskIndex: avgOri,
       elevationGainM: gain,
       elevationLossM: loss,
+      activeRunningSec: activeRunningSec,
+      activeSampleCount: chunk.length,
+      avgVerticalStiffnessKNm: avgKVert,
+      avgMassNormalizedLegStiffness: avgNormKLeg,
+      avgMassNormalizedVerticalStiffness: avgNormKVert,
+      avgPeakForceBw: avgPeakForceBw,
+      avgStanceElasticFractionPercent: avgSef,
+      avgSpecificMechanicalCostJPerKgPerM: avgCMech,
+    );
+  }
+
+  /// Maps Auto-1km splits in Per-Lap mode to the effective run type of the
+  /// included lap(s) with largest distance overlap (§16.5.1).
+  List<SplitSummary> mapAutoKmSplitsToPerLapRunTypes({
+    required List<SplitSummary> autoKmSplits,
+    required List<SplitSummary> includedLapSummaries,
+    required RunnerProfile profile,
+    RunTypeDetector detector = const RunTypeDetector(),
+  }) {
+    if (autoKmSplits.isEmpty) return const [];
+    return [
+      for (final s in autoKmSplits)
+        _mapSingleAutoKmSplit(
+          split: s,
+          includedLapSummaries: includedLapSummaries,
+          profile: profile,
+          detector: detector,
+        ),
+    ];
+  }
+
+  SplitSummary _mapSingleAutoKmSplit({
+    required SplitSummary split,
+    required List<SplitSummary> includedLapSummaries,
+    required RunnerProfile profile,
+    required RunTypeDetector detector,
+  }) {
+    final overlapByEffective = <SessionRunType, double>{};
+    final overlapByAuto = <SessionRunType, double>{};
+    final manualFlagByEffective = <SessionRunType, bool>{};
+    double totalOverlap = 0.0;
+
+    for (final lap in includedLapSummaries) {
+      final overlap = math.max(
+        0.0,
+        math.min(split.filteredEndDistanceM, lap.filteredEndDistanceM) -
+            math.max(split.filteredStartDistanceM, lap.filteredStartDistanceM),
+      );
+      if (overlap <= 1e-6) continue;
+      totalOverlap += overlap;
+      final effRt = lap.effectiveRunType ?? lap.autoDetectedRunType;
+      if (effRt != null) {
+        overlapByEffective[effRt] = (overlapByEffective[effRt] ?? 0.0) + overlap;
+        if (lap.isRunTypeManualOverride) {
+          manualFlagByEffective[effRt] = true;
+        }
+      }
+      final autoRt = lap.autoDetectedRunType;
+      if (autoRt != null) {
+        overlapByAuto[autoRt] = (overlapByAuto[autoRt] ?? 0.0) + overlap;
+      }
+    }
+
+    if (totalOverlap <= 1e-6 || overlapByEffective.isEmpty) {
+      final fallback = detector.detectLapRunType(lap: split, profile: profile);
+      return split.copyWithRunType(
+        autoDetectedRunType: fallback,
+        effectiveRunType: fallback,
+        isRunTypeManualOverride: false,
+      );
+    }
+
+    SessionRunType pickWinner(Map<SessionRunType, double> map) {
+      SessionRunType? best;
+      double bestDist = -1.0;
+      for (final e in map.entries) {
+        if (e.value > bestDist + 1e-6 ||
+            ((e.value - bestDist).abs() <= 1e-6 &&
+                best != null &&
+                e.key.intensityOrder > best.intensityOrder)) {
+          best = e.key;
+          bestDist = e.value;
+        }
+      }
+      return best ?? SessionRunType.easyAerobic;
+    }
+
+    final winningEffective = pickWinner(overlapByEffective);
+    final winningAuto = overlapByAuto.isNotEmpty
+        ? pickWinner(overlapByAuto)
+        : winningEffective;
+    final isManual = manualFlagByEffective[winningEffective] ?? false;
+
+    return split.copyWithRunType(
+      autoDetectedRunType: winningAuto,
+      effectiveRunType: winningEffective,
+      isRunTypeManualOverride: isManual,
     );
   }
 

@@ -2917,3 +2917,218 @@ Sprint 12 is strictly a Tier 2 Chart 1 visualization and interaction upgrade. It
 | `explorer_track_vo` | `Vertical Osc.` | `Osc. Verticale` |
 | `explorer_track_gct_balance` | `L/R Balance` | `Bilanc. S/D` |
 | `explorer_sensor_unavailable` | `Sensor data unavailable for this activity` | `Dati sensore non disponibili per questa attività` |
+
+
+---
+
+## 16. Sprint 13 (v1.12) — Per-Lap Run Type Evaluation, Smart Multi-Intensity Auto-Activation & Hybrid Tier 1–4 Calibration
+
+In Sprints 1–12, RunAnalyzer evaluated every sample, KPI, chart target band, and Tier 4 split row against a single session-wide `SessionRunType`. While ideal for homogeneous steady runs, long endurance runs, and `Active`-only interval slices, a single session run type systematically distorts evaluation whenever the analyzed slice contains **multi-intensity laps**—such as viewing `All Laps` on structured intervals (`Warm-Up + Active Repeats + Recovery Jogs + Cool-Down`), progression runs, fartleks, or multi-pace track sessions.
+
+Sprint 13 introduces **Per-Lap Run Type Evaluation (`RunTypeMode.perLap`)**, **Smart Multi-Intensity Auto-Activation**, and **Hybrid Tier 1–4 Calibration**, while guaranteeing **100% bit-for-bit invariance** across all Sprint 1–12 default tri-fixture views.
+
+---
+
+### 16.1 Per-Lap Auto-Detection Decision Tree (`detectLapRunType`)
+
+For every lap $k$ (given its `SplitSummary`, optional preceding lap $k-1$ in full-activity order, and active `RunnerProfile` with $v_{\text{LT}} = \text{thresholdSpeedMs} > 0.1$ [fallback $1000/275\text{ m/s}$] and $\text{LTHR} = \text{lthr} > 0$ [fallback $165.0\text{ bpm}$]), auto-detect the lap's physiological intensity domain deterministically:
+
+#### 16.1.1 Strict Exclusion of `SessionRunType.longRun` from Per-Lap Auto-Detection
+- **`longRun (LL)` is NEVER auto-detected on an individual lap.** `LL` is a session-level duration and glycogen-depletion construct ($\ge 16.0\text{ km}$ or $\ge 75.0\text{ min}$), not an instantaneous lap intensity zone; individual laps within a long run occur at `easyAerobic (CL)` or `marathonSteady (RM)`.
+- The auto-detection output domain is strictly the **5 physiological intensity zones**:
+  $$\{\text{recovery},\; \text{easyAerobic},\; \text{marathonSteady},\; \text{tempoThreshold},\; \text{intervalSpeed}\}$$
+- **`longRun (LL)` Manual Parity**: `longRun` remains manually selectable inside the per-lap editor dropdown (rendered with the amber manual-override indicator) for parity with the session header selector.
+
+#### 16.1.2 Input Signals, Standing Guard & Steady-State HR Kinetic Lag Gate
+1. **Primary Mechanical Intensity Driver ($\text{IF}_{\text{GAP},\text{lap}}$)**:
+   $$v_{\text{GAP},k} = \begin{cases} \text{avgGapSpeedMs}_k & \text{if } \text{avgGapSpeedMs}_k > 0.1 \\ \text{avgSpeedMs}_k & \text{otherwise} \end{cases}, \qquad \text{IF}_{\text{GAP},k} = \frac{v_{\text{GAP},k}}{v_{\text{LT}}}$$
+   *(Using Minetti GAP ensures uphill repeats are graded by true metabolic intensity rather than downgraded by climb slowdown.)*
+2. **Standing / Walk-Rest Guard (Immediate Rule)**:
+   - If lap $k$ has **`0` active running samples** (`activeSampleCount == 0`) **OR** `avgSpeedMs_k < 1.80 m/s` **OR** $\text{IF}_{\text{GAP},k} < 0.60$:
+     $$\text{return } \texttt{SessionRunType.recovery}$$
+   - This prevents elevated post-bout EPOC heart rate during standing/walking rests from ever promoting a rest lap above `recovery`.
+3. **Steady-State Heart Rate Eligibility Gate (`isHrSteadyEligible`)**:
+   - Let $r_{\text{HR},k} = \overline{\text{HR}}_k / \text{LTHR}$ (when $\overline{\text{HR}}_k$ is non-null).
+   - Because cardiac on-transient ($\tau_{\text{HR}} \approx 30\text{–}60\text{ s}$) depresses HR on short repeats and cardiac off-transient / EPOC keeps HR elevated during recovery jogs and cool-downs, $r_{\text{HR},k}$ is permitted as a secondary modifier **if and only if ALL four conditions hold**:
+     1. $\overline{\text{HR}}_k \ne \text{null}$, **AND**
+     2. $\text{durationSec}_k \ge 180.0\text{ s}$ ($\ge 3\text{ min}$ cardiac steady-state floor), **AND**
+     3. $\text{lapPhase}_k \notin \{\texttt{warmup},\; \texttt{rest},\; \texttt{recovery},\; \texttt{cooldown}\}$, **AND**
+     4. Preceding-lap deceleration guard: either lap $k-1$ does not exist, OR $(\text{IF}_{\text{GAP},k-1} - \text{IF}_{\text{GAP},k}) < 0.12$ (protecting unstructured laps immediately following a surge/fartlek from recovery HR carryover).
+
+#### 16.1.3 Ordered Top-to-Bottom Per-Lap Decision Tree
+Let `hasAdjacentSlowerRestLap` be `true` if lap $k-1$ or lap $k+1$ has `lapPhase ∈ {rest, recovery}` OR is slower by $\ge 0.15\text{ IF}$ ($\text{IF}_{\text{GAP},k} - \text{IF}_{\text{GAP},\text{adj}} \ge 0.15$). Evaluate strictly in order:
+
+1. **`intervalSpeed (INT / RIP)`**:
+   - $\text{IF}_{\text{GAP},k} \ge 1.04$, **OR**
+   - $\Big(\text{IF}_{\text{GAP},k} \ge 1.01 \;\land\; d_k \le 1200.0\text{ m} \;\land\; t_k \le 300.0\text{ s} \;\land\; (\text{lapPhase}_k = \texttt{active} \lor \texttt{hasAdjacentSlowerRestLap})\Big)$
+2. **`tempoThreshold (CV)`**:
+   - $\text{IF}_{\text{GAP},k} \ge 0.96$, **OR**
+   - $\big(\texttt{isHrSteadyEligible} \;\land\; \text{IF}_{\text{GAP},k} \ge 0.93 \;\land\; r_{\text{HR},k} \ge 0.95\big)$
+3. **`marathonSteady (RM)`**:
+   - $\text{IF}_{\text{GAP},k} \ge 0.88$, **OR**
+   - $\big(\texttt{isHrSteadyEligible} \;\land\; \text{IF}_{\text{GAP},k} \ge 0.85 \;\land\; 0.87 \le r_{\text{HR},k} < 0.95\big)$
+4. **`recovery (CR)`**:
+   - If $\text{lapPhase}_k \in \{\texttt{rest},\; \texttt{recovery}\}$:
+     $$\text{IF}_{\text{GAP},k} < 0.80$$
+     *(Aligns with `recovery.ifMax = 0.80`; HR carryover is ignored completely, while fast aerobic float recoveries $\ge 0.80$ truthfully classify as `easyAerobic` or higher.)*
+   - Else:
+     $$\text{IF}_{\text{GAP},k} < 0.78 \;\land\; \big(\neg\texttt{isHrSteadyEligible} \lor r_{\text{HR},k} < 0.80\big)$$
+5. **`easyAerobic (CL)`**: Default fallback.
+
+#### 16.1.4 Lap Editor Override, Split & Merge Semantics
+- Each `EditableLap` carries an optional `SessionRunType? manualRunType` (`null` = `Auto`).
+- Effective lap run type: $\text{effectiveRunType}_k = \text{manualRunType}_k \mathbin{??} \text{autoDetectedRunType}_k$.
+- **Split & Merge Reset Rule**: When a lap is split into two laps or two adjacent laps are merged inside `LapEditorService` (unless both merged laps share the exact same non-null `manualRunType`), clear `manualRunType` to `null` (`Auto`) on the newly formed lap(s) so intensity re-detects cleanly from the updated boundaries. Boundary moves/precision edits preserve `manualRunType` on adjacent laps while refreshing the underlying `Auto` detection. Unmodified laps preserve their overrides.
+
+---
+
+### 16.2 Smart Multi-Intensity Auto-Activation (`detectRecommendedRunTypeMode`)
+
+Define `enum RunTypeMode { singleSession, perLap }`. The header Run Type dropdown (`TopControlBar`) exposes the 6 single-session `SessionRunType` values plus **`Per-Lap Run Type`** (`Tipo Corsa per Lap`), highlighting whichever single option matches the auto-detected recommendation with the **`Auto`** pill badge; when `Per-Lap Run Type` is active, the closed header dropdown pill renders in **Cyan** (`LabTheme.primaryCyan`) with `Icons.layers` to visually distinguish a mode switch from single-session Green (`Auto`) / Amber (`Manual`) selections.
+
+#### 16.2.1 Deterministic Auto-Activation Algorithm
+Evaluated strictly over the currently **included** laps (`includedLapSummaries`, count $M$):
+
+1. **Minimum Lap Guard**: If $M < 2$, return `RunTypeMode.singleSession`.
+2. **Long Run Protection Guard (Mandatory)**:
+   - If the session-level `autoDetectedSessionRunType == SessionRunType.longRun` (i.e., $(\text{distKm} \ge 16.0 \lor t_{\min} \ge 75.0) \land \text{IF}_{\text{GAP,session}} < 0.96$):
+     $$\text{return } \texttt{RunTypeMode.singleSession}$$
+   - *(Long endurance runs never auto-switch to Per-Lap mode; the runner may still select Per-Lap manually to inspect a fast-finish long run.)*
+3. **Condition A — Mixed Structural Phases**:
+   - Included laps contain **at least 1** lap with `lapPhase == LapPhase.active` **AND at least 1** lap with `lapPhase ∈ {warmup, rest, recovery, cooldown}`.
+4. **Condition B — Qualifying Multi-Intensity Heterogeneity**:
+   - Consider all included laps with positive distance ($d_k > 0$), total included distance $D_{\text{total}} = \sum_k d_k > 0$.
+   - Group included distance by each lap's **auto-detected** `autoRunType_k`: let $D_t = \sum_{k:\,\text{auto}_k = t} d_k$ and $f_t = D_t / D_{\text{total}}$.
+   - Let the secondary-domain distance fraction be:
+     $$f_{\text{secondary}} = 1.0 - \max_t f_t$$
+   - Define the set of **qualifying intensity domains** $\mathcal{Q} = \{t \mid f_t \ge 0.15\}$ (domains representing at least $15\%$ of included distance, preventing an isolated single-lap kick or GPS sliver from spoofing multi-intensity spread). For each $t \in \mathcal{Q}$, compute its distance-weighted mean $\overline{\text{IF}}_{\text{GAP},t}$ across running laps ($v_k \ge 1.80\text{ m/s}$, $t_k \ge 15.0\text{ s}$) in domain $t$:
+     $$\Delta \text{IF}_{\text{qualifying}} = \max_{t \in \mathcal{Q}} \overline{\text{IF}}_{\text{GAP},t} - \min_{t \in \mathcal{Q}} \overline{\text{IF}}_{\text{GAP},t}$$
+   - Condition B triggers if and only if:
+     $$|\mathcal{Q}| \ge 2 \;\land\; f_{\text{secondary}} \ge 0.20 \;\land\; \Delta \text{IF}_{\text{qualifying}} \ge 0.14$$
+5. **Verdict**:
+   $$\text{recommendedMode} = (\text{Condition A} \lor \text{Condition B}) \;?\; \texttt{RunTypeMode.perLap} \;:\; \texttt{RunTypeMode.singleSession}$$
+
+#### 16.2.2 Tri-Fixture Regression & Auto-Activation Verification Matrix
+
+| Fixture & View | Auto Session Type | Condition A | Condition B | Recommended Mode (`Auto`) | Expected Invariance / Behavior |
+| :--- | :--- | :---: | :---: | :---: | :--- |
+| `24915433799.zip` (`29/29` Long Run, `28.90 km`) | `longRun (LL)` | Blocked (Long Run Guard) | Blocked (Long Run Guard) | **`singleSession` (`LL`)** | **100% bit-for-bit invariant**: `84 / 100` (`81/85/84/86`) |
+| `25271317917.zip` (Default `Active`-Only `L2, L4, L6, L8`) | `tempoThreshold (CV)` | `false` (`Active` only) | `false` ($|\mathcal{Q}| = 1$: all `CV`) | **`singleSession` (`CV`)** | **100% bit-for-bit invariant**: `71 / 100` (`67/73/62/81`) |
+| `25271317917.zip` (**`All Laps` `10/10`**) | `tempoThreshold (CV)` | **`true`** (`Active` + `WU/Rest/CD`) | `true` (`CR/CL/CV` spread $> 0.20$) | **`perLap` (`Auto`)** | Auto-activates Per-Lap: `L1=CL`, `L2/4/6/8=CV`, `L3/5/7/9=CR`, `L10=CR/CL` |
+| `25136401457.zip` (`27/27` TCX Track Run) | `marathonSteady (RM)` | `false` (`Unstructured` only) | `false` (Lap 25 `INT` is $3.8\% < 15\%$; `CL` vs `RM` domain spread $\approx 0.04 < 0.14$) | **`singleSession` (`RM`)** | **100% bit-for-bit invariant**: `83 / 100` (`N/A, 81, N/A, 85`) |
+
+---
+
+### 16.3 Sample-Level `ORI` & `referenceCadenceSpm` Per-Lap Binding
+
+In `ActivityAnalyzer.analyzePrepared`:
+1. **Preliminary Pass**: Build preliminary included lap summaries, run `detectLapRunType` across all editable/included laps, resolve each lap's `effectiveRunType`, and resolve `recommendedRunTypeMode` and `activeRunTypeMode`.
+2. **Full Biomechanics Pass**: For every record `i` owned by `entry.lapIndex`, pass:
+   $$\text{sampleRunType}_i = \begin{cases} \text{effectiveRunType}_{\text{entry.lapIndex}} & \text{if } \texttt{activeRunTypeMode == RunTypeMode.perLap} \\ \text{activeSessionRunType} & \text{if } \texttt{activeRunTypeMode == RunTypeMode.singleSession} \end{cases}$$
+   into `BiomechanicsEngine.computeSamplePoint(...)`.
+3. **Biomechanical Effect**:
+   - In `singleSession` mode: 100% identical to Sprints 1–12.
+   - In `perLap` mode: `referenceCadenceSpm` (`cadenceShiftSpm`) and `overstridingRiskIndex` (`dfOptMax` & `refCadence`) adapt cleanly to every lap's intensity domain, eliminating phantom overstriding on warm-up, recovery, and cool-down laps and making Tier 1 `avgOri`, Tier 3 Chart 3 (`GaitDutyRibbonChart`), and Tier 4 `ORI` cells strictly coherent.
+
+---
+
+### 16.4 Tier 1 Hybrid Per-Lap Calibration (Pillars, KPI Badges, Durability & Virtual Coach)
+
+When `activeRunTypeMode == RunTypeMode.singleSession`, Tier 1 executes the unchanged Sprint 1–12 pipeline. When `activeRunTypeMode == RunTypeMode.perLap`, Tier 1 uses the following **Hybrid Per-Lap Composite Model**:
+
+#### 16.4.1 Active-Time Weights Over Running Laps ($\mathcal{R}$)
+Let $\mathcal{R}$ be the subset of `includedLapSummaries` that contain active running telemetry (`activeRunningSec_k > 0` and `avgSpeedMs_k >= 1.80 m/s`), excluding 0-active-sample standing/walking rest laps so stopped segments cannot distort mechanical averages. For each $k \in \mathcal{R}$:
+$$t_k = \text{activeRunningSec}_k > 0, \qquad w_k = \frac{t_k}{\sum_{j \in \mathcal{R}} t_j}$$
+*(Fallback if $\mathcal{R}$ is empty: fall back to session-level evaluation using `autoDetectedSessionRunType`.)*
+
+To avoid approximations, `SplitSummary` exposes the exact per-lap active aggregates required for Pillar 1, Pillar 2, and KPI scoring: `activeRunningSec`, `activeSampleCount`, `avgVerticalStiffnessKNm`, `avgMassNormalizedLegStiffness`, `avgMassNormalizedVerticalStiffness`, `avgPeakForceBw`, `avgStanceElasticFractionPercent`, and `avgSpecificMechanicalCostJPerKgPerM`.
+
+#### 16.4.2 Four-Pillar & Overall Health Score Equations
+1. **Pillar 1 — Spring-Mass Elasticity ($S_{\text{spring}}$)** & **Pillar 2 — Gait & Propulsion Economy ($S_{\text{economy}}$)**:
+   - For each running lap $k \in \mathcal{R}$, compute the lap's continuous Pillar sub-scores $S_{\text{spring},k}$ and $S_{\text{economy},k}$ via `ThresholdEvaluator` against `(profile, lap_k.effectiveRunType, lap_k.avgSpeedMs)` using the exact §5.4 weights (`Spring`: `0.40 k_leg + 0.25 k_vert + 0.20 t_c + 0.15 t_f`; `Economy`: `0.25 VR + 0.25 ORI + 0.20 SPM + 0.15 DF + 0.15 RE_GAP`) and available-metric renormalization.
+   - Aggregate across $k \in \mathcal{R}$ where $S_{\text{pillar},k} \ne \text{null}$:
+     $$S_{\text{pillar}} = \text{round}\!\left(\frac{\sum_{k \in \mathcal{R},\, S_{\text{pillar},k} \ne \text{null}} t_k \cdot S_{\text{pillar},k}}{\sum_{k \in \mathcal{R},\, S_{\text{pillar},k} \ne \text{null}} t_k}\right) \in [20, 100]$$
+   - `PillarTelemetryScope` (`unavailable`, `full`, `partialCadenceOnly`, `partialGeneric`) is computed identically from the available metric weight fraction across $\mathcal{R}$.
+2. **Pillar 3 — Bilateral Symmetry ($S_{\text{symmetry}}$)**:
+   - Intensity-invariant (`B_L`, $\Delta t_{c,\text{LR}}$, $\Delta |AI_{\text{GCT}}|$); computed identically at the session level.
+3. **Pillar 4 — Cardiovascular & Neuromuscular Durability ($S_{\text{durability}}$) + Work-Bout `BFDI` Isolation Guard**:
+   - Evaluated against `autoDetectedSessionRunType` (cross-time durability cannot be scored on individual short laps).
+   - **Work-Bout `Pa:Hr` Isolation**: Preserves §10.5.2 unchanged.
+   - **Work-Bout `BFDI` Isolation Guard (New in §16.4.2)**: Whenever `incActiveLaps.length >= 2` **AND** the included slice also contains non-active phases (`warmup`, `rest`, `recovery`, or `cooldown`), restrict `DurabilityEngine.computeBiomechanicalFatigueDrift` strictly to samples owned by `incActiveLaps`, concatenated over active-work distance with `T1 = [0.00, 0.33]` and `T3 = [0.67, 1.00]` (matching §10.5.2 Work-Bout `Pa:Hr` isolation).
+   - *Scientific Rationale*: When `All Laps` is enabled on `25271317917.zip`, work bouts (`4:26/km`) and rest jogs (`~6:15/km`) form a bimodal speed distribution whose global median sits in the empty gap between work and rest; isolating `BFDI` to `incActiveLaps` measures true neuromuscular stiffness/GCT decay from early repeats (`L2`) to late repeats (`L8`) while preserving 100% invariance in `Active`-only view!
+4. **Overall Health Score**:
+   - Retains the exact §12.4.1 available-weight renormalization over `[0.28, 0.27, 0.20, 0.25]`.
+
+#### 16.4.3 Tier 1 KPI Status Badge Aggregation & `"Per-Lap Target"` Tooltips
+- Numerical values displayed on the 16 Tier 1 KPI cards remain the truthful macro-aggregates across all included active running samples.
+- For each **intensity-dependent KPI** $M \in \{\text{Pace}, \text{GAP}, \text{HR}, \text{Power}, \text{RE}_{\text{GAP}}, C_{\text{mech}}, \text{Cadence}, \text{Step Length}, \text{GCT}, t_f, DF, \text{VR}, k_{\text{leg}}, k_{\text{vert}}, F_{\max}, \text{SEF}\}$:
+  - Score each running lap $k \in \mathcal{R}$ using `ThresholdEvaluator`'s continuous $[20, 100]$ sub-score function $s_{M,k}$ against `(profile, lap_k.effectiveRunType, lap_k.avgSpeedMs)` (using the exact `DynamicTargetBand` bounds of metric $M$).
+  - Compute the active-time-weighted compliance score:
+    $$\bar{s}_M = \frac{\sum_{k \in \mathcal{R},\, s_{M,k} \ne \text{null}} t_k \cdot s_{M,k}}{\sum_{k \in \mathcal{R},\, s_{M,k} \ne \text{null}} t_k}$$
+  - Map $\bar{s}_M$ deterministically to the KPI card's traffic-light status zone:
+    $$\text{zone}(M) = \begin{cases} \texttt{MetricStatusZone.optimal} & \text{if } \bar{s}_M \ge 80.0 \\ \texttt{MetricStatusZone.monitor} & \text{if } 55.0 \le \bar{s}_M < 80.0 \\ \texttt{MetricStatusZone.actionNeeded} & \text{if } \bar{s}_M < 55.0 \end{cases}$$
+- **KPI Tooltip Target Label Rule**:
+  - Let $\mathcal{T}_{\text{distinct}} = \{\text{effectiveRunType}_k \mid k \in \mathcal{R}\}$.
+  - If `activeRunTypeMode == RunTypeMode.perLap` AND $|\mathcal{T}_{\text{distinct}}| \ge 2$: intensity-dependent KPI tooltips display **`Per-Lap Target`** (`Target Per-Lap`) together with the ordered list of distinct short run-type codes present (e.g., `Per-Lap Target (CR • CL • CV)`), never a misleading single-session numeric band.
+  - If $|\mathcal{T}_{\text{distinct}}| == 1$ (say $\{T\}$): display $T$'s exact numeric target band.
+  - Intensity-invariant KPIs (`L/R Balance`, $\Delta t_{c,\text{LR}}$, `VO`, `ORI`, `Pa:Hr`, `BFDI`) always display their exact numeric target bands.
+
+#### 16.4.4 Virtual Running Coach Rules 1–5 & Strengths in Per-Lap Mode
+- **Rule 1 (`ORI` / Cadence) & Strengths**: Uses per-lap-calibrated `avgOri` and active-sample mean $\overline{\text{SPM}}_{\text{ref}} = \frac{1}{|\mathcal{A}|}\sum_{i \in \mathcal{A}} \text{referenceCadenceSpm}_i$.
+- **Rule 2 (`VR` / `VO`) & VR Strength**: Evaluates `avgVr` against the active-time-weighted composite VR limits:
+  $$\overline{\text{VR}}_{\text{optMax}} = \sum_{k \in \mathcal{R}} w_k \cdot \text{coef}_k.\text{vrOptMax}, \qquad \overline{\text{VR}}_{\text{warnMax}} = \sum_{k \in \mathcal{R}} w_k \cdot \text{coef}_k.\text{vrWarnMax}$$
+- **Rule 3 (`normKLeg` / $\Delta k_{\text{leg}}$) & Stiffness Strength**: Evaluates `avgNormKLeg` against the active-time-weighted composite normalized leg stiffness limits:
+  $$\overline{\tilde{k}}_{\text{leg,optMin}} = \sum_{k \in \mathcal{R}} w_k \cdot \text{coef}_k.\text{normKLegOptMin}, \qquad \overline{\tilde{k}}_{\text{leg,warnMin}} = \sum_{k \in \mathcal{R}} w_k \cdot \text{coef}_k.\text{normKLegWarnMin}$$
+- **Rule 4 (Bilateral Asymmetry)**: Intensity-invariant — unchanged.
+- **Rule 5 (Cardiac Drift)**: Evaluated against `autoDetectedSessionRunType` with work-bout `Pa:Hr` isolation — unchanged.
+
+---
+
+### 16.5 Tier 4, Auto-1km Splits Mapping, Lap Inspector, Tier 2/3 & Bilingual Glossary
+
+#### 16.5.1 Tier 4 (`SplitsHeatmapTable`) & `Auto 1 km` Per-Lap Mapping
+1. **FIT / Custom Laps View (`activeRunTypeMode == perLap`)**:
+   - Display a compact **`TYPE`** (`TIPO`) column directly adjacent to the frozen `SPLIT` column rendering each lap's short run-type badge (`CR`, `CL`, `LL`, `RM`, `CV`, `INT`/`RIP`):
+     - **Emerald/Green** pill when `Auto` (`!isRunTypeManualOverride`), **Amber** pill when manually overridden, with hover tooltip showing full localized name + `(Auto)` / `(Manual)`.
+   - Evaluate every heatmap cell in lap row $k$ against `lap_k.effectiveRunType` (standing/0-active-sample laps render `-` for unavailable biomechanics with zero false red shading).
+   - Intensity-dependent column header tooltips state `"Evaluated per lap using each lap's Run Type"` (`"Valutato per lap in base al Tipo Corsa di ciascun lap"`) followed by a compact summary of the target ranges for the distinct run types present in the table.
+2. **`Auto 1 km` Splits View in Per-Lap Mode**:
+   - For each 1 km split spanning `[s.filteredStartDistanceM, s.filteredEndDistanceM]`, compute its distance overlap $\ell_k$ with every included lap $k$:
+     $$\ell_k = \max\!\big(0,\; \min(s_{\text{end}}, \text{lap}_{k,\text{end}}) - \max(s_{\text{start}}, \text{lap}_{k,\text{start}})\big)$$
+   - Assign the 1 km split the `effectiveRunType` of the overlapping lap with the **largest total overlap distance** per run type (tie-break: higher intensity domain; fallback: `detectLapRunType` on the 1 km split chunk if no lap overlaps). Display the resulting `TYPE` badge and grade all cells of that 1 km row against it.
+
+#### 16.5.2 Lap GPS & Elevation Inspector, Tier 2 Chart 1 & Tier 3 Coherence
+- **Lap GPS & Elevation Inspector (Sprint 8)**: In Per-Lap mode, inspecting lap $k$ passes `lap_k.effectiveRunType` to `LapInspectorService`, `LapInspectorHeader`, and `LapGpsMapView` so the header run-type badge, KPI target bands (e.g. `Target CR` vs `Target CV`), and GPS route pace-target segment coloring match lap $k$'s exact intensity domain.
+- **Tier 2 Chart 1 (`SynchronizedExplorerChart`)**: When in Per-Lap mode, the live hover/scrub readout appends the hovered lap's short run-type code to the context label (e.g., `Lap 2 (Active • CV)` / `Lap 3 (Rest • CR)`).
+- **Tier 3 Charts & Reading Guides**: Chart 3 (`GaitDutyRibbonChart`) renders per-lap-calibrated `ORI`; Charts 2, 3, and 7A note composite Per-Lap evaluation in their Reading Guides when Per-Lap mode is active.
+
+#### 16.5.3 Pre-Demo Domain Validation Criteria (`DREV-13`)
+Before `APPROVED_FOR_DEMO`, `DREV-13` will audit:
+1. **100% Sprint 1–12 Default Tri-Fixture Invariance**:
+   - `24915433799.zip` (`29/29`): `singleSession (Auto: LL)`, **`84 / 100`** (`81/85/84/86`).
+   - `25271317917.zip` (Default `Active`-Only `L2, L4, L6, L8`): `singleSession (Auto: CV)`, **`71 / 100`** (`67/73/62/81`).
+   - `25136401457.zip` (TCX `27/27`): `singleSession (Auto: RM)`, **`83 / 100`** (`N/A, 81, N/A, 85`).
+2. **`25271317917.zip` `All Laps` (`10/10`) Smart Auto-Activation & Hybrid Calibration Audit**:
+   - Header automatically activates `Per-Lap Run Type (Auto)`; Warm-Up (`L1`) classifies `CL`, active work bouts (`L2, L4, L6, L8`) classify `CV`, recovery jogs (`L3, L5, L7, L9`) classify `CR` despite post-bout HR carryover, Cool-Down (`L10`) classifies `CR`/`CL`.
+   - Work-bout `BFDI` isolation prevents bimodal speed distortion; Tier 4 `TYPE` column grades every row cleanly against its own run type; Lap Inspector shows `Target CR` on `L3` and `Target CV` on `L2`; Chart 1 scrub readout shows `Lap {k} ({Phase} • {ShortType})`.
+3. **Synthetic Counter-Tests**:
+   - Standing/walk rest lap with `158 bpm` HR → `recovery (CR)` (HR carryover blocked).
+   - Short 400 m VO2max repeat (`85 s`, `IF = 1.08`, lagged `rHr = 0.86`) → `intervalSpeed (INT)` (not downgraded by HR on-transient).
+   - Multi-pace Progression Run (`5 km CL + 5 km CV`, `Unstructured`) → auto-activates `RunTypeMode.perLap` via Condition B; manual lap override changes badge green → amber and updates Tier 1/4 + Lap Inspector; split/merge resets override on mutated lap(s) to `Auto`.
+
+#### 16.5.4 Canonical Bilingual (`en` / `it`) Sprint 13 Glossary
+
+| Localization Key | English (`en`) | Italian (`it`) |
+| :--- | :--- | :--- |
+| `run_type_per_lap` | `Per-Lap Run Type` | `Tipo Corsa per Lap` |
+| `run_type_per_lap_short` | `Per-Lap` | `Per-Lap` |
+| `run_type_per_lap_desc` | `Each lap evaluated against its own intensity zone` | `Ogni lap valutato rispetto alla propria zona d'intensità` |
+| `run_type_auto_badge` | `Auto` | `Auto` |
+| `run_type_manual_badge` | `Manual` | `Manuale` |
+| `kpi_target_per_lap` | `Per-Lap Target` | `Target Per-Lap` |
+| `tier4_col_run_type` | `TYPE` | `TIPO` |
+| `tier4_col_run_type_tooltip` | `Effective Run Type for this lap (Green = Auto, Amber = Manual)` | `Tipo Corsa effettivo per questo lap (Verde = Auto, Ambra = Manuale)` |
+| `tier4_header_per_lap_hint` | `Evaluated per lap using each lap's Run Type` | `Valutato per lap in base al Tipo Corsa di ciascun lap` |
+| `lap_editor_run_type_label` | `Lap Run Type` | `Tipo Corsa Lap` |
+| `lap_editor_run_type_auto_hint` | `Auto-detected from lap GAP & steady HR` | `Rilevato automaticamente da GAP e FC stazionaria del lap` |
+| `lap_inspector_per_lap_badge` | `Lap Target` | `Target Lap` |

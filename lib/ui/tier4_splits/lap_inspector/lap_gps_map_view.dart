@@ -84,7 +84,7 @@ class _LapGpsMapViewState extends State<LapGpsMapView> {
                         tileStyle: controller.mapTileStyle,
                         colorMode: controller.mapColorMode,
                         profile: controller.activeProfile,
-                        runType: controller.activeRunType,
+                        runType: data.paceTargetBracket.runType,
                         scrubFraction: widget.scrubFraction,
                         controller: _mapController,
                       ),

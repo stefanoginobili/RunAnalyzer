@@ -1298,3 +1298,117 @@ Allowed task statuses: `TODO` | `IN_PROGRESS` | `IN_REVIEW` | `CHANGES_REQUESTED
   - [x] `./scripts/analyze.sh` passes inside Docker with `0` errors and `0` warnings.
   - [x] `./scripts/test.sh` passes `100%` of existing and new Sprint 12 unit, counter, and 4-viewport widget tests inside Docker with zero external network calls.
   - [x] `./scripts/generate-reports.sh` updates `diagnostic-report.json` / `diagnostic-report.md` and emits all `58/58` Golden PNGs (`01`–`58`, including Sprint 12 `55`–`58`) cleanly inside Docker.
+
+
+---
+
+## Sprint 13 — Per-Lap Run Type Evaluation, Smart Multi-Intensity Auto-Activation & Hybrid Tier 1–4 Calibration (`US-70` – `US-74`)
+
+| Task ID | Title | Linked Stories | Status |
+| :--- | :--- | :---: | :---: |
+| `TASK-68` | Pure-Dart Per-Lap Run-Type Models, 5-Zone `detectLapRunType` / `detectPerLapRunTypes`, Smart Auto-Activation (`detectRecommendedRunTypeMode`), Split/Merge Reset & 2-Pass Sample `ORI`/Cadence Binding | `US-70` | `DONE` |
+| `TASK-69` | Tier 1 Hybrid Per-Lap Calibration (`SplitSummary` Active Aggregates, Active-Time-Weighted Pillars 1–2, Work-Bout `BFDI` Isolation Guard, Per-Lap KPI Status Badges, `"Per-Lap Target"` Tooltips & Virtual Coach Composite Rules) | `US-71` | `DONE` |
+| `TASK-70` | Header 7-Option Cyan `Per-Lap Run Type` Selector (`TopControlBar`), Non-Destructive `AppController` Mode State, `ActivityLapSummaryBar` Intensity Mix Pill & Upgraded Lap Editor Ergonomics (`LapEditorDraftController`, Always-Visible Dropdown, Stepper, Ribbon Labels & Reset) | `US-72` | `DONE` |
+| `TASK-71` | Tier 4 Conditional `TYPE` / `TIPO` Column & Sticky-Header Sync (`SplitsHeatmapTable` / `SliverSplitsHeatmapTable`), `Auto 1 km` Overlap Mapping, Per-Lap Tooltips & Reading Guides, Per-Lap Lap Inspector (`LapGpsMapView` Fix) & Tier 2 Chart 1 Scrub Readout Coherence | `US-73` | `DONE` |
+| `TASK-72` | Sprint 13 Bilingual Localization (`EN`/`IT`), Expanded Tri-Fixture + `All Laps (10/10)` Diagnostic Report, Pure-Dart Unit/Counter Suite, 4-Viewport Docker Widget Regression Suite & Golden PNGs (`59`–`63`) inside Docker | `US-74` | `DONE` |
+
+---
+
+### `TASK-68` — Pure-Dart Per-Lap Run-Type Models, 5-Zone `detectLapRunType` / `detectPerLapRunTypes`, Smart Auto-Activation (`detectRecommendedRunTypeMode`), Split/Merge Reset & 2-Pass Sample `ORI`/Cadence Binding
+- **Linked Requirements**: `US-70`, `Domain Guidelines §16.1–§16.3`, `Tech-Spec §17.2–§17.3.2, §17.3.5`
+- **Technical Goal**: Add `RunTypeMode` (`singleSession`, `perLap`) and `SessionRunType.intensityOrder` without mutating the 6 physiological zones; add `EditableLap.manualRunType` (with `clearManualRunType` in `copyWith`, `==`, `hashCode`) and run-type fields on `SplitSummary` & `AnalyzedActivity`; implement `RunTypeDetector.detectLapRunType`, fast O(N) `detectPerLapRunTypes`, and `detectRecommendedRunTypeMode` (Long Run Protection Guard + Conditions A & B); wire split/merge override reset & `setLapRunType`/`clearAllManualRunTypes` in `LapEditorService`; and upgrade `ActivityAnalyzer.analyzePrepared` to perform 2-pass per-lap sample binding for `BiomechanicsEngine.computeSamplePoint` (`ORI` & `referenceCadenceSpm`).
+- **Involved Files / Modules**:
+  - `lib/domain/models/session_run_type.dart`
+  - `lib/domain/models/editable_lap.dart`
+  - `lib/domain/models/split_summary.dart`
+  - `lib/domain/models/analyzed_activity.dart`
+  - `lib/domain/services/run_type_detector.dart`
+  - `lib/domain/services/lap_editor_service.dart`
+  - `lib/domain/services/activity_analyzer.dart`
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Keep `SessionRunType` strictly the 6 physiological intensity zones (`recovery`..`intervalSpeed`) so zero existing `switch` expressions or `RunTypeCoefficients` are polluted.
+  - *Strategic Foresight*: Keep `EditableLap` free of profile-dependent auto-detected fields so switching `RunnerProfile` refreshes `Auto` lap classifications automatically without mutating user lap definitions.
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] Zero Flutter UI imports in `lib/domain/`; `pubspec.yaml` untouched.
+  - [x] `detectLapRunType` never returns `SessionRunType.longRun`; enforces standing/walk EPOC guard (`activeSampleCount == 0 || avgSpeedMs < 1.80 || ifGap < 0.60 ⇒ recovery`) and 4-condition `isHrSteadyEligible` gate verbatim per §16.1.
+  - [x] `detectRecommendedRunTypeMode` returns `singleSession` on `24915433799.zip` (`LL`), `25271317917.zip` default `Active`-Only (`CV`), and `25136401457.zip` (`RM`), and returns `perLap` on `25271317917.zip` `All Laps (10/10)` and synthetic multi-pace progression runs.
+  - [x] Splitting a lap or merging two laps with differing overrides clears `manualRunType` to `null`; boundary moves & phase edits preserve `manualRunType`.
+  - [x] In `perLap` mode, every sample's `ORI` and `referenceCadenceSpm` bind to its lap's `effectiveRunType`; in `singleSession` mode, all 3 fixtures remain 100% bit-for-bit identical to Sprints 1–12.
+
+---
+
+### `TASK-69` — Tier 1 Hybrid Per-Lap Calibration (`SplitSummary` Active Aggregates, Active-Time-Weighted Pillars 1–2, Work-Bout `BFDI` Isolation Guard, Per-Lap KPI Status Badges, `"Per-Lap Target"` Tooltips & Virtual Coach Composite Rules)
+- **Linked Requirements**: `US-71`, `Domain Guidelines §16.4`, `Tech-Spec §17.2.3–§17.2.4, §17.3.3–§17.3.6`
+- **Technical Goal**: Populate the 8 new per-lap active aggregates on `SplitSummary` in `SplitCalculator`; implement active-time-weighted Pillar 1 (`Spring-Mass`) & Pillar 2 (`Economy`) scoring (`computeHybridPerLapHealthScores`) and continuous per-metric KPI compliance status badges (`computePerLapKpiStatusZones`) in `ThresholdEvaluator`; add the §16.4.2 Work-Bout `BFDI` Isolation Guard in `ActivityAnalyzer`; wire per-lap composite VR/`normKLeg` thresholds and mean `referenceCadenceSpm` into `VirtualCoach`; and upgrade `KpiTooltipBuilder`, `KpiCardsGrid`, `HealthScorePanel`, and `VirtualCoachPanel` to display precomputed per-lap KPI badges and `"Per-Lap Target (CR • CL • CV)"` tooltips when `>= 2` distinct active run types exist.
+- **Involved Files / Modules**:
+  - `lib/domain/services/split_calculator.dart`
+  - `lib/domain/services/threshold_evaluator.dart`
+  - `lib/domain/services/activity_analyzer.dart`
+  - `lib/domain/services/virtual_coach.dart`
+  - `lib/domain/services/kpi_tooltip_builder.dart`
+  - `lib/ui/tier1_executive/health_score_panel.dart`
+  - `lib/ui/tier1_executive/kpi_cards_grid.dart`
+  - `lib/ui/tier1_executive/virtual_coach_panel.dart`
+  - `lib/ui/dashboard_screen.dart`
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] Running-lap set $\mathcal{R}$ (`activeSampleCount > 0 && activeRunningSec > 0 && avgSpeedMs >= 1.80`) excludes standing/walking rests from distorting Pillar 1, Pillar 2, and KPI status badges.
+  - [x] Work-Bout `BFDI` Isolation Guard activates whenever `incActiveLaps.length >= 2` alongside any included non-active phase (`warmup`/`rest`/`recovery`/`cooldown`), concatenating active work laps with `T1 = [0.00, 0.33]` and `T3 = [0.67, 1.00]`, without altering `Active`-only results.
+  - [x] Intensity-dependent KPI tooltips display `Per-Lap Target ({codes})` / `Target Per-Lap ({codes})` when `perLap` mode has `>= 2` distinct active run types, exact single-type numeric ranges when `== 1`, and exact numeric bands on intensity-invariant KPIs.
+  - [x] `singleSession` mode executes the exact Sprint 1–12 Tier 1 pipeline with zero numeric delta (`84/100`, `71/100`, `83/100`).
+
+---
+
+### `TASK-70` — Header 7-Option Cyan `Per-Lap Run Type` Selector (`TopControlBar`), Non-Destructive `AppController` Mode State, `ActivityLapSummaryBar` Intensity Mix Pill & Upgraded Lap Editor Ergonomics (`LapEditorDraftController`, Always-Visible Dropdown, Stepper, Ribbon Labels & Reset)
+- **Linked Requirements**: `US-72`, `PRD §17.1`, `Domain Guidelines §16.2`, `Tech-Spec §17.4–§17.5`
+- **Technical Goal**: Extend `AppController` with non-destructive `RunTypeMode` state (`setPerLapRunTypeMode`, `setManualRunType`, `resetRunTypeToAuto`, `applyLapEditorDraft(..., activatePerLapMode)`), upgrade `TopControlBar` with the 7-option Cyan/Green/Amber dropdown (`Icons.layers` + dynamic `Auto` recommendation badge + intensity-mix tooltip), add the Cyan intensity-mix pill (`lap_summary_per_lap_mix_pill`) to `ActivityLapSummaryBar`, inject `RunnerProfile` & `initialRunTypeMode` into `LapEditorDraftController` with single-pass memoized `detectPerLapRunTypes`, add the always-visible per-lap Run Type dropdown + GAP/HR context + `◀ Prev / Next ▶` lap stepper to `LapActionBottomSheet`, render `L2 • CV` labels (`visW >= 46 px`) & hover run type in `LapEditorTrack`, and add the conditional `Reset Lap Types (Auto)` button to `LapPhaseMapEditorModal`.
+- **Involved Files / Modules**:
+  - `lib/state/app_controller.dart`
+  - `lib/ui/header/top_control_bar.dart`
+  - `lib/ui/header/activity_lap_summary_bar.dart`
+  - `lib/ui/header/lap_editor/lap_editor_draft_controller.dart`
+  - `lib/ui/header/lap_editor/lap_action_bottom_sheet.dart`
+  - `lib/ui/header/lap_editor/lap_phase_map_editor_modal.dart`
+  - `lib/ui/header/lap_editor_track.dart`
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] Switching `Per-Lap` ↔ `Single-Session` in `TopControlBar` is strictly non-destructive (preserves `EditableLap.manualRunType` edits); clicking **`All Laps`** on `25271317917.zip` auto-activates Cyan `Per-Lap Run Type (Auto)` and shows `Per-Lap: 4×CV • 4×CR • 2×CL` in `ActivityLapSummaryBar`.
+  - [x] `LapActionBottomSheet` displays the per-lap dropdown in both `perLap` and `singleSession` modes (Green `Auto` vs. Amber manual items + GAP/HR context), steps cleanly via `◀ Prev / Next ▶` without closing while syncing map focus, and auto-activates `Per-Lap` mode on `Apply Changes` when a lap run type was modified in `singleSession` mode.
+  - [x] `_TopLapRibbonPainter` shows `L{k} • {Code}` when `visW >= 46 px`, `LapPhaseMapEditorModal` shows `Reset Lap Types (Auto)` iff `>= 1` draft lap has a manual override, and all controls render with zero overflow across `375×812`, `812×375`, `768×1024`, `1440×900` in `EN` & `IT`.
+
+---
+
+### `TASK-71` — Tier 4 Conditional `TYPE` / `TIPO` Column & Sticky-Header Sync (`SplitsHeatmapTable` / `SliverSplitsHeatmapTable`), `Auto 1 km` Overlap Mapping, Per-Lap Tooltips & Reading Guides, Per-Lap Lap Inspector (`LapGpsMapView` Fix) & Tier 2 Chart 1 Scrub Readout Coherence
+- **Linked Requirements**: `US-73`, `Domain Guidelines §16.5.1–§16.5.2`, `Tech-Spec §17.3.3, §17.3.6, §17.5`
+- **Technical Goal**: Add the conditional `66 px` `TYPE` / `TIPO` column (first scrollable column after frozen `SPLIT`, visible strictly when `activity.isPerLapMode == true`) with dynamic sticky-header lock-step horizontal sync (`1278 px` vs. `1344 px`), Green `Auto` / Amber `Manual` short-code pills, per-row `effectiveRunType` grading (and muted standing-lap cells), and §16.5.1 `Auto 1 km` max-overlap mapping; upgrade `SplitTooltipBuilder` and `ChartReadingGuideBuilder` for Per-Lap mode; fix `LapInspectorService`, `LapInspectorHeader` (`Lap Target` badge), and `LapGpsMapView` (`runType: data.paceTargetBracket.runType` instead of `controller.activeRunType`); and append hovered lap short run-type code to Tier 2 Chart 1's scrub readout strip (`Lap 2 (Active • CV)`).
+- **Involved Files / Modules**:
+  - `lib/domain/services/split_calculator.dart` (`mapAutoKmSplitsToPerLapRunTypes`)
+  - `lib/domain/services/split_tooltip_builder.dart`
+  - `lib/domain/services/chart_reading_guide_builder.dart`
+  - `lib/domain/models/lap_inspector_data.dart`
+  - `lib/domain/services/lap_inspector_service.dart`
+  - `lib/ui/tier4_splits/splits_heatmap_table.dart`
+  - `lib/ui/tier4_splits/lap_inspector/lap_inspector_header.dart`
+  - `lib/ui/tier4_splits/lap_inspector/lap_gps_map_view.dart`
+  - `lib/ui/tier2_timeseries/synchronized_explorer_chart.dart`
+  - `lib/ui/tier3_correlations/stiffness_scatter_chart.dart`, `gait_duty_ribbon_chart.dart`, `fatigue_drift_radar_chart.dart`
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] `singleSession` mode renders the exact 18-column Tier 4 table (`1278 px`); `perLap` mode prepends `TYPE` / `TIPO` (`1344 px`) with `0.0 px` sticky-header horizontal scroll drift (`_StickySplitsHeaderDelegate.shouldRebuild` tracks `activity.runTypeMode`).
+  - [x] `Auto 1 km` splits in `perLap` mode map cleanly via maximum distance overlap $\ell_k$ (higher-intensity tie-break).
+  - [x] `LapGpsMapView` passes `data.paceTargetBracket.runType` to `SlippyMapViewport` and `LapInspectorHeader` renders the `Lap Target` (`Target Lap`) pill in `perLap` mode.
+  - [x] Tier 2 Chart 1 scrub readout shows `Lap k (Phase • Code)` in `perLap` mode; all Reading Guides & Tier 4 column tooltips remain non-blocking (`US-13`) and scientifically accurate.
+
+---
+
+### `TASK-72` — Sprint 13 Bilingual Localization (`EN`/`IT`), Expanded Tri-Fixture + `All Laps (10/10)` Diagnostic Report, Pure-Dart Unit/Counter Suite, 4-Viewport Docker Widget Regression Suite & Golden PNGs (`59`–`63`) inside Docker
+- **Linked Requirements**: `US-74`, `Domain Guidelines §16.5.3–§16.5.4`, `PRD §17.4`, `AGENTS.md §1.6`, `Tech-Spec §17.6`
+- **Technical Goal**: Implement all 14 Sprint 13 `EN`/`IT` localization keys in `AppStrings`; extend `DiagnosticExporter` & `diagnostic_report_generator_test.dart` with the `sprint13PerLapRunType` audit block (default tri-fixture invariance + `25271317917.zip` `All Laps (10/10)` + §16.5.3 synthetic counter-tests); author exhaustive Pure-Dart unit & counter-tests (`test/unit/sprint13_per_lap_run_type_test.dart`) and 4-viewport (`375×812`, `812×375`, `768×1024`, `1440×900`, `EN` & `IT`) widget regression tests (`test/widget/sprint13_per_lap_run_type_widget_test.dart`); and append Sprint 13 Golden PNGs `59`–`63` to `test/goldens/dashboard_screenshots_test.dart` — verified 100% inside Docker.
+- **Involved Files / Modules**:
+  - `lib/l10n/app_strings.dart`
+  - `lib/domain/services/diagnostic_exporter.dart`
+  - `test/unit/sprint13_per_lap_run_type_test.dart` (new)
+  - `test/widget/sprint13_per_lap_run_type_widget_test.dart` (new)
+  - `test/reports/diagnostic_report_generator_test.dart`
+  - `test/goldens/dashboard_screenshots_test.dart` (append PNGs `59`–`63`)
+- **Docker Verification Commands & DoD**:
+  - [x] `./scripts/analyze.sh` passes inside Docker with `0` errors and `0` warnings.
+  - [x] `./scripts/test.sh` passes `100%` of existing and new Sprint 13 unit, counter, and 4-viewport widget tests inside Docker with zero external network calls and `< 15 ms` re-analysis latency.
+  - [x] `./scripts/generate-reports.sh` updates `diagnostic-report.json` / `diagnostic-report.md` (confirming exact `84/100`, `71/100`, `83/100` invariance + `All Laps 10/10` audit) and emits all `63/63` Golden PNGs (`01`–`63`, including Sprint 13 `59`–`63`) cleanly inside Docker.

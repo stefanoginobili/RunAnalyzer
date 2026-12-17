@@ -55,11 +55,14 @@ class AppController extends ChangeNotifier {
   bool _isLoading = false;
   String? _errorMessage;
 
-  // Sprint 2: Localization & Session Run Type State
+  // Sprint 2 & Sprint 13: Localization & Session/Per-Lap Run Type State
   AppLocale _locale = AppLocale.en;
   SessionRunType _activeRunType = SessionRunType.easyAerobic;
   SessionRunType _autoDetectedRunType = SessionRunType.easyAerobic;
   bool _isRunTypeManualOverride = false;
+  RunTypeMode _activeRunTypeMode = RunTypeMode.singleSession;
+  RunTypeMode _recommendedRunTypeMode = RunTypeMode.singleSession;
+  bool _isRunTypeModeManualOverride = false;
   int _analysisRevision = 0;
 
   // Sprint 7: Lap & Phase Filter Session State (in-memory only)
@@ -112,6 +115,10 @@ class AppController extends ChangeNotifier {
   SessionRunType get activeRunType => _activeRunType;
   SessionRunType get autoDetectedRunType => _autoDetectedRunType;
   bool get isRunTypeManualOverride => _isRunTypeManualOverride;
+  RunTypeMode get activeRunTypeMode => _activeRunTypeMode;
+  RunTypeMode get recommendedRunTypeMode => _recommendedRunTypeMode;
+  bool get isRunTypeModeManualOverride => _isRunTypeModeManualOverride;
+  bool get isPerLapRunTypeMode => _activeRunTypeMode == RunTypeMode.perLap;
   int get analysisRevision => _analysisRevision;
 
   List<EditableLap> get editableLaps => _editableLaps;
@@ -227,15 +234,29 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  void setPerLapRunTypeMode() {
+    _activeRunTypeMode = RunTypeMode.perLap;
+    _isRunTypeManualOverride = false;
+    _isRunTypeModeManualOverride =
+        (_recommendedRunTypeMode != RunTypeMode.perLap);
+    _analysisRevision++;
+    reanalyze();
+  }
+
   void setManualRunType(SessionRunType runType) {
+    _activeRunTypeMode = RunTypeMode.singleSession;
     _activeRunType = runType;
     _isRunTypeManualOverride = true;
+    _isRunTypeModeManualOverride =
+        (_recommendedRunTypeMode != RunTypeMode.singleSession);
     _analysisRevision++;
     reanalyze();
   }
 
   void resetRunTypeToAuto() {
     _isRunTypeManualOverride = false;
+    _isRunTypeModeManualOverride = false;
+    _activeRunTypeMode = _recommendedRunTypeMode;
     _activeRunType = _autoDetectedRunType;
     _analysisRevision++;
     reanalyze();
@@ -289,6 +310,9 @@ class AppController extends ChangeNotifier {
       _preparedActivity = activityAnalyzer.prepare(_rawActivity!);
       _activeSampleFixture = sampleFixture;
       _isRunTypeManualOverride = false;
+      _activeRunTypeMode = RunTypeMode.singleSession;
+      _recommendedRunTypeMode = RunTypeMode.singleSession;
+      _isRunTypeModeManualOverride = false;
       _isHeuristicSuggestionDismissed = false;
       _isPlacementWarningDismissed = false;
       _filterFeedbackReason = null;
@@ -607,6 +631,7 @@ class AppController extends ChangeNotifier {
     required LapSource lapSource,
     required LapFilterState filterState,
     MapTileStyle? mapTileStyle,
+    bool activatePerLapMode = false,
   }) {
     final prepared = _preparedActivity;
     if (prepared == null) return false;
@@ -629,6 +654,11 @@ class AppController extends ChangeNotifier {
     }
     if (mapTileStyle != null) {
       _mapTileStyle = mapTileStyle;
+    }
+    if (activatePerLapMode) {
+      _activeRunTypeMode = RunTypeMode.perLap;
+      _isRunTypeManualOverride = false;
+      _isRunTypeModeManualOverride = true;
     }
     _filterFeedbackReason = null;
     _hoveredSampleIndex = null;
@@ -654,13 +684,25 @@ class AppController extends ChangeNotifier {
       _runAnalyzePrepared();
       notifyListeners();
     } else if (_rawActivity != null) {
+      final SessionRunType? manualTypeArg = (_isRunTypeManualOverride &&
+              (!_isRunTypeModeManualOverride ||
+                  _activeRunTypeMode == RunTypeMode.singleSession))
+          ? _activeRunType
+          : null;
+      final RunTypeMode? manualModeArg =
+          _isRunTypeModeManualOverride ? _activeRunTypeMode : null;
       _analyzedActivity = activityAnalyzer.analyze(
         _rawActivity!,
         activeProfile,
-        manualRunType: _isRunTypeManualOverride ? _activeRunType : null,
+        manualRunType: manualTypeArg,
+        manualRunTypeMode: manualModeArg,
         locale: _locale,
       );
       _autoDetectedRunType = _analyzedActivity!.autoDetectedRunType;
+      _recommendedRunTypeMode = _analyzedActivity!.recommendedRunTypeMode;
+      _activeRunTypeMode = _analyzedActivity!.runTypeMode;
+      _isRunTypeModeManualOverride =
+          _analyzedActivity!.isRunTypeModeManualOverride;
       if (!_isRunTypeManualOverride) {
         _activeRunType = _autoDetectedRunType;
       }
@@ -673,16 +715,28 @@ class AppController extends ChangeNotifier {
 
   void _runAnalyzePrepared() {
     if (_preparedActivity == null) return;
+    final SessionRunType? manualTypeArg = (_isRunTypeManualOverride &&
+            (!_isRunTypeModeManualOverride ||
+                _activeRunTypeMode == RunTypeMode.singleSession))
+        ? _activeRunType
+        : null;
+    final RunTypeMode? manualModeArg =
+        _isRunTypeModeManualOverride ? _activeRunTypeMode : null;
     _analyzedActivity = activityAnalyzer.analyzePrepared(
       _preparedActivity!,
       activeProfile,
       filterState: _filterState,
       editableLaps: _editableLaps,
       lapSource: _lapSource,
-      manualRunType: _isRunTypeManualOverride ? _activeRunType : null,
+      manualRunType: manualTypeArg,
+      manualRunTypeMode: manualModeArg,
       locale: _locale,
     );
     _autoDetectedRunType = _analyzedActivity!.autoDetectedRunType;
+    _recommendedRunTypeMode = _analyzedActivity!.recommendedRunTypeMode;
+    _activeRunTypeMode = _analyzedActivity!.runTypeMode;
+    _isRunTypeModeManualOverride =
+        _analyzedActivity!.isRunTypeModeManualOverride;
     if (!_isRunTypeManualOverride) {
       _activeRunType = _autoDetectedRunType;
     }

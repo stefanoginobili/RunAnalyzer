@@ -58,15 +58,6 @@ class LapInspectorService {
       samplesByLap.putIfAbsent(s.lapIndex, () => []).add(s);
     }
 
-    final selectedIndices = cleanedIndicesByLap[lapIndex] ?? const <int>[];
-    final selectedLapSamples = _resolveLapSamples(
-      lapIndex: lapIndex,
-      activity: activity,
-      samplesByLap: samplesByLap,
-      cleanedIndices: selectedIndices,
-      fullCleaned: fullCleaned,
-    );
-
     SplitSummary? matchingSummary;
     for (final summary in activity.includedLapSummaries) {
       if ((summary.originalLapIndex ?? summary.splitIndex) == lapIndex) {
@@ -74,6 +65,31 @@ class LapInspectorService {
         break;
       }
     }
+
+    final SessionRunType? autoDetectedRunType = activity.isPerLapMode
+        ? (activity.autoDetectedLapRunTypes[lapIndex] ??
+            matchingSummary?.autoDetectedRunType ??
+            activity.sessionRunType)
+        : activity.autoDetectedLapRunTypes[lapIndex];
+    final SessionRunType effectiveLapRunType = activity.isPerLapMode
+        ? (matchingSummary?.effectiveRunType ??
+            selectedLap.manualRunType ??
+            autoDetectedRunType ??
+            activity.sessionRunType)
+        : activity.sessionRunType;
+    final bool isRunTypeManualOverride = activity.isPerLapMode &&
+        (selectedLap.manualRunType != null ||
+            (matchingSummary?.isRunTypeManualOverride ?? false));
+
+    final selectedIndices = cleanedIndicesByLap[lapIndex] ?? const <int>[];
+    final selectedLapSamples = _resolveLapSamples(
+      lapIndex: lapIndex,
+      activity: activity,
+      lapRunType: effectiveLapRunType,
+      samplesByLap: samplesByLap,
+      cleanedIndices: selectedIndices,
+      fullCleaned: fullCleaned,
+    );
 
     final terrain = _buildTerrainSummary(
       selectedLap: selectedLap,
@@ -116,7 +132,7 @@ class LapInspectorService {
       overlayStats: profileBundle.stats,
       paceTargetBracket: buildPaceTargetBracket(
         activity.profile,
-        activity.sessionRunType,
+        effectiveLapRunType,
       ),
       selectedLapPolyline: polylinesBundle.selectedPolyline,
       includedContextPolylines: polylinesBundle.includedContextPolylines,
@@ -127,6 +143,9 @@ class LapInspectorService {
       totalRenderedBackgroundVertices:
           polylinesBundle.totalRenderedBackgroundVertices,
       backgroundRdpApplied: polylinesBundle.backgroundRdpApplied,
+      runTypeMode: activity.runTypeMode,
+      autoDetectedRunType: autoDetectedRunType,
+      isRunTypeManualOverride: isRunTypeManualOverride,
     );
   }
 
@@ -492,6 +511,7 @@ class LapInspectorService {
   List<SamplePoint> _resolveLapSamples({
     required int lapIndex,
     required AnalyzedActivity activity,
+    required SessionRunType lapRunType,
     required Map<int, List<SamplePoint>> samplesByLap,
     required List<int> cleanedIndices,
     required List<CleanedRecordData> fullCleaned,
@@ -510,7 +530,7 @@ class LapInspectorService {
       final s = engine.computeSamplePoint(
         cleaned: r,
         profile: activity.profile,
-        runType: activity.sessionRunType,
+        runType: lapRunType,
         previousSample: prev,
         rawDistanceM: r.distanceM,
         rawElapsedSec: r.elapsedSec,

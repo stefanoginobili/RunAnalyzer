@@ -73,6 +73,14 @@ class ActivityLapSummaryBar extends StatelessWidget {
             label: modalityLabel,
             color: LabTheme.optimalGreen,
           ),
+        if (activity.isPerLapMode &&
+            activity.includedLapRunTypeCounts.isNotEmpty)
+          _pillBadge(
+            key: const ValueKey('lap_summary_per_lap_mix_pill'),
+            label: s.perLapSummaryMixPill(activity.includedLapRunTypeCounts),
+            color: LabTheme.primaryCyan,
+            icon: Icons.layers,
+          ),
         _pillBadge(
           key: const ValueKey('lap_summary_included_count'),
           label: s.lapSummaryIncludedCount(includedCount, totalCount),

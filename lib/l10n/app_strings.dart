@@ -7,6 +7,7 @@ import '../domain/models/lap_filter_state.dart';
 import '../domain/models/lap_inspector_data.dart';
 import '../domain/models/raw_fit_activity.dart';
 import '../domain/models/runner_profile.dart';
+import '../domain/models/session_run_type.dart';
 
 class AppStrings {
   final AppLocale locale;
@@ -1368,5 +1369,94 @@ class AppStrings {
       case ExplorerMetric.gctBalance:
         return explorerTrackGctBalance;
     }
+  }
+
+  // Sprint 13 v1.12: Per-Lap Run Type Evaluation & Hybrid Tier 1-4 Calibration
+  String get runTypePerLap =>
+      isIt ? 'Tipo Corsa per Lap' : 'Per-Lap Run Type';
+
+  String get runTypePerLapShort => 'Per-Lap';
+
+  String get runTypePerLapDesc => isIt
+      ? 'Ogni lap valutato rispetto alla propria zona d\'intensità'
+      : 'Each lap evaluated against its own intensity zone';
+
+  String get runTypeAutoBadge => 'Auto';
+
+  String get runTypeManualBadge => isIt ? 'Manuale' : 'Manual';
+
+  String get kpiTargetPerLap =>
+      isIt ? 'Target Per-Lap' : 'Per-Lap Target';
+
+  String get tier4ColRunType => isIt ? 'TIPO' : 'TYPE';
+
+  String get tier4ColRunTypeTooltip => isIt
+      ? 'Tipo Corsa effettivo per questo lap (Verde = Auto, Ambra = Manuale)'
+      : 'Effective Run Type for this lap (Green = Auto, Amber = Manual)';
+
+  String get tier4HeaderPerLapHint => isIt
+      ? 'Valutato per lap in base al Tipo Corsa di ciascun lap'
+      : 'Evaluated per lap using each lap\'s Run Type';
+
+  String get lapEditorRunTypeLabel =>
+      isIt ? 'Tipo Corsa Lap' : 'Lap Run Type';
+
+  String get lapEditorRunTypeAutoHint => isIt
+      ? 'Rilevato automaticamente da GAP e FC stazionaria del lap'
+      : 'Auto-detected from lap GAP & steady HR';
+
+  String get lapEditorRunTypeAutoSwitchHint => isIt
+      ? 'Modificare il tipo corsa di un lap attiva la modalità Per-Lap all\'applicazione'
+      : 'Changing a lap\'s run type activates Per-Lap mode when you click Apply';
+
+  String get lapEditorResetRunTypesBtn =>
+      isIt ? 'Ripristina Tipi (Auto)' : 'Reset Lap Types (Auto)';
+
+  String get lapInspectorPerLapBadge => isIt ? 'Target Lap' : 'Lap Target';
+
+  String perLapSummaryMixPill(Map<SessionRunType, int> counts) {
+    if (counts.isEmpty) return runTypePerLapShort;
+    final parts = [
+      for (final e in counts.entries)
+        '${e.value}×${e.key.shortLabel(locale)}',
+    ];
+    return '$runTypePerLapShort: ${parts.join(' • ')}';
+  }
+
+  String perLapHeaderTooltip(
+    Map<SessionRunType, int> counts, {
+    required bool isAuto,
+  }) {
+    final modeTag = isAuto ? runTypeAutoBadge : runTypeManualBadge;
+    final mix = counts.entries
+        .map((e) => '${e.value}×${e.key.shortLabel(locale)}')
+        .join(', ');
+    if (mix.isEmpty) {
+      return '$runTypePerLap ($modeTag) — $runTypePerLapDesc';
+    }
+    return isIt
+        ? '$runTypePerLap ($modeTag) — $mix. Modifica i singoli lap nell\'Editor Lap.'
+        : '$runTypePerLap ($modeTag) — $mix. Edit individual laps in Lap Editor.';
+  }
+
+  String lapEditorRunTypeTelemetryContext(
+    double avgGapPaceSecPerKm,
+    double? avgHrBpm,
+    int activeSampleCount,
+  ) {
+    final String gapPart;
+    if (activeSampleCount == 0 ||
+        avgGapPaceSecPerKm <= 0.0 ||
+        !avgGapPaceSecPerKm.isFinite) {
+      gapPart = isIt ? 'Fermo / 0 attivi' : 'Standing / 0 active';
+    } else {
+      final totalSec = avgGapPaceSecPerKm.round();
+      final m = totalSec ~/ 60;
+      final s = totalSec % 60;
+      gapPart = 'GAP $m:${s.toString().padLeft(2, '0')}/km';
+    }
+    final hrPart =
+        avgHrBpm != null ? '${avgHrBpm.round()} bpm' : (isIt ? '— bpm' : '— bpm');
+    return '$gapPart • $hrPart';
   }
 }

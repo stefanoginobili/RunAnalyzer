@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../domain/models/editable_lap.dart';
 import '../../../domain/models/lap_filter_state.dart';
 import '../../../domain/models/raw_fit_activity.dart';
+import '../../../domain/models/session_run_type.dart';
 import '../../../domain/services/lap_editor_service.dart';
 import '../../../l10n/app_strings.dart';
 import '../../common/map_route_painting.dart';
@@ -17,6 +18,7 @@ Future<void> showLapActionBottomSheet(
   BuildContext context, {
   required LapEditorDraftController draft,
   required double clickedDistanceM,
+  void Function(EditableLap lap)? onStepLap,
 }) {
   final laps = draft.draftLaps;
   final tappedLap = draft.findLapAtDistance(clickedDistanceM);
@@ -43,7 +45,7 @@ Future<void> showLapActionBottomSheet(
     builder: (ctx) {
       final viewportH = MediaQuery.sizeOf(ctx).height;
       final maxSheetHeight =
-          viewportH >= 700.0 ? viewportH * 0.62 : viewportH * 0.88;
+          viewportH >= 700.0 ? viewportH * 0.84 : viewportH * 0.90;
       return Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
         child: ConstrainedBox(
@@ -52,6 +54,7 @@ Future<void> showLapActionBottomSheet(
             draft: draft,
             clickedDistanceM: clickedDistanceM,
             initialLapIndex: targetLapIndex,
+            onStepLap: onStepLap,
           ),
         ),
       );
@@ -60,18 +63,20 @@ Future<void> showLapActionBottomSheet(
 }
 
 /// Unified, immediately-synced dark-lab Lap Bottom Sheet providing:
-/// Include/Exclude switch, 5-Phase pills, Precision Length inputs & steppers,
-/// exact-click (or midpoint fallback) Split, Merge with Previous, and Merge with Next.
+/// Include/Exclude switch, 5-Phase pills, Per-Lap Run Type selector,
+/// Precision Length inputs & steppers, and Split/Merge controls.
 class LapActionBottomSheet extends StatefulWidget {
   final LapEditorDraftController draft;
   final double clickedDistanceM;
   final int initialLapIndex;
+  final void Function(EditableLap lap)? onStepLap;
 
   const LapActionBottomSheet({
     super.key,
     required this.draft,
     required this.clickedDistanceM,
     required this.initialLapIndex,
+    this.onStepLap,
   });
 
   @override
@@ -84,12 +89,14 @@ class _LapActionBottomSheetState extends State<LapActionBottomSheet> {
   final FocusNode _durationFocus = FocusNode();
   final FocusNode _distanceFocus = FocusNode();
 
+  late int _currentLapIndex;
   int _syncedRevision = -1;
   int? _syncedTargetLapIndex;
 
   @override
   void initState() {
     super.initState();
+    _currentLapIndex = widget.initialLapIndex;
     widget.draft.addListener(_onDraftChanged);
     _durationFocus.addListener(_onDurationFocusChanged);
     _distanceFocus.addListener(_onDistanceFocusChanged);
@@ -102,6 +109,9 @@ class _LapActionBottomSheetState extends State<LapActionBottomSheet> {
     if (oldWidget.draft != widget.draft) {
       oldWidget.draft.removeListener(_onDraftChanged);
       widget.draft.addListener(_onDraftChanged);
+    }
+    if (oldWidget.initialLapIndex != widget.initialLapIndex) {
+      _currentLapIndex = widget.initialLapIndex;
     }
     _syncFieldsFromDraft(force: true);
   }
@@ -122,9 +132,29 @@ class _LapActionBottomSheetState extends State<LapActionBottomSheet> {
     final laps = widget.draft.draftLaps;
     if (laps.isEmpty) return 1;
     for (final l in laps) {
-      if (l.lapIndex == widget.initialLapIndex) return l.lapIndex;
+      if (l.lapIndex == _currentLapIndex) return l.lapIndex;
     }
     return laps.first.lapIndex;
+  }
+
+  void _stepToLap(int delta) {
+    final laps = widget.draft.draftLaps;
+    if (laps.length < 2) return;
+    final currentIdx = _resolveTargetLapIndex();
+    final pos = laps.indexWhere((l) => l.lapIndex == currentIdx);
+    if (pos == -1) return;
+    final nextPos = (pos + delta).clamp(0, laps.length - 1);
+    if (nextPos == pos) return;
+    final targetLap = laps[nextPos];
+    setState(() {
+      _currentLapIndex = targetLap.lapIndex;
+    });
+    widget.draft.selectLap(targetLap.lapIndex);
+    widget.draft.setCursorDistance(
+      0.5 * (targetLap.startDistanceM + targetLap.endDistanceM),
+    );
+    widget.onStepLap?.call(targetLap);
+    _syncFieldsFromDraft(force: true);
   }
 
   void _onDraftChanged() {
@@ -251,13 +281,13 @@ class _LapActionBottomSheetState extends State<LapActionBottomSheet> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
                 child: _buildGrabHandleRow(context, s),
               ),
               Flexible(
                 child: SingleChildScrollView(
                   key: const ValueKey('lap_action_bottom_sheet'),
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -369,64 +399,80 @@ class _LapActionBottomSheetState extends State<LapActionBottomSheet> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Identity Header: Lap N + raw span + live length badge
-        Wrap(
-          spacing: 8,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
+        // Identity Header: Lap N + phase + length + ◀ Prev / Next ▶ stepper
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Text(
-              'Lap ${lap.lapIndex}',
-              key: const ValueKey('lap_action_sheet_title'),
-              style: const TextStyle(
-                color: LabTheme.textPrimary,
-                fontSize: 16,
-                fontWeight: FontWeight.w800,
+            Expanded(
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    'Lap ${lap.lapIndex}',
+                    key: const ValueKey('lap_action_sheet_title'),
+                    style: const TextStyle(
+                      color: LabTheme.textPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: phaseColor.withOpacity(0.18),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: phaseColor.withOpacity(0.75)),
+                    ),
+                    child: Text(
+                      phaseLabel,
+                      style: TextStyle(
+                        color: phaseColor,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: LabTheme.background,
+                      borderRadius: BorderRadius.circular(5),
+                      border: Border.all(color: LabTheme.border),
+                    ),
+                    child: Text(
+                      '$durStr • ${_fmtKm(lap.distanceM)} km',
+                      style: const TextStyle(
+                        color: LabTheme.primaryCyan,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '${_fmtKm(lap.startDistanceM)}–${_fmtKm(lap.endDistanceM)} km',
+                    style: const TextStyle(
+                      color: LabTheme.textSecondary,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
               ),
             ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-              decoration: BoxDecoration(
-                color: phaseColor.withOpacity(0.18),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: phaseColor.withOpacity(0.75)),
-              ),
-              child: Text(
-                phaseLabel,
-                style: TextStyle(
-                  color: phaseColor,
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-              decoration: BoxDecoration(
-                color: LabTheme.background,
-                borderRadius: BorderRadius.circular(5),
-                border: Border.all(color: LabTheme.border),
-              ),
-              child: Text(
-                '$durStr • ${_fmtKm(lap.distanceM)} km',
-                style: const TextStyle(
-                  color: LabTheme.primaryCyan,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            Text(
-              '${_fmtKm(lap.startDistanceM)}–${_fmtKm(lap.endDistanceM)} km',
-              style: const TextStyle(
-                color: LabTheme.textSecondary,
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-              ),
+            const SizedBox(width: 8),
+            _buildLapStepper(
+              lapPos: lapPos,
+              totalLaps: laps.length,
+              canPrev: lapPos > 0,
+              canNext: lapPos < laps.length - 1,
             ),
           ],
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
 
         // Include / Exclude Switch Card
         _buildIncludeSwitchRow(
@@ -435,7 +481,7 @@ class _LapActionBottomSheetState extends State<LapActionBottomSheet> {
           lap: lap,
           isIncluded: isIncluded,
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
 
         // 5-Phase Pill Selector
         Text(
@@ -446,9 +492,13 @@ class _LapActionBottomSheetState extends State<LapActionBottomSheet> {
             fontWeight: FontWeight.w700,
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 4),
         _buildPhaseSelectorWrap(s: s, draft: draft, lap: lap),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
+
+        // Always-Visible Per-Lap Run Type Selector (§16.1 & PRD §17.1)
+        _buildPerLapRunTypeSection(s: s, draft: draft, lap: lap),
+        const SizedBox(height: 8),
 
         // Precision Single-Lap Length Card
         if (bounds != null)
@@ -458,7 +508,7 @@ class _LapActionBottomSheetState extends State<LapActionBottomSheet> {
             targetLap: lap,
             bounds: bounds,
           ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
 
         // Centered Balanced 2-Line Merge-Prev / Split / Merge-Next Action Bar
         Center(
@@ -734,6 +784,291 @@ class _LapActionBottomSheetState extends State<LapActionBottomSheet> {
             label: label,
             color: color,
             isSelected: _isSamePhaseGroup(lap.phase, phase),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildLapStepper({
+    required int lapPos,
+    required int totalLaps,
+    required bool canPrev,
+    required bool canNext,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+      decoration: BoxDecoration(
+        color: LabTheme.cardSurfaceLight,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: LabTheme.borderLight),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          InkWell(
+            key: const ValueKey('lap_sheet_prev_lap_btn'),
+            onTap: canPrev ? () => _stepToLap(-1) : null,
+            borderRadius: BorderRadius.circular(6),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+              child: Icon(
+                Icons.chevron_left,
+                size: 16,
+                color: canPrev
+                    ? LabTheme.primaryCyan
+                    : LabTheme.textMuted.withOpacity(0.4),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              '${lapPos + 1} / $totalLaps',
+              key: const ValueKey('lap_sheet_lap_counter'),
+              style: const TextStyle(
+                color: LabTheme.textPrimary,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          InkWell(
+            key: const ValueKey('lap_sheet_next_lap_btn'),
+            onTap: canNext ? () => _stepToLap(1) : null,
+            borderRadius: BorderRadius.circular(6),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+              child: Icon(
+                Icons.chevron_right,
+                size: 16,
+                color: canNext
+                    ? LabTheme.primaryCyan
+                    : LabTheme.textMuted.withOpacity(0.4),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPerLapRunTypeSection({
+    required AppStrings s,
+    required LapEditorDraftController draft,
+    required EditableLap lap,
+  }) {
+    final autoRt = draft.autoDetectedRunTypeFor(lap.lapIndex);
+    final effectiveRt = lap.manualRunType ?? autoRt;
+    final isManual = lap.manualRunType != null;
+    final det = draft.lapDetectionFor(lap.lapIndex);
+    final telemetryHint = det != null
+        ? s.lapEditorRunTypeTelemetryContext(
+            det.avgGapPaceSecPerKm,
+            det.avgHeartRateBpm,
+            det.activeSampleCount,
+          )
+        : '';
+
+    final accentColor =
+        isManual ? LabTheme.monitorAmber : LabTheme.optimalGreen;
+    final bgColor = isManual
+        ? LabTheme.monitorAmberBg.withOpacity(0.22)
+        : LabTheme.optimalGreenBg.withOpacity(0.22);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Text(
+              s.lapEditorRunTypeLabel,
+              style: const TextStyle(
+                color: LabTheme.textMuted,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            if (telemetryHint.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  telemetryHint,
+                  textAlign: TextAlign.right,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: LabTheme.textSecondary,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 4),
+        Container(
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: bgColor,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: accentColor.withOpacity(0.65), width: 1),
+          ),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<SessionRunType>(
+              key: const ValueKey('lap_sheet_run_type_dropdown'),
+              value: effectiveRt,
+              isExpanded: true,
+              isDense: true,
+              dropdownColor: LabTheme.cardSurfaceLight,
+              icon: Icon(
+                Icons.arrow_drop_down,
+                color: accentColor,
+                size: 20,
+              ),
+              selectedItemBuilder: (context) {
+                return SessionRunType.values.map((rt) {
+                  return Row(
+                    children: [
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: accentColor,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: Text(
+                          rt.label(draft.locale),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: accentColor,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 1.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: accentColor.withOpacity(0.18),
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(
+                            color: accentColor.withOpacity(0.55),
+                            width: 0.7,
+                          ),
+                        ),
+                        child: Text(
+                          isManual
+                              ? s.runTypeManualBadge
+                              : s.runTypeAutoBadge,
+                          style: TextStyle(
+                            color: accentColor,
+                            fontSize: 9,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                }).toList();
+              },
+              items: SessionRunType.values.map((rt) {
+                final isAutoItem = rt == autoRt;
+                final itemColor = isAutoItem
+                    ? LabTheme.optimalGreen
+                    : LabTheme.monitorAmber;
+                return DropdownMenuItem<SessionRunType>(
+                  key: ValueKey('lap_sheet_run_type_option_${rt.id}'),
+                  value: rt,
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: itemColor,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 7),
+                      Flexible(
+                        child: Text(
+                          rt.label(draft.locale),
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: itemColor,
+                            fontWeight: isAutoItem
+                                ? FontWeight.w700
+                                : FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      if (isAutoItem) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: LabTheme.optimalGreenBg.withOpacity(0.35),
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(
+                              color: LabTheme.optimalGreen.withOpacity(0.55),
+                              width: 0.7,
+                            ),
+                          ),
+                          child: Text(
+                            s.runTypeAutoBadge,
+                            style: const TextStyle(
+                              color: LabTheme.optimalGreen,
+                              fontSize: 9,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              }).toList(),
+              onChanged: (selected) {
+                if (selected != null) {
+                  draft.updateLapRunType(lap.lapIndex, selected);
+                }
+              },
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        if (draft.initialRunTypeMode == RunTypeMode.singleSession)
+          Text(
+            s.lapEditorRunTypeAutoSwitchHint,
+            key: const ValueKey('lap_sheet_per_lap_auto_switch_hint'),
+            style: const TextStyle(
+              color: LabTheme.primaryCyan,
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+            ),
+          )
+        else
+          Text(
+            s.lapEditorRunTypeAutoHint,
+            key: const ValueKey('lap_sheet_per_lap_auto_hint'),
+            style: const TextStyle(
+              color: LabTheme.textMuted,
+              fontSize: 10,
+            ),
           ),
       ],
     );

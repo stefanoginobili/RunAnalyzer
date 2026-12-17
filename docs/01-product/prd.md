@@ -1726,3 +1726,198 @@ Implements 100% of the canonical localization keys defined in [`docs/01-product/
 | `explorer_track_gct_balance` | `L/R Balance` | `Bilanc. S/D` |
 | `explorer_sensor_unavailable` | `Sensor data unavailable for this activity` | `Dati sensore non disponibili per questa attività` |
 | `explorer_requires_elevation_tooltip` | `Requires Elevation Data` | `Richiede Dati Altimetrici` |
+
+
+---
+
+## 17. Sprint 13 (RunAnalyzer v1.12): Per-Lap Run Type Evaluation, Smart Multi-Intensity Auto-Activation & Hybrid Tier 1–4 Calibration
+
+Following Client feedback (`docs/01-product/feedback-log.md`) and Sports-Science specification ([`docs/01-product/domain-guidelines.md`](./domain-guidelines.md) §16), **Sprint 13 (`v1.12`)** solves the multi-intensity workout evaluation gap (structured intervals, repeats with recovery jogs, progression runs, and fartleks) by introducing **Per-Lap Run Type Evaluation (`RunTypeMode.perLap`)**, **Smart Multi-Intensity Auto-Activation**, **Hybrid Tier 1–4 Per-Lap Calibration**, upgraded **Lap Editor ergonomics**, and a dedicated Tier 4 **`TYPE` / `TIPO`** column — while strictly guaranteeing **100% bit-for-bit Sprint 1–12 invariance** across all three default fixture views (`24915433799.zip`, `25271317917.zip` default `Active`-Only, and `25136401457.zip`).
+
+---
+
+### 17.1 Sprint 13 UX Architecture & Interaction Blueprint
+
+1. **Header Run Type Mode Selector (`TopControlBar`) & Intensity Mix Pill (`ActivityLapSummaryBar`)**:
+   - **7-Option Header Dropdown (`RunTypeMode` + 6 `SessionRunType` values)**:
+     - Preserves the 6 physiological intensity zones (`CR → CL → LL → RM → CV → RIP/INT`) and adds **`Per-Lap Run Type`** (`Tipo Corsa per Lap`) with `Icons.layers`.
+     - **Closed Pill Color Semantics**:
+       - Single-session auto-detected → **Green** (`LabTheme.optimalGreen`) with `Icons.directions_run`.
+       - Single-session manual override → **Amber** (`LabTheme.monitorAmber`) with `Icons.directions_run`.
+       - **`Per-Lap Run Type` active** → **Cyan** (`LabTheme.primaryCyan`) with `Icons.layers` (visually distinguishing a multi-intensity mode switch from single-session Green/Amber selections).
+     - **Open Menu `Auto` Recommendation Badge**: Whichever single option matches the deterministic §16.2 recommendation (one of the 6 single-session types **OR** `Per-Lap Run Type`) renders the Green **`Auto`** badge; all other single-session options render in Amber.
+     - **Hover Tooltip**: When `Per-Lap Run Type` is active, displays the active intensity breakdown (e.g., `"Per-Lap Run Type — 4×CV, 4×CR, 2×CL. Edit individual laps in Lap Editor."`).
+   - **`ActivityLapSummaryBar` Intensity Mix Pill**:
+     - Whenever `activeRunTypeMode == RunTypeMode.perLap`, displays a compact Cyan pill summarizing the included laps' run-type counts (e.g., **`Per-Lap: 4×CV • 4×CR • 2×CL`**) directly above Tier 1 so workout composition is visible at a glance.
+
+2. **Smart Multi-Intensity Auto-Activation (§16.2)**:
+   - Evaluated deterministically over `includedLapSummaries`: automatically activates `RunTypeMode.perLap` (`Auto`) **only when** `autoDetectedSessionRunType != SessionRunType.longRun` AND (**Condition A**: mixed `Active` + non-active phases, OR **Condition B**: qualifying multi-intensity heterogeneity $|\mathcal{Q}| \ge 2 \land f_{\text{secondary}} \ge 0.20 \land \Delta \text{IF}_{\text{qualifying}} \ge 0.14$).
+   - Preserves `singleSession` (`Auto`) on `24915433799.zip` (`LL`), `25271317917.zip` default `Active`-Only (`CV`), and `25136401457.zip` (`RM`), while **automatically activating `Per-Lap Run Type (Auto)`** as soon as the runner switches `25271317917.zip` to **`All Laps (10/10)`**.
+
+3. **Lap Editor Ergonomics & Always-Visible Per-Lap Run Type Selector (`LapPhaseMapEditorModal`, `LapEditorTrack` & `LapActionBottomSheet`)**:
+   - **Always-Visible Per-Lap Dropdown (`LapActionBottomSheet`)**:
+     - Positioned directly below the 5-Phase Pill Selector (logical order: *Include? → Phase → Lap Run Type → Precision Length → Split/Merge*).
+     - Displays all 6 `SessionRunType` options using the exact header color contract: this lap's §16.1 auto-detected type (`CR`/`CL`/`RM`/`CV`/`INT`) renders in **Green + `Auto` pill**, and all other 5 options (including `longRun (LL)` for manual parity) render in **Amber**.
+     - Shows a concise lap telemetry sub-label (e.g., `GAP 4:25/km • 161 bpm`) explaining why that lap was auto-classified.
+     - **Seamless Uniform → Per-Lap Auto-Switch**: If the header is currently in `singleSession` mode, displays a subtle contextual note (*"Changing a lap's run type activates Per-Lap mode when you click Apply"*) and automatically commits `RunTypeMode.perLap` upon clicking **`Apply Changes`** whenever any lap's `manualRunType` is edited.
+   - **Fast Multi-Lap Editing Upgrades**:
+     - **`◀ Prev / Next ▶` Lap Stepper in `LapActionBottomSheet` Header**: Lets the runner step sequentially through `Lap 1 → Lap 2 → ... → Lap N` without closing and re-tapping the timeline on every bout, keeping `_draft.selectedLapIndex` and the background GPS map synchronized.
+     - **Short Run-Type Labels on `_TopLapRibbonPainter` (`LapEditorTrack`)**: When Per-Lap mode is active (or draft has per-lap edits) and segment width `visW >= 46 px`, renders **`L2 • CV`** / **`L3 • CR`** directly inside the lap bar and includes the resolved run type (`Auto` / `Manual`) in the live hover telemetry strip.
+     - **Conditional Toolbar Reset (`Reset Lap Types (Auto)` / `Ripristina Tipi (Auto)`)**: Appears in `LapPhaseMapEditorModal`'s toolbar whenever $\ge 1$ draft lap carries a manual run-type override, resetting all laps back to `Auto` in one click.
+
+4. **Hybrid Tier 1 Calibration (`HealthScorePanel`, `KpiCardsGrid`, `VirtualCoachPanel`)**:
+   - **Pillars 1 & 2 (`Spring-Mass` & `Economy`)**: Active-time-weighted per-lap composite scoring over running laps $\mathcal{R}$ (`activeRunningSec > 0`, `avgSpeedMs >= 1.80 m/s`), excluding stopped/walking rest laps from distorting mechanical averages (§16.4.1–16.4.2).
+   - **Pillar 3 (`Bilateral Symmetry`)**: Intensity-invariant (unchanged).
+   - **Pillar 4 (`Durability`) + Work-Bout `BFDI` Isolation Guard**: Evaluated against `autoDetectedSessionRunType` with existing §10.5.2 Work-Bout `Pa:Hr` isolation PLUS the new §16.4.2 **Work-Bout `BFDI` Isolation Guard** whenever $\ge 2$ `Active` laps are mixed with non-active phases (preventing bimodal work/rest speed distributions from distorting fatigue drift).
+   - **16 KPI Cards & `"Per-Lap Target"` Tooltips**: Raw displayed macro values remain unchanged; intensity-dependent KPI status badges use active-time-weighted per-lap compliance ($\ge 80$ Optimal / $55\text{–}79.9$ Monitor / $< 55$ Action Needed); whenever `perLap` mode is active with $\ge 2$ distinct active run types, intensity-dependent KPI tooltips display **`Per-Lap Target (CR • CL • CV)`** / **`Target Per-Lap (CR • CL • CV)`** instead of a misleading single-session numeric range (§16.4.3).
+   - **Virtual Running Coach**: Rules 1–3 and strengths use per-lap-calibrated `ORI`, `referenceCadenceSpm`, and active-time-weighted `VR` / `normKLeg` thresholds; Rules 4–5 remain unchanged (§16.4.4).
+
+5. **Tier 4 Dedicated `TYPE` / `TIPO` Column, Lap Inspector & Tier 2/3 Coherence**:
+   - **Tier 4 (`SplitsHeatmapTable` / `SliverSplitsHeatmapTable`)**:
+     - Adds a dedicated **`TYPE`** (`TIPO`) column (`~66 px` wide) as the **first scrollable metric column** immediately after frozen `SPLIT` (before `DIST`), rendered **strictly when `activeRunTypeMode == RunTypeMode.perLap`** (preserving the exact 18-column layout in `singleSession` mode and sticky-header lock-step horizontal sync).
+     - Each row displays a crisp short-code pill (`CR`, `CL`, `LL`, `RM`, `CV`, `INT`/`RIP`) in **Green** (`Auto`) or **Amber** (`Manual`), with a non-blocking hover tooltip showing the full localized Run Type name + `(Auto)` / `(Manual)`.
+     - All metric cells in row $k$ grade against `lap_k.effectiveRunType` (0-active-sample standing rest laps render muted `—` without false red tint); `Auto 1 km` splits resolve their lap type via §16.5.1 maximum overlap distance.
+     - **Per-Lap-Aware Column Header Tooltips**: Intensity-dependent headers state `"Evaluated per lap using each lap's Run Type"` / `"Valutato per lap in base al Tipo Corsa di ciascun lap"` followed by a compact target breakdown for each distinct run type present in the table.
+   - **Lap Detail Inspector (`LapInspectorHeader` & `LapGpsMapView`)**: Displays the inspected lap's Run Type badge (`Auto` Green / `Manual` Amber) + `Lap Target` / `Target Lap` context next to the Phase pill, calibrates Pace/GAP/HR KPI targets to `lap_k.effectiveRunType`, and colors `LapGpsMapView` pace-target route segments against `lap_k.effectiveRunType`.
+   - **Tier 2 Chart 1 & Tier 3 Coherence**: Chart 1's live scrub readout appends the hovered lap's short run-type code when in Per-Lap mode (**`Lap 2 (Active • CV)`** / **`Lap 3 (Rest • CR)`**); Chart 3 (`GaitDutyRibbonChart`) reflects per-lap-calibrated `ORI`; Reading Guides across Tiers 1–3 reflect Per-Lap mode accurately.
+
+---
+
+### 17.2 Sprint 13 Prioritized Backlog Summary (`US-70` – `US-74`)
+
+| ID | User Story / Functional Requirement | Priority | Status |
+| :--- | :--- | :---: | :---: |
+| `US-70` | **Pure-Dart Per-Lap Auto-Detection (`detectLapRunType`), Smart Multi-Intensity Auto-Activation (`RunTypeMode`), Split/Merge Reset & Sample-Level `ORI`/Cadence Binding** | `P0 - Critical` | `READY` |
+| `US-71` | **Tier 1 Hybrid Per-Lap Calibration (Active-Time-Weighted Pillars 1–2, Work-Bout `BFDI` Isolation Guard, Per-Lap KPI Status Badges & `"Per-Lap Target"` Tooltips, Virtual Coach Rules 1–5)** | `P0 - Critical` | `READY` |
+| `US-72` | **Header `Per-Lap Run Type` Selector (`TopControlBar`), `ActivityLapSummaryBar` Intensity Mix Pill & Upgraded Lap Editor Ergonomics (`LapActionBottomSheet` Dropdown + Stepper, Ribbon Labels & Reset)** | `P0 - Critical` | `READY` |
+| `US-73` | **Tier 4 Dedicated `TYPE` / `TIPO` Column, Per-Lap Column Header Tooltips, `Auto 1 km` Overlap Mapping, Per-Lap Lap Inspector & Tier 2/3 Coherence** | `P0 - Critical` | `READY` |
+| `US-74` | **Sprint 13 Bilingual Localization (`EN`/`IT`), Tri-Fixture Invariance + `All Laps` Diagnostic Report, Automated 4-Viewport Docker Suite & Golden Visual Evidence (`59`–`63`)** | `P0 - Critical` | `READY` |
+
+---
+
+### 17.3 Detailed User Stories & Acceptance Criteria (`US-70` – `US-74`)
+
+#### `US-70` — Pure-Dart Per-Lap Auto-Detection (`detectLapRunType`), Smart Multi-Intensity Auto-Activation (`RunTypeMode`), Split/Merge Reset & Sample-Level `ORI`/Cadence Binding
+- **As a** runner uploading structured interval workouts, progression runs, or steady endurance sessions,
+- **I want** RunAnalyzer to classify every lap accurately into its true physiological intensity zone (immune to standing rest EPOC HR and short-repeat HR lag), automatically recommend `Per-Lap Run Type` only on genuine multi-intensity slices, and bind sample-level `ORI` and `referenceCadenceSpm` to each lap's effective run type,
+- **So that** warm-ups, hard repeats, and recovery jogs are never misgraded while steady runs and `Active`-only views remain 100% invariant.
+- **Acceptance Criteria**:
+  1. **5-Zone Per-Lap Auto-Detection (`detectLapRunType`, §16.1.1–16.1.3)**:
+     - Never auto-detects `SessionRunType.longRun` on an individual lap; output domain is strictly `{recovery, easyAerobic, marathonSteady, tempoThreshold, intervalSpeed}`.
+     - Standing/walk guard: `activeSampleCount == 0` OR `avgSpeedMs < 1.80` OR $\text{IF}_{\text{GAP},k} < 0.60 \implies$ `recovery (CR)` immediately (blocking EPOC HR carryover).
+     - Enforces the 4-condition `isHrSteadyEligible` gate ($\overline{\text{HR}} \ne \text{null} \land t_k \ge 180\text{ s} \land \text{phase} \notin \{\texttt{warmup}, \texttt{rest}, \texttt{recovery}, \texttt{cooldown}\} \land \Delta\text{IF}_{\text{decel}} < 0.12$) and exact top-to-bottom §16.1.3 decision tree (`intervalSpeed → tempoThreshold → marathonSteady → recovery → easyAerobic`).
+  2. **Per-Lap Override & Split/Merge Semantics (§16.1.4)**:
+     - Adds nullable `SessionRunType? manualRunType` (`null` = `Auto`) to `EditableLap` and exposes `autoDetectedRunType`, `effectiveRunType`, and `isRunTypeManualOverride` on `SplitSummary`.
+     - Splitting a lap or merging two adjacent laps with differing overrides resets `manualRunType` to `null` (`Auto`) on the newly formed lap(s); boundary moves/precision edits preserve `manualRunType` while refreshing underlying auto-detection; unmodified laps retain overrides.
+  3. **Smart Multi-Intensity Auto-Activation (`detectRecommendedRunTypeMode`, §16.2)**:
+     - Implements `enum RunTypeMode { singleSession, perLap }` with the §16.2.1 Minimum Lap Guard ($M \ge 2$), Long Run Protection Guard (`autoDetectedSessionRunType == longRun ⇒ singleSession`), Condition A (mixed `Active` + non-active phases), and Condition B ($|\mathcal{Q}| \ge 2 \land f_{\text{secondary}} \ge 0.20 \land \Delta \text{IF}_{\text{qualifying}} \ge 0.14$).
+     - Verified across all 3 real fixtures: `24915433799.zip` (`singleSession / LL`), `25271317917.zip` default `Active`-Only (`singleSession / CV`), `25271317917.zip` **`All Laps`** (`perLap / Auto`), and `25136401457.zip` (`singleSession / RM`).
+  4. **Two-Pass Sample-Level `ORI` & `referenceCadenceSpm` Binding (§16.3)**:
+     - In `perLap` mode, binds each sample `i` to `effectiveRunType[entry.lapIndex]` inside `BiomechanicsEngine.computeSamplePoint(...)`, eliminating phantom overstriding on slow warm-up/rest/cool-down laps.
+     - In `singleSession` mode, produces 100% bit-for-bit identical outputs to Sprints 1–12.
+  5. **Strict Pure-Dart Isolation**: `0` Flutter imports in `lib/domain/`.
+
+#### `US-71` — Tier 1 Hybrid Per-Lap Calibration (Active-Time-Weighted Pillars 1–2, Work-Bout `BFDI` Isolation Guard, Per-Lap KPI Status Badges & `"Per-Lap Target"` Tooltips, Virtual Coach Rules 1–5)
+- **As a** runner inspecting Tier 1 Executive Health Scores, KPI cards, and Virtual Running Coach prescriptions on a multi-intensity workout (`Per-Lap Run Type` active),
+- **I want** Tier 1 mechanical pillars, KPI traffic-light badges, and coaching rules to aggregate truthful per-lap compliance across my running laps while isolating durability drift (`Pa:Hr` & `BFDI`) to active work bouts,
+- **So that** my executive summary reflects how well I executed every phase of the workout without false red alarms or misleading single-zone target tooltips.
+- **Acceptance Criteria**:
+  1. **Active-Time-Weighted Pillars 1–2 & `SplitSummary` Aggregates (§16.4.1–16.4.2)**:
+     - Exposes `activeRunningSec`, `activeSampleCount`, `avgVerticalStiffnessKNm`, `avgMassNormalizedLegStiffness`, `avgMassNormalizedVerticalStiffness`, `avgPeakForceBw`, `avgStanceElasticFractionPercent`, and `avgSpecificMechanicalCostJPerKgPerM` on `SplitSummary`.
+     - Computes Pillar 1 (`Spring-Mass`) and Pillar 2 (`Economy`) via active-time-weighted mean over running laps $\mathcal{R}$ (`activeRunningSec > 0`, `avgSpeedMs >= 1.80 m/s`), preserving `PillarTelemetryScope` and §12.4.1 available-weight Overall renormalization (`[0.28, 0.27, 0.20, 0.25]`).
+  2. **Pillar 3 Invariance & Pillar 4 Work-Bout `BFDI` Isolation Guard (§16.4.2)**:
+     - Pillar 3 (`Bilateral Symmetry`) remains session-level and intensity-invariant.
+     - Pillar 4 (`Durability`) evaluates against `autoDetectedSessionRunType`, preserves §10.5.2 Work-Bout `Pa:Hr` isolation, and applies the **Work-Bout `BFDI` Isolation Guard** whenever `incActiveLaps.length >= 2` alongside non-active phases (concatenating active-lap samples with `T1 = [0.00, 0.33]` and `T3 = [0.67, 1.00]`).
+  3. **Tier 1 KPI Status Badge Aggregation & `"Per-Lap Target"` Tooltips (§16.4.3)**:
+     - Preserves raw session macro values on all 16 KPI cards.
+     - Computes intensity-dependent KPI status badges via active-time-weighted compliance $\bar{s}_M$ (`>= 80.0` Optimal, `55.0–79.9` Monitor, `< 55.0` Action Needed).
+     - When `perLap` mode is active and $|\mathcal{T}_{\text{distinct}}| \ge 2$, intensity-dependent KPI tooltips render **`Per-Lap Target ({codes})`** / **`Target Per-Lap ({codes})`** (e.g., `Per-Lap Target (CR • CL • CV)`); when $|\mathcal{T}_{\text{distinct}}| == 1$, renders that single type's exact numeric target band; intensity-invariant KPIs always display exact numeric bands.
+  4. **Virtual Running Coach Per-Lap Calibration (§16.4.4)**:
+     - Rule 1 (`ORI`/Cadence) uses per-lap-calibrated `avgOri` and active-sample mean $\overline{\text{SPM}}_{\text{ref}}$; Rule 2 (`VR`) and Rule 3 (`normKLeg`) use active-time-weighted composite limits ($\overline{\text{VR}}_{\text{optMax/warnMax}}$, $\overline{\tilde{k}}_{\text{leg,optMin/warnMin}}$); Rules 4 & 5 remain unchanged.
+  5. **Strict Single-Session Invariance**: In `singleSession` mode, Tier 1 executes the exact Sprint 1–12 pipeline with zero numeric delta.
+
+#### `US-72` — Header `Per-Lap Run Type` Selector (`TopControlBar`), `ActivityLapSummaryBar` Intensity Mix Pill & Upgraded Lap Editor Ergonomics (`LapActionBottomSheet` Dropdown + Stepper, Ribbon Labels & Reset)
+- **As a** runner switching between single-session and per-lap evaluation or customizing lap run types on a structured workout,
+- **I want** a clear Cyan `Per-Lap Run Type` mode in the header dropdown, a summary pill showing my workout's intensity mix, and fast ergonomic per-lap editing inside the Lap Editor (dropdown + `◀ Prev / Next ▶` stepper + timeline labels + 1-click reset),
+- **So that** I can inspect and adjust 10+ interval laps in seconds on both desktop and mobile without tedious modal-sheet round-trips.
+- **Acceptance Criteria**:
+  1. **`TopControlBar` Run Type Selector**:
+     - Adds **`Per-Lap Run Type`** (`Tipo Corsa per Lap`) with `Icons.layers` to the header dropdown alongside the 6 `SessionRunType` items.
+     - Closed trigger pill renders **Cyan** (`LabTheme.primaryCyan`) + `Icons.layers` when `Per-Lap` is active, **Green** when single-session Auto, **Amber** when single-session Manual.
+     - Inside the open dropdown, whichever single item matches `recommendedMode` / auto-detection carries the Green **`Auto`** pill badge; tooltip displays the active per-lap mix breakdown.
+     - Fits cleanly within desktop (`maxWidth: 195 px`) and compact mobile Row 2 (`375×812`) in both `EN` and `IT` with zero text clipping or RenderFlex overflow.
+  2. **`ActivityLapSummaryBar` Intensity Mix Pill**:
+     - When `activeRunTypeMode == RunTypeMode.perLap`, renders a compact Cyan summary pill (e.g., `Per-Lap: 4×CV • 4×CR • 2×CL`) showing the active included-lap run-type distribution.
+  3. **Always-Visible Per-Lap Dropdown & Auto-Switch in `LapActionBottomSheet`**:
+     - Renders the **Lap Run Type** (`Tipo Corsa Lap`) dropdown below the 5-Phase selector in BOTH `perLap` and `singleSession` modes.
+     - Highlights the lap's §16.1 auto-detected run type in **Green + `Auto` pill** and all other 5 options (including `longRun (LL)`) in **Amber**; selecting the Auto item resets `manualRunType` to `null`.
+     - Displays the lap's GAP & HR summary next to/below the label for immediate context.
+     - When header is currently in `singleSession` mode, shows a subtle hint (*"Changing a lap's run type activates Per-Lap mode when you click Apply"*) and automatically transitions header mode to `RunTypeMode.perLap` on **`Apply Changes`** if any lap's `manualRunType` was modified.
+  4. **Lap Editor Ergonomics (`LapActionBottomSheet`, `LapPhaseMapEditorModal` & `LapEditorTrack`)**:
+     - Adds a compact **`◀ Prev / Next ▶`** lap stepper (`Lap k / N`) to `LapActionBottomSheet` header, updating the active lap fields, `_draft.selectedLapIndex`, and synchronized GPS map focus without closing the sheet.
+     - Renders short run-type codes inside `_TopLapRibbonPainter` lap segments (`L2 • CV`) when Per-Lap mode is active and segment width `visW >= 46 px`, and appends resolved run type to the live hover telemetry strip.
+     - Displays a conditional **`Reset Lap Types (Auto)`** (`Ripristina Tipi (Auto)`) toolbar button in `LapPhaseMapEditorModal` whenever $\ge 1$ draft lap has a manual override.
+
+#### `US-73` — Tier 4 Dedicated `TYPE` / `TIPO` Column, Per-Lap Column Header Tooltips, `Auto 1 km` Overlap Mapping, Per-Lap Lap Inspector & Tier 2/3 Coherence
+- **As a** runner inspecting lap-by-lap biomechanics in Tier 4, drilling into a lap on the GPS map, or scrubbing Tier 2 Chart 1,
+- **I want** each lap's Run Type clearly visible in a dedicated Tier 4 `TYPE` column with truthful per-lap heatmap grading, per-lap-aware column header tooltips, a per-lap-calibrated Lap Inspector, and lap run-type tags in Chart 1's scrub readout,
+- **So that** every tier tells one cohesive, scientifically truthful story for every single lap of a multi-intensity workout.
+- **Acceptance Criteria**:
+  1. **Tier 4 Dedicated `TYPE` / `TIPO` Column (`SplitsHeatmapTable` & `SliverSplitsHeatmapTable`, §16.5.1)**:
+     - Shown **ONLY** when `activeRunTypeMode == RunTypeMode.perLap` (`~66 px` wide, first scrollable metric column directly after frozen `SPLIT`, before `DIST`), preserving exact sticky-header lock-step horizontal sync (`US-64`) and exact 18-column layout in `singleSession` mode.
+     - Renders compact short-code pill (`CR`, `CL`, `LL`, `RM`, `CV`, `INT`/`RIP`) in **Green** (`Auto`) or **Amber** (`Manual`) with hover tooltip displaying full localized Run Type name + `(Auto)` / `(Manual)`.
+     - Grades every metric cell in row $k$ against `lap_k.effectiveRunType`; 0-active-sample standing rest laps render muted `—` for unavailable biomechanics with zero false red tint.
+  2. **`Auto 1 km` Splits Overlap Mapping (§16.5.1)**:
+     - When `lapSource == LapSource.auto1Km` (or viewing `Auto 1 km` splits) in `perLap` mode, maps each 1 km split via maximum distance overlap $\ell_k$ with included laps (tie-break: higher intensity domain; fallback: `detectLapRunType` on the 1 km chunk), displaying its `TYPE` pill and grading cells consistently.
+  3. **Tier 4 Per-Lap Column Header Tooltips (`SplitTooltipBuilder`, §16.5.1)**:
+     - Dedicated header tooltip for `TYPE` / `TIPO` explaining Green (`Auto`) vs. Amber (`Manual`) and Lap Editor customization.
+     - Intensity-dependent metric headers (`PACE`, `GAP`, `HR`, `POWER`, `RE_GAP`, `CADENCE`, `STEP L`, `GCT`, `FLIGHT`, `DUTY F`, `V.OSC`, `V.RATIO`, `k_leg`) display `"Evaluated per lap using each lap's Run Type"` / `"Valutato per lap in base al Tipo Corsa di ciascun lap"` plus compact target ranges for each distinct active run type present in the table.
+     - Intensity-invariant headers (`SPLIT`, `DIST`, `GRADE`, `L/R BAL`, `ORI`) keep exact numeric bands.
+  4. **Per-Lap Lap Inspector (`LapInspectorHeader`, `LapInspectorService` & `LapGpsMapView`, §16.5.2)**:
+     - In `perLap` mode, displays the inspected lap's Run Type badge (`Auto` Green / `Manual` Amber) + `Lap Target` / `Target Lap` context in `LapInspectorHeader`.
+     - Calibrates Pace/GAP/HR KPI targets and `LapGpsMapView` pace-target route coloring to `lap_k.effectiveRunType`.
+  5. **Tier 2 Chart 1 & Tier 3 Coherence (§16.5.2)**:
+     - Chart 1 live scrub readout appends the hovered lap's short run-type code when in `perLap` mode (`Lap 2 (Active • CV)` / `Lap 3 (Rest • CR)`).
+     - Chart 3 (`GaitDutyRibbonChart`) renders per-lap-calibrated `ORI`, and Reading Guides for Charts 1, 2, 3, and 7A accurately reflect Per-Lap mode.
+
+#### `US-74` — Sprint 13 Bilingual Localization (`EN`/`IT`), Tri-Fixture Invariance + `All Laps` Diagnostic Report, Automated 4-Viewport Docker Suite & Golden Visual Evidence (`59`–`63`)
+- **As a** sports scientist (`domain-expert`) and runner (`user`) validating Sprint 13,
+- **I want** 100% `EN`/`IT` localization, verified Sprint 1–12 default tri-fixture invariance, a detailed `All Laps` Per-Lap diagnostic audit, automated Docker unit/counter/widget tests across all 4 viewports, and 5 Golden PNG screenshots (`59`–`63`),
+- **So that** every auto-detection guard, hybrid score, UI interaction, and responsive layout is rigorously verified before release.
+- **Acceptance Criteria**:
+  1. **100% Bilingual Coverage (`EN` / `IT`)**: Implements all canonical keys from `domain-guidelines.md` §16.5.4 and `prd.md` §17.4 with zero hardcoded untranslated strings.
+  2. **Expanded Diagnostic Report (`diagnostic-report.{json,md}`)**:
+     - Confirms exact Sprint 1–12 bit-for-bit default tri-fixture invariance: `24915433799.zip` (`singleSession / LL`, **`84 / 100`**), `25271317917.zip` default `Active`-Only (`singleSession / CV`, **`71 / 100`**), and `25136401457.zip` (`singleSession / RM`, **`83 / 100`**, `2/4 Pillars`).
+     - Reports full `25271317917.zip` **`All Laps (10/10)`** Per-Lap audit: smart auto-activation (`Per-Lap Auto`), per-lap detected types (`L1=CL`, `L2/4/6/8=CV`, `L3/5/7/9=CR`, `L10=CR/CL`), Hybrid Tier 1 pillar & overall scores, Work-Bout `BFDI` isolation result, and all §16.5.3 synthetic counter-test verdicts.
+  3. **Automated Docker Test Suite (`0` `dart analyze` warnings, 100% passing)**:
+     - **Pure-Dart Unit & Counter-Tests**: All §16.1 decision-tree branches (never auto-detects `LL`, standing/walk `158 bpm` EPOC rest $\to$ `CR`, short 400 m `85 s` lagged-HR VO2max repeat $\to$ `INT`, HR steady-state 4-gate checks), §16.2 auto-activation (Long Run guard, Condition A, Condition B multi-pace progression run `5 km CL + 5 km CV`, single-lap kick exclusion on TCX), §16.3 sample-level `ORI`/`referenceCadenceSpm` binding, §16.4 Hybrid Tier 1 active-time weighting & Work-Bout `BFDI` isolation, §16.1.4 split/merge override reset, and §16.5.1 `Auto 1 km` max-overlap mapping.
+     - **Widget & 4-Viewport Regression Tests (`375×812`, `812×375`, `768×1024`, `1440×900` in `EN` & `IT`)**: Zero RenderFlex overflows; verifies Cyan `Per-Lap` header pill + Green `Auto` menu badge, `ActivityLapSummaryBar` intensity mix pill, always-visible `LapActionBottomSheet` dropdown + `◀ Prev / Next ▶` stepper + Uniform→Per-Lap auto-switch on Apply + `Reset Lap Types (Auto)`, Tier 4 `TYPE` column visibility gating + sticky-header sync + Per-Lap header tooltips, Lap Inspector `Lap Target` badge, and Chart 1 scrub readout `Lap k (Phase • Code)`.
+  4. **Sprint 13 Golden Visual Evidence Suite (`docs/04-reviews/screenshots/59`–`63`)**:
+     - `59-sprint13-per-lap-auto-activated-header-and-tier1.png` (`1440×900` — `25271317917.zip` switched to `All Laps (10/10)` showing auto-activated Cyan `Per-Lap Run Type` header pill, open dropdown/summary `Per-Lap: 4×CV • 4×CR • 2×CL` pill in `ActivityLapSummaryBar`, Hybrid Tier 1 Health Scores, KPI cards, and `"Per-Lap Target"` KPI tooltip).
+     - `60-sprint13-lap-editor-per-lap-dropdown-stepper-and-ribbon.png` (`1440×900` — `LapPhaseMapEditorModal` on `25271317917.zip` showing `L2 • CV` / `L3 • CR` labels on `_TopLapRibbonPainter`, `LapActionBottomSheet` open with `◀ Prev / Next ▶` stepper, Green `Auto` vs. Amber manual per-lap dropdown, GAP/HR context hint, and `Reset Lap Types (Auto)` toolbar button).
+     - `61-sprint13-tier4-type-col-tooltip-inspector-and-chart1.png` (`1440×900` — Tier 4 `SplitsHeatmapTable` in Per-Lap mode showing dedicated `TYPE` column with Green `Auto` & Amber `Manual` short-code pills, Per-Lap column header tooltip listing distinct run types' targets, Lap Inspector open on a `CR` or `CV` lap showing `Lap Target` badge & calibrated GPS pace colors, and Chart 1 scrub readout `Lap 2 (Active • CV)`).
+     - `62-sprint13-italian-per-lap-localization.png` (`1440×900` — Full Italian (`IT`) localization across `Tipo Corsa per Lap`, `Tipo Corsa Lap`, `TIPO` column, `Target Per-Lap` KPI tooltip, `Ripristina Tipi (Auto)`, and `Target Lap` in Lap Inspector).
+     - `63-sprint13-mobile-portrait-per-lap.png` (`390×844` — Smartphone Portrait verifying zero-overflow Cyan `Per-Lap Run Type` header dropdown, `ActivityLapSummaryBar` intensity mix pill, `LapActionBottomSheet` stepper + per-lap dropdown, and Tier 4 `TYPE` column scroll ergonomics).
+
+---
+
+### 17.4 Sprint 13 Bilingual Copy Keys (`en` / `it`)
+
+Implements 100% of the canonical localization keys defined in [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md) §16.5.4 (`run_type_per_lap` through `lap_inspector_per_lap_badge`), plus the following supplementary UI keys:
+
+| Key | English (`en`) | Italian (`it`) |
+| :--- | :--- | :--- |
+| `run_type_per_lap` | `Per-Lap Run Type` | `Tipo Corsa per Lap` |
+| `run_type_per_lap_short` | `Per-Lap` | `Per-Lap` |
+| `run_type_per_lap_desc` | `Each lap evaluated against its own intensity zone` | `Ogni lap valutato rispetto alla propria zona d'intensità` |
+| `run_type_auto_badge` | `Auto` | `Auto` |
+| `run_type_manual_badge` | `Manual` | `Manuale` |
+| `kpi_target_per_lap` | `Per-Lap Target` | `Target Per-Lap` |
+| `tier4_col_run_type` | `TYPE` | `TIPO` |
+| `tier4_col_run_type_tooltip` | `Effective Run Type for this lap (Green = Auto, Amber = Manual)` | `Tipo Corsa effettivo per questo lap (Verde = Auto, Ambra = Manuale)` |
+| `tier4_header_per_lap_hint` | `Evaluated per lap using each lap's Run Type` | `Valutato per lap in base al Tipo Corsa di ciascun lap` |
+| `lap_editor_run_type_label` | `Lap Run Type` | `Tipo Corsa Lap` |
+| `lap_editor_run_type_auto_hint` | `Auto-detected from lap GAP & steady HR` | `Rilevato automaticamente da GAP e FC stazionaria del lap` |
+| `lap_editor_run_type_auto_switch_hint` | `Changing a lap's run type activates Per-Lap mode when you click Apply` | `Modificare il tipo corsa di un lap attiva la modalità Per-Lap all'applicazione` |
+| `lap_editor_reset_run_types_btn` | `Reset Lap Types (Auto)` | `Ripristina Tipi (Auto)` |
+| `lap_inspector_per_lap_badge` | `Lap Target` | `Target Lap` |

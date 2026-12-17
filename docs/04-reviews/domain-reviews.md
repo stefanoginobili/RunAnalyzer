@@ -559,3 +559,57 @@ Verified zero drift across all Sprint 1–11 biomechanical, physiological, and H
 
 ### 4. Sign-Off
 All Sprint 12 (§15) scientific, biomechanical, dual-axis, sensor-guard, localization, and responsive criteria are satisfied with **100% Sprint 1–11 tri-fixture invariance**. Cleared for Client Demo (**`APPROVED_FOR_DEMO`**).
+
+
+---
+
+## DREV-13 — Sprint 13 (v1.12) Pre-Demo Domain Validation: Per-Lap Run Type Evaluation, Smart Multi-Intensity Auto-Activation & Hybrid Tier 1–4 Calibration
+
+- **Date**: `2026-12-17`
+- **Reviewer**: Domain Expert (Running & Biomechanics Consultant)
+- **Reference Specification**: [`docs/01-product/domain-guidelines.md`](../01-product/domain-guidelines.md) (§16)
+- **Audited Artifacts**:
+  - [`docs/04-reviews/screenshots/diagnostic-report.md`](./screenshots/diagnostic-report.md) (§1–§14, specifically §14 `Sprint 13 Per-Lap Run Type & Hybrid Tier 1–4 Calibration Audit`)
+  - [`docs/04-reviews/screenshots/diagnostic-report.json`](./screenshots/diagnostic-report.json) (`sprint13PerLapRunType`)
+  - [`59-sprint13-per-lap-auto-activated-header-and-tier1.png`](./screenshots/59-sprint13-per-lap-auto-activated-header-and-tier1.png)
+  - [`60-sprint13-lap-editor-per-lap-dropdown-stepper-and-ribbon.png`](./screenshots/60-sprint13-lap-editor-per-lap-dropdown-stepper-and-ribbon.png)
+  - [`61-sprint13-tier4-type-col-tooltip-inspector-and-chart1.png`](./screenshots/61-sprint13-tier4-type-col-tooltip-inspector-and-chart1.png)
+  - [`62-sprint13-italian-per-lap-localization.png`](./screenshots/62-sprint13-italian-per-lap-localization.png)
+  - [`63-sprint13-mobile-portrait-per-lap.png`](./screenshots/63-sprint13-mobile-portrait-per-lap.png)
+- **Verdict**: **`APPROVED_FOR_DEMO`**
+
+### 1. Quantitative & Tri-Fixture Mathematical Invariance Audit (§16.2.2 & §16.5.3)
+Verified exact Sprint 1–12 bit-for-bit invariance across all 3 default fixture views (`251 / 251` passing Docker tests):
+- **`24915433799.zip` (`29/29` Unstructured Long Run, `28.90 km`)**: Long Run Protection Guard keeps `runTypeMode = singleSession`, `recommendedMode = singleSession`, `sessionRunType = longRun (LL)`, **`Overall 84 / 100`** (`81 / 85 / 84 / 86`), `isWorkBoutBfdi = false`. **PASS.**
+- **`25271317917.zip` (Default `Active`-Only `L2, L4, L6, L8`, `6.38 km`)**: Homogeneous active work bouts keep `runTypeMode = singleSession`, `recommendedMode = singleSession`, `sessionRunType = tempoThreshold (CV)`, **`Overall 71 / 100`** (`67 / 73 / 62 / 81`), `isWorkBoutBfdi = false`. **PASS.**
+- **`25136401457.zip` (TCX `27/27`, `10.08 km`, `No Running Dynamics`)**: Qualifying-domain `IF_GAP` spread guard keeps `runTypeMode = singleSession`, `recommendedMode = singleSession`, `sessionRunType = marathonSteady (RM)`, **`Overall 83 / 100`** (`Spring = null`, `Economy = 81`, `Symmetry = null`, `Durability = 85`), `isWorkBoutBfdi = false`. **PASS.**
+
+### 2. `25271317917.zip` `All Laps (10/10)` Per-Lap Auto-Detection, Hybrid Tier 1 & Work-Bout `BFDI` Audit (§16.1–§16.4)
+Audited every lap against `Default Runner` (`paceLT = 275.0 s/km`, `LTHR = 165 bpm`, $\text{IF}_{\text{GAP}} = 275.0 / \text{GAP}_{\text{sec/km}}$):
+- **Smart Auto-Activation**: `runTypeMode = perLap`, `recommendedMode = perLap` (Condition A mixed `Active` + `WU/Rest/CD` phases). **PASS.**
+- **Exact Lap-by-Lap Classification Verification (§16.1.3)**:
+  - `L1` (`warmup`, `5:12 /km` = `311.56 s/km`, `IF = 0.883 >= 0.88`, `HR 138` gated) $\to$ **`marathonSteady (RM)`**. Exact.
+  - `L2` (`active`, `4:29 /km` = `268.77 s/km`, `IF = 1.023`, `1.60 km > 1.20 km`) $\to$ **`tempoThreshold (CV)`**. Exact.
+  - `L3` (`rest`, `5:40 /km` = `340.39 s/km`, `IF = 0.808 >= 0.80`, brisk aerobic float recovery) $\to$ **`easyAerobic (CL)`**. Exact.
+  - `L4` (`active`, `4:24 /km` = `263.84 s/km`, `IF = 1.042 >= 1.04`) $\to$ **`intervalSpeed (INT)`**. Exact.
+  - `L5` (`rest`, `5:56 /km` = `356.09 s/km`, `IF = 0.772 < 0.80`, `HR 144` EPOC carryover blocked) $\to$ **`recovery (CR)`**. Exact.
+  - `L6` (`active`, `4:27 /km` = `266.53 s/km`, `IF = 1.032`) $\to$ **`tempoThreshold (CV)`**. Exact.
+  - `L7` (`rest`, `6:15 /km` = `374.53 s/km`, `IF = 0.734 < 0.80`, `HR 145` EPOC carryover blocked) $\to$ **`recovery (CR)`**. Exact.
+  - `L8` (`active`, `4:26 /km` = `265.59 s/km`, `IF = 1.035`) $\to$ **`tempoThreshold (CV)`**. Exact.
+  - `L9` (`cooldown`, `5:11 /km` = `310.72 s/km`, `IF = 0.885 >= 0.88`, `HR 150` gated) $\to$ **`marathonSteady (RM)`**. Exact.
+  - `L10` (`cooldown`, `4:57 /km` = `296.80 s/km`, `IF = 0.927`, `HR 161` gated) $\to$ **`marathonSteady (RM)`**. Exact.
+- **Hybrid Tier 1 & Work-Bout `BFDI` Calibration**:
+  - `Overall = 73 / 100` (`Spring 74`, `Economy 77`, `Symmetry 54`, `Durability 81`; weighted check: $0.28\times 74 + 0.27\times 77 + 0.20\times 54 + 0.25\times 81 = 72.56 \to 73$) vs Forced Single-Session `70 / 100` (`+3 pts` recovery by removing false `CV` penalties on warm-up/rest/cool-down laps).
+  - Work-Bout `BFDI` isolation confirmed (`isWorkBoutBfdi = true`, `BFDI = 26.16`, `Pa:Hr = 0.80%`, `Durability = 81 / 100` — exact parity with `Active`-Only work bouts, eliminating bimodal speed contamination).
+  - Sample-level `ORI` per-lap binding verified (`L4` `INT` rises truthfully from `48` to `63`, while `L3 / L5 / L7` rest jogs remain low at `15 / 13 / 8`). **PASS.**
+- **Synthetic Counter-Tests**: Verified `longRunGuardMode = singleSession`, `mixedIntervalRecommendedMode = perLap`, standing rest (`0` active samples, elevated EPOC HR) $\to$ `recovery (CR)` (`isRunningActiveLap = false`), `workBoutBfdiActivated = true`, homogeneous `singleSessionParity = 92 vs 92` (`absDiff = 0`), and `Auto 1 km` overlap mapping (`6` splits mapped cleanly). **PASS.**
+
+### 3. Visual, Responsive (`1440 px` & `390×844`) & Bilingual (`EN` / `IT`) Golden PNG Audit (PNGs 59–63)
+- **PNG 59 (`per-lap-auto-activated-header-and-tier1`)**: Header displays auto-activated `Per-Lap Run Type`; compact bar shows `Per-Lap: 3×CV • 3×RM • 2×CR • 1×INT • 1×CL` over `10 / 10 laps`; Tier 1 renders `73 / 100` (`74 / 77 / 54 / 81`) and coherent KPI status badges. **PASS.**
+- **PNG 60 (`lap-editor-per-lap-dropdown-stepper-and-ribbon`)**: `Lap, Phase & Map Editor` displays `Reset Lap Types (Auto)` and lap-type tags (`L1 • RM`, `L9 • RM`) on the timeline ribbon; `Lap 3` action sheet renders the `< 3 / 10 >` stepper, `Lap Run Type` dropdown (`Easy Aerobic (CL)` with green `Auto` pill, `GAP 5:40/km • 144 bpm`), and `Auto-detected from lap GAP & steady HR` helper text. **PASS.**
+- **PNG 61 (`tier4-type-col-tooltip-inspector-and-chart1`)**: Tier 2 Chart 1 scrub readout shows `Lap 2 (Active • CV) • 3.00 km`; Tier 4 `SplitsHeatmapTable` renders the dedicated `TYPE` column (`RM`, `CV`, amber manual override `CR*` live-regraded on `Lap 3`, `INT`); Sprint 8 `Lap 5 — GPS & Elevation Inspector` displays `Lap Target: CR (Auto)` with optimal green `5:56 /km` Pace/GAP and truthful red `144 bpm` carryover HR. **PASS.**
+- **PNG 62 (`italian-per-lap-localization`)**: Complete authentic Italian (`IT`) localization (`Tipo Corsa per Lap`, `Per-Lap: 3×CV • 3×RM • 2×CR • 1×RIP • 1×CL`, `TIPO` column with `RIP`, and scientific tooltips citing `Target Per-Lap (CR • CL • RM • CV • RIP) — Ogni lap nella propria zona ottimale (≥ 80/100)`). **PASS.**
+- **PNG 63 (`mobile-portrait-per-lap`, `390×844`)**: Zero-overflow mobile layout cleanly stacking `Per-Lap Run Type`, hardware chips, `Per-Lap: 3×CV • 3×RM • 2×CR • 1×INT • 1×CL`, phase ribbon, and Tier 1 `73 / 100`. **PASS.**
+
+### 4. Sign-Off
+All Sprint 13 (§16) scientific, biomechanical, per-lap auto-detection, smart auto-activation, hybrid Tier 1–4 calibration, work-bout `BFDI` isolation, localization, and responsive criteria are satisfied with **100% Sprint 1–12 tri-fixture invariance**. Cleared for Client Demo (**`APPROVED_FOR_DEMO`**).

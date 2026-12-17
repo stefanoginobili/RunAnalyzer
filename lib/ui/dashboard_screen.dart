@@ -159,6 +159,10 @@ class DashboardScreen extends StatelessWidget {
                                                           act.detectedHardware,
                                                       runType:
                                                           act.sessionRunType,
+                                                      runTypeMode:
+                                                          act.runTypeMode,
+                                                      distinctActiveRunTypes: act
+                                                          .distinctActiveLapRunTypes,
                                                       isHillyCourse:
                                                           act.isHillyCourse,
                                                     ),
@@ -177,6 +181,10 @@ class DashboardScreen extends StatelessWidget {
                                                       profile: act.profile,
                                                       runType:
                                                           act.sessionRunType,
+                                                      runTypeMode:
+                                                          act.runTypeMode,
+                                                      distinctActiveRunTypes: act
+                                                          .distinctActiveLapRunTypes,
                                                       isHillyCourse:
                                                           act.isHillyCourse,
                                                       hasRunningDynamics: act

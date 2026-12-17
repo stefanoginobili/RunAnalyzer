@@ -19,6 +19,8 @@ class HealthScorePanel extends StatelessWidget {
   final RunnerProfile profile;
   final DetectedHardwareProfile? hardware;
   final SessionRunType runType;
+  final RunTypeMode runTypeMode;
+  final List<SessionRunType> distinctActiveRunTypes;
   final bool isHillyCourse;
   final AppLocale locale;
 
@@ -28,6 +30,8 @@ class HealthScorePanel extends StatelessWidget {
     RunnerProfile? profile,
     this.hardware,
     this.runType = SessionRunType.longRun,
+    this.runTypeMode = RunTypeMode.singleSession,
+    this.distinctActiveRunTypes = const [],
     this.isHillyCourse = false,
     this.locale = AppLocale.en,
   }) : profile = profile ?? RunnerProfile.defaultReferenceProfile();
@@ -42,6 +46,8 @@ class HealthScorePanel extends StatelessWidget {
       runType: runType,
       locale: locale,
       isHillyCourse: isHillyCourse,
+      runTypeMode: runTypeMode,
+      distinctActiveRunTypes: distinctActiveRunTypes,
     );
     final useTouch = Responsive.useTouchSheets(context);
 
@@ -104,6 +110,8 @@ class HealthScorePanel extends StatelessWidget {
       profile: profile,
       runType: runType,
       locale: locale,
+      runTypeMode: runTypeMode,
+      distinctActiveRunTypes: distinctActiveRunTypes,
     );
 
     return MetricTooltip(
@@ -240,12 +248,16 @@ class HealthScorePanel extends StatelessWidget {
       profile: profile,
       runType: runType,
       locale: locale,
+      runTypeMode: runTypeMode,
+      distinctActiveRunTypes: distinctActiveRunTypes,
     );
     final econSpec = kpiBuilder.buildEconomyPillar(
       profile: profile,
       runType: runType,
       locale: locale,
       hardware: hardware,
+      runTypeMode: runTypeMode,
+      distinctActiveRunTypes: distinctActiveRunTypes,
     );
     final symSpec = kpiBuilder.buildSymmetryPillar(
       profile: profile,

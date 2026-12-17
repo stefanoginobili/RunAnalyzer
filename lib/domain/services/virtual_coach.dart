@@ -19,10 +19,14 @@ class VirtualCoach {
     double? spm,
     double? refSpm,
     bool isStrydPower = false,
+    double? overrideVrOptMax,
+    double? overrideNormKLegOptMin,
   }) {
     final strengths = <CoachingStrength>[];
     final isIt = locale == AppLocale.it;
     final coef = runType.coefficients;
+    final vrOptMax = overrideVrOptMax ?? coef.vrOptMax;
+    final normKLegOptMin = overrideNormKLegOptMin ?? coef.normKLegOptMin;
 
     // 1. Bilateral Balance
     if (bLPct != null && (bLPct - 50.0).abs() <= 0.6) {
@@ -36,7 +40,7 @@ class VirtualCoach {
     }
 
     // 2. High Leg Spring Stiffness
-    if (normKLeg != null && normKLeg >= coef.normKLegOptMin) {
+    if (normKLeg != null && normKLeg >= normKLegOptMin) {
       strengths.add(CoachingStrength(
         title: isIt ? 'Elevata Elasticita del Tendine d\'Achille' : 'High Achilles Tendon Elasticity',
         description: isIt
@@ -58,7 +62,7 @@ class VirtualCoach {
     }
 
     // 4. Economical Vertical Ratio
-    if (vrPct != null && vrPct <= coef.vrOptMax) {
+    if (vrPct != null && vrPct <= vrOptMax) {
       strengths.add(CoachingStrength(
         title: isIt ? 'Rapporto Verticale Molto Economico' : 'Economical Vertical Ratio',
         description: isIt
@@ -115,10 +119,18 @@ class VirtualCoach {
     double? deltaAsymShift,
     double? decouplingPaHr,
     double? decouplingPwHr,
+    double? overrideVrOptMax,
+    double? overrideVrWarnMax,
+    double? overrideNormKLegOptMin,
+    double? overrideNormKLegWarnMin,
   }) {
     final prescriptions = <CoachingPrescription>[];
     final isIt = locale == AppLocale.it;
     final coef = runType.coefficients;
+    final vrOptMax = overrideVrOptMax ?? coef.vrOptMax;
+    final vrWarnMax = overrideVrWarnMax ?? coef.vrWarnMax;
+    final normKLegOptMin = overrideNormKLegOptMin ?? coef.normKLegOptMin;
+    final normKLegWarnMin = overrideNormKLegWarnMin ?? coef.normKLegWarnMin;
     final l0 = profile.effectiveLegLengthM > 0.1 ? profile.effectiveLegLengthM : 0.80;
 
     // Rule 1: Overstriding & Braking Mechanics (with Cadence-Only wording when ORI == null)
@@ -172,10 +184,10 @@ class VirtualCoach {
 
     // Rule 2: Excessive Vertical Bounce & Poor Vertical Ratio
     final voOptMax = 9.2 * (l0 / 0.85);
-    final isVrHigh = vrPct != null && vrPct > coef.vrOptMax;
+    final isVrHigh = vrPct != null && vrPct > vrOptMax;
     final isVoHigh = voCm != null && voCm > voOptMax;
     if (isVrHigh || isVoHigh) {
-      final severity = (vrPct != null && vrPct > coef.vrWarnMax) ? MetricStatusZone.actionNeeded : MetricStatusZone.monitor;
+      final severity = (vrPct != null && vrPct > vrWarnMax) ? MetricStatusZone.actionNeeded : MetricStatusZone.monitor;
       prescriptions.add(CoachingPrescription(
         ruleId: 'rule2_vertical_bounce',
         title: isIt ? 'Eccessiva Oscillazione Verticale e Dispersione Energetica' : 'Excessive Vertical Oscillation & Bounce Cost',
@@ -209,10 +221,10 @@ class VirtualCoach {
     }
 
     // Rule 3: Compliant / Collapsing Leg Spring
-    final isStiffnessLow = normKLeg != null && normKLeg < coef.normKLegOptMin;
+    final isStiffnessLow = normKLeg != null && normKLeg < normKLegOptMin;
     final isStiffnessDecaying = deltaKLegPct != null && deltaKLegPct < -6.0;
     if (isStiffnessLow || isStiffnessDecaying) {
-      final severity = (normKLeg != null && normKLeg < coef.normKLegWarnMin) ? MetricStatusZone.actionNeeded : MetricStatusZone.monitor;
+      final severity = (normKLeg != null && normKLeg < normKLegWarnMin) ? MetricStatusZone.actionNeeded : MetricStatusZone.monitor;
       prescriptions.add(CoachingPrescription(
         ruleId: 'rule3_collapsing_leg_spring',
         title: isIt ? 'Molla dell\'Arto Cedevole in Fase di Appoggio' : 'Compliant / Collapsing Mid-Stance Leg Spring',

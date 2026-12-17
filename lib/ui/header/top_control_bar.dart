@@ -8,6 +8,29 @@ import '../common/responsive.dart';
 import '../theme/lab_theme.dart';
 import 'profile_manager_modal.dart';
 
+class _HeaderRunTypeOption {
+  final RunTypeMode mode;
+  final SessionRunType? runType;
+
+  const _HeaderRunTypeOption.perLap()
+      : mode = RunTypeMode.perLap,
+        runType = null;
+
+  const _HeaderRunTypeOption.single(SessionRunType this.runType)
+      : mode = RunTypeMode.singleSession;
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is _HeaderRunTypeOption &&
+        other.mode == mode &&
+        other.runType == runType;
+  }
+
+  @override
+  int get hashCode => Object.hash(mode, runType);
+}
+
 class TopControlBar extends StatelessWidget {
   static const double _kDesktopControlHeight = 36.0;
   static const double _kCompactControlHeight = 34.0;
@@ -217,23 +240,47 @@ class TopControlBar extends StatelessWidget {
     bool isExpanded = false,
   }) {
     final autoType = controller.autoDetectedRunType;
-    final isManual = controller.isRunTypeManualOverride;
-    final Color accentColor =
-        isManual ? LabTheme.monitorAmber : LabTheme.optimalGreen;
-    final Color bgColor = isManual
-        ? LabTheme.monitorAmberBg.withOpacity(0.24)
-        : LabTheme.optimalGreenBg.withOpacity(0.24);
+    final isPerLap = controller.isPerLapRunTypeMode;
+    final recommendedMode = controller.recommendedRunTypeMode;
+    final isManualSingle = !isPerLap && controller.isRunTypeManualOverride;
+    final Color accentColor = isPerLap
+        ? LabTheme.primaryCyan
+        : (isManualSingle ? LabTheme.monitorAmber : LabTheme.optimalGreen);
+    final Color bgColor = isPerLap
+        ? LabTheme.primaryCyan.withOpacity(0.14)
+        : (isManualSingle
+            ? LabTheme.monitorAmberBg.withOpacity(0.24)
+            : LabTheme.optimalGreenBg.withOpacity(0.24));
     final Color borderColor = accentColor.withOpacity(0.6);
     final double height =
         isCompact ? _kCompactControlHeight : _kDesktopControlHeight;
 
-    final String tooltipMessage = isManual
-        ? '${s.manualOverrideBadge} (${s.autoDetectedBadge}: ${autoType.label(controller.locale)})'
-        : s.autoDetectedBadge;
+    final counts =
+        controller.analyzedActivity?.includedLapRunTypeCounts ?? const {};
+    final String tooltipMessage;
+    if (isPerLap) {
+      tooltipMessage = s.perLapHeaderTooltip(
+        counts,
+        isAuto: !controller.isRunTypeModeManualOverride,
+      );
+    } else if (isManualSingle) {
+      tooltipMessage =
+          '${s.manualOverrideBadge} (${s.autoDetectedBadge}: ${autoType.label(controller.locale)})';
+    } else {
+      tooltipMessage = s.autoDetectedBadge;
+    }
+
+    final options = <_HeaderRunTypeOption>[
+      const _HeaderRunTypeOption.perLap(),
+      for (final rt in SessionRunType.values) _HeaderRunTypeOption.single(rt),
+    ];
+    final selectedValue = isPerLap
+        ? const _HeaderRunTypeOption.perLap()
+        : _HeaderRunTypeOption.single(controller.activeRunType);
 
     final dropdown = DropdownButtonHideUnderline(
-      child: DropdownButton<SessionRunType>(
-        value: controller.activeRunType,
+      child: DropdownButton<_HeaderRunTypeOption>(
+        value: selectedValue,
         isExpanded: isExpanded,
         isDense: true,
         dropdownColor: LabTheme.cardSurfaceLight,
@@ -243,9 +290,12 @@ class TopControlBar extends StatelessWidget {
           size: 20,
         ),
         selectedItemBuilder: (context) {
-          return SessionRunType.values.map((rt) {
+          return options.map((opt) {
+            final label = opt.mode == RunTypeMode.perLap
+                ? s.runTypePerLap
+                : opt.runType!.label(controller.locale);
             final text = Text(
-              rt.label(controller.locale),
+              label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -263,39 +313,64 @@ class TopControlBar extends StatelessWidget {
             );
           }).toList();
         },
-        items: SessionRunType.values.map((rt) {
-          final isAutoItem = rt == autoType;
-          final itemColor =
-              isAutoItem ? LabTheme.optimalGreen : LabTheme.monitorAmber;
-          return DropdownMenuItem<SessionRunType>(
-            value: rt,
+        items: options.map((opt) {
+          final isPerLapOpt = opt.mode == RunTypeMode.perLap;
+          final isRecommendedAuto = isPerLapOpt
+              ? recommendedMode == RunTypeMode.perLap
+              : (recommendedMode == RunTypeMode.singleSession &&
+                  opt.runType == autoType);
+          final Color itemColor = isPerLapOpt
+              ? LabTheme.primaryCyan
+              : (isRecommendedAuto
+                  ? LabTheme.optimalGreen
+                  : LabTheme.monitorAmber);
+          final String label = isPerLapOpt
+              ? s.runTypePerLap
+              : opt.runType!.label(controller.locale);
+
+          return DropdownMenuItem<_HeaderRunTypeOption>(
+            key: ValueKey(
+              isPerLapOpt
+                  ? 'run_type_option_per_lap'
+                  : 'run_type_option_${opt.runType!.id}',
+            ),
+            value: opt,
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  width: 7,
-                  height: 7,
-                  decoration: BoxDecoration(
-                    color: itemColor,
-                    shape: BoxShape.circle,
+                if (isPerLapOpt)
+                  Icon(Icons.layers, size: 13, color: itemColor)
+                else
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: itemColor,
+                      shape: BoxShape.circle,
+                    ),
                   ),
-                ),
                 const SizedBox(width: 7),
                 Flexible(
                   child: Text(
-                    rt.label(controller.locale),
+                    label,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 12,
                       color: itemColor,
-                      fontWeight:
-                          isAutoItem ? FontWeight.w700 : FontWeight.w600,
+                      fontWeight: (isRecommendedAuto || isPerLapOpt)
+                          ? FontWeight.w700
+                          : FontWeight.w600,
                     ),
                   ),
                 ),
-                if (isAutoItem) ...[
+                if (isRecommendedAuto) ...[
                   const SizedBox(width: 6),
                   Container(
+                    key: ValueKey(
+                      isPerLapOpt
+                          ? 'run_type_auto_badge_per_lap'
+                          : 'run_type_auto_badge_${opt.runType!.id}',
+                    ),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 5,
                       vertical: 1.5,
@@ -308,9 +383,9 @@ class TopControlBar extends StatelessWidget {
                         width: 0.7,
                       ),
                     ),
-                    child: const Text(
-                      'Auto',
-                      style: TextStyle(
+                    child: Text(
+                      s.runTypeAutoBadge,
+                      style: const TextStyle(
                         color: LabTheme.optimalGreen,
                         fontSize: 9,
                         fontWeight: FontWeight.w800,
@@ -322,12 +397,22 @@ class TopControlBar extends StatelessWidget {
             ),
           );
         }).toList(),
-        onChanged: (rt) {
-          if (rt == null) return;
-          if (rt == controller.autoDetectedRunType) {
-            controller.resetRunTypeToAuto();
+        onChanged: (opt) {
+          if (opt == null) return;
+          if (opt.mode == RunTypeMode.perLap) {
+            if (recommendedMode == RunTypeMode.perLap) {
+              controller.resetRunTypeToAuto();
+            } else {
+              controller.setPerLapRunTypeMode();
+            }
           } else {
-            controller.setManualRunType(rt);
+            final rt = opt.runType!;
+            if (recommendedMode == RunTypeMode.singleSession &&
+                rt == controller.autoDetectedRunType) {
+              controller.resetRunTypeToAuto();
+            } else {
+              controller.setManualRunType(rt);
+            }
           }
         },
       ),
@@ -348,7 +433,11 @@ class TopControlBar extends StatelessWidget {
           mainAxisSize: isExpanded ? MainAxisSize.max : MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Icon(Icons.directions_run, size: 14, color: accentColor),
+            Icon(
+              isPerLap ? Icons.layers : Icons.directions_run,
+              size: 14,
+              color: accentColor,
+            ),
             SizedBox(width: isCompact ? 5 : 6),
             if (isExpanded) Expanded(child: dropdown) else dropdown,
           ],

@@ -2420,3 +2420,319 @@ Stateless pure-Dart service (`const ExplorerTrackService()` or static helpers):
    - `56-sprint12-chart1-cross-domain-dual-axis-and-guards.png` (`1440×900`)
    - `57-sprint12-chart1-italian-and-tcx-sensor-guards.png` (`1440×900`)
    - `58-sprint12-chart1-mobile-portrait-free-tracks.png` (`390×844`)
+
+
+---
+
+## 17. Sprint 13 (`v1.12 Evolution`) Architecture — Per-Lap Run Type Evaluation, Smart Multi-Intensity Auto-Activation & Hybrid Tier 1–4 Calibration (`US-70` – `US-74`)
+
+> **Author**: `tech-lead`  
+> **Status**: `APPROVED_FOR_DEVELOPMENT`  
+> **Scope**: `US-70` (Pure-Dart `RunTypeMode`, 5-zone `detectLapRunType` / `detectPerLapRunTypes`, smart multi-intensity auto-activation `detectRecommendedRunTypeMode`, `EditableLap.manualRunType` split/merge reset semantics, and 2-pass sample-level `ORI`/`referenceCadenceSpm` binding), `US-71` (Extended `SplitSummary` active aggregates, active-time-weighted Tier 1 Pillars 1–2, Work-Bout `BFDI` Isolation Guard, continuous per-metric compliance KPI status badges, `"Per-Lap Target"` KPI tooltips, and per-lap Virtual Coach rules), `US-72` (`TopControlBar` 7-option Cyan/Green/Amber dropdown, non-destructive `AppController` mode state, `ActivityLapSummaryBar` intensity mix pill, `LapEditorDraftController` with `RunnerProfile` injection + live memoized auto-detection + auto-switch to `perLap` on `Apply`, `LapActionBottomSheet` always-visible per-lap dropdown + `◀ Prev / Next ▶` stepper, `LapEditorTrack` `_TopLapRibbonPainter` `L2 • CV` labels, and `LapPhaseMapEditorModal` `Reset Lap Types (Auto)` button), `US-73` (Tier 4 conditional `TYPE`/`TIPO` column with sticky-header lock-step sync, `Auto 1 km` max-overlap mapping, per-lap `SplitTooltipBuilder` & `ChartReadingGuideBuilder`, per-lap `LapInspectorService` / `LapInspectorHeader` / `LapGpsMapView` fix, and Tier 2 Chart 1 scrub readout coherence), `US-74` (Sprint 13 `EN`/`IT` localization, expanded tri-fixture + `All Laps (10/10)` diagnostic report, Pure-Dart unit/counter suite, 4-viewport Docker widget regression suite & Golden PNGs `59`–`63`).
+
+---
+
+### 17.1 Architectural Philosophy & Non-Negotiable Constraints
+
+1. **Zero New `pubspec.yaml` Dependencies**: Strictly `flutter` + `archive`. All per-lap classification, multi-intensity mode detection, active-time-weighted compliance scoring, max-overlap split mapping, and UI components use Pure-Dart and standard Flutter widgets.
+2. **Strict Layer Purity (`lib/AGENTS.md`)**: `lib/domain/` maintains **zero** `package:flutter/` imports. All new models, detection trees, compliance scorers, overlap mappers, and tooltip/guide builders reside in `lib/domain/`.
+3. **KISS / YAGNI + Strategic Foresight**:
+   - *KISS*: Keep `SessionRunType` strictly the **6 physiological intensity zones** (`recovery`..`intervalSpeed`) with total exhaustive `coefficients` switches—**never** add a 7th `perLap` value to `SessionRunType`. Model scope separately via `enum RunTypeMode { singleSession, perLap }`.
+   - *Strategic Foresight*:
+     - Keep `EditableLap` **profile-independent** (`SessionRunType? manualRunType` only; never cache derived auto-detection on `EditableLap`) so switching `RunnerProfile` recomputes all `Auto` lap types cleanly while preserving explicit overrides.
+     - Precompute `kpiStatusZones` inside `ActivityAnalyzer` (pure Dart, once per analysis revision) so `KpiCardsGrid` remains a thin, allocation-free stateless view.
+     - Share a single `precomputedOwners` array inside `LapEditorDraftController._recomputeMemoized()` across `computePhaseSummaries` and `detectPerLapRunTypes` to keep draft recomputes `< 0.5 ms` and total `ActivityAnalyzer.analyzePrepared` latency strictly `< 15 ms`.
+4. **Bit-for-Bit Sprint 1–12 Default Tri-Fixture Invariance**:
+   - In `RunTypeMode.singleSession`, every downstream calculation executes the exact Sprint 1–12 pipeline with zero numeric delta:
+     - `24915433799.zip` (`29/29`): `singleSession (Auto: LL)` → **`84 / 100`** (`81/85/84/86`).
+     - `25271317917.zip` (Default `Active`-Only `L2, L4, L6, L8`): `singleSession (Auto: CV)` → **`71 / 100`** (`67/73/62/81`).
+     - `25136401457.zip` (TCX `27/27`): `singleSession (Auto: RM)` → **`83 / 100`** (`N/A, 81, N/A, 85`).
+
+---
+
+### 17.2 Pure-Dart Domain Models (`lib/domain/models/`, 0 Flutter Imports)
+
+#### 17.2.1 `lib/domain/models/session_run_type.dart`
+- Retain all 6 `SessionRunType` enum values unchanged.
+- Add `enum RunTypeMode { singleSession, perLap }`.
+- Add deterministic intensity ordering getter on `SessionRunType` (used for §16.5.1 max-overlap tie-breaking and canonical tooltip code ordering):
+  - `int get intensityOrder` → `recovery: 0, easyAerobic: 1, longRun: 2, marathonSteady: 3, tempoThreshold: 4, intervalSpeed: 5`.
+
+#### 17.2.2 `lib/domain/models/editable_lap.dart`
+- Add `final SessionRunType? manualRunType;` (default `null` = `Auto`).
+- Upgrade `copyWith`:
+  ```dart
+  EditableLap copyWith({
+    int? lapIndex,
+    double? startDistanceM,
+    double? endDistanceM,
+    LapPhase? phase,
+    bool? isPhaseManuallyEdited,
+    SessionRunType? manualRunType,
+    bool clearManualRunType = false,
+  })
+  ```
+  resolving `manualRunType: clearManualRunType ? null : (manualRunType ?? this.manualRunType)` so choosing the Green `Auto` item in `LapActionBottomSheet` or splitting/merging can explicitly clear overrides back to `null`.
+- Include `manualRunType` in `operator ==` and `hashCode` so `LapEditorDraftController.isDirty` (`!listEquals(_draftLaps, _initialLaps)`) automatically detects per-lap run-type edits.
+
+#### 17.2.3 `lib/domain/models/split_summary.dart`
+- Add exact per-lap active aggregates required by §16.1.2 and §16.4.1–16.4.3 (all defaulted/nullable for 100% backward compatibility):
+  - `final double activeRunningSec;` (default `0.0`)
+  - `final int activeSampleCount;` (default `0`)
+  - `final double? avgVerticalStiffnessKNm;`
+  - `final double? avgMassNormalizedLegStiffness;`
+  - `final double? avgMassNormalizedVerticalStiffness;`
+  - `final double? avgPeakForceBw;`
+  - `final double? avgStanceElasticFractionPercent;`
+  - `final double? avgSpecificMechanicalCostJPerKgPerM;`
+- Add per-lap run-type metadata:
+  - `final SessionRunType? autoDetectedRunType;`
+  - `final SessionRunType? effectiveRunType;`
+  - `final bool isRunTypeManualOverride;` (default `false`)
+- Add convenience getter matching §16.4.1 running-lap set $\mathcal{R}$:
+  - `bool get isRunningActiveLap => activeSampleCount > 0 && activeRunningSec > 0.0 && avgSpeedMs >= 1.80;`
+- Add `SplitSummary copyWithRunType({SessionRunType? autoDetectedRunType, SessionRunType? effectiveRunType, bool? isRunTypeManualOverride})` helper for clean immutable annotation in `SplitCalculator`.
+
+#### 17.2.4 `lib/domain/models/analyzed_activity.dart`
+- Add fields (all optional with backward-compatible defaults):
+  - `final RunTypeMode runTypeMode;` (default `RunTypeMode.singleSession`)
+  - `final RunTypeMode recommendedRunTypeMode;` (default `RunTypeMode.singleSession`)
+  - `final bool isRunTypeModeManualOverride;` (default `false`)
+  - `final Map<int, SessionRunType> autoDetectedLapRunTypes;` (default `const {}`, keyed by `lapIndex` across all `editableLaps`)
+  - `final Map<String, MetricStatusZone> kpiStatusZones;` (default `const {}`, canonical KPI keys defined in §17.3.4)
+  - `final bool isWorkBoutBfdi;` (default `false`)
+- Add computed getters:
+  - `bool get isPerLapMode => runTypeMode == RunTypeMode.perLap;`
+  - `List<SessionRunType> get distinctActiveLapRunTypes`: sorted unique `effectiveRunType` values across running included laps (`isRunningActiveLap`), falling back to all `includedLapSummaries`, ordered by `intensityOrder`.
+  - `Map<SessionRunType, int> get includedLapRunTypeCounts`: counts of each `effectiveRunType` across `includedLapSummaries`, sorted by descending count then descending `intensityOrder` (drives `ActivityLapSummaryBar`'s `Per-Lap: 4×CV • 4×CR • 2×CL` pill and `TopControlBar`'s tooltip).
+
+#### 17.2.5 `lib/domain/models/lap_inspector_data.dart`
+- Add fields to `LapInspectorData` (backward-compatible defaults):
+  - `final RunTypeMode runTypeMode;` (default `RunTypeMode.singleSession`)
+  - `final SessionRunType? autoDetectedRunType;`
+  - `final bool isRunTypeManualOverride;` (default `false`)
+- `paceTargetBracket.runType` carries the authoritative `effectiveRunType` for the inspected lap so `LapInspectorHeader` and `LapGpsMapView` consume one single source of truth.
+
+---
+
+### 17.3 Pure-Dart Domain Services (`lib/domain/services/`, 0 Flutter Imports)
+
+#### 17.3.1 Per-Lap Detection & Smart Auto-Activation (`lib/domain/services/run_type_detector.dart`, `US-70`)
+Add three deterministic methods alongside existing `detectDefaultRunType`:
+
+1. **`SessionRunType detectLapRunType({required SplitSummary lap, SplitSummary? previousLap, SplitSummary? nextLap, required RunnerProfile profile})`** (§16.1.1–16.1.3):
+   - Output domain is strictly `{recovery, easyAerobic, marathonSteady, tempoThreshold, intervalSpeed}` — **never** returns `SessionRunType.longRun`.
+   - `vLt = profile.thresholdSpeedMs > 0.1 ? profile.thresholdSpeedMs : (1000.0 / 275.0)`; `lthr = profile.lthr > 0 ? profile.lthr.toDouble() : 165.0`.
+   - `vGap = lap.avgGapSpeedMs > 0.1 ? lap.avgGapSpeedMs : lap.avgSpeedMs`; `ifGap = vGap / vLt`.
+   - **Standing / Walk-Rest Guard**: if `lap.activeSampleCount == 0 || lap.avgSpeedMs < 1.80 || ifGap < 0.60`, immediately return `SessionRunType.recovery`.
+   - **`isHrSteadyEligible` 4-Condition Gate**:
+     1. `lap.avgHeartRateBpm != null`
+     2. `lap.durationSec >= 180.0`
+     3. `lap.lapPhase` not in `{LapPhase.warmup, LapPhase.rest, LapPhase.recovery, LapPhase.cooldown}`
+     4. `previousLap == null || (ifPrev - ifGap) < 0.12` (where `ifPrev` uses `previousLap.avgGapSpeedMs > 0.1 ? previousLap.avgGapSpeedMs : previousLap.avgSpeedMs` divided by `vLt`).
+   - **`hasAdjacentSlowerRestLap`**: `true` if `previousLap` or `nextLap` has `lapPhase ∈ {rest, recovery}` OR `(ifGap - ifAdj) >= 0.15`.
+   - **Ordered Decision Tree**:
+     1. `intervalSpeed`: `ifGap >= 1.04` OR `(ifGap >= 1.01 && lap.distanceM <= 1200.0 && lap.durationSec <= 300.0 && (lap.lapPhase == LapPhase.active || hasAdjacentSlowerRestLap))`.
+     2. `tempoThreshold`: `ifGap >= 0.96` OR `(isHrSteadyEligible && ifGap >= 0.93 && rHr >= 0.95)`.
+     3. `marathonSteady`: `ifGap >= 0.88` OR `(isHrSteadyEligible && ifGap >= 0.85 && rHr >= 0.87 && rHr < 0.95)`.
+     4. `recovery`: if `lap.lapPhase == LapPhase.rest || lap.lapPhase == LapPhase.recovery` → `ifGap < 0.80`; else → `ifGap < 0.78 && (!isHrSteadyEligible || rHr < 0.80)`.
+     5. Fallback: `easyAerobic`.
+
+2. **`Map<int, LapQuickDetection> detectPerLapRunTypes({required List<EditableLap> editableLaps, required List<CleanedRecordData> fullCleaned, required RunnerProfile profile, List<int>? precomputedOwners})`**:
+   - Small immutable value class `LapQuickDetection`: `final int lapIndex; final SessionRunType autoDetectedRunType; final double avgGapPaceSecPerKm; final double? avgHeartRateBpm; final int activeSampleCount;`.
+   - Single O(N) pass over `fullCleaned` using `owners = precomputedOwners ?? const ActivityPhaseFilterService().assignRecordsToLaps(editableLaps, fullCleaned)`: aggregates per-lap moving speed, Minetti `BiomechanicsEngine.computeGapSpeed`, `durationSec`, `activeRunningSec`, `activeSampleCount`, and mean `heartRateBpm` into lightweight `SplitSummary` stubs across ALL `editableLaps` (preserving full-activity neighbor context `(prev, next)` even when adjacent laps are excluded in the filter), then classifies each via `detectLapRunType`.
+   - Shared identically by `ActivityAnalyzer.analyzePrepared` and `LapEditorDraftController._recomputeMemoized()`.
+
+3. **`RunTypeMode detectRecommendedRunTypeMode({required SessionRunType autoDetectedSessionRunType, required List<SplitSummary> includedLaps, required RunnerProfile profile})`** (§16.2.1):
+   - **Minimum Lap Guard**: if `includedLaps.length < 2` → `RunTypeMode.singleSession`.
+   - **Long Run Protection Guard**: if `autoDetectedSessionRunType == SessionRunType.longRun` → `RunTypeMode.singleSession`.
+   - **Condition A (Mixed Structural Phases)**: `hasActive && hasNonActive` where `hasActive = includedLaps.any((l) => l.lapPhase == LapPhase.active)` and `hasNonActive = includedLaps.any((l) => l.lapPhase == LapPhase.warmup || l.lapPhase == LapPhase.rest || l.lapPhase == LapPhase.recovery || l.lapPhase == LapPhase.cooldown)`.
+   - **Condition B (Qualifying Multi-Intensity Heterogeneity)**:
+     - Filter positive-distance laps (`l.distanceM > 0`), `totalDist = sum(distanceM)`.
+     - Accumulate `distByType[t]` grouped by each lap's **auto-detected** `autoDetectedRunType` (computed via `detectLapRunType` if null).
+     - `fSecondary = 1.0 - max(distByType.values) / totalDist`.
+     - Qualifying domains $\mathcal{Q} = \{t \mid distByType[t] / totalDist \ge 0.15\}$.
+     - For each $t \in \mathcal{Q}$, compute distance-weighted mean $\overline{\text{IF}}_{\text{GAP},t}$ across running laps in $t$ satisfying `avgSpeedMs >= 1.80 && durationSec >= 15.0` (if a qualifying domain has only shorter/standing laps, compute its distance-weighted mean over all positive-distance laps in $t$ so standing recovery domains still contribute accurate `IF_GAP`).
+     - `deltaIfQualifying = maxMeanIf - minMeanIf`.
+     - Trigger Condition B iff `Q.length >= 2 && fSecondary >= 0.20 && deltaIfQualifying >= 0.14`.
+   - Return `(condA || condB) ? RunTypeMode.perLap : RunTypeMode.singleSession`.
+
+#### 17.3.2 Lap Editor Mutation & Override Semantics (`lib/domain/services/lap_editor_service.dart`, `US-70`)
+- **`addMarkerAt`** (Split): explicitly pass `clearManualRunType: true` on **both** newly formed child laps (§16.1.4).
+- **`removeMarkerAt`** (Merge): `mergedManualRunType = (left.manualRunType == right.manualRunType) ? left.manualRunType : null;` (§16.1.4).
+- **`moveMarkerTo`, `setLapDistanceM`, `setLapDurationSec`, `setLapPhase`**: preserve `manualRunType` via `copyWith`.
+- **`fromFitLaps`, `fromAuto1Km`**: construct fresh laps with `manualRunType: null`.
+- **`applyHeuristicPhaseLaps`**: newly synthesized leading Warm-Up & trailing Cool-Down laps get `manualRunType: null`; untouched interior core laps copy `lap.manualRunType`.
+- Add pure mutators:
+  - `List<EditableLap> setLapRunType(List<EditableLap> laps, int lapIndex, SessionRunType? manualRunType)`
+  - `List<EditableLap> clearAllManualRunTypes(List<EditableLap> laps)`
+
+#### 17.3.3 Extended `SplitCalculator` & `Auto 1 km` Overlap Mapping (`lib/domain/services/split_calculator.dart`, `US-71`, `US-73`)
+- In `_aggregateChunk`:
+  - Compute `activeSampleCount = chunk.length` and discontinuity-safe `activeRunningSec` (summing `(chunk[i].rawElapsedSec - chunk[i - 1].rawElapsedSec).clamp(0.0, 5.0)` inside identical `segmentId`, `1.0` for first sample in segment).
+  - Compute and store `avgVerticalStiffnessKNm`, `avgMassNormalizedLegStiffness`, `avgMassNormalizedVerticalStiffness`, `avgPeakForceBw`, `avgStanceElasticFractionPercent`, and `avgSpecificMechanicalCostJPerKgPerM`.
+- In `_buildNonActiveLapSummary`: emit `activeSampleCount: 0, activeRunningSec: 0.0`.
+- Add **`List<SplitSummary> mapAutoKmSplitsToPerLapRunTypes({required List<SplitSummary> autoKmSplits, required List<SplitSummary> includedLapSummaries, required RunnerProfile profile, RunTypeDetector detector = const RunTypeDetector()})`** (§16.5.1):
+  - For each 1 km split $s$, accumulate overlap $\ell_k = \max(0.0, \min(s.\text{filteredEndDistanceM}, l.\text{filteredEndDistanceM}) - \max(s.\text{filteredStartDistanceM}, l.\text{filteredStartDistanceM}))$ by `l.effectiveRunType` across `includedLapSummaries`.
+  - Assign the `SessionRunType` with maximum total overlap distance (tie-break: higher `intensityOrder`; fallback when total overlap $\le 0$: `detector.detectLapRunType(lap: s, profile: profile)`), setting `isRunTypeManualOverride` to `true` if any contributing max-overlap lap in that winning type was manually overridden.
+
+#### 17.3.4 Hybrid Tier 1 Scoring & Continuous KPI Compliance (`lib/domain/services/threshold_evaluator.dart`, `US-71`)
+- Add continuous `[20.0, 100.0]` per-metric scoring helper `double? scoreMetricValueForLap(...)` reusing `_scoreSubMetric(...)` against each metric's exact `DynamicTargetBand` (for `pace`, `gap`, `hr`, `power`, `reGap`, `cMech`, `cadence`, `stepLength`, `gct`, `flightTime`, `dutyFactor`, `vr`, `kLeg`, `kVert`, `peakForceBw`, `sef`).
+- Add **`HealthPillarScores computeHybridPerLapHealthScores(...)`** (§16.4.1–16.4.2):
+  - Filter running laps $\mathcal{R} = \text{includedLapSummaries.where((l) => l.isRunningActiveLap)}$. If $\mathcal{R}$ is empty, delegate to `computeHealthScores(..., runType: fallbackRunType)`.
+  - For each $k \in \mathcal{R}$ with weight $t_k = l.\text{activeRunningSec}$:
+    - Compute Pillar 1 (`Spring`: `0.40 k_leg + 0.25 k_vert + 0.20 t_c + 0.15 t_f`) and Pillar 2 (`Economy`: `0.25 VR + 0.25 ORI + 0.20 SPM + 0.15 DF + 0.15 RE_GAP`) continuous scores against `(profile, l.effectiveRunType!, l.avgSpeedMs)`.
+  - Compute active-time-weighted Pillar 1 & Pillar 2 means (`round().clamp(20, 100)`) and derive `PillarTelemetryScope` (`full`, `partialCadenceOnly`, `partialGeneric`, `unavailable`) identically from available metric fractions across $\mathcal{R}$.
+  - Keep Pillar 3 (`Bilateral Symmetry`) session-level (intensity-invariant) and Pillar 4 (`Durability`: `BFDI` + `Pa:Hr` + `Pw:Hr`) evaluated against `autoDetectedSessionRunType`.
+  - Compute Overall Score via exact §12.4.1 available-weight renormalization over `[0.28, 0.27, 0.20, 0.25]`.
+- Add **`Map<String, MetricStatusZone> computePerLapKpiStatusZones({required List<SplitSummary> includedLapSummaries, required RunnerProfile profile, required bool isStrydPower})`** (§16.4.3):
+  - Computes active-time-weighted compliance $\bar{s}_M \in [20, 100]$ across $k \in \mathcal{R}$ for canonical KPI keys: `'legStiffness'`, `'verticalStiffness'`, `'peakForce'`, `'sef'`, `'cadence'`, `'gct'`, `'flightTime'`, `'dutyFactor'`, `'stepLength'`, `'verticalRatio'`, `'runningEffectiveness'`, `'specificMechanicalCost'`, `'pace'`, `'gap'`, `'heartRate'`, `'power'`.
+  - Maps $\bar{s}_M \ge 80.0 \to \texttt{optimal}$, $55.0 \le \bar{s}_M < 80.0 \to \texttt{monitor}$, $< 55.0 \to \texttt{actionNeeded}$.
+
+#### 17.3.5 `ActivityAnalyzer` 2-Pass Pipeline & Work-Bout `BFDI` Guard (`lib/domain/services/activity_analyzer.dart`, `US-70`, `US-71`)
+- Expose `RunTypeDetector get runTypeDetector => _runTypeDetector;`.
+- Extend `analyze` & `analyzePrepared` with optional `RunTypeMode? manualRunTypeMode` (default `null`).
+- **Execution Flow**:
+  1. Preliminary pass builds `prelimSamples` & `prelimLaps`, computes session-level `autoDetectedRunType`.
+  2. Run `_runTypeDetector.detectPerLapRunTypes(editableLaps: effectiveEditableLaps, fullCleaned: prepared.fullCleanedRecords, profile: profile)` once to obtain `autoDetectedLapRunTypes` across all editable laps (with full neighbor context).
+  3. Resolve each lap's candidate per-lap run type: `effectivePerLapByIndex[lap.lapIndex] = lap.manualRunType ?? autoDetectedLapRunTypes[lap.lapIndex] ?? autoDetectedRunType`.
+  4. Annotate `prelimLaps` with `autoDetectedRunType` and evaluate `recommendedRunTypeMode = _runTypeDetector.detectRecommendedRunTypeMode(autoDetectedSessionRunType: autoDetectedRunType, includedLaps: annotatedPrelimLaps, profile: profile)`.
+  5. Resolve active mode:
+     - If `manualRunTypeMode != null` → `activeRunTypeMode = manualRunTypeMode`, `isRunTypeModeManualOverride = (manualRunTypeMode != recommendedRunTypeMode)`.
+     - Else if `manualRunType != null` → `activeRunTypeMode = RunTypeMode.singleSession`, `isRunTypeModeManualOverride = (recommendedRunTypeMode != RunTypeMode.singleSession)`.
+     - Else → `activeRunTypeMode = recommendedRunTypeMode`, `isRunTypeModeManualOverride = false`.
+  6. **Full Biomechanics Pass (§16.3)**: For each record `i`, pass `sampleRunType = activeRunTypeMode == RunTypeMode.perLap ? (effectivePerLapByIndex[entry.lapIndex] ?? activeRunType) : activeRunType` into `_biomechanicsEngine.computeSamplePoint(...)`.
+  7. Compute `includedLapSummaries` annotated with `autoDetectedRunType`, `effectiveRunType` (`activeRunTypeMode == RunTypeMode.perLap ? effectivePerLapByIndex[lapIdx] : activeRunType`), and `isRunTypeManualOverride` (`activeRunTypeMode == RunTypeMode.perLap ? lap.manualRunType != null : isManualOverride`). Compute `autoSplits` (applying `mapAutoKmSplitsToPerLapRunTypes` when `activeRunTypeMode == RunTypeMode.perLap`).
+  8. **Work-Bout `BFDI` Isolation Guard (§16.4.2)**:
+     - Let `hasNonActiveIncluded = includedLapSummaries.any((l) => l.lapPhase == LapPhase.warmup || l.lapPhase == LapPhase.rest || l.lapPhase == LapPhase.recovery || l.lapPhase == LapPhase.cooldown);`.
+     - Whenever `incActiveLaps.length >= 2 && hasNonActiveIncluded`:
+       - Filter `samples` to `activeWorkLapIndices`, remap cumulative `distanceM` (`filteredDistanceM`) continuously across active-work bouts (clamping jumps across `segmentId`/`lapIndex` discontinuities), and call `_durabilityEngine.computeBiomechanicalFatigueDrift(workOnlySamples, totalFilteredDistanceM: workOnlyTotalDist, t1StartFrac: 0.0, t1EndFrac: 0.33, t3StartFrac: 0.67, t3EndFrac: 1.00)`, setting `isWorkBoutBfdi = true`.
+     - Otherwise execute the exact Sprint 1–12 `computeBiomechanicalFatigueDrift` call (`isWorkBoutBfdi = false`), guaranteeing 100% invariance on `24915433799.zip`, `25271317917.zip` `Active`-Only, and `25136401457.zip`.
+  9. **Tier 1 Hybrid vs. Single-Session Dispatch**:
+     - If `activeRunTypeMode == RunTypeMode.singleSession`: execute the exact unchanged Sprint 1–12 `computeHealthScores`, `evaluateStrengths`, and `evaluateRules` calls (`kpiStatusZones: const {}`).
+     - If `activeRunTypeMode == RunTypeMode.perLap`:
+       - Compute `healthScores = _thresholdEvaluator.computeHybridPerLapHealthScores(...)`.
+       - Compute `kpiStatusZones = _thresholdEvaluator.computePerLapKpiStatusZones(...)`.
+       - Compute active-sample mean `refSpm = _mean(active.map((s) => s.referenceCadenceSpm)) ?? fallbackRefSpm`, plus active-time-weighted composite VR & `normKLeg` limits over running laps $\mathcal{R}$ (`overrideVrOptMax`, `overrideVrWarnMax`, `overrideNormKLegOptMin`, `overrideNormKLegWarnMin`), and pass into `VirtualCoach.evaluateStrengths` & `evaluateRules` (§16.4.4).
+
+#### 17.3.6 `VirtualCoach`, Tooltip Builders, `LapInspectorService` & `DiagnosticExporter`
+1. **`VirtualCoach` (`lib/domain/services/virtual_coach.dart`, `US-71`)**:
+   - Add optional named overrides `double? overrideVrOptMax`, `double? overrideVrWarnMax`, `double? overrideNormKLegOptMin`, `double? overrideNormKLegWarnMin` to `evaluateStrengths` and `evaluateRules` (defaulting to `coef.*` when null).
+2. **`KpiTooltipBuilder` (`lib/domain/services/kpi_tooltip_builder.dart`, `US-71`)**:
+   - Add optional `RunTypeMode runTypeMode = RunTypeMode.singleSession` and `List<SessionRunType> distinctActiveRunTypes = const []` to intensity-dependent builders and pillar builders.
+   - When `runTypeMode == RunTypeMode.perLap && distinctActiveRunTypes.length >= 2`, format `Per-Lap Target (${codes})` / `Target Per-Lap (${codes})` (e.g., `Per-Lap Target (CR • CL • CV)`) in the target ranges & calibration drivers; when `distinctActiveRunTypes.length == 1`, evaluate against that single `SessionRunType`; intensity-invariant KPIs (`GCT Balance`, `Asymmetry Shift`, `VO`, `ORI`, `Pa:Hr`, `BFDI`) always render exact numeric bands.
+3. **`SplitTooltipBuilder` (`lib/domain/services/split_tooltip_builder.dart`, `US-73`)**:
+   - Add `SplitColumnTooltipSpec buildRunTypeColumnTooltip({required AppLocale locale, required List<SessionRunType> distinctActiveRunTypes})` for the conditional `TYPE` / `TIPO` column.
+   - Extend `buildAllTooltips(...)` with optional `RunTypeMode runTypeMode = RunTypeMode.singleSession` and `List<SessionRunType> distinctActiveRunTypes = const []`. When `runTypeMode == RunTypeMode.perLap && distinctActiveRunTypes.length >= 2`, intensity-dependent columns (`PACE`, `GAP`, `HR`, `POWER`, `RE_GAP`, `CADENCE`, `STEP L`, `GCT`, `FLIGHT`, `DUTY F`, `V.OSC`, `V.RATIO`, `k_leg`) display `tier4_header_per_lap_hint` + compact per-type optimal range summary across `distinctActiveRunTypes` (e.g., `CR: 5:44–6:33 | CL: 5:12–5:52 | CV: 4:24–4:46 /km`).
+4. **`ChartReadingGuideBuilder` (`lib/domain/services/chart_reading_guide_builder.dart`, `US-73`)**:
+   - Add optional `RunTypeMode runTypeMode = RunTypeMode.singleSession` and `List<SessionRunType> distinctActiveRunTypes = const []`. Update calibration-driver and interpretation wording on `tier1_health`, `tier1_coach`, `chart1_explorer`, `chart2_stiffness`, `chart3_gait_duty`, `chart7a_radar`, and `chart7b_splits_table` when `runTypeMode == RunTypeMode.perLap`.
+5. **`LapInspectorService` (`lib/domain/services/lap_inspector_service.dart`, `US-73`)**:
+   - Resolve `lapRunType = activity.isPerLapMode ? (matchingSummary?.effectiveRunType ?? selectedLap.manualRunType ?? activity.autoDetectedLapRunTypes[lapIndex] ?? activity.sessionRunType) : activity.sessionRunType`.
+   - Pass `lapRunType` into `_resolveLapSamples` and `buildPaceTargetBracket(activity.profile, lapRunType)`.
+   - Populate `runTypeMode: activity.runTypeMode`, `autoDetectedRunType: matchingSummary?.autoDetectedRunType ?? activity.autoDetectedLapRunTypes[lapIndex]`, and `isRunTypeManualOverride: activity.isPerLapMode ? (selectedLap.manualRunType != null) : activity.isRunTypeManualOverride` on `LapInspectorData`.
+6. **`DiagnosticExporter` (`lib/domain/services/diagnostic_exporter.dart`, `US-74`)**:
+   - Extend `sessionRunType` JSON & Markdown header with `runTypeMode`, `recommendedRunTypeMode`, `isRunTypeModeManualOverride`, `distinctActiveLapRunTypes`, and `durabilityAndFatigue.isWorkBoutBfdi`.
+   - Extend `_splitToJson` & `_writeSplitsMarkdownTable` with `autoDetectedRunType`, `effectiveRunType`, `isRunTypeManualOverride`, `activeRunningSec`, `activeSampleCount`.
+   - Add `sprint13PerLapRunType` audit block in `toDualFixtureJson` verifying: (1) all 3 default fixture invariance invariants, (2) `25271317917.zip` **`All Laps (10/10)`** smart auto-activation (`perLap`), per-lap detected types (`L1..L10`), Hybrid Tier 1 pillar/overall scores, Work-Bout `BFDI`, and (3) §16.5.3 synthetic counter-test verdicts.
+
+---
+
+### 17.4 State Management (`AppController` & `LapEditorDraftController`, `US-72`)
+
+#### 17.4.1 `AppController` (`lib/state/app_controller.dart`)
+- Add state fields:
+  - `RunTypeMode _activeRunTypeMode = RunTypeMode.singleSession;`
+  - `RunTypeMode _recommendedRunTypeMode = RunTypeMode.singleSession;`
+  - `bool _isRunTypeModeManualOverride = false;`
+- Expose getters: `activeRunTypeMode`, `recommendedRunTypeMode`, `isRunTypeModeManualOverride`, `bool get isPerLapRunTypeMode => _activeRunTypeMode == RunTypeMode.perLap`.
+- Non-destructive mode actions:
+  - `void setPerLapRunTypeMode()`: sets `_activeRunTypeMode = RunTypeMode.perLap`, `_isRunTypeManualOverride = false`, `_isRunTypeModeManualOverride = (_recommendedRunTypeMode != RunTypeMode.perLap)`, calls `reanalyze()`. Preserves all `EditableLap.manualRunType` overrides.
+  - `void setManualRunType(SessionRunType runType)`: sets `_activeRunTypeMode = RunTypeMode.singleSession`, `_activeRunType = runType`, `_isRunTypeManualOverride = true`, `_isRunTypeModeManualOverride = (_recommendedRunTypeMode != RunTypeMode.singleSession)`, calls `reanalyze()`. Does **not** erase `_editableLaps`'s `manualRunType` overrides (non-destructive round-trip back to `perLap`).
+  - `void resetRunTypeToAuto()`: clears `_isRunTypeManualOverride = false`, `_isRunTypeModeManualOverride = false`, calls `reanalyze()` (restoring `recommendedRunTypeMode` and `autoDetectedRunType`).
+- In `_runAnalyzePrepared()`:
+  - Pass `manualRunTypeMode: _isRunTypeModeManualOverride ? _activeRunTypeMode : null` and `manualRunType: (_isRunTypeManualOverride && (!_isRunTypeModeManualOverride || _activeRunTypeMode == RunTypeMode.singleSession)) ? _activeRunType : null`.
+  - Sync `_recommendedRunTypeMode = _analyzedActivity!.recommendedRunTypeMode` and `_activeRunTypeMode = _analyzedActivity!.runTypeMode`.
+  - **Smart Re-Evaluation on Filter/Lap Edits**: Because `_isRunTypeModeManualOverride` starts `false` on new file load (`ingestAndAnalyzeBytes`), clicking **`All Laps`** on `25271317917.zip` automatically re-evaluates `recommendedRunTypeMode` and transitions the dashboard into `RunTypeMode.perLap (Auto)`!
+- Extend `applyLapEditorDraft({..., bool activatePerLapMode = false})`:
+  - When `activatePerLapMode == true`: sets `_activeRunTypeMode = RunTypeMode.perLap`, `_isRunTypeManualOverride = false`, `_isRunTypeModeManualOverride = true` (reconciled against the newly computed `_recommendedRunTypeMode` inside `_runAnalyzePrepared()` so if the draft naturally qualifies as `Auto`, `_isRunTypeModeManualOverride` cleans up to `false`).
+
+#### 17.4.2 `LapEditorDraftController` (`lib/ui/header/lap_editor/lap_editor_draft_controller.dart`)
+- Add required constructor parameters: `required this.profile` (`RunnerProfile`) and `this.initialRunTypeMode = RunTypeMode.singleSession` (wired in `LapEditorDraftController.fromAppController` from `appController.activeProfile` and `appController.activeRunTypeMode`).
+- Memoize `Map<int, LapQuickDetection> _lapDetections = const {};` inside `_recomputeMemoized()`, sharing a single `final owners = activityAnalyzer.phaseFilter.assignRecordsToLaps(_draftLaps, prepared.fullCleanedRecords);` across `computePhaseSummaries(..., precomputedOwners: owners)` and `activityAnalyzer.runTypeDetector.detectPerLapRunTypes(..., precomputedOwners: owners)`.
+- Expose helpers:
+  - `LapQuickDetection? lapDetectionFor(int lapIndex)`
+  - `SessionRunType autoDetectedRunTypeFor(int lapIndex)`
+  - `SessionRunType effectiveRunTypeFor(EditableLap lap) => lap.manualRunType ?? autoDetectedRunTypeFor(lap.lapIndex);`
+  - `Map<int, SessionRunType> get effectiveLapRunTypes`
+  - `Set<int> get manualRunTypeLapIndices`
+  - `bool get hasAnyManualRunTypeOverride => _draftLaps.any((l) => l.manualRunType != null);`
+  - `bool get didEditAnyLapRunType`: `true` if any lap's `manualRunType` differs from `_initialLaps` (tracked cleanly via a boolean flag `_lapRunTypeTouched` set by `updateLapRunType`, reset on `resetToFitLaps`/`resetToAuto1Km`/`resetAllLapRunTypesToAuto`).
+  - `bool get showPerLapLabelsOnRibbon => initialRunTypeMode == RunTypeMode.perLap || hasAnyManualRunTypeOverride || _lapRunTypeTouched;`
+- Add mutators:
+  - `void updateLapRunType(int lapIndex, SessionRunType selected)`: resolves `manual = (selected == autoDetectedRunTypeFor(lapIndex)) ? null : selected`, applies `activityAnalyzer.lapEditor.setLapRunType(_draftLaps, lapIndex, manual)`, sets `_lapRunTypeTouched = true`, commits draft mutation.
+  - `void resetAllLapRunTypesToAuto()`: applies `activityAnalyzer.lapEditor.clearAllManualRunTypes(_draftLaps)`, sets `_lapRunTypeTouched = false`, commits draft mutation.
+- In `commitToApp(AppController appController)`: passes `activatePerLapMode: _lapRunTypeTouched && initialRunTypeMode != RunTypeMode.perLap`.
+
+---
+
+### 17.5 UI & Ergonomics Architecture (`US-72`, `US-73`)
+
+1. **`TopControlBar` (`lib/ui/header/top_control_bar.dart`)**:
+   - Bind the Run Type dropdown to a lightweight sealed/value option (`_HeaderRunTypeOption` covering `PerLap` + all 6 `SessionRunType` values — 7 items total).
+   - **Closed Trigger Pill (`ValueKey('run_type_dropdown_container')`)**:
+     - `isPerLap`: **Cyan** (`LabTheme.primaryCyan`), `Icons.layers`, label `s.runTypePerLap`.
+     - Single-session Auto: **Green** (`LabTheme.optimalGreen`), `Icons.directions_run`.
+     - Single-session Manual: **Amber** (`LabTheme.monitorAmber`), `Icons.directions_run`.
+   - **Open Menu Items**: The single option matching `controller.recommendedRunTypeMode == RunTypeMode.perLap` (the `Per-Lap` item) OR `controller.recommendedRunTypeMode == RunTypeMode.singleSession && rt == controller.autoDetectedRunType` displays the Green **`Auto`** badge (`s.runTypeAutoBadge`); `Per-Lap` option uses Cyan accent (or Green dot + `Auto` pill when recommended), non-auto single-session types render in Amber.
+   - **Tooltip**: In `perLap` mode, displays active intensity mix (e.g., `Per-Lap Run Type — 4×CV, 4×CR, 2×CL. Edit individual laps in Lap Editor.`).
+2. **`ActivityLapSummaryBar` (`lib/ui/header/activity_lap_summary_bar.dart`)**:
+   - When `activity.isPerLapMode`, render a compact Cyan pill (`ValueKey('lap_summary_per_lap_mix_pill')`, `Icons.layers`) summarizing `activity.includedLapRunTypeCounts` (e.g., `Per-Lap: 4×CV • 4×CR • 2×CL`) inside `metadataWrap`.
+3. **`LapActionBottomSheet` (`lib/ui/header/lap_editor/lap_action_bottom_sheet.dart`)**:
+   - Maintain mutable `int _currentLapIndex` in `_LapActionBottomSheetState` (initialized from `widget.initialLapIndex`, updated safely if laps shrink) and accept optional `void Function(EditableLap lap)? onStepLap` callback from `LapPhaseMapEditorModal` so stepping pans the background GPS map cleanly.
+   - **Header `◀ Prev / Next ▶` Lap Stepper**: Renders compact `lap_sheet_prev_lap_btn`, `lap_sheet_lap_counter` (`Lap k / N`), and `lap_sheet_next_lap_btn` inside the header row, syncing `_draft.selectLap(target)`, precision `Duration`/`Distance` inputs, and map bounds without closing the sheet.
+   - **Always-Visible Per-Lap Run Type Selector**: Placed directly below the 5-Phase Pill Selector (`ValueKey('lap_sheet_run_type_dropdown')`).
+     - Shows `s.lapEditorRunTypeLabel` + compact telemetry sub-label (`GAP 4:25/km • 161 bpm` from `draft.lapDetectionFor(lap.lapIndex)`).
+     - Dropdown lists all 6 `SessionRunType.values`: `autoType` in **Green + `Auto` badge**, all other 5 (including `longRun (LL)`) in **Amber**; closed border/tint matches Green (`Auto`) vs. Amber (`Manual`).
+     - When `draft.initialRunTypeMode == RunTypeMode.singleSession`, displays a subtle muted info hint (`s.lapEditorRunTypeAutoSwitchHint`).
+4. **`LapEditorTrack` (`lib/ui/header/lap_editor_track.dart`) & `LapPhaseMapEditorModal` (`lib/ui/header/lap_editor/lap_phase_map_editor_modal.dart`)**:
+   - Pass `lapEffectiveRunTypes: _draft.effectiveLapRunTypes`, `manualRunTypeLapIndices: _draft.manualRunTypeLapIndices`, and `showPerLapCodes: _draft.showPerLapLabelsOnRibbon` to `LapEditorTrack`.
+   - `_TopLapRibbonPainter`: when `showPerLapCodes && visW >= 46.0`, paint `'L${lap.lapIndex} • ${rt.shortLabel(locale)}'` (falling back to `'L${lap.lapIndex}'` when `24.0 <= visW < 46.0`).
+   - Live hover telemetry strip appends resolved run-type short code + `Auto`/`Manual` badge when `showPerLapCodes == true`.
+   - `LapPhaseMapEditorModal` toolbar renders conditional `OutlinedButton` (`ValueKey('lap_modal_reset_run_types_btn')`, `s.lapEditorResetRunTypesBtn`) whenever `_draft.hasAnyManualRunTypeOverride == true`.
+5. **Tier 1 (`HealthScorePanel`, `KpiCardsGrid`, `VirtualCoachPanel`)**:
+   - `KpiCardsGrid`: for each intensity-dependent KPI card, read zone from `activity.isPerLapMode ? (activity.kpiStatusZones[key] ?? fallbackZone) : evaluator.evaluate*(...)`; pass `runTypeMode: activity.runTypeMode` and `distinctActiveRunTypes: activity.distinctActiveLapRunTypes` into `KpiTooltipBuilder`.
+   - `HealthScorePanel` & `VirtualCoachPanel`: accept optional `RunTypeMode runTypeMode = RunTypeMode.singleSession` and `List<SessionRunType> distinctActiveRunTypes = const []` (wired in `DashboardScreen`), forwarding to `KpiTooltipBuilder` and `ChartReadingGuideBuilder`.
+6. **Tier 4 (`SplitsHeatmapTable` & `SliverSplitsHeatmapTable`, `lib/ui/tier4_splits/splits_heatmap_table.dart`)**:
+   - Compute dynamic column widths in `_SplitsHeatmapTableMixin`:
+     - `static const double kRunTypeColWidth = 66.0;`
+     - `static List<double> metricColWidths(bool showRunTypeCol)` → prepends `kRunTypeColWidth` before `DIST` strictly when `showRunTypeCol == true`.
+     - `static double totalMetricsWidth(bool showRunTypeCol)` → `showRunTypeCol ? 1344.0 : 1278.0`.
+   - Pass `showRunTypeCol = activity.isPerLapMode` to both `_StickySplitsHeaderDelegate` (included in `shouldRebuild` alongside `activity.runTypeMode`!) and `buildMetricsBodyColumn` for `0.0 px` lock-step horizontal sync.
+   - `TYPE` cell (`ValueKey('tier4_lap_run_type_pill_$lapIdx')`): renders Green (`Auto`) or Amber (`Manual`) pill with `effectiveRt.shortLabel(locale)` wrapped in non-blocking `Tooltip` (`'${effectiveRt.label(locale)} (${isManual ? s.runTypeManualBadge : s.runTypeAutoBadge})'`).
+   - All metric cells in row $k$ grade against `final rowRunType = sp.effectiveRunType ?? controller.activeRunType;`; when `sp.activeSampleCount == 0` (standing rest lap), render `_mutedDashCell()` for unavailable biomechanics (`pace`/`gap` also un-tinted when `avgSpeedMs < 1.80`) so standing rests never flash false red.
+7. **Lap Detail Inspector (`LapInspectorHeader` & `LapGpsMapView`)**:
+   - `LapInspectorHeader`: when `data.runTypeMode == RunTypeMode.perLap`, render Green (`Auto`) / Amber (`Manual`) badge (`ValueKey('lap_inspector_run_type_pill')`) showing `'${s.lapInspectorPerLapBadge}: ${rt.shortLabel(locale)} (${isManual ? s.runTypeManualBadge : s.runTypeAutoBadge})'` next to `lap_inspector_phase_pill`, and pass `data.paceTargetBracket.runType` to any KPI target context.
+   - `LapGpsMapView` (`lib/ui/tier4_splits/lap_inspector/lap_gps_map_view.dart:87`): **mandatory fix** — pass `runType: data.paceTargetBracket.runType` (instead of `controller.activeRunType`) to `SlippyMapViewport` so Pace-colored GPS route polylines and legend brackets reflect the inspected lap's exact run type!
+8. **Tier 2 Chart 1 (`SynchronizedExplorerChart`) & Tier 3**:
+   - In `_buildScrubReadoutStrip`, build `lapRunTypeByIndex` from `act.includedLapSummaries`; when `act.isPerLapMode`, append short code to the hovered context label: `'Lap ${hoveredSample.lapIndex} ($hoveredPhaseLabel • ${rt.shortLabel(locale)})'`.
+   - Pass `runTypeMode: act.runTypeMode` and `distinctActiveRunTypes: act.distinctActiveLapRunTypes` to `ChartReadingGuideBuilder` across Tier 2 & Tier 3 charts.
+
+---
+
+### 17.6 Localization, Testing, Tri-Fixture Invariance & Golden Evidence (`59`–`63`)
+
+1. **Bilingual Keys (`lib/l10n/app_strings.dart`)**:
+   - Add all 14 Sprint 13 `EN`/`IT` localization keys from PRD §17.4 (`runTypePerLap`, `runTypePerLapShort`, `runTypePerLapDesc`, `runTypeAutoBadge`, `runTypeManualBadge`, `kpiTargetPerLap`, `tier4ColRunType`, `tier4ColRunTypeTooltip`, `tier4HeaderPerLapHint`, `lapEditorRunTypeLabel`, `lapEditorRunTypeAutoHint`, `lapEditorRunTypeAutoSwitchHint`, `lapEditorResetRunTypesBtn`, `lapInspectorPerLapBadge`) plus helper formatters for the intensity mix pill and header tooltip.
+2. **Pure-Dart Unit & Counter-Tests (`test/unit/sprint13_per_lap_run_type_test.dart`)**:
+   - §16.1 per-lap decision tree: never auto-detects `longRun`, standing/walk `158 bpm` EPOC rest → `recovery`, short 400 m `85 s` lagged-HR VO2max repeat → `intervalSpeed`, 4-condition `isHrSteadyEligible` gate, rest/recovery `< 0.80` vs float recovery `>= 0.80`.
+   - §16.2 auto-activation: `24915433799.zip` (`singleSession / LL`), `25271317917.zip` default `Active`-Only (`singleSession / CV`), `25271317917.zip` `All Laps (10/10)` (`perLap / Auto`), `25136401457.zip` (`singleSession / RM`), synthetic multi-pace Progression Run (`5 km CL + 5 km CV`, `Unstructured`) → `perLap` via Condition B.
+   - §16.1.4 split/merge override reset & boundary-move preservation; §16.3 per-sample `ORI`/`referenceCadenceSpm` binding; §16.4 Hybrid Tier 1 active-time weighting, Work-Bout `BFDI` isolation, KPI status badge compliance, `"Per-Lap Target"` tooltips, Virtual Coach composite limits; §16.5.1 `Auto 1 km` max-overlap mapping.
+3. **4-Viewport Widget & Interaction Tests (`test/widget/sprint13_per_lap_run_type_widget_test.dart`)**:
+   - Zero `RenderFlex` overflows across `375×812`, `812×375`, `768×1024`, and `1440×900` in both `EN` & `IT`.
+   - Verifies Cyan `Per-Lap` header pill + Green `Auto` badge, `ActivityLapSummaryBar` mix pill, `LapActionBottomSheet` always-visible dropdown + `◀ Prev / Next ▶` stepper + Uniform→Per-Lap auto-switch on `Apply` + `Reset Lap Types (Auto)`, Tier 4 conditional `TYPE`/`TIPO` column + sticky-header sync + Per-Lap header tooltips, Lap Inspector `Lap Target` badge + GPS pace bracket, and Chart 1 scrub readout `Lap k (Phase • Code)`.
+4. **Golden Visual Evidence (`docs/04-reviews/screenshots/59`–`63`, `test/goldens/dashboard_screenshots_test.dart`)**:
+   - `59-sprint13-per-lap-auto-activated-header-and-tier1.png` (`1440×900`)
+   - `60-sprint13-lap-editor-per-lap-dropdown-stepper-and-ribbon.png` (`1440×900`)
+   - `61-sprint13-tier4-type-col-tooltip-inspector-and-chart1.png` (`1440×900`)
+   - `62-sprint13-italian-per-lap-localization.png` (`1440×900`)
+   - `63-sprint13-mobile-portrait-per-lap.png` (`390×844`)

@@ -68,6 +68,11 @@ class RunTypeCoefficients {
   });
 }
 
+enum RunTypeMode {
+  singleSession,
+  perLap,
+}
+
 enum SessionRunType {
   recovery,
   easyAerobic,
@@ -75,6 +80,23 @@ enum SessionRunType {
   marathonSteady,
   tempoThreshold,
   intervalSpeed;
+
+  int get intensityOrder {
+    switch (this) {
+      case SessionRunType.recovery:
+        return 0;
+      case SessionRunType.easyAerobic:
+        return 1;
+      case SessionRunType.longRun:
+        return 2;
+      case SessionRunType.marathonSteady:
+        return 3;
+      case SessionRunType.tempoThreshold:
+        return 4;
+      case SessionRunType.intervalSpeed:
+        return 5;
+    }
+  }
 
   String get id {
     switch (this) {

@@ -372,6 +372,9 @@ class _LapPhaseMapEditorModalState extends State<LapPhaseMapEditorModal> {
       filterState: _draft.draftFilterState,
       selectedLapIndex: _draft.selectedLapIndex,
       cursorDistanceM: _draft.cursorDistanceM,
+      lapEffectiveRunTypes: _draft.effectiveLapRunTypes,
+      manualRunTypeLapIndices: _draft.manualRunTypeLapIndices,
+      showPerLapCodes: _draft.showPerLapLabelsOnRibbon,
       onMoveLapBoundary: _draft.moveLapBoundary,
       onTimelineTap: _handleTimelineTap,
     );
@@ -411,6 +414,15 @@ class _LapPhaseMapEditorModalState extends State<LapPhaseMapEditorModal> {
       context,
       draft: _draft,
       clickedDistanceM: distanceM,
+      onStepLap: (lap) {
+        final focusBounds = LapEditorMapService.boundsForLaps(
+          _draft.mapSnapshot,
+          {lap.lapIndex},
+        );
+        if (focusBounds != null) {
+          _mapController.requestFitBounds(focusBounds);
+        }
+      },
     );
   }
 
@@ -491,6 +503,23 @@ class _LapPhaseMapEditorModalState extends State<LapPhaseMapEditorModal> {
             style: OutlinedButton.styleFrom(
               foregroundColor: LabTheme.textPrimary,
               side: const BorderSide(color: LabTheme.borderLight),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+              minimumSize: const Size(0, 32),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+          ),
+        if (_draft.hasAnyManualRunTypeOverride)
+          OutlinedButton.icon(
+            key: const ValueKey('lap_modal_reset_run_types_btn'),
+            onPressed: _draft.resetAllLapRunTypesToAuto,
+            icon: const Icon(Icons.auto_fix_high, size: 13),
+            label: Text(
+              s.lapEditorResetRunTypesBtn,
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+            ),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: LabTheme.monitorAmber,
+              side: BorderSide(color: LabTheme.monitorAmber.withOpacity(0.65)),
               padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
               minimumSize: const Size(0, 32),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,

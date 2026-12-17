@@ -452,6 +452,9 @@ class LapInspectorData {
   final int totalRawBackgroundVertices;
   final int totalRenderedBackgroundVertices;
   final bool backgroundRdpApplied;
+  final RunTypeMode runTypeMode;
+  final SessionRunType? autoDetectedRunType;
+  final bool isRunTypeManualOverride;
 
   const LapInspectorData({
     required this.lapIndex,
@@ -474,5 +477,8 @@ class LapInspectorData {
     required this.totalRawBackgroundVertices,
     required this.totalRenderedBackgroundVertices,
     required this.backgroundRdpApplied,
+    this.runTypeMode = RunTypeMode.singleSession,
+    this.autoDetectedRunType,
+    this.isRunTypeManualOverride = false,
   });
 }

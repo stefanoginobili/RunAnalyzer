@@ -40,6 +40,64 @@ class KpiTooltipBuilder {
 
   const KpiTooltipBuilder({this.evaluator = const ThresholdEvaluator()});
 
+  static String _shortCodes(AppLocale locale, List<SessionRunType> distinct) =>
+      distinct.map((t) => t.shortLabel(locale)).join(' • ');
+
+  static String _perLapTargetLabel(
+    AppLocale locale,
+    List<SessionRunType> distinct,
+  ) {
+    final codes = _shortCodes(locale, distinct);
+    return locale == AppLocale.it
+        ? 'Target Per-Lap ($codes)'
+        : 'Per-Lap Target ($codes)';
+  }
+
+  static bool _isPerLapMulti(
+    RunTypeMode runTypeMode,
+    List<SessionRunType> distinctActiveRunTypes,
+  ) =>
+      runTypeMode == RunTypeMode.perLap && distinctActiveRunTypes.length >= 2;
+
+  static SessionRunType _effectiveRt(
+    SessionRunType fallback,
+    RunTypeMode runTypeMode,
+    List<SessionRunType> distinctActiveRunTypes,
+  ) =>
+      (runTypeMode == RunTypeMode.perLap && distinctActiveRunTypes.length == 1)
+          ? distinctActiveRunTypes.first
+          : fallback;
+
+  static String _perLapOptSummary(
+    AppLocale locale,
+    List<SessionRunType> distinct,
+  ) {
+    final tag = _perLapTargetLabel(locale, distinct);
+    return locale == AppLocale.it
+        ? '$tag — Ogni lap nella propria zona ottimale (≥ 80/100)'
+        : '$tag — Each lap graded in its own optimal zone (≥ 80/100)';
+  }
+
+  static String _perLapMonSummary(
+    AppLocale locale,
+    List<SessionRunType> distinct,
+  ) {
+    final tag = _perLapTargetLabel(locale, distinct);
+    return locale == AppLocale.it
+        ? '$tag — Conformità composita ponderata sul tempo attivo 55–79/100'
+        : '$tag — Active-time weighted compliance 55–79/100';
+  }
+
+  static String _perLapActSummary(
+    AppLocale locale,
+    List<SessionRunType> distinct,
+  ) {
+    final tag = _perLapTargetLabel(locale, distinct);
+    return locale == AppLocale.it
+        ? '$tag — Conformità composita ponderata sul tempo attivo < 55/100'
+        : '$tag — Active-time weighted compliance < 55/100';
+  }
+
   // =========================================================================
   // HEALTH SCORE GAUGES (Overall + 4 Pillars)
   // =========================================================================
@@ -48,8 +106,16 @@ class KpiTooltipBuilder {
     required RunnerProfile profile,
     required SessionRunType runType,
     required AppLocale locale,
+    RunTypeMode runTypeMode = RunTypeMode.singleSession,
+    List<SessionRunType> distinctActiveRunTypes = const [],
   }) {
     final isIt = locale == AppLocale.it;
+    final isMulti = _isPerLapMulti(runTypeMode, distinctActiveRunTypes);
+    final effectiveRt =
+        _effectiveRt(runType, runTypeMode, distinctActiveRunTypes);
+    final rtDriver = isMulti
+        ? _perLapTargetLabel(locale, distinctActiveRunTypes)
+        : effectiveRt.label(locale);
     return MetricTooltipSpec(
       title: isIt ? 'Punteggio Globale di Salute' : 'Overall Biomechanical Health Score',
       formula: 'Overall = 0.28*S_spring + 0.27*S_economy + 0.20*S_symmetry + 0.25*S_durability',
@@ -63,8 +129,8 @@ class KpiTooltipBuilder {
       monitorRange: '65 – 79 / 100',
       actionNeededRange: '< 65 / 100',
       calibrationDrivers: isIt
-          ? 'Profilo (${profile.name}: m=${profile.weightKg.toStringAsFixed(0)} kg, L0=${(profile.effectiveLegLengthM * 100).toStringAsFixed(0)} cm, SAN=${profile.lthr} bpm, Ritmo Soglia=${_fmtPace(profile.thresholdPaceSecPerKm)}/km) + Tipo Corsa (${runType.label(locale)})'
-          : 'Profile (${profile.name}: m=${profile.weightKg.toStringAsFixed(0)} kg, L0=${(profile.effectiveLegLengthM * 100).toStringAsFixed(0)} cm, LTHR=${profile.lthr} bpm, Pace LT=${_fmtPace(profile.thresholdPaceSecPerKm)}/km) + Run Type (${runType.label(locale)})',
+          ? 'Profilo (${profile.name}: m=${profile.weightKg.toStringAsFixed(0)} kg, L0=${(profile.effectiveLegLengthM * 100).toStringAsFixed(0)} cm, SAN=${profile.lthr} bpm, Ritmo Soglia=${_fmtPace(profile.thresholdPaceSecPerKm)}/km) + Tipo Corsa ($rtDriver)'
+          : 'Profile (${profile.name}: m=${profile.weightKg.toStringAsFixed(0)} kg, L0=${(profile.effectiveLegLengthM * 100).toStringAsFixed(0)} cm, LTHR=${profile.lthr} bpm, Pace LT=${_fmtPace(profile.thresholdPaceSecPerKm)}/km) + Run Type ($rtDriver)',
     );
   }
 
@@ -72,8 +138,16 @@ class KpiTooltipBuilder {
     required RunnerProfile profile,
     required SessionRunType runType,
     required AppLocale locale,
+    RunTypeMode runTypeMode = RunTypeMode.singleSession,
+    List<SessionRunType> distinctActiveRunTypes = const [],
   }) {
     final isIt = locale == AppLocale.it;
+    final isMulti = _isPerLapMulti(runTypeMode, distinctActiveRunTypes);
+    final effectiveRt =
+        _effectiveRt(runType, runTypeMode, distinctActiveRunTypes);
+    final rtDriver = isMulti
+        ? _perLapTargetLabel(locale, distinctActiveRunTypes)
+        : effectiveRt.label(locale);
     return MetricTooltipSpec(
       title: isIt ? 'Pilastro 1: Elasticità Massa-Molla' : 'Pillar 1: Spring-Mass Elasticity',
       formula: 'S_spring = 0.40*S(k_leg) + 0.25*S(k_vert) + 0.20*S(t_c) + 0.15*S(t_f)',
@@ -87,8 +161,8 @@ class KpiTooltipBuilder {
       monitorRange: '65 – 79 / 100',
       actionNeededRange: '< 65 / 100',
       calibrationDrivers: isIt
-          ? 'Massa Corporea (${profile.weightKg.toStringAsFixed(0)} kg), Lunghezza Gamba (${(profile.effectiveLegLengthM * 100).toStringAsFixed(0)} cm), Tipo Corsa (${runType.label(locale)})'
-          : 'Body Mass (${profile.weightKg.toStringAsFixed(0)} kg), Leg Length (${(profile.effectiveLegLengthM * 100).toStringAsFixed(0)} cm), Run Type (${runType.label(locale)})',
+          ? 'Massa Corporea (${profile.weightKg.toStringAsFixed(0)} kg), Lunghezza Gamba (${(profile.effectiveLegLengthM * 100).toStringAsFixed(0)} cm), Tipo Corsa ($rtDriver)'
+          : 'Body Mass (${profile.weightKg.toStringAsFixed(0)} kg), Leg Length (${(profile.effectiveLegLengthM * 100).toStringAsFixed(0)} cm), Run Type ($rtDriver)',
     );
   }
 
@@ -97,9 +171,17 @@ class KpiTooltipBuilder {
     required SessionRunType runType,
     required AppLocale locale,
     DetectedHardwareProfile? hardware,
+    RunTypeMode runTypeMode = RunTypeMode.singleSession,
+    List<SessionRunType> distinctActiveRunTypes = const [],
   }) {
     final isIt = locale == AppLocale.it;
     final sensorBadge = _placementDriverLabel(hardware, isIt);
+    final isMulti = _isPerLapMulti(runTypeMode, distinctActiveRunTypes);
+    final effectiveRt =
+        _effectiveRt(runType, runTypeMode, distinctActiveRunTypes);
+    final rtDriver = isMulti
+        ? _perLapTargetLabel(locale, distinctActiveRunTypes)
+        : effectiveRt.label(locale);
     return MetricTooltipSpec(
       title: isIt ? 'Pilastro 2: Economia di Corsa e Propulsione' : 'Pillar 2: Gait & Propulsion Economy',
       formula: 'S_economy = 0.25*S(VR) + 0.25*S(ORI) + 0.20*S(SPM) + 0.15*S(DF) + 0.15*S(RE_GAP)',
@@ -113,8 +195,8 @@ class KpiTooltipBuilder {
       monitorRange: '65 – 79 / 100',
       actionNeededRange: '< 65 / 100',
       calibrationDrivers: isIt
-          ? 'Lunghezza Gamba (${(profile.effectiveLegLengthM * 100).toStringAsFixed(0)} cm), Cadenza di Riferimento, Sensore ($sensorBadge), Tipo Corsa (${runType.label(locale)})'
-          : 'Leg Length (${(profile.effectiveLegLengthM * 100).toStringAsFixed(0)} cm), Reference Cadence, Sensor ($sensorBadge), Run Type (${runType.label(locale)})',
+          ? 'Lunghezza Gamba (${(profile.effectiveLegLengthM * 100).toStringAsFixed(0)} cm), Cadenza di Riferimento, Sensore ($sensorBadge), Tipo Corsa ($rtDriver)'
+          : 'Leg Length (${(profile.effectiveLegLengthM * 100).toStringAsFixed(0)} cm), Reference Cadence, Sensor ($sensorBadge), Run Type ($rtDriver)',
     );
   }
 
@@ -177,10 +259,15 @@ class KpiTooltipBuilder {
     required RunnerProfile profile,
     required SessionRunType runType,
     required AppLocale locale,
+    RunTypeMode runTypeMode = RunTypeMode.singleSession,
+    List<SessionRunType> distinctActiveRunTypes = const [],
   }) {
     final isIt = locale == AppLocale.it;
     final m = profile.weightKg > 0 ? profile.weightKg : 91.0;
-    final coef = runType.coefficients;
+    final isMulti = _isPerLapMulti(runTypeMode, distinctActiveRunTypes);
+    final effectiveRt =
+        _effectiveRt(runType, runTypeMode, distinctActiveRunTypes);
+    final coef = effectiveRt.coefficients;
     final optMin = m * coef.normKLegOptMin;
     final optMax = m * coef.normKLegOptMax;
     final warnMin = m * coef.normKLegWarnMin;
@@ -194,12 +281,18 @@ class KpiTooltipBuilder {
       runningImpact: isIt
           ? 'Valori elevati consentono un ritorno elastico passivo veloce, preservando energia metabolica a parità di velocità.'
           : 'Higher values return passive elastic energy like a carbon spring, saving metabolic glycogen at endurance pace.',
-      optimalRange: '${optMin.toStringAsFixed(2)} – ${optMax.toStringAsFixed(2)} kN/m (${coef.normKLegOptMin.toStringAsFixed(3)}–${coef.normKLegOptMax.toStringAsFixed(3)} kN/m/kg)',
-      monitorRange: '${warnMin.toStringAsFixed(2)} – ${optMin.toStringAsFixed(2)} kN/m (${coef.normKLegWarnMin.toStringAsFixed(3)}–${coef.normKLegOptMin.toStringAsFixed(3)} kN/m/kg)',
-      actionNeededRange: '< ${warnMin.toStringAsFixed(2)} kN/m (< ${coef.normKLegWarnMin.toStringAsFixed(3)} kN/m/kg)',
+      optimalRange: isMulti
+          ? _perLapOptSummary(locale, distinctActiveRunTypes)
+          : '${optMin.toStringAsFixed(2)} – ${optMax.toStringAsFixed(2)} kN/m (${coef.normKLegOptMin.toStringAsFixed(3)}–${coef.normKLegOptMax.toStringAsFixed(3)} kN/m/kg)',
+      monitorRange: isMulti
+          ? _perLapMonSummary(locale, distinctActiveRunTypes)
+          : '${warnMin.toStringAsFixed(2)} – ${optMin.toStringAsFixed(2)} kN/m (${coef.normKLegWarnMin.toStringAsFixed(3)}–${coef.normKLegOptMin.toStringAsFixed(3)} kN/m/kg)',
+      actionNeededRange: isMulti
+          ? _perLapActSummary(locale, distinctActiveRunTypes)
+          : '< ${warnMin.toStringAsFixed(2)} kN/m (< ${coef.normKLegWarnMin.toStringAsFixed(3)} kN/m/kg)',
       calibrationDrivers: isIt
-          ? 'Massa Corporea ($m kg), Lunghezza Gamba (${(profile.effectiveLegLengthM * 100).toStringAsFixed(0)} cm), Tipo Corsa (${runType.label(locale)})'
-          : 'Body Mass ($m kg), Leg Length (${(profile.effectiveLegLengthM * 100).toStringAsFixed(0)} cm), Run Type (${runType.label(locale)})',
+          ? 'Massa Corporea ($m kg), Lunghezza Gamba (${(profile.effectiveLegLengthM * 100).toStringAsFixed(0)} cm), ${isMulti ? _perLapTargetLabel(locale, distinctActiveRunTypes) : 'Tipo Corsa (${effectiveRt.label(locale)})'}'
+          : 'Body Mass ($m kg), Leg Length (${(profile.effectiveLegLengthM * 100).toStringAsFixed(0)} cm), ${isMulti ? _perLapTargetLabel(locale, distinctActiveRunTypes) : 'Run Type (${effectiveRt.label(locale)})'}',
     );
   }
 
@@ -207,10 +300,15 @@ class KpiTooltipBuilder {
     required RunnerProfile profile,
     required SessionRunType runType,
     required AppLocale locale,
+    RunTypeMode runTypeMode = RunTypeMode.singleSession,
+    List<SessionRunType> distinctActiveRunTypes = const [],
   }) {
     final isIt = locale == AppLocale.it;
     final m = profile.weightKg > 0 ? profile.weightKg : 91.0;
-    final coef = runType.coefficients;
+    final isMulti = _isPerLapMulti(runTypeMode, distinctActiveRunTypes);
+    final effectiveRt =
+        _effectiveRt(runType, runTypeMode, distinctActiveRunTypes);
+    final coef = effectiveRt.coefficients;
     final optMin = m * coef.normKVertOptMin;
     final optMax = m * coef.normKVertOptMax;
     final warnMin = m * (coef.normKVertOptMin - 0.05);
@@ -224,12 +322,18 @@ class KpiTooltipBuilder {
       runningImpact: isIt
           ? 'Previene il collasso dell\'arco di contatto al suolo e riduce il lavoro muscolare attivo per risalire.'
           : 'Prevents excessive downward dipping and lowers active concentric muscular work required to initiate flight.',
-      optimalRange: '${optMin.toStringAsFixed(1)} – ${optMax.toStringAsFixed(1)} kN/m (${coef.normKVertOptMin.toStringAsFixed(3)}–${coef.normKVertOptMax.toStringAsFixed(3)} kN/m/kg)',
-      monitorRange: '${warnMin.toStringAsFixed(1)} – ${optMin.toStringAsFixed(1)} kN/m (${(coef.normKVertOptMin - 0.05).toStringAsFixed(3)}–${coef.normKVertOptMin.toStringAsFixed(3)} kN/m/kg)',
-      actionNeededRange: '< ${warnMin.toStringAsFixed(1)} kN/m (< ${(coef.normKVertOptMin - 0.05).toStringAsFixed(3)} kN/m/kg)',
+      optimalRange: isMulti
+          ? _perLapOptSummary(locale, distinctActiveRunTypes)
+          : '${optMin.toStringAsFixed(1)} – ${optMax.toStringAsFixed(1)} kN/m (${coef.normKVertOptMin.toStringAsFixed(3)}–${coef.normKVertOptMax.toStringAsFixed(3)} kN/m/kg)',
+      monitorRange: isMulti
+          ? _perLapMonSummary(locale, distinctActiveRunTypes)
+          : '${warnMin.toStringAsFixed(1)} – ${optMin.toStringAsFixed(1)} kN/m (${(coef.normKVertOptMin - 0.05).toStringAsFixed(3)}–${coef.normKVertOptMin.toStringAsFixed(3)} kN/m/kg)',
+      actionNeededRange: isMulti
+          ? _perLapActSummary(locale, distinctActiveRunTypes)
+          : '< ${warnMin.toStringAsFixed(1)} kN/m (< ${(coef.normKVertOptMin - 0.05).toStringAsFixed(3)} kN/m/kg)',
       calibrationDrivers: isIt
-          ? 'Massa Corporea ($m kg), Rapporto Volo/Contatto (t_f/t_c), Tipo Corsa (${runType.label(locale)})'
-          : 'Body Mass ($m kg), Flight/Contact Ratio (t_f/t_c), Run Type (${runType.label(locale)})',
+          ? 'Massa Corporea ($m kg), Rapporto Volo/Contatto (t_f/t_c), ${isMulti ? _perLapTargetLabel(locale, distinctActiveRunTypes) : 'Tipo Corsa (${effectiveRt.label(locale)})'}'
+          : 'Body Mass ($m kg), Flight/Contact Ratio (t_f/t_c), ${isMulti ? _perLapTargetLabel(locale, distinctActiveRunTypes) : 'Run Type (${effectiveRt.label(locale)})'}',
     );
   }
 
@@ -237,11 +341,16 @@ class KpiTooltipBuilder {
     required RunnerProfile profile,
     required SessionRunType runType,
     required AppLocale locale,
+    RunTypeMode runTypeMode = RunTypeMode.singleSession,
+    List<SessionRunType> distinctActiveRunTypes = const [],
   }) {
     final isIt = locale == AppLocale.it;
     final m = profile.weightKg > 0 ? profile.weightKg : 91.0;
     final mg0 = m * 9.80665;
-    final bwBand = evaluator.getPeakForceBwBand(runType);
+    final isMulti = _isPerLapMulti(runTypeMode, distinctActiveRunTypes);
+    final effectiveRt =
+        _effectiveRt(runType, runTypeMode, distinctActiveRunTypes);
+    final bwBand = evaluator.getPeakForceBwBand(effectiveRt);
     final optMinN = (bwBand.optimalMin ?? 1.75) * mg0;
     final optMaxN = (bwBand.optimalMax ?? 2.54) * mg0;
     final warnMinN = (bwBand.monitorMin ?? 1.55) * mg0;
@@ -256,16 +365,22 @@ class KpiTooltipBuilder {
       runningImpact: isIt
           ? 'Quantifica il carico d\'impatto scheletrico e l\'impulso di spinta necessario a sostenere la fase aerea.'
           : 'Quantifies musculoskeletal impact shock and vertical propulsion impulse required to sustain flight.',
-      optimalRange: '${optMinN.toStringAsFixed(0)} – ${optMaxN.toStringAsFixed(0)} N (${bwBand.optimalMin!.toStringAsFixed(2)}–${bwBand.optimalMax!.toStringAsFixed(2)} BW)',
-      monitorRange: isIt
-          ? '${warnMinN.toStringAsFixed(0)}–${optMinN.toStringAsFixed(0)} N (${bwBand.monitorMin!.toStringAsFixed(2)}–${bwBand.optimalMin!.toStringAsFixed(2)} BW) o ${optMaxN.toStringAsFixed(0)}–${warnMaxN.toStringAsFixed(0)} N (${bwBand.optimalMax!.toStringAsFixed(2)}–${bwBand.monitorMax!.toStringAsFixed(2)} BW)'
-          : '${warnMinN.toStringAsFixed(0)}–${optMinN.toStringAsFixed(0)} N (${bwBand.monitorMin!.toStringAsFixed(2)}–${bwBand.optimalMin!.toStringAsFixed(2)} BW) or ${optMaxN.toStringAsFixed(0)}–${warnMaxN.toStringAsFixed(0)} N (${bwBand.optimalMax!.toStringAsFixed(2)}–${bwBand.monitorMax!.toStringAsFixed(2)} BW)',
-      actionNeededRange: isIt
-          ? '< ${warnMinN.toStringAsFixed(0)} N (< ${bwBand.monitorMin!.toStringAsFixed(2)} BW) o > ${warnMaxN.toStringAsFixed(0)} N (> ${bwBand.monitorMax!.toStringAsFixed(2)} BW)'
-          : '< ${warnMinN.toStringAsFixed(0)} N (< ${bwBand.monitorMin!.toStringAsFixed(2)} BW) or > ${warnMaxN.toStringAsFixed(0)} N (> ${bwBand.monitorMax!.toStringAsFixed(2)} BW)',
+      optimalRange: isMulti
+          ? _perLapOptSummary(locale, distinctActiveRunTypes)
+          : '${optMinN.toStringAsFixed(0)} – ${optMaxN.toStringAsFixed(0)} N (${bwBand.optimalMin!.toStringAsFixed(2)}–${bwBand.optimalMax!.toStringAsFixed(2)} BW)',
+      monitorRange: isMulti
+          ? _perLapMonSummary(locale, distinctActiveRunTypes)
+          : (isIt
+              ? '${warnMinN.toStringAsFixed(0)}–${optMinN.toStringAsFixed(0)} N (${bwBand.monitorMin!.toStringAsFixed(2)}–${bwBand.optimalMin!.toStringAsFixed(2)} BW) o ${optMaxN.toStringAsFixed(0)}–${warnMaxN.toStringAsFixed(0)} N (${bwBand.optimalMax!.toStringAsFixed(2)}–${bwBand.monitorMax!.toStringAsFixed(2)} BW)'
+              : '${warnMinN.toStringAsFixed(0)}–${optMinN.toStringAsFixed(0)} N (${bwBand.monitorMin!.toStringAsFixed(2)}–${bwBand.optimalMin!.toStringAsFixed(2)} BW) or ${optMaxN.toStringAsFixed(0)}–${warnMaxN.toStringAsFixed(0)} N (${bwBand.optimalMax!.toStringAsFixed(2)}–${bwBand.monitorMax!.toStringAsFixed(2)} BW)'),
+      actionNeededRange: isMulti
+          ? _perLapActSummary(locale, distinctActiveRunTypes)
+          : (isIt
+              ? '< ${warnMinN.toStringAsFixed(0)} N (< ${bwBand.monitorMin!.toStringAsFixed(2)} BW) o > ${warnMaxN.toStringAsFixed(0)} N (> ${bwBand.monitorMax!.toStringAsFixed(2)} BW)'
+              : '< ${warnMinN.toStringAsFixed(0)} N (< ${bwBand.monitorMin!.toStringAsFixed(2)} BW) or > ${warnMaxN.toStringAsFixed(0)} N (> ${bwBand.monitorMax!.toStringAsFixed(2)} BW)'),
       calibrationDrivers: isIt
-          ? 'Massa Corporea ($m kg), Gravità (9.81 m/s²), Tipo Corsa (${runType.label(locale)}), Rapporto t_f/t_c'
-          : 'Body Mass ($m kg), Gravity (9.81 m/s²), Run Type (${runType.label(locale)}), t_f/t_c Ratio',
+          ? 'Massa Corporea ($m kg), Gravità (9.81 m/s²), ${isMulti ? _perLapTargetLabel(locale, distinctActiveRunTypes) : 'Tipo Corsa (${effectiveRt.label(locale)})'}, Rapporto t_f/t_c'
+          : 'Body Mass ($m kg), Gravity (9.81 m/s²), ${isMulti ? _perLapTargetLabel(locale, distinctActiveRunTypes) : 'Run Type (${effectiveRt.label(locale)})'}, t_f/t_c Ratio',
     );
   }
 
@@ -274,9 +389,14 @@ class KpiTooltipBuilder {
     required SessionRunType runType,
     required AppLocale locale,
     DetectedHardwareProfile? hardware,
+    RunTypeMode runTypeMode = RunTypeMode.singleSession,
+    List<SessionRunType> distinctActiveRunTypes = const [],
   }) {
     final isIt = locale == AppLocale.it;
-    final band = evaluator.getSefBand(runType);
+    final isMulti = _isPerLapMulti(runTypeMode, distinctActiveRunTypes);
+    final effectiveRt =
+        _effectiveRt(runType, runTypeMode, distinctActiveRunTypes);
+    final band = evaluator.getSefBand(effectiveRt);
     final optMin = band.optimalMin!;
     final optMax = band.optimalMax!;
     final warnMin = band.monitorMin!;
@@ -292,16 +412,22 @@ class KpiTooltipBuilder {
       runningImpact: isIt
           ? 'Valori equilibrati indicano un ottimo ritorno elastico senza rimbalzi aerei a parabola esagerata né strisciamento rasoterra.'
           : 'Balanced values guarantee optimal tendon recoil without ballistic excessive bounding or flat foot-dragging.',
-      optimalRange: '${optMin.toStringAsFixed(1)}% – ${optMax.toStringAsFixed(1)}%',
-      monitorRange: isIt
-          ? '${warnMin.toStringAsFixed(1)}%–${optMin.toStringAsFixed(1)}% o ${optMax.toStringAsFixed(1)}%–${warnMax.toStringAsFixed(1)}%'
-          : '${warnMin.toStringAsFixed(1)}%–${optMin.toStringAsFixed(1)}% or ${optMax.toStringAsFixed(1)}%–${warnMax.toStringAsFixed(1)}%',
-      actionNeededRange: isIt
-          ? '< ${warnMin.toStringAsFixed(1)}% o > ${warnMax.toStringAsFixed(1)}%'
-          : '< ${warnMin.toStringAsFixed(1)}% or > ${warnMax.toStringAsFixed(1)}%',
+      optimalRange: isMulti
+          ? _perLapOptSummary(locale, distinctActiveRunTypes)
+          : '${optMin.toStringAsFixed(1)}% – ${optMax.toStringAsFixed(1)}%',
+      monitorRange: isMulti
+          ? _perLapMonSummary(locale, distinctActiveRunTypes)
+          : (isIt
+              ? '${warnMin.toStringAsFixed(1)}%–${optMin.toStringAsFixed(1)}% o ${optMax.toStringAsFixed(1)}%–${warnMax.toStringAsFixed(1)}%'
+              : '${warnMin.toStringAsFixed(1)}%–${optMin.toStringAsFixed(1)}% or ${optMax.toStringAsFixed(1)}%–${warnMax.toStringAsFixed(1)}%'),
+      actionNeededRange: isMulti
+          ? _perLapActSummary(locale, distinctActiveRunTypes)
+          : (isIt
+              ? '< ${warnMin.toStringAsFixed(1)}% o > ${warnMax.toStringAsFixed(1)}%'
+              : '< ${warnMin.toStringAsFixed(1)}% or > ${warnMax.toStringAsFixed(1)}%'),
       calibrationDrivers: isIt
-          ? 'Tipo Corsa (${runType.label(locale)}), Tempo di Volo (t_f), Posizionamento ($sensorBadge)'
-          : 'Run Type (${runType.label(locale)}), Flight Time (t_f), Sensor Placement ($sensorBadge)',
+          ? '${isMulti ? _perLapTargetLabel(locale, distinctActiveRunTypes) : 'Tipo Corsa (${effectiveRt.label(locale)})'}, Tempo di Volo (t_f), Posizionamento ($sensorBadge)'
+          : '${isMulti ? _perLapTargetLabel(locale, distinctActiveRunTypes) : 'Run Type (${effectiveRt.label(locale)})'}, Flight Time (t_f), Sensor Placement ($sensorBadge)',
     );
   }
 
@@ -314,12 +440,17 @@ class KpiTooltipBuilder {
     required SessionRunType runType,
     required double speedMs,
     required AppLocale locale,
+    RunTypeMode runTypeMode = RunTypeMode.singleSession,
+    List<SessionRunType> distinctActiveRunTypes = const [],
   }) {
     final isIt = locale == AppLocale.it;
-    final band = evaluator.getCadenceBand(speedMs, profile, runType);
+    final isMulti = _isPerLapMulti(runTypeMode, distinctActiveRunTypes);
+    final effectiveRt =
+        _effectiveRt(runType, runTypeMode, distinctActiveRunTypes);
+    final band = evaluator.getCadenceBand(speedMs, profile, effectiveRt);
     final l0 = profile.effectiveLegLengthM > 0.1 ? profile.effectiveLegLengthM : 0.80;
     final alphaL0 = math.sqrt(0.85 / l0);
-    final ref = (152.0 + (6.5 * speedMs)) * alphaL0 + runType.coefficients.cadenceShiftSpm;
+    final ref = (152.0 + (6.5 * speedMs)) * alphaL0 + effectiveRt.coefficients.cadenceShiftSpm;
 
     return MetricTooltipSpec(
       title: isIt ? 'Cadenza di Corsa' : 'Running Cadence (SPM)',
@@ -330,16 +461,22 @@ class KpiTooltipBuilder {
       runningImpact: isIt
           ? 'Una cadenza adeguata riduce l\'overstriding e minimizza le forze frenanti sul ginocchio e sulla tibia.'
           : 'Optimal turnover frequency minimizes braking shock and tibial impact forces.',
-      optimalRange: '${band.optimalMin!.toStringAsFixed(0)} – ${band.optimalMax!.toStringAsFixed(0)} spm (Ref: ${ref.toStringAsFixed(0)} spm)',
-      monitorRange: isIt
-          ? '${band.monitorMin!.toStringAsFixed(0)}–${band.optimalMin!.toStringAsFixed(0)} spm o ${band.optimalMax!.toStringAsFixed(0)}–${band.monitorMax!.toStringAsFixed(0)} spm'
-          : '${band.monitorMin!.toStringAsFixed(0)}–${band.optimalMin!.toStringAsFixed(0)} spm or ${band.optimalMax!.toStringAsFixed(0)}–${band.monitorMax!.toStringAsFixed(0)} spm',
-      actionNeededRange: isIt
-          ? '< ${band.monitorMin!.toStringAsFixed(0)} spm o > ${band.monitorMax!.toStringAsFixed(0)} spm'
-          : '< ${band.monitorMin!.toStringAsFixed(0)} spm or > ${band.monitorMax!.toStringAsFixed(0)} spm',
+      optimalRange: isMulti
+          ? _perLapOptSummary(locale, distinctActiveRunTypes)
+          : '${band.optimalMin!.toStringAsFixed(0)} – ${band.optimalMax!.toStringAsFixed(0)} spm (Ref: ${ref.toStringAsFixed(0)} spm)',
+      monitorRange: isMulti
+          ? _perLapMonSummary(locale, distinctActiveRunTypes)
+          : (isIt
+              ? '${band.monitorMin!.toStringAsFixed(0)}–${band.optimalMin!.toStringAsFixed(0)} spm o ${band.optimalMax!.toStringAsFixed(0)}–${band.monitorMax!.toStringAsFixed(0)} spm'
+              : '${band.monitorMin!.toStringAsFixed(0)}–${band.optimalMin!.toStringAsFixed(0)} spm or ${band.optimalMax!.toStringAsFixed(0)}–${band.monitorMax!.toStringAsFixed(0)} spm'),
+      actionNeededRange: isMulti
+          ? _perLapActSummary(locale, distinctActiveRunTypes)
+          : (isIt
+              ? '< ${band.monitorMin!.toStringAsFixed(0)} spm o > ${band.monitorMax!.toStringAsFixed(0)} spm'
+              : '< ${band.monitorMin!.toStringAsFixed(0)} spm or > ${band.monitorMax!.toStringAsFixed(0)} spm'),
       calibrationDrivers: isIt
-          ? 'Lunghezza Gamba (${(l0 * 100).toStringAsFixed(0)} cm, α=${alphaL0.toStringAsFixed(3)}), Velocità Sessione (${_fmtSpeed(speedMs)}), Tipo Corsa (${runType.label(locale)})'
-          : 'Leg Length (${(l0 * 100).toStringAsFixed(0)} cm, α=${alphaL0.toStringAsFixed(3)}), Session Pace (${_fmtSpeed(speedMs)}), Run Type (${runType.label(locale)})',
+          ? 'Lunghezza Gamba (${(l0 * 100).toStringAsFixed(0)} cm, α=${alphaL0.toStringAsFixed(3)}), Velocità Sessione (${_fmtSpeed(speedMs)}), ${isMulti ? _perLapTargetLabel(locale, distinctActiveRunTypes) : 'Tipo Corsa (${effectiveRt.label(locale)})'}'
+          : 'Leg Length (${(l0 * 100).toStringAsFixed(0)} cm, α=${alphaL0.toStringAsFixed(3)}), Session Pace (${_fmtSpeed(speedMs)}), ${isMulti ? _perLapTargetLabel(locale, distinctActiveRunTypes) : 'Run Type (${effectiveRt.label(locale)})'}',
     );
   }
 
@@ -348,9 +485,14 @@ class KpiTooltipBuilder {
     required SessionRunType runType,
     required double speedMs,
     required AppLocale locale,
+    RunTypeMode runTypeMode = RunTypeMode.singleSession,
+    List<SessionRunType> distinctActiveRunTypes = const [],
   }) {
     final isIt = locale == AppLocale.it;
-    final band = evaluator.getGctBand(speedMs, profile, runType);
+    final isMulti = _isPerLapMulti(runTypeMode, distinctActiveRunTypes);
+    final effectiveRt =
+        _effectiveRt(runType, runTypeMode, distinctActiveRunTypes);
+    final band = evaluator.getGctBand(speedMs, profile, effectiveRt);
     final l0 = profile.effectiveLegLengthM > 0.1 ? profile.effectiveLegLengthM : 0.80;
     final betaL0 = math.sqrt(l0 / 0.85);
     final ref = (325.0 - (24.0 * speedMs)) * betaL0;
@@ -364,21 +506,32 @@ class KpiTooltipBuilder {
       runningImpact: isIt
           ? 'Contatti rapidi preservano la velocità orizzontale riducendo la frenata dissipativa.'
           : 'Short ground contacts preserve horizontal momentum and reduce frictional deceleration.',
-      optimalRange: '<= ${band.optimalMax!.toStringAsFixed(0)} ms (Ref: ${ref.toStringAsFixed(0)} ms)',
-      monitorRange: '${band.optimalMax!.toStringAsFixed(0)} – ${band.monitorMax!.toStringAsFixed(0)} ms',
-      actionNeededRange: '> ${band.monitorMax!.toStringAsFixed(0)} ms',
+      optimalRange: isMulti
+          ? _perLapOptSummary(locale, distinctActiveRunTypes)
+          : '<= ${band.optimalMax!.toStringAsFixed(0)} ms (Ref: ${ref.toStringAsFixed(0)} ms)',
+      monitorRange: isMulti
+          ? _perLapMonSummary(locale, distinctActiveRunTypes)
+          : '${band.optimalMax!.toStringAsFixed(0)} – ${band.monitorMax!.toStringAsFixed(0)} ms',
+      actionNeededRange: isMulti
+          ? _perLapActSummary(locale, distinctActiveRunTypes)
+          : '> ${band.monitorMax!.toStringAsFixed(0)} ms',
       calibrationDrivers: isIt
-          ? 'Lunghezza Gamba (${(l0 * 100).toStringAsFixed(0)} cm, β=${betaL0.toStringAsFixed(3)}), Velocità Sessione (${_fmtSpeed(speedMs)}), Tipo Corsa (+${runType.coefficients.gctAllowanceMs.toStringAsFixed(0)} ms)'
-          : 'Leg Length (${(l0 * 100).toStringAsFixed(0)} cm, β=${betaL0.toStringAsFixed(3)}), Session Pace (${_fmtSpeed(speedMs)}), Run Type (+${runType.coefficients.gctAllowanceMs.toStringAsFixed(0)} ms)',
+          ? 'Lunghezza Gamba (${(l0 * 100).toStringAsFixed(0)} cm, β=${betaL0.toStringAsFixed(3)}), Velocità Sessione (${_fmtSpeed(speedMs)}), ${isMulti ? _perLapTargetLabel(locale, distinctActiveRunTypes) : 'Tipo Corsa (+${effectiveRt.coefficients.gctAllowanceMs.toStringAsFixed(0)} ms)'}'
+          : 'Leg Length (${(l0 * 100).toStringAsFixed(0)} cm, β=${betaL0.toStringAsFixed(3)}), Session Pace (${_fmtSpeed(speedMs)}), ${isMulti ? _perLapTargetLabel(locale, distinctActiveRunTypes) : 'Run Type (+${effectiveRt.coefficients.gctAllowanceMs.toStringAsFixed(0)} ms)'}',
     );
   }
 
   MetricTooltipSpec buildFlightTime({
     required SessionRunType runType,
     required AppLocale locale,
+    RunTypeMode runTypeMode = RunTypeMode.singleSession,
+    List<SessionRunType> distinctActiveRunTypes = const [],
   }) {
     final isIt = locale == AppLocale.it;
-    final band = evaluator.getFlightTimeBand(runType);
+    final isMulti = _isPerLapMulti(runTypeMode, distinctActiveRunTypes);
+    final effectiveRt =
+        _effectiveRt(runType, runTypeMode, distinctActiveRunTypes);
+    final band = evaluator.getFlightTimeBand(effectiveRt);
     final optMin = band.optimalMin!;
     final warnMin = band.monitorMin!;
 
@@ -391,21 +544,32 @@ class KpiTooltipBuilder {
       runningImpact: isIt
           ? 'Una fase di volo sufficiente garantisce ampiezza ed efficienza della falcata nelle andature medio-veloci.'
           : 'Adequate flight time provides stride amplitude and propulsion momentum at faster paces.',
-      optimalRange: '>= ${optMin.toStringAsFixed(0)} ms',
-      monitorRange: '${warnMin.toStringAsFixed(0)} – ${optMin.toStringAsFixed(0)} ms',
-      actionNeededRange: '< ${warnMin.toStringAsFixed(0)} ms',
+      optimalRange: isMulti
+          ? _perLapOptSummary(locale, distinctActiveRunTypes)
+          : '>= ${optMin.toStringAsFixed(0)} ms',
+      monitorRange: isMulti
+          ? _perLapMonSummary(locale, distinctActiveRunTypes)
+          : '${warnMin.toStringAsFixed(0)} – ${optMin.toStringAsFixed(0)} ms',
+      actionNeededRange: isMulti
+          ? _perLapActSummary(locale, distinctActiveRunTypes)
+          : '< ${warnMin.toStringAsFixed(0)} ms',
       calibrationDrivers: isIt
-          ? 'Tipo Corsa (${runType.label(locale)}), Durata Passo (T_step), Tempo Contatto (t_c)'
-          : 'Run Type (${runType.label(locale)}), Step Period (T_step), Contact Time (t_c)',
+          ? '${isMulti ? _perLapTargetLabel(locale, distinctActiveRunTypes) : 'Tipo Corsa (${effectiveRt.label(locale)})'}, Durata Passo (T_step), Tempo Contatto (t_c)'
+          : '${isMulti ? _perLapTargetLabel(locale, distinctActiveRunTypes) : 'Run Type (${effectiveRt.label(locale)})'}, Step Period (T_step), Contact Time (t_c)',
     );
   }
 
   MetricTooltipSpec buildDutyFactor({
     required SessionRunType runType,
     required AppLocale locale,
+    RunTypeMode runTypeMode = RunTypeMode.singleSession,
+    List<SessionRunType> distinctActiveRunTypes = const [],
   }) {
     final isIt = locale == AppLocale.it;
-    final band = evaluator.getDutyFactorBand(runType);
+    final isMulti = _isPerLapMulti(runTypeMode, distinctActiveRunTypes);
+    final effectiveRt =
+        _effectiveRt(runType, runTypeMode, distinctActiveRunTypes);
+    final band = evaluator.getDutyFactorBand(effectiveRt);
     final optMax = band.optimalMax!;
     final warnMax = band.monitorMax!;
 
@@ -418,12 +582,18 @@ class KpiTooltipBuilder {
       runningImpact: isIt
           ? 'Distingue una vera corsa elastica (DF < 76.5%) da una camminata o trascinamento rasoterra (DF > 80%).'
           : 'Differentiates true spring running (DF < 76.5%) from grounded shuffle or walking (DF > 80%).',
-      optimalRange: '58.0% – ${optMax.toStringAsFixed(1)}%',
-      monitorRange: '${optMax.toStringAsFixed(1)}% – ${warnMax.toStringAsFixed(1)}% (o 54.0%–58.0%)',
-      actionNeededRange: '> ${warnMax.toStringAsFixed(1)}% (o < 54.0%)',
+      optimalRange: isMulti
+          ? _perLapOptSummary(locale, distinctActiveRunTypes)
+          : '58.0% – ${optMax.toStringAsFixed(1)}%',
+      monitorRange: isMulti
+          ? _perLapMonSummary(locale, distinctActiveRunTypes)
+          : '${optMax.toStringAsFixed(1)}% – ${warnMax.toStringAsFixed(1)}% (o 54.0%–58.0%)',
+      actionNeededRange: isMulti
+          ? _perLapActSummary(locale, distinctActiveRunTypes)
+          : '> ${warnMax.toStringAsFixed(1)}% (o < 54.0%)',
       calibrationDrivers: isIt
-          ? 'Tipo Corsa (${runType.label(locale)}), Rapporto t_c / T_step'
-          : 'Run Type (${runType.label(locale)}), Contact-to-Step Ratio (t_c / T_step)',
+          ? '${isMulti ? _perLapTargetLabel(locale, distinctActiveRunTypes) : 'Tipo Corsa (${effectiveRt.label(locale)})'}, Rapporto t_c / T_step'
+          : '${isMulti ? _perLapTargetLabel(locale, distinctActiveRunTypes) : 'Run Type (${effectiveRt.label(locale)})'}, Contact-to-Step Ratio (t_c / T_step)',
     );
   }
 
@@ -436,12 +606,17 @@ class KpiTooltipBuilder {
     required SessionRunType runType,
     required double speedMs,
     required AppLocale locale,
+    RunTypeMode runTypeMode = RunTypeMode.singleSession,
+    List<SessionRunType> distinctActiveRunTypes = const [],
   }) {
     final isIt = locale == AppLocale.it;
-    final band = evaluator.getStepLengthBand(speedMs, profile, runType);
+    final isMulti = _isPerLapMulti(runTypeMode, distinctActiveRunTypes);
+    final effectiveRt =
+        _effectiveRt(runType, runTypeMode, distinctActiveRunTypes);
+    final band = evaluator.getStepLengthBand(speedMs, profile, effectiveRt);
     final l0 = profile.effectiveLegLengthM > 0.1 ? profile.effectiveLegLengthM : 0.80;
     final alphaL0 = math.sqrt(0.85 / l0);
-    final spmRef = (152.0 + (6.5 * speedMs)) * alphaL0 + runType.coefficients.cadenceShiftSpm;
+    final spmRef = (152.0 + (6.5 * speedMs)) * alphaL0 + effectiveRt.coefficients.cadenceShiftSpm;
     final stepRef = spmRef > 0 ? (60.0 * speedMs) / spmRef : 1.0;
 
     return MetricTooltipSpec(
@@ -453,16 +628,22 @@ class KpiTooltipBuilder {
       runningImpact: isIt
           ? 'Passi eccessivamente lunghi ad andature lente generano overstriding e forze di frenata contrarie all\'avanzamento.'
           : 'Excessive step length at slow paces causes severe anterior overstriding and braking deceleration.',
-      optimalRange: '${band.optimalMin!.toStringAsFixed(2)} – ${band.optimalMax!.toStringAsFixed(2)} m (Ref: ${stepRef.toStringAsFixed(2)} m)',
-      monitorRange: isIt
-          ? '${band.monitorMin!.toStringAsFixed(2)}–${band.optimalMin!.toStringAsFixed(2)} m o ${band.optimalMax!.toStringAsFixed(2)}–${band.monitorMax!.toStringAsFixed(2)} m'
-          : '${band.monitorMin!.toStringAsFixed(2)}–${band.optimalMin!.toStringAsFixed(2)} m or ${band.optimalMax!.toStringAsFixed(2)}–${band.monitorMax!.toStringAsFixed(2)} m',
-      actionNeededRange: isIt
-          ? '< ${band.monitorMin!.toStringAsFixed(2)} m o > ${band.monitorMax!.toStringAsFixed(2)} m'
-          : '< ${band.monitorMin!.toStringAsFixed(2)} m or > ${band.monitorMax!.toStringAsFixed(2)} m',
+      optimalRange: isMulti
+          ? _perLapOptSummary(locale, distinctActiveRunTypes)
+          : '${band.optimalMin!.toStringAsFixed(2)} – ${band.optimalMax!.toStringAsFixed(2)} m (Ref: ${stepRef.toStringAsFixed(2)} m)',
+      monitorRange: isMulti
+          ? _perLapMonSummary(locale, distinctActiveRunTypes)
+          : (isIt
+              ? '${band.monitorMin!.toStringAsFixed(2)}–${band.optimalMin!.toStringAsFixed(2)} m o ${band.optimalMax!.toStringAsFixed(2)}–${band.monitorMax!.toStringAsFixed(2)} m'
+              : '${band.monitorMin!.toStringAsFixed(2)}–${band.optimalMin!.toStringAsFixed(2)} m or ${band.optimalMax!.toStringAsFixed(2)}–${band.monitorMax!.toStringAsFixed(2)} m'),
+      actionNeededRange: isMulti
+          ? _perLapActSummary(locale, distinctActiveRunTypes)
+          : (isIt
+              ? '< ${band.monitorMin!.toStringAsFixed(2)} m o > ${band.monitorMax!.toStringAsFixed(2)} m'
+              : '< ${band.monitorMin!.toStringAsFixed(2)} m or > ${band.monitorMax!.toStringAsFixed(2)} m'),
       calibrationDrivers: isIt
-          ? 'Lunghezza Gamba (${(l0 * 100).toStringAsFixed(0)} cm), Statura (${profile.heightCm.toStringAsFixed(0)} cm), Velocità Sessione (${_fmtSpeed(speedMs)}), Tipo Corsa (${runType.label(locale)})'
-          : 'Leg Length (${(l0 * 100).toStringAsFixed(0)} cm), Height (${profile.heightCm.toStringAsFixed(0)} cm), Session Pace (${_fmtSpeed(speedMs)}), Run Type (${runType.label(locale)})',
+          ? 'Lunghezza Gamba (${(l0 * 100).toStringAsFixed(0)} cm), Statura (${profile.heightCm.toStringAsFixed(0)} cm), Velocità Sessione (${_fmtSpeed(speedMs)}), ${isMulti ? _perLapTargetLabel(locale, distinctActiveRunTypes) : 'Tipo Corsa (${effectiveRt.label(locale)})'}'
+          : 'Leg Length (${(l0 * 100).toStringAsFixed(0)} cm), Height (${profile.heightCm.toStringAsFixed(0)} cm), Session Pace (${_fmtSpeed(speedMs)}), ${isMulti ? _perLapTargetLabel(locale, distinctActiveRunTypes) : 'Run Type (${effectiveRt.label(locale)})'}',
     );
   }
 
@@ -471,10 +652,15 @@ class KpiTooltipBuilder {
     required SessionRunType runType,
     required AppLocale locale,
     DetectedHardwareProfile? hardware,
+    RunTypeMode runTypeMode = RunTypeMode.singleSession,
+    List<SessionRunType> distinctActiveRunTypes = const [],
   }) {
     final isIt = locale == AppLocale.it;
-    final band = evaluator.getVerticalRatioBand(runType);
-    final voBand = evaluator.getVerticalOscillationBand(profile, runType);
+    final isMulti = _isPerLapMulti(runTypeMode, distinctActiveRunTypes);
+    final effectiveRt =
+        _effectiveRt(runType, runTypeMode, distinctActiveRunTypes);
+    final band = evaluator.getVerticalRatioBand(effectiveRt);
+    final voBand = evaluator.getVerticalOscillationBand(profile, effectiveRt);
     final optMax = band.optimalMax!;
     final warnMax = band.monitorMax!;
     final sensorBadge = _placementDriverLabel(hardware, isIt);
@@ -488,12 +674,18 @@ class KpiTooltipBuilder {
       runningImpact: isIt
           ? 'Un rapporto basso (< 8.3%) garantisce che l\'energia sia usata per avanzare anziché sprecata nel rimbalzo.'
           : 'A lower ratio (< 8.3%) directs energy toward horizontal travel rather than wasted upward bouncing.',
-      optimalRange: '<= ${optMax.toStringAsFixed(1)}% (Δy <= ${voBand.optimalMax!.toStringAsFixed(1)} cm)',
-      monitorRange: '${optMax.toStringAsFixed(1)}% – ${warnMax.toStringAsFixed(1)}% (Δy: ${voBand.optimalMax!.toStringAsFixed(1)}–${voBand.monitorMax!.toStringAsFixed(1)} cm)',
-      actionNeededRange: '> ${warnMax.toStringAsFixed(1)}% (Δy > ${voBand.monitorMax!.toStringAsFixed(1)} cm)',
+      optimalRange: isMulti
+          ? _perLapOptSummary(locale, distinctActiveRunTypes)
+          : '<= ${optMax.toStringAsFixed(1)}% (Δy <= ${voBand.optimalMax!.toStringAsFixed(1)} cm)',
+      monitorRange: isMulti
+          ? _perLapMonSummary(locale, distinctActiveRunTypes)
+          : '${optMax.toStringAsFixed(1)}% – ${warnMax.toStringAsFixed(1)}% (Δy: ${voBand.optimalMax!.toStringAsFixed(1)}–${voBand.monitorMax!.toStringAsFixed(1)} cm)',
+      actionNeededRange: isMulti
+          ? _perLapActSummary(locale, distinctActiveRunTypes)
+          : '> ${warnMax.toStringAsFixed(1)}% (Δy > ${voBand.monitorMax!.toStringAsFixed(1)} cm)',
       calibrationDrivers: isIt
-          ? 'Lunghezza Gamba (${(profile.effectiveLegLengthM * 100).toStringAsFixed(0)} cm), Tipo Corsa (${runType.label(locale)}), Sensore ($sensorBadge)'
-          : 'Leg Length (${(profile.effectiveLegLengthM * 100).toStringAsFixed(0)} cm), Run Type (${runType.label(locale)}), Sensor Placement ($sensorBadge)',
+          ? 'Lunghezza Gamba (${(profile.effectiveLegLengthM * 100).toStringAsFixed(0)} cm), ${isMulti ? _perLapTargetLabel(locale, distinctActiveRunTypes) : 'Tipo Corsa (${effectiveRt.label(locale)})'}, Sensore ($sensorBadge)'
+          : 'Leg Length (${(profile.effectiveLegLengthM * 100).toStringAsFixed(0)} cm), ${isMulti ? _perLapTargetLabel(locale, distinctActiveRunTypes) : 'Run Type (${effectiveRt.label(locale)})'}, Sensor Placement ($sensorBadge)',
     );
   }
 
@@ -502,11 +694,16 @@ class KpiTooltipBuilder {
     required SessionRunType runType,
     required double speedMs,
     required AppLocale locale,
+    RunTypeMode runTypeMode = RunTypeMode.singleSession,
+    List<SessionRunType> distinctActiveRunTypes = const [],
   }) {
     final isIt = locale == AppLocale.it;
+    final isMulti = _isPerLapMulti(runTypeMode, distinctActiveRunTypes);
+    final effectiveRt =
+        _effectiveRt(runType, runTypeMode, distinctActiveRunTypes);
     final l0 = profile.effectiveLegLengthM > 0.1 ? profile.effectiveLegLengthM : 0.80;
     final alphaL0 = math.sqrt(0.85 / l0);
-    final spmRef = (152.0 + (6.5 * speedMs)) * alphaL0 + runType.coefficients.cadenceShiftSpm;
+    final spmRef = (152.0 + (6.5 * speedMs)) * alphaL0 + effectiveRt.coefficients.cadenceShiftSpm;
 
     return MetricTooltipSpec(
       title: isIt ? 'Indice Rischio Overstriding (ORI)' : 'Overstriding Risk Index (ORI)',
@@ -520,9 +717,13 @@ class KpiTooltipBuilder {
       optimalRange: '< 25 / 100 (${isIt ? 'Passo Compatto' : 'Compact Stride'})',
       monitorRange: '25 – 50 / 100 (${isIt ? 'Avanzamento Moderato' : 'Moderate Anterior Reach'})',
       actionNeededRange: '> 50 / 100 (${isIt ? 'Rischio Frenata Elevato' : 'High Braking Risk'})',
-      calibrationDrivers: isIt
-          ? 'Lunghezza Gamba (${(l0 * 100).toStringAsFixed(0)} cm), Cadenza Rif (${spmRef.toStringAsFixed(0)} spm), Duty Factor Max (${runType.coefficients.dfOptMax.toStringAsFixed(1)}%), Velocità (${_fmtSpeed(speedMs)})'
-          : 'Leg Length (${(l0 * 100).toStringAsFixed(0)} cm), Cadence Ref (${spmRef.toStringAsFixed(0)} spm), Duty Factor Max (${runType.coefficients.dfOptMax.toStringAsFixed(1)}%), Speed (${_fmtSpeed(speedMs)})',
+      calibrationDrivers: isMulti
+          ? (isIt
+              ? 'Lunghezza Gamba (${(l0 * 100).toStringAsFixed(0)} cm), ${_perLapTargetLabel(locale, distinctActiveRunTypes)}, Velocità (${_fmtSpeed(speedMs)})'
+              : 'Leg Length (${(l0 * 100).toStringAsFixed(0)} cm), ${_perLapTargetLabel(locale, distinctActiveRunTypes)}, Speed (${_fmtSpeed(speedMs)})')
+          : (isIt
+              ? 'Lunghezza Gamba (${(l0 * 100).toStringAsFixed(0)} cm), Cadenza Rif (${spmRef.toStringAsFixed(0)} spm), Duty Factor Max (${effectiveRt.coefficients.dfOptMax.toStringAsFixed(1)}%), Velocità (${_fmtSpeed(speedMs)})'
+              : 'Leg Length (${(l0 * 100).toStringAsFixed(0)} cm), Cadence Ref (${spmRef.toStringAsFixed(0)} spm), Duty Factor Max (${effectiveRt.coefficients.dfOptMax.toStringAsFixed(1)}%), Speed (${_fmtSpeed(speedMs)})'),
     );
   }
 
@@ -531,12 +732,17 @@ class KpiTooltipBuilder {
     required SessionRunType runType,
     required AppLocale locale,
     DetectedHardwareProfile? hardware,
+    RunTypeMode runTypeMode = RunTypeMode.singleSession,
+    List<SessionRunType> distinctActiveRunTypes = const [],
   }) {
     final isIt = locale == AppLocale.it;
     final isStryd = hardware?.isStrydPower ?? false;
     final hasPower = hardware?.streams.hasPower ?? true;
-    final band = evaluator.getReBand(runType, isStrydPower: isStryd);
-    final cMechBand = evaluator.getSpecificMechanicalCostBand(runType, isStrydPower: isStryd);
+    final isMulti = _isPerLapMulti(runTypeMode, distinctActiveRunTypes);
+    final effectiveRt =
+        _effectiveRt(runType, runTypeMode, distinctActiveRunTypes);
+    final band = evaluator.getReBand(effectiveRt, isStrydPower: isStryd);
+    final cMechBand = evaluator.getSpecificMechanicalCostBand(effectiveRt, isStrydPower: isStryd);
     final powerLabel = !hasPower
         ? (isIt ? 'Sensore Potenza Richiesto' : 'Power Sensor Required')
         : (isStryd ? 'Stryd Footpod' : 'Garmin Native Power');
@@ -550,12 +756,18 @@ class KpiTooltipBuilder {
       runningImpact: isIt
           ? 'Valori più alti indicano che meno Watt di spesa metabolica sono dispersi in oscillazioni o frenate.'
           : 'Higher values demonstrate that less mechanical power is wasted on vertical or braking vectors.',
-      optimalRange: '>= ${band.optimalMin!.toStringAsFixed(2)} kg/N (<= ${cMechBand.optimalMax!.toStringAsFixed(2)} J/kg/m)',
-      monitorRange: '${band.monitorMin!.toStringAsFixed(2)} – ${band.optimalMin!.toStringAsFixed(2)} kg/N (${cMechBand.optimalMax!.toStringAsFixed(2)}–${cMechBand.monitorMax!.toStringAsFixed(2)} J/kg/m)',
-      actionNeededRange: '< ${band.monitorMin!.toStringAsFixed(2)} kg/N (> ${cMechBand.monitorMax!.toStringAsFixed(2)} J/kg/m)',
+      optimalRange: isMulti
+          ? _perLapOptSummary(locale, distinctActiveRunTypes)
+          : '>= ${band.optimalMin!.toStringAsFixed(2)} kg/N (<= ${cMechBand.optimalMax!.toStringAsFixed(2)} J/kg/m)',
+      monitorRange: isMulti
+          ? _perLapMonSummary(locale, distinctActiveRunTypes)
+          : '${band.monitorMin!.toStringAsFixed(2)} – ${band.optimalMin!.toStringAsFixed(2)} kg/N (${cMechBand.optimalMax!.toStringAsFixed(2)}–${cMechBand.monitorMax!.toStringAsFixed(2)} J/kg/m)',
+      actionNeededRange: isMulti
+          ? _perLapActSummary(locale, distinctActiveRunTypes)
+          : '< ${band.monitorMin!.toStringAsFixed(2)} kg/N (> ${cMechBand.monitorMax!.toStringAsFixed(2)} J/kg/m)',
       calibrationDrivers: isIt
-          ? 'Massa Corporea (${profile.weightKg.toStringAsFixed(0)} kg), Sensore Potenza ($powerLabel), Velocità GAP'
-          : 'Body Mass (${profile.weightKg.toStringAsFixed(0)} kg), Power Sensor ($powerLabel), GAP Speed',
+          ? 'Massa Corporea (${profile.weightKg.toStringAsFixed(0)} kg), Sensore Potenza ($powerLabel), ${isMulti ? _perLapTargetLabel(locale, distinctActiveRunTypes) : 'Velocità GAP (${effectiveRt.label(locale)})'}'
+          : 'Body Mass (${profile.weightKg.toStringAsFixed(0)} kg), Power Sensor ($powerLabel), ${isMulti ? _perLapTargetLabel(locale, distinctActiveRunTypes) : 'GAP Speed (${effectiveRt.label(locale)})'}',
     );
   }
 
@@ -675,20 +887,47 @@ class KpiTooltipBuilder {
     required AppLocale locale,
     bool isHillyCourse = false,
     DetectedHardwareProfile? hardware,
+    RunTypeMode runTypeMode = RunTypeMode.singleSession,
+    List<SessionRunType> distinctActiveRunTypes = const [],
   }) {
     switch (pillarId) {
       case 'overall':
-        return buildOverallHealthScore(profile: profile, runType: runType, locale: locale);
+        return buildOverallHealthScore(
+          profile: profile,
+          runType: runType,
+          locale: locale,
+          runTypeMode: runTypeMode,
+          distinctActiveRunTypes: distinctActiveRunTypes,
+        );
       case 'springMass':
-        return buildSpringMassPillar(profile: profile, runType: runType, locale: locale);
+        return buildSpringMassPillar(
+          profile: profile,
+          runType: runType,
+          locale: locale,
+          runTypeMode: runTypeMode,
+          distinctActiveRunTypes: distinctActiveRunTypes,
+        );
       case 'economy':
-        return buildEconomyPillar(profile: profile, runType: runType, locale: locale, hardware: hardware);
+        return buildEconomyPillar(
+          profile: profile,
+          runType: runType,
+          locale: locale,
+          hardware: hardware,
+          runTypeMode: runTypeMode,
+          distinctActiveRunTypes: distinctActiveRunTypes,
+        );
       case 'symmetry':
         return buildSymmetryPillar(profile: profile, runType: runType, locale: locale, hardware: hardware);
       case 'durability':
         return buildDurabilityPillar(profile: profile, runType: runType, locale: locale, isHillyCourse: isHillyCourse);
       default:
-        return buildOverallHealthScore(profile: profile, runType: runType, locale: locale);
+        return buildOverallHealthScore(
+          profile: profile,
+          runType: runType,
+          locale: locale,
+          runTypeMode: runTypeMode,
+          distinctActiveRunTypes: distinctActiveRunTypes,
+        );
     }
   }
 
@@ -700,32 +939,34 @@ class KpiTooltipBuilder {
     double speedMs = 3.1746,
     bool isHillyCourse = false,
     DetectedHardwareProfile? hardware,
+    RunTypeMode runTypeMode = RunTypeMode.singleSession,
+    List<SessionRunType> distinctActiveRunTypes = const [],
   }) {
     switch (kpiId) {
       case '1.1_kleg':
-        return buildLegStiffness(profile: profile, runType: runType, locale: locale);
+        return buildLegStiffness(profile: profile, runType: runType, locale: locale, runTypeMode: runTypeMode, distinctActiveRunTypes: distinctActiveRunTypes);
       case '1.2_kvert':
-        return buildVerticalStiffness(profile: profile, runType: runType, locale: locale);
+        return buildVerticalStiffness(profile: profile, runType: runType, locale: locale, runTypeMode: runTypeMode, distinctActiveRunTypes: distinctActiveRunTypes);
       case '1.3_peak_force':
-        return buildPeakForce(profile: profile, runType: runType, locale: locale);
+        return buildPeakForce(profile: profile, runType: runType, locale: locale, runTypeMode: runTypeMode, distinctActiveRunTypes: distinctActiveRunTypes);
       case '1.4_sef':
-        return buildSef(profile: profile, runType: runType, locale: locale, hardware: hardware);
+        return buildSef(profile: profile, runType: runType, locale: locale, hardware: hardware, runTypeMode: runTypeMode, distinctActiveRunTypes: distinctActiveRunTypes);
       case '2.1_cadence':
-        return buildCadence(profile: profile, runType: runType, speedMs: speedMs, locale: locale);
+        return buildCadence(profile: profile, runType: runType, speedMs: speedMs, locale: locale, runTypeMode: runTypeMode, distinctActiveRunTypes: distinctActiveRunTypes);
       case '2.2_gct':
-        return buildGct(profile: profile, runType: runType, speedMs: speedMs, locale: locale);
+        return buildGct(profile: profile, runType: runType, speedMs: speedMs, locale: locale, runTypeMode: runTypeMode, distinctActiveRunTypes: distinctActiveRunTypes);
       case '2.3_flight_time':
-        return buildFlightTime(runType: runType, locale: locale);
+        return buildFlightTime(runType: runType, locale: locale, runTypeMode: runTypeMode, distinctActiveRunTypes: distinctActiveRunTypes);
       case '2.4_step_duty_factor':
-        return buildDutyFactor(runType: runType, locale: locale);
+        return buildDutyFactor(runType: runType, locale: locale, runTypeMode: runTypeMode, distinctActiveRunTypes: distinctActiveRunTypes);
       case '3.1_step_length':
-        return buildStepLength(profile: profile, runType: runType, speedMs: speedMs, locale: locale);
+        return buildStepLength(profile: profile, runType: runType, speedMs: speedMs, locale: locale, runTypeMode: runTypeMode, distinctActiveRunTypes: distinctActiveRunTypes);
       case '3.2_vertical_ratio':
-        return buildVerticalRatio(profile: profile, runType: runType, locale: locale, hardware: hardware);
+        return buildVerticalRatio(profile: profile, runType: runType, locale: locale, hardware: hardware, runTypeMode: runTypeMode, distinctActiveRunTypes: distinctActiveRunTypes);
       case '3.3_ori':
-        return buildOri(profile: profile, runType: runType, speedMs: speedMs, locale: locale);
+        return buildOri(profile: profile, runType: runType, speedMs: speedMs, locale: locale, runTypeMode: runTypeMode, distinctActiveRunTypes: distinctActiveRunTypes);
       case '3.4_re_gap':
-        return buildRunningEffectiveness(profile: profile, runType: runType, locale: locale, hardware: hardware);
+        return buildRunningEffectiveness(profile: profile, runType: runType, locale: locale, hardware: hardware, runTypeMode: runTypeMode, distinctActiveRunTypes: distinctActiveRunTypes);
       case '4.1_gct_balance':
         return buildGctBalance(profile: profile, locale: locale, hardware: hardware);
       case '4.2_aerobic_decoupling':
@@ -735,7 +976,7 @@ class KpiTooltipBuilder {
       case '4.4_asymmetry_shift':
         return buildAsymmetryShift(locale: locale);
       default:
-        return buildLegStiffness(profile: profile, runType: runType, locale: locale);
+        return buildLegStiffness(profile: profile, runType: runType, locale: locale, runTypeMode: runTypeMode, distinctActiveRunTypes: distinctActiveRunTypes);
     }
   }
 

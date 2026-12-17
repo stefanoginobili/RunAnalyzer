@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import '../models/analyzed_activity.dart';
 import '../models/app_locale.dart';
+import '../models/coaching_insight.dart';
 import '../models/editable_lap.dart';
 import '../models/heuristic_phase_detection.dart';
 import '../models/lap_filter_state.dart';
@@ -9,6 +10,7 @@ import '../models/raw_fit_activity.dart';
 import '../models/runner_profile.dart';
 import '../models/sample_point.dart';
 import '../models/session_run_type.dart';
+import '../models/split_summary.dart';
 import 'activity_phase_filter_service.dart';
 import 'biomechanics_engine.dart';
 import 'durability_engine.dart';
@@ -59,6 +61,7 @@ class ActivityAnalyzer {
   HeuristicWarmupDetector get heuristicDetector => _heuristicDetector;
   ActivityPhaseFilterService get phaseFilter => _phaseFilterService;
   LapEditorService get lapEditor => _lapEditorService;
+  RunTypeDetector get runTypeDetector => _runTypeDetector;
 
   PreparedRawActivity prepare(RawFitActivity rawActivity) {
     final detectedHardware = const HardwareDetectionService().detect(rawActivity);
@@ -92,6 +95,7 @@ class ActivityAnalyzer {
     List<EditableLap>? editableLaps,
     LapSource? lapSource,
     SessionRunType? manualRunType,
+    RunTypeMode? manualRunTypeMode,
     AppLocale locale = AppLocale.en,
   }) {
     final prepared = prepare(rawActivity);
@@ -102,6 +106,7 @@ class ActivityAnalyzer {
       editableLaps: editableLaps,
       lapSource: lapSource,
       manualRunType: manualRunType,
+      manualRunTypeMode: manualRunTypeMode,
       locale: locale,
     );
   }
@@ -113,6 +118,7 @@ class ActivityAnalyzer {
     List<EditableLap>? editableLaps,
     LapSource? lapSource,
     SessionRunType? manualRunType,
+    RunTypeMode? manualRunTypeMode,
     AppLocale locale = AppLocale.en,
   }) {
     final rawActivity = prepared.rawActivity;
@@ -251,7 +257,50 @@ class ActivityAnalyzer {
     final activeRunType = manualRunType ?? autoDetectedRunType;
     final isManualOverride = manualRunType != null;
 
-    // Full biomechanics pass calibrated to activeRunType
+    // Sprint 13: Per-lap auto-detection & smart multi-intensity auto-activation
+    final lapDetections = _runTypeDetector.detectPerLapRunTypes(
+      editableLaps: effectiveEditableLaps,
+      fullCleaned: prepared.fullCleanedRecords,
+      profile: profile,
+    );
+    final autoDetectedLapRunTypes = <int, SessionRunType>{
+      for (final e in lapDetections.entries) e.key: e.value.autoDetectedRunType,
+    };
+    final effectivePerLapByIndex = <int, SessionRunType>{
+      for (final lap in effectiveEditableLaps)
+        lap.lapIndex: lap.manualRunType ??
+            autoDetectedLapRunTypes[lap.lapIndex] ??
+            autoDetectedRunType,
+    };
+
+    final annotatedPrelimLaps = <SplitSummary>[
+      for (final l in prelimLaps)
+        l.copyWithRunType(
+          autoDetectedRunType:
+              autoDetectedLapRunTypes[l.originalLapIndex ?? l.splitIndex],
+        ),
+    ];
+    final recommendedRunTypeMode = _runTypeDetector.detectRecommendedRunTypeMode(
+      autoDetectedSessionRunType: autoDetectedRunType,
+      includedLaps: annotatedPrelimLaps,
+      profile: profile,
+    );
+
+    final RunTypeMode activeRunTypeMode;
+    final bool isRunTypeModeManualOverride;
+    if (manualRunTypeMode != null) {
+      activeRunTypeMode = manualRunTypeMode;
+      isRunTypeModeManualOverride = manualRunTypeMode != recommendedRunTypeMode;
+    } else if (manualRunType != null) {
+      activeRunTypeMode = RunTypeMode.singleSession;
+      isRunTypeModeManualOverride =
+          recommendedRunTypeMode != RunTypeMode.singleSession;
+    } else {
+      activeRunTypeMode = recommendedRunTypeMode;
+      isRunTypeModeManualOverride = false;
+    }
+
+    // Full biomechanics pass calibrated to activeRunType (or per-lap effective run type)
     final initialSamples = <SamplePoint>[];
     SamplePoint? prev;
     int? prevFullSeg;
@@ -261,10 +310,13 @@ class ActivityAnalyzer {
         prev = null;
         prevFullSeg = entry.segmentId;
       }
+      final sampleRunType = activeRunTypeMode == RunTypeMode.perLap
+          ? (effectivePerLapByIndex[entry.lapIndex] ?? activeRunType)
+          : activeRunType;
       final s = _biomechanicsEngine.computeSamplePoint(
         cleaned: slicedCleaned[i],
         profile: profile,
-        runType: activeRunType,
+        runType: sampleRunType,
         previousSample: prev,
         rawDistanceM: entry.rawDistanceM,
         rawElapsedSec: entry.rawElapsedSec,
@@ -279,13 +331,46 @@ class ActivityAnalyzer {
     final samples = _applyRollingAverages(initialSamples);
     final active = samples.where((s) => s.isRunningActive).toList();
 
-    final autoSplits = _splitCalculator.computeAutoKmSplits(samples);
-    final includedLapSummaries = _splitCalculator.computeIncludedLapSummaries(
+    final rawAutoSplits = _splitCalculator.computeAutoKmSplits(samples);
+    final rawIncludedLapSummaries = _splitCalculator.computeIncludedLapSummaries(
       samples: samples,
       includedLaps: slice.includedLaps,
       fullCleaned: prepared.fullCleanedRecords,
       contiguousBlocks: slice.blocks,
     );
+
+    final editableLapByIndex = <int, EditableLap>{
+      for (final lap in effectiveEditableLaps) lap.lapIndex: lap,
+    };
+    final includedLapSummaries = <SplitSummary>[
+      for (final sp in rawIncludedLapSummaries)
+        () {
+          final lapIdx = sp.originalLapIndex ?? sp.splitIndex;
+          final edLap = editableLapByIndex[lapIdx];
+          final autoRt =
+              autoDetectedLapRunTypes[lapIdx] ?? autoDetectedRunType;
+          final effectiveRt = activeRunTypeMode == RunTypeMode.perLap
+              ? (effectivePerLapByIndex[lapIdx] ?? autoRt)
+              : activeRunType;
+          final isRowManual = activeRunTypeMode == RunTypeMode.perLap
+              ? (edLap?.manualRunType != null)
+              : isManualOverride;
+          return sp.copyWithRunType(
+            autoDetectedRunType: autoRt,
+            effectiveRunType: effectiveRt,
+            isRunTypeManualOverride: isRowManual,
+          );
+        }(),
+    ];
+
+    final autoSplits = activeRunTypeMode == RunTypeMode.perLap
+        ? _splitCalculator.mapAutoKmSplitsToPerLapRunTypes(
+            autoKmSplits: rawAutoSplits,
+            includedLapSummaries: includedLapSummaries,
+            profile: profile,
+            detector: _runTypeDetector,
+          )
+        : rawAutoSplits;
 
     // Work-Bout Pa:Hr isolation (§10.5.2)
     final incActiveLaps =
@@ -336,21 +421,58 @@ class ActivityAnalyzer {
     final isShortDecouplingWindow = steadyActiveSec < 600.0;
     final decoupling = _durabilityEngine.computeAerobicDecoupling(steady);
 
-    // Concatenated T1/T3 fatigue drift windows (§10.6)
+    // Concatenated T1/T3 fatigue drift windows (§10.6) + Work-Bout BFDI Guard (§16.4.2)
     final double t1StartFrac = slice.preExcludedActiveSec >= 180.0 ? 0.0 : 0.10;
     final double t1EndFrac = slice.preExcludedActiveSec >= 180.0 ? 0.33 : 0.35;
     final double t3StartFrac =
         slice.postExcludedDistanceM >= 300.0 ? 0.67 : 0.70;
     final double t3EndFrac = slice.postExcludedDistanceM >= 300.0 ? 1.00 : 0.95;
 
-    final fatigueDrift = _durabilityEngine.computeBiomechanicalFatigueDrift(
-      samples,
-      totalFilteredDistanceM: slice.filteredDistanceM,
-      t1StartFrac: t1StartFrac,
-      t1EndFrac: t1EndFrac,
-      t3StartFrac: t3StartFrac,
-      t3EndFrac: t3EndFrac,
-    );
+    final hasNonActiveIncluded = includedLapSummaries.any((l) =>
+        l.lapPhase == LapPhase.warmup ||
+        l.lapPhase == LapPhase.rest ||
+        l.lapPhase == LapPhase.recovery ||
+        l.lapPhase == LapPhase.cooldown);
+    final bool isWorkBoutBfdi =
+        incActiveLaps.length >= 2 && hasNonActiveIncluded;
+
+    final FatigueDriftResult fatigueDrift;
+    if (isWorkBoutBfdi) {
+      final workStartDistByLap = <int, double>{};
+      final workRawStartByLap = <int, double>{};
+      double workDistCursor = 0.0;
+      for (final l in incActiveLaps) {
+        final lapIdx = l.originalLapIndex ?? l.splitIndex;
+        workStartDistByLap[lapIdx] = workDistCursor;
+        workRawStartByLap[lapIdx] = l.startDistanceM;
+        workDistCursor += l.distanceM;
+      }
+      final workOnlySamples = <SamplePoint>[
+        for (final s in samples)
+          if (workStartDistByLap.containsKey(s.lapIndex))
+            s.copyWith(
+              distanceM: workStartDistByLap[s.lapIndex]! +
+                  math.max(0.0, s.rawDistanceM - workRawStartByLap[s.lapIndex]!),
+            ),
+      ];
+      fatigueDrift = _durabilityEngine.computeBiomechanicalFatigueDrift(
+        workOnlySamples,
+        totalFilteredDistanceM: workDistCursor,
+        t1StartFrac: 0.0,
+        t1EndFrac: 0.33,
+        t3StartFrac: 0.67,
+        t3EndFrac: 1.00,
+      );
+    } else {
+      fatigueDrift = _durabilityEngine.computeBiomechanicalFatigueDrift(
+        samples,
+        totalFilteredDistanceM: slice.filteredDistanceM,
+        t1StartFrac: t1StartFrac,
+        t1EndFrac: t1EndFrac,
+        t3StartFrac: t3StartFrac,
+        t3EndFrac: t3EndFrac,
+      );
+    }
     final paceBuckets = _durabilityEngine.computePaceBuckets(active);
 
     // Discontinuity-safe aggregates (§10.4.2)
@@ -447,63 +569,174 @@ class ActivityAnalyzer {
     final refSpm = (152.0 + (6.5 * avgSpeed)) * math.sqrt(0.85 / l0) +
         activeRunType.coefficients.cadenceShiftSpm;
 
-    final healthScores = _thresholdEvaluator.computeHealthScores(
-      profile: profile,
-      runType: activeRunType,
-      normKLeg: avgNormKLeg,
-      normKVert: avgNormKVert,
-      sefPct: avgSef,
-      dfPct: avgDf,
-      gctMs: avgGct,
-      tfMs: avgTf,
-      spm: avgCad,
-      vrPct: avgVr,
-      reGap: avgReGap,
-      ori: avgOri,
-      bLPct: avgGctBal,
-      deltaTcLR: avgDeltaTcLR,
-      deltaAsymShift: fatigueDrift.deltaAsymmetryShift,
-      decouplingPaHr: decoupling.paHrPercent,
-      decouplingPwHr: decoupling.pwHrPercent,
-      bfdi: fatigueDrift.bfdi,
-      avgSpeedMs: avgSpeed,
-      isStrydPower: isStryd,
-    );
+    final HealthPillarScores healthScores;
+    final Map<String, MetricStatusZone> kpiStatusZones;
+    final List<CoachingStrength> strengths;
+    final List<CoachingPrescription> prescriptions;
 
-    final strengths = _virtualCoach.evaluateStrengths(
-      profile: profile,
-      runType: activeRunType,
-      locale: locale,
-      bLPct: avgGctBal,
-      normKLeg: avgNormKLeg,
-      decouplingPaHr: decoupling.paHrPercent,
-      ori: avgOri,
-      vrPct: avgVr,
-      reGap: avgReGap,
-      spm: avgCad,
-      refSpm: refSpm,
-      isStrydPower: isStryd,
-    );
+    if (activeRunTypeMode == RunTypeMode.singleSession) {
+      healthScores = _thresholdEvaluator.computeHealthScores(
+        profile: profile,
+        runType: activeRunType,
+        normKLeg: avgNormKLeg,
+        normKVert: avgNormKVert,
+        sefPct: avgSef,
+        dfPct: avgDf,
+        gctMs: avgGct,
+        tfMs: avgTf,
+        spm: avgCad,
+        vrPct: avgVr,
+        reGap: avgReGap,
+        ori: avgOri,
+        bLPct: avgGctBal,
+        deltaTcLR: avgDeltaTcLR,
+        deltaAsymShift: fatigueDrift.deltaAsymmetryShift,
+        decouplingPaHr: decoupling.paHrPercent,
+        decouplingPwHr: decoupling.pwHrPercent,
+        bfdi: fatigueDrift.bfdi,
+        avgSpeedMs: avgSpeed,
+        isStrydPower: isStryd,
+      );
+      kpiStatusZones = const {};
 
-    final prescriptions = _virtualCoach.evaluateRules(
-      profile: profile,
-      runType: activeRunType,
-      locale: locale,
-      isHillyCourse: isHillyCourse,
-      ori: avgOri,
-      spm: avgCad,
-      refSpm: refSpm,
-      gctMs: avgGct,
-      vrPct: avgVr,
-      voCm: avgVoCm > 0.0 ? avgVoCm : null,
-      normKLeg: avgNormKLeg,
-      deltaKLegPct: fatigueDrift.deltaKLegPct,
-      bLPct: avgGctBal,
-      deltaTcLR: avgDeltaTcLR,
-      deltaAsymShift: fatigueDrift.deltaAsymmetryShift,
-      decouplingPaHr: decoupling.paHrPercent,
-      decouplingPwHr: decoupling.pwHrPercent,
-    );
+      strengths = _virtualCoach.evaluateStrengths(
+        profile: profile,
+        runType: activeRunType,
+        locale: locale,
+        bLPct: avgGctBal,
+        normKLeg: avgNormKLeg,
+        decouplingPaHr: decoupling.paHrPercent,
+        ori: avgOri,
+        vrPct: avgVr,
+        reGap: avgReGap,
+        spm: avgCad,
+        refSpm: refSpm,
+        isStrydPower: isStryd,
+      );
+
+      prescriptions = _virtualCoach.evaluateRules(
+        profile: profile,
+        runType: activeRunType,
+        locale: locale,
+        isHillyCourse: isHillyCourse,
+        ori: avgOri,
+        spm: avgCad,
+        refSpm: refSpm,
+        gctMs: avgGct,
+        vrPct: avgVr,
+        voCm: avgVoCm > 0.0 ? avgVoCm : null,
+        normKLeg: avgNormKLeg,
+        deltaKLegPct: fatigueDrift.deltaKLegPct,
+        bLPct: avgGctBal,
+        deltaTcLR: avgDeltaTcLR,
+        deltaAsymShift: fatigueDrift.deltaAsymmetryShift,
+        decouplingPaHr: decoupling.paHrPercent,
+        decouplingPwHr: decoupling.pwHrPercent,
+      );
+    } else {
+      healthScores = _thresholdEvaluator.computeHybridPerLapHealthScores(
+        profile: profile,
+        includedLapSummaries: includedLapSummaries,
+        fallbackRunType: autoDetectedRunType,
+        bLPct: avgGctBal,
+        deltaTcLR: avgDeltaTcLR,
+        deltaAsymShift: fatigueDrift.deltaAsymmetryShift,
+        decouplingPaHr: decoupling.paHrPercent,
+        decouplingPwHr: decoupling.pwHrPercent,
+        bfdi: fatigueDrift.bfdi,
+        isStrydPower: isStryd,
+        fallbackNormKLeg: avgNormKLeg,
+        fallbackNormKVert: avgNormKVert,
+        fallbackSefPct: avgSef,
+        fallbackDfPct: avgDf,
+        fallbackGctMs: avgGct,
+        fallbackTfMs: avgTf,
+        fallbackSpm: avgCad,
+        fallbackVrPct: avgVr,
+        fallbackReGap: avgReGap,
+        fallbackOri: avgOri,
+        fallbackAvgSpeedMs: avgSpeed,
+      );
+      kpiStatusZones = _thresholdEvaluator.computePerLapKpiStatusZones(
+        includedLapSummaries: includedLapSummaries,
+        profile: profile,
+        isStrydPower: isStryd,
+        fallbackRunType: autoDetectedRunType,
+      );
+
+      final runningLaps =
+          includedLapSummaries.where((l) => l.isRunningActiveLap).toList();
+      double? overrideVrOptMax;
+      double? overrideVrWarnMax;
+      double? overrideNormKLegOptMin;
+      double? overrideNormKLegWarnMin;
+      if (runningLaps.isNotEmpty) {
+        final totalActiveTime =
+            runningLaps.fold<double>(0.0, (sum, l) => sum + l.activeRunningSec);
+        if (totalActiveTime > 0.0) {
+          double vrOpt = 0.0;
+          double vrWarn = 0.0;
+          double kLegOpt = 0.0;
+          double kLegWarn = 0.0;
+          for (final l in runningLaps) {
+            final w = l.activeRunningSec / totalActiveTime;
+            final coef = (l.effectiveRunType ?? autoDetectedRunType).coefficients;
+            vrOpt += w * coef.vrOptMax;
+            vrWarn += w * coef.vrWarnMax;
+            kLegOpt += w * coef.normKLegOptMin;
+            kLegWarn += w * coef.normKLegWarnMin;
+          }
+          overrideVrOptMax = vrOpt;
+          overrideVrWarnMax = vrWarn;
+          overrideNormKLegOptMin = kLegOpt;
+          overrideNormKLegWarnMin = kLegWarn;
+        }
+      }
+
+      final perLapRefSpm =
+          _mean(active.map((s) => s.referenceCadenceSpm)) ?? refSpm;
+
+      strengths = _virtualCoach.evaluateStrengths(
+        profile: profile,
+        runType: autoDetectedRunType,
+        locale: locale,
+        bLPct: avgGctBal,
+        normKLeg: avgNormKLeg,
+        decouplingPaHr: decoupling.paHrPercent,
+        ori: avgOri,
+        vrPct: avgVr,
+        reGap: avgReGap,
+        spm: avgCad,
+        refSpm: perLapRefSpm,
+        isStrydPower: isStryd,
+        overrideVrOptMax: overrideVrOptMax,
+        overrideNormKLegOptMin: overrideNormKLegOptMin,
+      );
+
+      prescriptions = _virtualCoach.evaluateRules(
+        profile: profile,
+        runType: autoDetectedRunType,
+        locale: locale,
+        isHillyCourse: isHillyCourse,
+        ori: avgOri,
+        spm: avgCad,
+        refSpm: perLapRefSpm,
+        gctMs: avgGct,
+        vrPct: avgVr,
+        voCm: avgVoCm > 0.0 ? avgVoCm : null,
+        normKLeg: avgNormKLeg,
+        deltaKLegPct: fatigueDrift.deltaKLegPct,
+        bLPct: avgGctBal,
+        deltaTcLR: avgDeltaTcLR,
+        deltaAsymShift: fatigueDrift.deltaAsymmetryShift,
+        decouplingPaHr: decoupling.paHrPercent,
+        decouplingPwHr: decoupling.pwHrPercent,
+        overrideVrOptMax: overrideVrOptMax,
+        overrideVrWarnMax: overrideVrWarnMax,
+        overrideNormKLegOptMin: overrideNormKLegOptMin,
+        overrideNormKLegWarnMin: overrideNormKLegWarnMin,
+      );
+    }
 
     return AnalyzedActivity(
       rawActivity: rawActivity,
@@ -511,6 +744,12 @@ class ActivityAnalyzer {
       sessionRunType: activeRunType,
       autoDetectedRunType: autoDetectedRunType,
       isRunTypeManualOverride: isManualOverride,
+      runTypeMode: activeRunTypeMode,
+      recommendedRunTypeMode: recommendedRunTypeMode,
+      isRunTypeModeManualOverride: isRunTypeModeManualOverride,
+      autoDetectedLapRunTypes: autoDetectedLapRunTypes,
+      kpiStatusZones: kpiStatusZones,
+      isWorkBoutBfdi: isWorkBoutBfdi,
       samples: samples,
       autoKmSplits: autoSplits,
       garminLaps: includedLapSummaries,

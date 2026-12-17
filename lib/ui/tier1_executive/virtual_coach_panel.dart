@@ -15,6 +15,8 @@ class VirtualCoachPanel extends StatelessWidget {
   final List<CoachingPrescription> prescriptions;
   final RunnerProfile profile;
   final SessionRunType runType;
+  final RunTypeMode runTypeMode;
+  final List<SessionRunType> distinctActiveRunTypes;
   final bool isHillyCourse;
   final AppLocale locale;
   final bool hasRunningDynamics;
@@ -25,6 +27,8 @@ class VirtualCoachPanel extends StatelessWidget {
     required this.prescriptions,
     RunnerProfile? profile,
     this.runType = SessionRunType.longRun,
+    this.runTypeMode = RunTypeMode.singleSession,
+    this.distinctActiveRunTypes = const [],
     this.isHillyCourse = false,
     this.locale = AppLocale.en,
     this.hasRunningDynamics = true,
@@ -40,6 +44,8 @@ class VirtualCoachPanel extends StatelessWidget {
       runType: runType,
       locale: locale,
       isHillyCourse: isHillyCourse,
+      runTypeMode: runTypeMode,
+      distinctActiveRunTypes: distinctActiveRunTypes,
     );
 
     return SectionCard(
