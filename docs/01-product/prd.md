@@ -556,8 +556,9 @@ Following public deployment (`v1.4.2`), client smartphone testing (`docs/01-prod
 - **So that** the app looks native and polished from the first frame on any screen size without changing the desktop experience.
 - **Acceptance Criteria**:
   1. **Mobile Web Viewport, Safe Areas & PWA Orientation Hygiene (`web/index.html`, `web/manifest.json`, `DashboardScreen`)**:
-     - `web/index.html` adds `viewport-fit=cover`, `<meta name="theme-color" content="#0b0f19">`, and updates `#loading-indicator` to `height: 100dvh` (with `100vh` fallback).
+     - `web/index.html` adds `viewport-fit=cover`, `<meta name="color-scheme" content="dark">`, `<meta name="theme-color" content="#0b0f19">`, `html, body { color-scheme: dark; background-color: #0b0f19; height: 100%; }`, and updates `#loading-indicator` to `height: 100dvh` (with `100vh` fallback); `web/manifest.json` sets both `"background_color"` and `"theme_color"` to `"#0b0f19"` and `MaterialApp.color` is set to `LabTheme.background` (`#0B0F19`) so Android WebAPK status bars and bottom gesture navigation bars share a uniform `#0b0f19` dark backdrop instead of mismatched cyan/light system chrome.
      - `web/manifest.json` omits the `"orientation"` member so installed mobile PWAs (e.g., Android Chrome WebAPKs) never force landscape lock and always allow natural portrait/landscape rotation while respecting the OS rotation lock.
+     - `web/manifest.json` explicitly declares both `"purpose": "any"` (`icons/Icon-192.png`, `icons/Icon-512.png`) and full-bleed `"purpose": "maskable"` (`icons/Icon-maskable-192.png`, `icons/Icon-maskable-512.png`, solid `#12314A` background with the `#0EA5E9` line-chart glyph centered inside the W3C 80% / Android 66dp safe zone) icons so Android WebAPKs render native full-bleed adaptive icons without a legacy white circular plate or clipped borders.
      - `DashboardScreen` wraps its root layout in `SafeArea` so iOS notches, Dynamic Islands, and bottom home indicators never obscure controls.
   2. **Adaptive `TopControlBar` (`Zero Overflow` at `375 px`, `768 px`, `812 px`, `1440 px`)**:
      - On `Desktop (>= 1024 px)`: preserves the exact single-row layout.

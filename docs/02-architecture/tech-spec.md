@@ -767,7 +767,7 @@ To prevent browsers and reverse proxies from serving stale JavaScript bundles, f
    - Executed in the `web-builder` stage of `Dockerfile` immediately after `flutter build web --release`.
    - Computes a deterministic 12-character SHA-256 content hash over all compiled files in `build/web/` (optionally prefixed with `ARG BUILD_VERSION`, e.g., `20261207.12345-<hash>` in CI releases) to produce `BUILD_ID`.
    - Relocates all static build artifacts (`flutter_bootstrap.js`, `main.dart.js`, deferred chunks, `flutter.js`, `assets/`, `canvaskit/`, `icons/`, and versioned copies of `favicon.*`) under `v/<BUILD_ID>/`.
-   - Stamps `index.html` (`<meta name="runanalyzer-build-id" content="<BUILD_ID>">` and `v/<BUILD_ID>/...` asset links), `manifest.json` (versioned icon paths while keeping `"start_url": "."` and omitting `"orientation"` so installed Android Chrome WebAPKs stay on `SCREEN_ORIENTATION_UNSPECIFIED` and obey OS portrait/landscape rotation lock), and `version.json` (`"build_id":"<BUILD_ID>"`).
+   - Stamps `index.html` (`<meta name="runanalyzer-build-id" content="<BUILD_ID>">` and `v/<BUILD_ID>/...` asset links), `manifest.json` (versioned icon paths for both `"purpose": "any"` and full-bleed `"purpose": "maskable"` 192x192/512x512 Android adaptive icons while keeping `"start_url": "."` and omitting `"orientation"` so installed Android Chrome WebAPKs stay on `SCREEN_ORIENTATION_UNSPECIFIED` and obey OS portrait/landscape rotation lock), and `version.json` (`"build_id":"<BUILD_ID>"`).
    - Places a self-healing legacy shim at `/flutter_bootstrap.js` so pre-migration browsers holding an older cached `index.html` automatically trigger a one-time cache-busted reload.
 2. **Custom Flutter Web Bootstrap (`web/flutter_bootstrap.js`)**:
    - Reads `<meta name="runanalyzer-build-id">` at runtime and configures `_flutter.loader.load({ config: { entrypointBaseUrl: 'v/<BUILD_ID>/', assetBase: 'v/<BUILD_ID>/', ... } })` (and `canvasKitBaseUrl` when local CanvasKit is enabled). Falls back seamlessly to unversioned root paths in local dev builds where `__BUILD_ID__` is unstamped.
@@ -818,7 +818,7 @@ To eliminate scattered viewport magic numbers across 18 UI widgets while staying
 
 1. **Web Viewport & Safe-Area Hygiene (`web/index.html`)**:
    - Update `<meta name="viewport">` to include `viewport-fit=cover`.
-   - Add `<meta name="theme-color" content="#0b0f19">` matching `LabTheme.background`.
+   - Add `<meta name="color-scheme" content="dark">`, `<meta name="theme-color" content="#0b0f19">`, and `html { color-scheme: dark; background-color: #0b0f19; height: 100%; }` matching `LabTheme.background`, paired with `"theme_color": "#0b0f19"` / `"background_color": "#0b0f19"` in `web/manifest.json` and `color: LabTheme.background` on `MaterialApp` (`lib/main.dart`) so Flutter Web's `setApplicationSwitcherDescription` never overwrites `<meta name="theme-color">` with `LabTheme.primaryCyan` (`#0EA5E9`) and Android WebAPKs render uniform `#0b0f19` top status and bottom gesture navigation bars.
    - Update `#loading-indicator` height to `height: 100vh; height: 100dvh;` (progressive fallback for mobile Safari/Chrome dynamic address bars).
 2. **`DashboardScreen` (`lib/ui/dashboard_screen.dart`)**:
    - Wrap `Scaffold.body` in `SafeArea(child: Stack(children: [Column(crossAxisAlignment: CrossAxisAlignment.stretch, ...), ...]))`.

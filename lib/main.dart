@@ -21,6 +21,7 @@ class RunAnalyzerApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'RunAnalyzer — Running Biomechanics Lab',
+      color: LabTheme.background,
       debugShowCheckedModeBanner: false,
       theme: LabTheme.darkTheme,
       home: DashboardScreen(controller: controller),

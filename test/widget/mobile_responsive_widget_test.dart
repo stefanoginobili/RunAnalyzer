@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:run_analyzer/domain/models/app_locale.dart';
 import 'package:run_analyzer/domain/models/raw_fit_activity.dart';
 import 'package:run_analyzer/l10n/app_strings.dart';
+import 'package:run_analyzer/main.dart';
 import 'package:run_analyzer/platform/storage_adapter_stub.dart';
 import 'package:run_analyzer/state/app_controller.dart';
 import 'package:run_analyzer/ui/dashboard_screen.dart';
@@ -678,6 +679,66 @@ void main() {
           reason:
               'Omitting orientation keeps Android WebAPK at SCREEN_ORIENTATION_UNSPECIFIED so both portrait and landscape work and OS rotation lock is respected.',
         );
+      },
+    );
+
+    test(
+      'PWA manifest.json declares both any and maskable icons (192x192 and 512x512) with existing asset files for native Android adaptive icons',
+      () {
+        final raw = File('web/manifest.json').readAsStringSync();
+        final manifest = jsonDecode(raw) as Map<String, dynamic>;
+        final icons = (manifest['icons'] as List<dynamic>)
+            .cast<Map<String, dynamic>>();
+
+        bool hasIcon(String sizes, String purpose) => icons.any(
+          (icon) => icon['sizes'] == sizes && icon['purpose'] == purpose,
+        );
+
+        expect(hasIcon('192x192', 'any'), isTrue);
+        expect(hasIcon('512x512', 'any'), isTrue);
+        expect(hasIcon('192x192', 'maskable'), isTrue);
+        expect(hasIcon('512x512', 'maskable'), isTrue);
+
+        for (final icon in icons) {
+          final src = icon['src'] as String;
+          expect(
+            File('web/$src').existsSync(),
+            isTrue,
+            reason: 'Manifest icon asset web/$src must exist.',
+          );
+        }
+      },
+    );
+    test(
+      'PWA manifest.json, web/index.html, and MaterialApp unify status bar and gesture bar color to #0b0f19 dark chrome',
+      () {
+        final manifestRaw = File('web/manifest.json').readAsStringSync();
+        final manifest = jsonDecode(manifestRaw) as Map<String, dynamic>;
+        final indexHtml = File('web/index.html').readAsStringSync();
+
+        expect(manifest['background_color'], equals('#0b0f19'));
+        expect(manifest['theme_color'], equals('#0b0f19'));
+        expect(
+          indexHtml,
+          contains('<meta name="theme-color" content="#0b0f19">'),
+        );
+        expect(
+          indexHtml,
+          contains('<meta name="color-scheme" content="dark">'),
+        );
+        expect(indexHtml, contains('color-scheme: dark;'));
+      },
+    );
+
+    testWidgets(
+      'RunAnalyzerApp sets MaterialApp.color to LabTheme.background so Flutter Web preserves dark #0b0f19 theme-color',
+      (tester) async {
+        final controller = await createController();
+        await tester.pumpWidget(RunAnalyzerApp(controller: controller));
+        await tester.pump();
+
+        final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+        expect(app.color, equals(LabTheme.background));
       },
     );
   });
