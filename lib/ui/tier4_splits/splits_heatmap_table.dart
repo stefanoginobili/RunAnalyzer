@@ -42,6 +42,7 @@ mixin _SplitsHeatmapTableMixin<T extends StatefulWidget> on State<T> {
   static const double kSeparatorRowHeight = 28.0;
   static const double kFrozenColWidth = 108.0;
   static const double kRunTypeColWidth = 66.0;
+  static const double kFirstScrollableColExtraLeftPadding = 8.0;
 
   static const List<double> kMetricColWidths = [
     64.0, // 2. DIST
@@ -65,11 +66,18 @@ mixin _SplitsHeatmapTableMixin<T extends StatefulWidget> on State<T> {
 
   static const double kTotalMetricsWidth = 1278.0;
 
-  static List<double> metricColWidths(bool showRunTypeCol) =>
-      showRunTypeCol ? [kRunTypeColWidth, ...kMetricColWidths] : kMetricColWidths;
+  static List<double> metricColWidths(bool showRunTypeCol) {
+    final widths = showRunTypeCol
+        ? [kRunTypeColWidth, ...kMetricColWidths]
+        : List<double>.of(kMetricColWidths);
+    widths[0] += kFirstScrollableColExtraLeftPadding;
+    return widths;
+  }
 
   static double totalMetricsWidth(bool showRunTypeCol) =>
-      kTotalMetricsWidth + (showRunTypeCol ? kRunTypeColWidth : 0.0);
+      kTotalMetricsWidth +
+      (showRunTypeCol ? kRunTypeColWidth : 0.0) +
+      kFirstScrollableColExtraLeftPadding;
 
   int? _hoveredLapIndex;
 
@@ -273,7 +281,12 @@ mixin _SplitsHeatmapTableMixin<T extends StatefulWidget> on State<T> {
             SizedBox(
               width: widths[c],
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
+                padding: EdgeInsets.only(
+                  left: c == 0
+                      ? 4.0 + kFirstScrollableColExtraLeftPadding
+                      : 4.0,
+                  right: 4.0,
+                ),
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: ScientificHeaderTooltip(
@@ -765,7 +778,12 @@ mixin _SplitsHeatmapTableMixin<T extends StatefulWidget> on State<T> {
                 SizedBox(
                   width: widths[c],
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    padding: EdgeInsets.only(
+                      left: c == 0
+                          ? 4.0 + kFirstScrollableColExtraLeftPadding
+                          : 4.0,
+                      right: 4.0,
+                    ),
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: cells[c],

@@ -34,6 +34,7 @@ Future<void> showLapActionBottomSheet(
     useSafeArea: true,
     barrierColor: Colors.black.withOpacity(0.42),
     backgroundColor: const Color(0xFF141923),
+    clipBehavior: Clip.antiAlias,
     constraints: const BoxConstraints(maxWidth: 620),
     shape: RoundedRectangleBorder(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
@@ -281,13 +282,14 @@ class _LapActionBottomSheetState extends State<LapActionBottomSheet> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
+                padding: const EdgeInsets.fromLTRB(16, 8, 12, 4),
                 child: _buildGrabHandleRow(context, s),
               ),
+              const Divider(height: 1, color: LabTheme.border),
               Flexible(
                 child: SingleChildScrollView(
                   key: const ValueKey('lap_action_bottom_sheet'),
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -8,6 +8,7 @@ import 'package:run_analyzer/data/fit/activity_ingestor.dart';
 import 'package:run_analyzer/domain/models/app_locale.dart';
 import 'package:run_analyzer/domain/models/lap_inspector_data.dart';
 import 'package:run_analyzer/domain/models/raw_fit_activity.dart';
+import 'package:run_analyzer/domain/models/session_run_type.dart';
 import 'package:run_analyzer/platform/storage_adapter_stub.dart';
 import 'package:run_analyzer/state/app_controller.dart';
 import 'package:run_analyzer/ui/dashboard_screen.dart';
@@ -453,6 +454,114 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('lap_inspector_overlay_chip_heartRate')));
       await tester.pump();
       expect(ctrl.activeLapOverlays.contains(LapOverlayMetric.heartRate), isTrue);
+    });
+
+    testWidgets('Mobile Lap Inspector keeps drag handle pinned on scroll and dismisses via handle drag', (tester) async {
+      final ctrl = await createController(
+        bytes: thresholdZipBytes,
+        fileName: '25271317917.zip',
+        fixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+      ctrl.openLapInspector(2);
+
+      final errors = await pumpDashboardWithOfflineTiles(
+        tester,
+        viewport: const Size(375, 812),
+        controller: ctrl,
+      );
+      expect(errors, isEmpty);
+
+      final handleBarFinder =
+          find.byKey(const ValueKey('lap_inspector_drag_handle_bar'));
+      final handleFinder =
+          find.byKey(const ValueKey('lap_inspector_drag_handle'));
+      final scrollFinder =
+          find.byKey(const ValueKey('lap_inspector_scroll_view'));
+      final kpiTileFinder =
+          find.byKey(const ValueKey('lap_inspector_kpi_pace'));
+
+      expect(handleBarFinder, findsOneWidget);
+      expect(handleFinder, findsOneWidget);
+
+      // Realistic multi-frame touch drag on the non-map header expands the sheet
+      // to maxChildSize (0.96) and scrolls the body downward.
+      await tester.timedDrag(
+        kpiTileFinder,
+        const Offset(0, -280),
+        const Duration(milliseconds: 300),
+      );
+      await tester.pumpAndSettle();
+
+      final scrollState = tester.state<ScrollableState>(
+        find.descendant(
+          of: scrollFinder,
+          matching: find.byType(Scrollable),
+        ).first,
+      );
+      expect(scrollState.position.pixels, greaterThan(0.0));
+      expect(handleFinder, findsOneWidget);
+      // Handle bar must stay pinned directly above the scrollable viewport
+      expect(
+        tester.getBottomLeft(handleBarFinder).dy,
+        lessThanOrEqualTo(tester.getTopLeft(scrollFinder).dy + 2.0),
+      );
+      expect(tester.getTopLeft(handleFinder).dy, greaterThan(0.0));
+
+      // Dragging the pinned handle bar downward dismisses the sheet even while scrolled
+      await tester.timedDrag(
+        handleBarFinder,
+        const Offset(0, 420),
+        const Duration(milliseconds: 250),
+      );
+      await tester.pumpAndSettle();
+      expect(ctrl.isLapInspectorOpen, isFalse);
+    });
+
+    testWidgets('Tier 4 first scrollable column keeps left clearance from frozen SPLIT border in both global and per-lap modes', (tester) async {
+      final ctrl = await createController(
+        bytes: thresholdZipBytes,
+        fileName: '25271317917.zip',
+        fixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+
+      // 1. Single-session mode: first scrollable column is DIST
+      ctrl.setManualRunType(SessionRunType.tempoThreshold);
+      final errors = await pumpDashboardWithOfflineTiles(
+        tester,
+        viewport: const Size(375, 812),
+        controller: ctrl,
+      );
+      expect(errors, isEmpty);
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('tier4_lap_row_frozen_2'), skipOffstage: false),
+      );
+      await tester.pumpAndSettle();
+
+      final frozenRightGlobal =
+          tester.getTopRight(find.byKey(const ValueKey('tier4_frozen_split_column'))).dx;
+      final row2MetricsFinder = find.byKey(const ValueKey('tier4_lap_row_metrics_2'));
+      final firstDistText = find.descendant(
+        of: row2MetricsFinder,
+        matching: find.byType(Text),
+      ).first;
+      expect(
+        tester.getTopLeft(firstDistText).dx - frozenRightGlobal,
+        greaterThanOrEqualTo(11.5),
+      );
+
+      // 2. Per-lap mode: first scrollable column is the RUN TYPE pill
+      ctrl.setPerLapRunTypeMode();
+      await tester.pumpAndSettle();
+
+      final frozenRightPerLap =
+          tester.getTopRight(find.byKey(const ValueKey('tier4_frozen_split_column'))).dx;
+      final runTypePill = find.byKey(const ValueKey('tier4_lap_run_type_pill_2'));
+      expect(runTypePill, findsOneWidget);
+      expect(
+        tester.getTopLeft(runTypePill).dx - frozenRightPerLap,
+        greaterThanOrEqualTo(11.5),
+      );
     });
   });
 }

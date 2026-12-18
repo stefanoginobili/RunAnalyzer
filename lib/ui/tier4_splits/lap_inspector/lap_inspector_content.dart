@@ -49,26 +49,13 @@ class _LapInspectorContentState extends State<LapInspectorContent> {
   Widget build(BuildContext context) {
     final s = AppStrings.of(widget.controller.locale);
 
-    return SingleChildScrollView(
+    final scrollableBody = SingleChildScrollView(
       key: const ValueKey('lap_inspector_scroll_view'),
       controller: widget.scrollController,
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (widget.showDragHandle) ...[
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: 8),
-                decoration: BoxDecoration(
-                  color: LabTheme.borderLight,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-          ],
           LapInspectorHeader(
             controller: widget.controller,
             data: widget.data,
@@ -110,6 +97,32 @@ class _LapInspectorContentState extends State<LapInspectorContent> {
           ),
         ],
       ),
+    );
+
+    if (!widget.showDragHandle) {
+      return scrollableBody;
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          color: LabTheme.cardSurface,
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Center(
+            child: Container(
+              width: 38,
+              height: 4,
+              decoration: BoxDecoration(
+                color: LabTheme.borderLight,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+        ),
+        const Divider(height: 1, color: LabTheme.border),
+        Expanded(child: scrollableBody),
+      ],
     );
   }
 }

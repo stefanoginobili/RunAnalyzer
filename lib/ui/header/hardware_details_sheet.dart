@@ -43,6 +43,7 @@ Future<void> showHardwareDetailsDialogOrSheet(
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: LabTheme.cardSurface,
+    clipBehavior: Clip.antiAlias,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       side: BorderSide(color: LabTheme.borderLight, width: 1),
@@ -52,11 +53,14 @@ Future<void> showHardwareDetailsDialogOrSheet(
       constraints: BoxConstraints(
         maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
       ),
-      child: _HardwareDetailsContent(
-        hardware: hardware,
-        locale: locale,
-        isBottomSheet: true,
-        onClose: () => Navigator.of(ctx).pop(),
+      child: SafeArea(
+        top: false,
+        child: _HardwareDetailsContent(
+          hardware: hardware,
+          locale: locale,
+          isBottomSheet: true,
+          onClose: () => Navigator.of(ctx).pop(),
+        ),
       ),
     ),
   );

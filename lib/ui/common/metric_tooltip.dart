@@ -24,6 +24,7 @@ Future<void> showScientificBottomSheet({
     useSafeArea: true,
     constraints: const BoxConstraints(maxWidth: 680.0),
     backgroundColor: const Color(0xFF141923),
+    clipBehavior: Clip.antiAlias,
     shape: RoundedRectangleBorder(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
       side: BorderSide(
