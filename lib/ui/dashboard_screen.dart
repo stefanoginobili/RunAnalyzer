@@ -4,6 +4,7 @@ import '../l10n/app_strings.dart';
 import '../state/app_controller.dart';
 import 'common/responsive.dart';
 import 'common/section_card.dart';
+import 'footer/llm_prompt_export_card.dart';
 import 'header/activity_banner.dart';
 import 'header/activity_lap_summary_bar.dart';
 import 'header/hardware_details_sheet.dart';
@@ -265,11 +266,24 @@ class DashboardScreen extends StatelessWidget {
                                             pagePad.left,
                                             0,
                                             pagePad.right,
-                                            pagePad.bottom + 32,
+                                            20,
                                           ),
                                           sliver: SliverSplitsHeatmapTable(
                                             activity: act,
                                             controller: controller,
+                                          ),
+                                        ),
+                                        SliverToBoxAdapter(
+                                          child: Padding(
+                                            padding: EdgeInsets.fromLTRB(
+                                              pagePad.left,
+                                              0,
+                                              pagePad.right,
+                                              pagePad.bottom + 32,
+                                            ),
+                                            child: LlmPromptExportCard(
+                                              controller: controller,
+                                            ),
                                           ),
                                         ),
                                       ],

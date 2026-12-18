@@ -55,10 +55,92 @@ class CleanedRecordData {
   });
 }
 
+class Stage1MaskedRecord {
+  final double? speedMs;
+  final double? heartRateBpm;
+  final double? cadenceSpm;
+  final double? stanceTimeMs;
+  final double? stanceTimeBalancePercent;
+  final double? verticalOscillationMm;
+  final double? stepLengthMm;
+  final double? powerWatts;
+  final double? altitudeM;
+  final int maskedFieldCount;
+
+  const Stage1MaskedRecord({
+    this.speedMs,
+    this.heartRateBpm,
+    this.cadenceSpm,
+    this.stanceTimeMs,
+    this.stanceTimeBalancePercent,
+    this.verticalOscillationMm,
+    this.stepLengthMm,
+    this.powerWatts,
+    this.altitudeM,
+    this.maskedFieldCount = 0,
+  });
+}
+
 class SignalCleaner {
   static const double earthRadiusM = 6371008.8;
 
+  static const double minSpeedMs = 0.0;
+  static const double maxSpeedMs = 12.0;
+  static const double minHrBpm = 35.0;
+  static const double maxHrBpm = 230.0;
+  static const double minCadenceSpm = 110.0;
+  static const double maxCadenceSpm = 240.0;
+  static const double minStanceTimeMs = 120.0;
+  static const double maxStanceTimeMs = 450.0;
+  static const double minStanceBalancePct = 40.0;
+  static const double maxStanceBalancePct = 60.0;
+  static const double minVerticalOscillationMm = 30.0;
+  static const double maxVerticalOscillationMm = 180.0;
+  static const double minStepLengthMm = 400.0;
+  static const double maxStepLengthMm = 2500.0;
+  static const double minPowerWatts = 0.0;
+  static const double maxPowerWatts = 1000.0;
+
   const SignalCleaner();
+
+  /// Applies Stage-1 physiological bounds masking to a single raw record
+  /// without micro-gap interpolation, smoothing, or altitude coercion.
+  static Stage1MaskedRecord maskRawRecord(RawRecord r) {
+    int maskedCount = 0;
+
+    double? mask(double? value, double minVal, double maxVal) {
+      if (value == null) return null;
+      if (value.isFinite && value >= minVal && value <= maxVal) {
+        return value;
+      }
+      maskedCount++;
+      return null;
+    }
+
+    final rawAlt = r.altitudeM;
+    final double? cleanAlt = (rawAlt != null && rawAlt.isFinite) ? rawAlt : null;
+
+    return Stage1MaskedRecord(
+      speedMs: mask(r.speedMs, minSpeedMs, maxSpeedMs),
+      heartRateBpm: mask(r.heartRateBpm, minHrBpm, maxHrBpm),
+      cadenceSpm: mask(r.cadenceSpm, minCadenceSpm, maxCadenceSpm),
+      stanceTimeMs: mask(r.stanceTimeMs, minStanceTimeMs, maxStanceTimeMs),
+      stanceTimeBalancePercent: mask(
+        r.stanceTimeBalancePercent,
+        minStanceBalancePct,
+        maxStanceBalancePct,
+      ),
+      verticalOscillationMm: mask(
+        r.verticalOscillationMm,
+        minVerticalOscillationMm,
+        maxVerticalOscillationMm,
+      ),
+      stepLengthMm: mask(r.stepLengthMm, minStepLengthMm, maxStepLengthMm),
+      powerWatts: mask(r.powerWatts, minPowerWatts, maxPowerWatts),
+      altitudeM: cleanAlt,
+      maskedFieldCount: maskedCount,
+    );
+  }
 
   /// WGS-84 coordinate sanity predicate excluding null/NaN/poles/FIT sentinels and Null-Island (0, 0).
   static bool isCoordSane(double? latDeg, double? lonDeg) {
@@ -207,35 +289,16 @@ class SignalCleaner {
       }
       maskedAlt[i] = lastKnownAlt;
 
-      // Physiological bounds
-      if (r.speedMs != null && r.speedMs! >= 0.0 && r.speedMs! <= 12.0) {
-        maskedSpeed[i] = r.speedMs;
-      }
-      if (r.heartRateBpm != null && r.heartRateBpm! >= 35.0 && r.heartRateBpm! <= 230.0) {
-        maskedHr[i] = r.heartRateBpm;
-      }
-      if (r.cadenceSpm != null && r.cadenceSpm! >= 110.0 && r.cadenceSpm! <= 240.0) {
-        maskedCad[i] = r.cadenceSpm;
-      }
-      if (r.stanceTimeMs != null && r.stanceTimeMs! >= 120.0 && r.stanceTimeMs! <= 450.0) {
-        maskedGct[i] = r.stanceTimeMs;
-      }
-      if (r.stanceTimeBalancePercent != null &&
-          r.stanceTimeBalancePercent! >= 40.0 &&
-          r.stanceTimeBalancePercent! <= 60.0) {
-        maskedGctBal[i] = r.stanceTimeBalancePercent;
-      }
-      if (r.verticalOscillationMm != null &&
-          r.verticalOscillationMm! >= 30.0 &&
-          r.verticalOscillationMm! <= 180.0) {
-        maskedVo[i] = r.verticalOscillationMm;
-      }
-      if (r.stepLengthMm != null && r.stepLengthMm! >= 400.0 && r.stepLengthMm! <= 2500.0) {
-        maskedStepLen[i] = r.stepLengthMm;
-      }
-      if (r.powerWatts != null && r.powerWatts! >= 0.0 && r.powerWatts! <= 1000.0) {
-        maskedPwr[i] = r.powerWatts;
-      }
+      // Physiological bounds (shared Stage-1 masking helper)
+      final masked = maskRawRecord(r);
+      maskedSpeed[i] = masked.speedMs;
+      maskedHr[i] = masked.heartRateBpm;
+      maskedCad[i] = masked.cadenceSpm;
+      maskedGct[i] = masked.stanceTimeMs;
+      maskedGctBal[i] = masked.stanceTimeBalancePercent;
+      maskedVo[i] = masked.verticalOscillationMm;
+      maskedStepLen[i] = masked.stepLengthMm;
+      maskedPwr[i] = masked.powerWatts;
     }
 
     // Single-field micro-gap linear interpolation (<= 3s)

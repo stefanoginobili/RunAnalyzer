@@ -568,3 +568,38 @@ This document tracks all alignment, discovery, and milestone validation sessions
    - Validated Chart 1's scrub readout (`Lap 2 (Active • CV)`), Tier 4's dedicated `TYPE` column with Green Auto & Amber Manual (`CR*`) badges and truthful per-lap heatmap grading, and the Lap Inspector's `Lap Target: CR (Auto)` calibration & GPS pace coloring.
 4. **Italian Localization & Mobile Responsiveness (`62`, `63`)**:
    - Confirmed authentic Italian terminology (`Tipo Corsa per Lap`, `TIPO`, `RIP`, `Target Per-Lap (CR • CL • RM • CV • RIP)`) and zero-overflow `390×844` smartphone portrait layout. Zero changes requested; Sprint 13 (`RunAnalyzer v1.12`) signed off.
+
+
+---
+
+### 2026-12-18 — Sprint 14 (`RunAnalyzer v1.13`) Requirements Discovery & Coherence Consultation (`CONFIRMED_FOR_SPRINT_14`)
+
+- **Participants**: `user` (Client Stakeholder) ↔ `analyst`, with upfront consultation from `domain-expert` and `tech-lead`
+- **Client Feature Request**: Add a footer action at the bottom of the dashboard allowing the runner to copy a token-optimized, zero-derived-data prompt containing full activity/device/sensor context, all laps, and maximum-sensitivity telemetry, instructing an external LLM to gather any missing information first and then perform a deep coaching analysis in Italian.
+- **Confirmed Specification Decisions (6/6 Approved)**:
+  1. **Dual-Mode Export (Resolving Sensitivity vs. Token Budget)**:
+     - Primary **`Copy Compact Prompt`** using lap-boundary-aligned, active-only adaptive block averaging (`Auto` [default] / `10s` / `30s` / `Laps Only`, `~4k–13k` tokens, standard readable physical units with dynamic all-null column omission).
+     - Secondary **`Download Full 1 Hz (.txt)`** exporting the Stage-1-masked 1 Hz telemetry package (`{sanitizedBaseName}_llm_1hz_prompt.txt`) for direct attachment to ChatGPT / Claude / Gemini Code Interpreter.
+     - Tertiary **`Preview`** modal for inspecting the exact exported prompt before sharing (and serving as an automatic manual-copy fallback if Safari/HTTP restricts the Web Clipboard API).
+  2. **Strict Zero-Derived-Data Boundary**: Exclude 100% of RunAnalyzer scores, KPIs, and verdicts AND Garmin/Firstbeat derived models (`Normalized Power`, `Training Effect`, `Calories`, redundant `VR%`/`GCT%`/`accumulatedPower`, raw `rrIntervalsMs`), while retaining Stage-1 sentinel hygiene (`""`), `pause_s`/`act` markers, and `powerWatts` with explicit source provenance (`Garmin Native` vs. `Stryd Footpod`).
+  3. **Privacy-Safe by Default**: Automatically strip GPS `lat/lon`, device serial numbers, BLE MAC addresses, ANT+ device IDs, and `RunnerProfile.id`/`name` before export, visibly marked with a `Privacy-Safe` badge.
+  4. **All Laps Exported**: Export all `EditableLap` rows (`1..K`), including warm-up, standing/walking rest laps (preserving Heart Rate Recovery), and cool-down even when excluded from dashboard KPIs, tagged with `phase`, `ui_inc` (`1`/`0`), `trigger`, `wkt_step`, `elapsed_s`/`timer_s`/`pause_s`, and Sprint 13 `run_type` (`auto`/`man`).
+  5. **2-Phase Interactive Intake Protocol & Python/Code-Execution Rule**: Phase 1 caps clarifying questions to **one concise numbered batch (max 6–8 targeted, skippable questions)** covering external confounders absent from `.fit`/`.tcx` files before starting analysis; Phase 2 instructs the LLM to parse CSVs with Python / Code Execution when available (or avoid fabricated decimal precision when text-only) while strictly obeying all triggered `[SENSOR_CAVEATS]`.
+  6. **Language & Strict Footer-Only Placement**: `[INSTRUCTIONS]` and `[SENSOR_CAVEATS]` automatically follow the active **`IT / EN`** app locale toggle (no separate redundant toggle inside the card; CSV column headers remain compact English for token/Python reliability). The export card renders strictly **below Tier 4** in `DashboardScreen` — **zero** button, chip, or anchor link in `ActivityBanner` or `TopControlBar`.
+- **Status**: `CONFIRMED_FOR_SPRINT_14` (Formalized in [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md) §17 and [`docs/01-product/prd.md`](./prd.md) §18 (`US-75` – `US-79`); ready for `tech-lead` Phase 2 Technical Architecture & Task Breakdown).
+
+
+---
+
+## Sprint 14 (`RunAnalyzer v1.13`) Client Demo & Validation — External LLM Deep-Analysis Prompt Export (`US-75` – `US-79`)
+
+- **Date**: 2026-12-18
+- **Participants**: `analyst` ↔ `user` (following `CREV-15: APPROVED` & `DREV-14: APPROVED_FOR_DEMO`)
+- **Reviewed Evidence**: Golden PNGs [`64-sprint14-footer-llm-export-card-desktop.png`](../04-reviews/screenshots/64-sprint14-footer-llm-export-card-desktop.png), [`65-sprint14-preview-modal-and-laps-only-desktop.png`](../04-reviews/screenshots/65-sprint14-preview-modal-and-laps-only-desktop.png), [`66-sprint14-italian-tcx-footer-and-preview.png`](../04-reviews/screenshots/66-sprint14-italian-tcx-footer-and-preview.png), and [`67-sprint14-mobile-portrait-llm-export-card.png`](../04-reviews/screenshots/67-sprint14-mobile-portrait-llm-export-card.png)
+- **Status**: **`SPRINT_14_VALIDATED`**
+
+### Client Feedback Summary
+1. **Strict Footer-Only Placement & Trust Badges (`64`, `67`)**: Validated the clean `Deep Analysis with External LLM` footer card below Tier 4 (with zero clutter added to `ActivityBanner` or `TopControlBar`), clear `Privacy-Safe` and `Zero Derived Metrics` badges, and zero-overflow `390×844` mobile portrait layout.
+2. **Dual-Mode Export, Granularity Picker & Live Token Estimate (`64`, `65`)**: Validated `Auto` / `10s` / `30s` / `Laps Only` granularity switching with instant live token/row feedback (`~9,766 tokens • 462 rows`, `~1,877 tokens • 10 laps`), primary `Copy Compact Prompt`, and companion `Download Full 1 Hz (.txt)` (`9,068 rows, ~496 KB`) with Code Interpreter hint.
+3. **All Laps, `[WORKOUT_PLAN]`, `[SENSOR_CAVEATS]` & Dynamic TCX Column Omission (`65`, `66`)**: Confirmed all `10` laps exported on `25271317917.zip` (including warmup/rest/cooldown with `ui_inc` and Sprint 13 `run_type` provenance), accurate Garmin Native power / default-profile caveats, and clean omission of unavailable Power/RD columns on `25136401457.zip` TCX.
+4. **Natural Italian Localization & Clipboard-Blocked Fallback (`66`)**: Confirmed authentic Italian UI & caveats, compact English CSV headers, and clear amber manual-copy fallback banner inside `Anteprima Prompt LLM`. Zero changes requested; Sprint 14 (`RunAnalyzer v1.13`) officially signed off.

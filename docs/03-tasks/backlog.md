@@ -1412,3 +1412,99 @@ Allowed task statuses: `TODO` | `IN_PROGRESS` | `IN_REVIEW` | `CHANGES_REQUESTED
   - [x] `./scripts/analyze.sh` passes inside Docker with `0` errors and `0` warnings.
   - [x] `./scripts/test.sh` passes `100%` of existing and new Sprint 13 unit, counter, and 4-viewport widget tests inside Docker with zero external network calls and `< 15 ms` re-analysis latency.
   - [x] `./scripts/generate-reports.sh` updates `diagnostic-report.json` / `diagnostic-report.md` (confirming exact `84/100`, `71/100`, `83/100` invariance + `All Laps 10/10` audit) and emits all `63/63` Golden PNGs (`01`–`63`, including Sprint 13 `59`–`63`) cleanly inside Docker.
+
+
+---
+
+## Sprint 14 — External LLM Deep-Analysis Prompt Export (`US-75` – `US-79`)
+
+| Task ID | Title | Linked Stories | Status |
+| :--- | :--- | :---: | :---: |
+| `TASK-73` | Pure-Dart Models (`llm_prompt_export.dart`), Shared Stage-1 Masking Helper & Core Export Engine (`[CONTEXT]`, Privacy Redaction, `[WORKOUT_PLAN]`, 14-Rule `[SENSOR_CAVEATS]`, Bilingual 2-Phase `[INSTRUCTIONS]`) | `US-75`, `US-77` | `DONE` |
+| `TASK-74` | All-Laps Aggregator (Standing/Recovery HRR Rule), Lap-Aligned Adaptive Binning (`Auto`/`10s`/`30s`/`Laps Only`), Dynamic Column Omission & Full 1 Hz Telemetry Serializer | `US-76` | `DONE` |
+| `TASK-75` | Zero-Dependency Web/Stub `TextExportAdapter` (Clipboard + Safari/HTTP Fallback + Blob Download), `AppController` Memoization/Lazy 1 Hz Wiring & `AppStrings` Bilingual Copy | `US-78`, `US-79` | `DONE` |
+| `TASK-76` | Responsive Footer `LlmPromptExportCard` (Strictly Below Tier 4 Only) & `LlmPromptPreviewDialog` (`Desktop 1440px` & `Mobile 375px`) | `US-78` | `DONE` |
+| `TASK-77` | Tri-Fixture Verification Suite (Zero-Derived & Privacy-Leak Counter-Tests, 4-Viewport Widget Tests, Expanded `diagnostic-report.{json,md}` & Sprint 14 Golden PNGs `64`–`67` inside Docker) | `US-79` | `DONE` |
+
+---
+
+### `TASK-73` — Pure-Dart Models (`llm_prompt_export.dart`), Shared Stage-1 Masking Helper & Core Export Engine (`[CONTEXT]`, Privacy Redaction, `[WORKOUT_PLAN]`, 14-Rule `[SENSOR_CAVEATS]`, Bilingual 2-Phase `[INSTRUCTIONS]`)
+- **Linked Requirements**: `US-75`, `US-77`, `Domain Guidelines §17.1, §17.4–§17.5`, `Tech-Spec §18.2–§18.4`
+- **Technical Goal**: Create Pure-Dart `lib/domain/models/llm_prompt_export.dart` (`LlmExportGranularity`, `LlmExportMode`, `LlmExportCaveat`, `LlmPromptPackage`); extract canonical physiological bounds + `Stage1MaskedRecord` + `SignalCleaner.maskRawRecord(RawRecord)` in `lib/domain/services/signal_cleaner.dart` without altering Stages 1–4 behavior; and implement the core blocks of `LlmPromptExporter` (`lib/domain/services/llm_prompt_exporter.dart`): strict privacy redaction (no GPS coords, serials, MACs, ANT IDs, athlete name/ID, or directory paths), complete `[CONTEXT]` metadata (session, athlete with `leg_length_cm: not_measured` guard, hardware provenance, `power_source`, `altitude_source`, `available_streams`/`unavailable_streams`, 1-line `rr_intervals_count` summary), FIT-decoded `[WORKOUT_PLAN]`, all 14 deterministic `[SENSOR_CAVEATS]` rules in `EN`/`IT`, and the exact canonical bilingual 2-phase `[INSTRUCTIONS]` block.
+- **Involved Files / Modules**:
+  - `lib/domain/models/llm_prompt_export.dart` (new — 0 Flutter imports)
+  - `lib/domain/services/signal_cleaner.dart` (extract `Stage1MaskedRecord` & `maskRawRecord`, zero analytical change)
+  - `lib/domain/services/llm_prompt_exporter.dart` (new — 0 Flutter imports)
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Use a single `StringBuffer` with deterministic plain-text section headers (`[INSTRUCTIONS]`..`[TELEMETRY]`) and compact English keys — zero templating or serialization libraries.
+  - *Strategic Foresight*: Return structured metadata (`triggeredCaveatIds`, `availableStreams`, `unavailableStreams`, `effectiveBinWidthSec`) on `LlmPromptPackage` so downstream UI, diagnostic reports, and automated leak audits inspect properties directly.
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] Zero Flutter imports in `lib/domain/`; `pubspec.yaml` untouched.
+  - [x] Zero RunAnalyzer or Garmin/Firstbeat derived metrics emitted in `[CONTEXT]` (no `GAP`, `k_leg`, `BFDI`, `ORI`, `Health Scores`, `Training Effect`, `Normalized Power`, `Calories`, `Coaching`, or `effectiveLegLengthM` fallback).
+  - [x] Zero PII leaked (GPS coordinates, `RunnerProfile.id/name`, device serials, BLE MACs, ANT IDs, file directory paths stripped).
+  - [x] All 14 `[SENSOR_CAVEATS]` triggers match §17.4.3 deterministically in both `EN` and `IT`; `[WORKOUT_PLAN]` decodes standard FIT duration/target scales and is cleanly omitted when absent.
+  - [x] Exact verbatim §17.5.1 (`EN`) and §17.5.2 (`IT`) 2-phase `[INSTRUCTIONS]` blocks emitted based on `AppLocale`.
+
+---
+
+### `TASK-74` — All-Laps Aggregator (Standing/Recovery HRR Rule), Lap-Aligned Adaptive Binning (`Auto`/`10s`/`30s`/`Laps Only`), Dynamic Column Omission & Full 1 Hz Telemetry Serializer
+- **Linked Requirements**: `US-76`, `Domain Guidelines §17.1.1, §17.2–§17.3`, `Tech-Spec §18.4.1, §18.4.3`
+- **Technical Goal**: Complete `LlmPromptExporter` with the `[LAPS]` and `[TELEMETRY]` engines: partition all `rawActivity.records` across **all** `activity.editableLaps` (`1..K`) via `ActivityPhaseFilterService.assignRecordsToLaps` (reusing optional `fullCleanedRecords` for zero-cost `isRunningActive` lookup); emit all `K` laps with `ui_inc` (`1`/`0`), Sprint 13 `run_type` provenance (`{EnglishShortCode}(auto|man)`), decoded `trigger`/`wkt_step`, `elapsed_s`/`timer_s`/`pause_s`/`asc_m`/`desc_m`, and active-only vs. `0`-active-sample standing/recovery HRR aggregation; implement Mode A lap-boundary-aligned adaptive block binning (`Auto` 5-bracket table + `<= 180 s` short-interval fidelity guard + `10s`/`30s`/`Laps Only` + tail-sliver merge guard + pause accounting) and Mode B zero-smoothing/zero-interpolation Full 1 Hz serializer (`act` `1`/`0`); enforce standard physical units (`v_ms` 2 dec, `alt_m`/`bal_l` 1 dec, `sl_cm = mm / 10`, others integer), empty CSV cells (`""`) for masked sentinels, dynamic all-null & all-zero-`pause_s` column omission, and `estimatedTokens = ceil(text.length / 3.6)`.
+- **Involved Files / Modules**:
+  - `lib/domain/services/llm_prompt_exporter.dart`
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Reuse `ActivityPhaseFilterService.assignRecordsToLaps` and `HeuristicWarmupDetector.computeMonotonicDistances` verbatim so lap distance ownership never diverges from Tier 4.
+  - *Strategic Foresight*: Keep column selection purely data-driven (presence bitmask over actual Stage-1-masked rows) so degraded TCX, treadmill, or HR-only files automatically emit minimal token-optimal CSVs.
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] Always exports all `1..K` `editableLaps` (including excluded warmup/rest/cooldown) with accurate `ui_inc` (`1`/`0`) and English Sprint 13 codes (`CR`/`CL`/`LL`/`RM`/`CV`/`INT`).
+  - [x] Standing/walking `0`-active-sample laps and pure-pause bins preserve `v_ms` & `hr_bpm` (HRR) while emitting `""` for running-only biomechanics (`cad`, `pwr`, `gct`, `vo`, `bal_l`, `sl_cm`).
+  - [x] Compact bins NEVER span lap boundaries, enforce tail-sliver merge (`< max(3.0s, W_k/3)`), omit `[TELEMETRY]` completely in `Laps Only`, and omit `pause_s` column when `0` across all bins (with `total_pause_s: 0` in `[CONTEXT]`).
+  - [x] Full 1 Hz mode emits exact `N` rows (`9,068` on `24915433799.zip`) with Stage-1 sentinel masking to `""`, zero micro-gap interpolation, zero smoothing, and `act` (`1`/`0`).
+
+---
+
+### `TASK-75` — Zero-Dependency Web/Stub `TextExportAdapter` (Clipboard + Safari/HTTP Fallback + Blob Download), `AppController` Memoization/Lazy 1 Hz Wiring & `AppStrings` Bilingual Copy
+- **Linked Requirements**: `US-78`, `US-79`, `PRD §18.4`, `Tech-Spec §18.5–§18.6, §18.7.4`
+- **Technical Goal**: Implement zero-dependency conditional-import `lib/platform/text_export_adapter.dart`, `_web.dart` (synchronous user-gesture `navigator.clipboard.writeText` + `document.execCommand('copy')` hidden textarea fallback returning `false` on denial, plus UTF-8 `html.Blob` download with delayed URL revocation), and `_stub.dart` (test spy with configurable `shouldCopySucceed`/`shouldDownloadSucceed`); wire `TextExportAdapter`, `LlmPromptExporter`, `_llmExportGranularity`, memoized `compactLlmPromptPackage` (keyed on `_analysisRevision`, `_locale`, `_llmExportGranularity`), lazy `buildFull1HzLlmPromptPackage()`, `copyCompactLlmPrompt()`, and `downloadFull1HzLlmPrompt()` into `AppController`; and add all 20 Sprint 14 `EN`/`IT` localization keys and number formatters to `AppStrings`.
+- **Involved Files / Modules**:
+  - `lib/platform/text_export_adapter.dart` (new)
+  - `lib/platform/text_export_adapter_web.dart` (new)
+  - `lib/platform/text_export_adapter_stub.dart` (new)
+  - `lib/state/app_controller.dart`
+  - `lib/l10n/app_strings.dart`
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] Zero new dependencies in `pubspec.yaml`; matches `file_picker_adapter*.dart` conditional-import style with `0` `dart analyze` warnings.
+  - [x] `compactLlmPromptPackage` returns cached instance in `O(1)` across unrelated UI rebuilds/scrolls and invalidates automatically on profile, lap/filter, run-type, locale, granularity, or file changes.
+  - [x] Full 1 Hz package is NEVER built during dashboard render or granularity changes — only lazily when `buildFull1HzLlmPromptPackage()` / `downloadFull1HzLlmPrompt()` is invoked.
+  - [x] All 20 PRD §18.4 copy keys are localized in both `EN` and `IT` in `AppStrings`.
+
+---
+
+### `TASK-76` — Responsive Footer `LlmPromptExportCard` (Strictly Below Tier 4 Only) & `LlmPromptPreviewDialog` (`Desktop 1440px` & `Mobile 375px`)
+- **Linked Requirements**: `US-78`, `Domain Guidelines §17.6.2`, `PRD §18.1, §18.3`, `Tech-Spec §18.7`
+- **Technical Goal**: Build `LlmPromptExportCard` (`lib/ui/footer/llm_prompt_export_card.dart`) with `Privacy-Safe` & `Zero Derived Metrics` trust badges, 4-option granularity selector (`Auto ({Sec}s)`, `10s`, `30s`, `Laps Only`), monospace live token/row estimate, primary `Copy Compact Prompt` CTA (`~2.5 s` `Copied!` confirmation + snackbar + automatic fallback to Preview dialog when clipboard returns `false`), secondary `Download Full 1 Hz (.txt)` CTA + Code Interpreter hint, and tertiary `Preview` action; build `LlmPromptPreviewDialog` (`lib/ui/footer/llm_prompt_preview_dialog.dart`) with selectable monospace prompt viewer, conditional clipboard-blocked notice, and Copy/Download/Close actions; and mount `LlmPromptExportCard` as a `SliverToBoxAdapter` strictly **below** `SliverSplitsHeatmapTable` in `lib/ui/dashboard_screen.dart` with **zero** edits to `TopControlBar` or `ActivityBanner`.
+- **Involved Files / Modules**:
+  - `lib/ui/footer/llm_prompt_export_card.dart` (new)
+  - `lib/ui/footer/llm_prompt_preview_dialog.dart` (new)
+  - `lib/ui/dashboard_screen.dart` (append footer `SliverToBoxAdapter` strictly below Tier 4)
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] `ActivityBanner` and `TopControlBar` are 100% untouched (zero export button/link in header).
+  - [x] All interactive controls expose canonical `ValueKey`s (`llm_export_*`) and enforce `>= 44 px` touch targets on mobile.
+  - [x] Copy confirmation `Timer` is cancelled cleanly in `dispose()`; clipboard failure (`false`) automatically opens `LlmPromptPreviewDialog` with visible `llm_export_preview_fallback_banner`.
+  - [x] Zero `RenderFlex` overflows across `375×812`, `812×375`, `768×1024`, and `1440×900` in both `EN` and `IT`.
+
+---
+
+### `TASK-77` — Tri-Fixture Verification Suite (Zero-Derived & Privacy-Leak Counter-Tests, 4-Viewport Widget Tests, Expanded `diagnostic-report.{json,md}` & Sprint 14 Golden PNGs `64`–`67` inside Docker)
+- **Linked Requirements**: `US-79`, `Domain Guidelines §17.6.1`, `AGENTS.md §1.6`, `Tech-Spec §18.8`
+- **Technical Goal**: Author exhaustive Pure-Dart unit & counter-tests (`test/unit/llm_prompt_exporter_test.dart`) covering Zero-Derived-Leak, Zero-Privacy-Leak, all 3 real fixtures (including `25271317917.zip` `Active`-Only vs. `All Laps`), all 14 caveats, Stage-1 sentinel masking, standing-rest HRR, all 5 `Auto` brackets + short-interval guard + tail-sliver merge, Full 1 Hz invariance, and `EN`/`IT` parity; author 4-viewport (`375×812`, `812×375`, `768×1024`, `1440×900`, `EN` & `IT`) widget tests (`test/widget/llm_prompt_export_card_test.dart`) covering placement, granularity live updates, clipboard success & Safari/HTTP fallback modal, and Full 1 Hz download spy; expand `DiagnosticExporter` & `test/reports/diagnostic_report_generator_test.dart` with `sprint14LlmPromptExport` audit block; and append Sprint 14 Golden PNGs `64`–`67` to `test/goldens/dashboard_screenshots_test.dart` — verified 100% inside Docker.
+- **Involved Files / Modules**:
+  - `test/unit/llm_prompt_exporter_test.dart` (new)
+  - `test/widget/llm_prompt_export_card_test.dart` (new)
+  - `lib/domain/services/diagnostic_exporter.dart`
+  - `test/reports/diagnostic_report_generator_test.dart`
+  - `test/goldens/dashboard_screenshots_test.dart` (append PNGs `64`–`67`)
+- **Docker Verification Commands & DoD**:
+  - [x] `./scripts/analyze.sh` passes inside Docker with `0` errors and `0` warnings.
+  - [x] `./scripts/test.sh` passes `100%` of existing and new Sprint 14 unit, counter, and 4-viewport widget tests inside Docker with zero external network calls.
+  - [x] `./scripts/generate-reports.sh` updates `diagnostic-report.json` / `diagnostic-report.md` (confirming exact Sprint 1–13 invariance `84/100`, `71/100`, `83/100` + Sprint 14 tri-fixture prompt & leak audits) and emits all `67/67` Golden PNGs (`01`–`67`, including Sprint 14 `64`–`67`) cleanly inside Docker.

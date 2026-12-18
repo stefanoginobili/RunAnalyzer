@@ -1,6 +1,6 @@
 # RunAnalyzer Biomechanical & Physiological Diagnostic Report
 
-> **Generated**: 2026-12-17T21:07:13.286700Z  
+> **Generated**: 2026-12-18T20:38:33.124222Z  
 > **Activity File**: `24915433799_ACTIVITY.fit` (419.9 KB)  
 > **Active Runner Profile**: `Default Runner` (mass=91.0 kg, height=172.0 cm, L0=0.80 m)  
 > **Session Run Type**: `Long Endurance Run (LL)` (Auto-detected: `Long Endurance Run (LL)`, Manual Override: false)  
@@ -557,3 +557,17 @@
 | L10 | cooldown | 103 | 4:57 /km | 161 bpm | `marathonSteady` | `marathonSteady` |
 
 - **Synthetic Counter-Tests**: `longRunGuardMode=singleSession`, `mixedIntervalRecommended=perLap`, `standingRestActive=0 (isRunningActive=false, auto=recovery)`, `workBoutBfdiActivated=true`, `singleSessionParity=92 vs 92 (diff=0)`, `auto1KmMapped=6 splits (recovery)`
+
+---
+## 15. Sprint 14 External LLM Deep-Analysis Prompt Export Audit
+
+- **Sprint 1–13 Tri-Fixture Analytical Invariance**: `24915433799.zip` = `84/100`, `25271317917.zip` Active-Only = `71/100`, `25136401457.zip` TCX = `83/100`
+- **Guardrail Audits**: `zeroDerivedLeakPassed=true`, `zeroPrivacyLeakPassed=true`
+
+| Fixture | Auto Bin | Compact Rows | Est. Tokens (EN / IT) | Full 1 Hz Rows (KB) | Laps (ui_inc=1) | Workout Plan | Caveats | Leaks (Derived / Privacy) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- | :---: |
+| `24915433799_zip` | `20s` | 462 | 9766 / 9933 | 9068 (487.4 KB) | 29 (29) | false | `CAVEAT_RD_TIER1_PELVIC, CAVEAT_POWER_GARMIN, CAVEAT_PROFILE_DEFAULT` | PASS / PASS |
+| `25271317917_zip_activeOnly` | `10s` | 355 | 7451 / 7618 | 3547 (189.7 KB) | 10 (4) | true | `CAVEAT_RD_TIER1_PELVIC, CAVEAT_POWER_GARMIN, CAVEAT_PROFILE_DEFAULT` | PASS / PASS |
+| `25271317917_zip_allLaps` | `10s` | 355 | 7450 / 7617 | 3547 (189.7 KB) | 10 (10) | true | `CAVEAT_RD_TIER1_PELVIC, CAVEAT_POWER_GARMIN, CAVEAT_PROFILE_DEFAULT` | PASS / PASS |
+| `25136401457_zip_tcx` | `10s` | 319 | 5317 / 5485 | 3162 (108.8 KB) | 27 (27) | false | `CAVEAT_HR_OPTICAL, CAVEAT_NO_RD, CAVEAT_ALT_GPS, CAVEAT_TCX_SPEED, CAVEAT_PROFILE_DEFAULT` | PASS / PASS |
+

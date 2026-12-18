@@ -481,3 +481,46 @@
 
 ### Decision
 **`APPROVED`** — Ready for **Phase 4 Pre-Demo Domain Review (`DREV-13`)** by `domain-expert`.
+
+
+---
+
+## `CREV-15` — Sprint 14 (`RunAnalyzer v1.13`): External LLM Deep-Analysis Prompt Export (`TASK-73` – `TASK-77`)
+
+- **Reviewer**: `tech-lead`
+- **Date**: 2026-12-18
+- **Linked Tasks**: `TASK-73`, `TASK-74`, `TASK-75`, `TASK-76`, `TASK-77` (`US-75` – `US-79`)
+- **Review Rounds**: Round 1 (`CHANGES_REQUESTED`) → Round 2 (`APPROVED`)
+- **Verdict**: **`APPROVED`**
+
+### Summary of Positive Findings
+1. **Pure-Dart Purity & Zero New Dependencies**: `0` Flutter imports in `lib/domain/models/llm_prompt_export.dart` and `lib/domain/services/llm_prompt_exporter.dart`; `pubspec.yaml` remains strictly `flutter` + `archive`.
+2. **DRY Stage-1 Hygiene & Invariance**: `SignalCleaner.maskRawRecord` cleanly shares physiological bounds without modifying Stages 1–4; Sprint 1–13 tri-fixture scores remain bit-for-bit invariant (`84/100`, `71/100`, `83/100`).
+3. **Zero-Derived & Privacy Redaction**: All 3 real fixtures pass Zero-Derived-Leak and Zero-Privacy-Leak audits; all 14 caveats, FIT workout decoding, standing-rest HRR, lap-aligned binning, short-interval guard, tail-sliver merge, and Full 1 Hz zero-interpolation export work cleanly.
+4. **Web Platform Seam, Memoization & Footer Placement**: `WebTextExportAdapter` preserves Safari user-gesture semantics (`navigator.clipboard.writeText` before any `await`), provides `execCommand('copy')` fallback for non-HTTPS LAN Docker hosts, returns `false` cleanly on denial, and uses `html.Blob` with 2 s delayed URL revocation. `AppController` memoizes compact packages in `O(1)` and builds Full 1 Hz strictly lazily on click. `DashboardScreen` places `LlmPromptExportCard` strictly below `SliverSplitsHeatmapTable` with zero changes to `TopControlBar` or `ActivityBanner`, and `_copiedResetTimer` is properly disposed.
+
+### Blocking Issues Requiring Fixes Before Approval
+1. **Physical Invariant Violation in `[LAPS]` (`timer_s > elapsed_s`)** (`lib/domain/services/llm_prompt_exporter.dart:918-942`, visible in PNG `65`):
+   - On `25271317917.zip`, Laps 2 (`429 / 430`), 3 (`180 / 181`), and 9 (`600 / 601`) emit `timer_s = elapsed_s + 1`.
+   - **Action**: Clamp `final timerS = timerSec.round().clamp(0, elapsedS);` so `0 <= timer_s <= elapsed_s` and `timer_s + pause_s == elapsed_s` hold universally, and add a tri-fixture unit test assertion.
+2. **Untranslated English Metadata Chips in Italian `LlmPromptPreviewDialog`** (`lib/ui/footer/llm_prompt_preview_dialog.dart:160-167`, visible in PNG `66`):
+   - Hardcoded `'${pkg.lapCount} lap...'` and `'${pkg.triggeredCaveatIds.length} caveat...'` render `27 laps` and `5 caveats` inside the Italian `Anteprima Prompt LLM` modal, violating `US-79` AC #1.
+   - **Action**: Add `llmExportPreviewLapsChip` and `llmExportPreviewCaveatsChip` to `lib/l10n/app_strings.dart`, wire them into `LlmPromptPreviewDialog`, verify in `test/widget/llm_prompt_export_card_test.dart`, and regenerate Golden PNGs `65` & `66`.
+3. **Recommended Polish (`lib/domain/services/llm_prompt_exporter.dart:383-393`)**: Base `available_streams` / `unavailable_streams` strictly on Stage-1-masked coverage (`hasAny*`) when `maskedRecords.isNotEmpty` so all-sentinel channels cannot appear in `available_streams` while omitted from CSV headers.
+
+### Decision
+**`CHANGES_REQUESTED`** — Return to `developer` for surgical Round 2 fixes, Docker test re-run, and Golden PNG `65`–`66` refresh.
+
+
+### Round 2 Re-Review & Approval (`2026-12-18`)
+- **Docker Verification (Round 2)**:
+  - `./scripts/analyze.sh`: **`0` errors, `0` warnings** (`No issues found!`)
+  - `./scripts/test.sh`: **`281 / 281` passing tests** (`0` failures, `0` skipped)
+  - `./scripts/generate-reports.sh`: Refreshed `diagnostic-report.{json,md}` (exact Sprint 1–13 invariance `84/100`, `71/100`, `83/100` + Sprint 14 `zeroDerivedLeakPassed=true`, `zeroPrivacyLeakPassed=true`) and emitted all **`67 / 67` Golden PNGs** (`64`–`67` visually audited).
+- **Verified Fixes**:
+  1. `lib/domain/services/llm_prompt_exporter.dart:943-944`: Clamped `timerS = timerSec.round().clamp(0, elapsedS)`, enforcing `0 <= timer_s <= elapsed_s` and `timer_s + pause_s == elapsed_s` across every lap (confirmed visually in refreshed PNG `65` and programmatically via `_assertLapTimingInvariant` in `test/unit/llm_prompt_exporter_test.dart`).
+  2. `lib/l10n/app_strings.dart:1549-1554` & `lib/ui/footer/llm_prompt_preview_dialog.dart:160-167`: Added localized `llmExportPreviewLapsChip` / `llmExportPreviewCaveatsChip` (confirmed `27 lap` and `5 avvertenze` in refreshed Italian PNG `66` and covered in `test/widget/llm_prompt_export_card_test.dart`).
+  3. `lib/domain/services/llm_prompt_exporter.dart:383-396`: `_computeStreamCoverage` derives presence strictly from Stage-1-masked records when `maskedRecords.isNotEmpty`.
+
+### Final Decision (`CREV-15`)
+**`APPROVED`** — Ready for **Phase 4 Pre-Demo Domain Review (`DREV-14`)** by `domain-expert`.

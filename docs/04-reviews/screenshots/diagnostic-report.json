@@ -2,7 +2,7 @@
   "metadata": {
     "fileName": "24915433799_ACTIVITY.fit",
     "fileSizeBytes": 429930,
-    "parsedAt": "2026-12-17T21:07:10.409039Z",
+    "parsedAt": "2026-12-18T20:38:30.462541Z",
     "totalRecords": 9068,
     "activeSamplesCount": 9012,
     "steadyCardioSamplesCount": 8413,
@@ -3743,7 +3743,7 @@
       "metadata": {
         "fileName": "25271317917_ACTIVITY.fit",
         "fileSizeBytes": 176030,
-        "parsedAt": "2026-12-17T21:07:11.035707Z",
+        "parsedAt": "2026-12-18T20:38:30.952963Z",
         "totalRecords": 3547,
         "activeSamplesCount": 1702,
         "steadyCardioSamplesCount": 1702,
@@ -4963,7 +4963,7 @@
       "metadata": {
         "fileName": "25271317917_ACTIVITY.fit",
         "fileSizeBytes": 176030,
-        "parsedAt": "2026-12-17T21:07:11.035707Z",
+        "parsedAt": "2026-12-18T20:38:30.952963Z",
         "totalRecords": 3547,
         "activeSamplesCount": 2243,
         "steadyCardioSamplesCount": 1702,
@@ -6454,7 +6454,7 @@
       "metadata": {
         "fileName": "25271317917_ACTIVITY.fit",
         "fileSizeBytes": 176030,
-        "parsedAt": "2026-12-17T21:07:11.035707Z",
+        "parsedAt": "2026-12-18T20:38:30.952963Z",
         "totalRecords": 3547,
         "activeSamplesCount": 3542,
         "steadyCardioSamplesCount": 1702,
@@ -8346,7 +8346,7 @@
       "metadata": {
         "fileName": "24915433799_ACTIVITY.fit",
         "fileSizeBytes": 429930,
-        "parsedAt": "2026-12-17T21:07:11.485465Z",
+        "parsedAt": "2026-12-18T20:38:31.326897Z",
         "totalRecords": 9068,
         "activeSamplesCount": 9012,
         "steadyCardioSamplesCount": 8413,
@@ -12087,7 +12087,7 @@
       "metadata": {
         "fileName": "24915433799_ACTIVITY.fit",
         "fileSizeBytes": 429930,
-        "parsedAt": "2026-12-17T21:07:11.485465Z",
+        "parsedAt": "2026-12-18T20:38:31.326897Z",
         "totalRecords": 9068,
         "activeSamplesCount": 8473,
         "steadyCardioSamplesCount": 8473,
@@ -15723,7 +15723,7 @@
       "metadata": {
         "fileName": "25271317917_ACTIVITY.fit",
         "fileSizeBytes": 176030,
-        "parsedAt": "2026-12-17T21:07:11.035707Z",
+        "parsedAt": "2026-12-18T20:38:30.952963Z",
         "totalRecords": 3547,
         "activeSamplesCount": 1272,
         "steadyCardioSamplesCount": 1272,
@@ -16785,7 +16785,7 @@
       "metadata": {
         "fileName": "25136401457_ACTIVITY.tcx",
         "fileSizeBytes": 71631,
-        "parsedAt": "2026-12-17T21:07:11.987875Z",
+        "parsedAt": "2026-12-18T20:38:31.679862Z",
         "totalRecords": 3162,
         "activeSamplesCount": 3138,
         "steadyCardioSamplesCount": 2668,
@@ -21761,6 +21761,175 @@
       },
       "auto1KmOverlapMappedCount": 6,
       "auto1KmFirstMappedRunType": "recovery"
+    }
+  },
+  "sprint14LlmPromptExport": {
+    "triFixtureInvarianceScores": {
+      "24915433799_zip": 84,
+      "25271317917_zip_activeOnly": 71,
+      "25136401457_zip_tcx": 83
+    },
+    "zeroDerivedLeakPassed": true,
+    "zeroPrivacyLeakPassed": true,
+    "fixtures": {
+      "24915433799_zip": {
+        "fileName": "24915433799_ACTIVITY_llm_prompt.txt",
+        "autoBinWidthSec": 20,
+        "compactRows": 462,
+        "compactChars": 35157,
+        "compactEstimatedTokens": 9766,
+        "compactItEstimatedTokens": 9933,
+        "full1HzRows": 9068,
+        "full1HzEstimatedTokens": 138641,
+        "full1HzApproxSizeKb": 487.4,
+        "lapCount": 29,
+        "uiIncludedLapCount": 29,
+        "hasWorkoutPlan": false,
+        "lapsHeader": "lap,phase,run_type,ui_inc,trigger,start_m,dist_m,elapsed_s,timer_s,pause_s,asc_m,desc_m,v_avg_ms,v_max_ms,hr_avg,hr_max,cad_avg,cad_max,pwr_avg,pwr_max,gct_avg,vo_avg,bal_l,sl_cm",
+        "telemetryHeader": "lap,t_s,dt_s,dist_m,v_ms,alt_m,hr_bpm,cad_spm,pwr_w,gct_ms,vo_mm,bal_l,sl_cm,pause_s",
+        "triggeredCaveatIds": [
+          "CAVEAT_RD_TIER1_PELVIC",
+          "CAVEAT_POWER_GARMIN",
+          "CAVEAT_PROFILE_DEFAULT"
+        ],
+        "availableStreams": [
+          "gps_track",
+          "altitude",
+          "heart_rate",
+          "cadence",
+          "power",
+          "stance_time",
+          "vertical_oscillation",
+          "gct_balance",
+          "step_length"
+        ],
+        "unavailableStreams": [
+          "temperature"
+        ],
+        "zeroDerivedLeakPassed": true,
+        "derivedLeaks": [],
+        "zeroPrivacyLeakPassed": true,
+        "privacyLeaks": []
+      },
+      "25271317917_zip_activeOnly": {
+        "fileName": "25271317917_ACTIVITY_llm_prompt.txt",
+        "autoBinWidthSec": 10,
+        "compactRows": 355,
+        "compactChars": 26823,
+        "compactEstimatedTokens": 7451,
+        "compactItEstimatedTokens": 7618,
+        "full1HzRows": 3547,
+        "full1HzEstimatedTokens": 53957,
+        "full1HzApproxSizeKb": 189.7,
+        "lapCount": 10,
+        "uiIncludedLapCount": 4,
+        "hasWorkoutPlan": true,
+        "lapsHeader": "lap,phase,run_type,ui_inc,trigger,wkt_step,start_m,dist_m,elapsed_s,timer_s,pause_s,asc_m,desc_m,v_avg_ms,v_max_ms,hr_avg,hr_max,cad_avg,cad_max,pwr_avg,pwr_max,gct_avg,vo_avg,bal_l,sl_cm",
+        "telemetryHeader": "lap,t_s,dt_s,dist_m,v_ms,alt_m,hr_bpm,cad_spm,pwr_w,gct_ms,vo_mm,bal_l,sl_cm,pause_s",
+        "triggeredCaveatIds": [
+          "CAVEAT_RD_TIER1_PELVIC",
+          "CAVEAT_POWER_GARMIN",
+          "CAVEAT_PROFILE_DEFAULT"
+        ],
+        "availableStreams": [
+          "gps_track",
+          "altitude",
+          "heart_rate",
+          "cadence",
+          "power",
+          "stance_time",
+          "vertical_oscillation",
+          "gct_balance",
+          "step_length"
+        ],
+        "unavailableStreams": [
+          "temperature"
+        ],
+        "zeroDerivedLeakPassed": true,
+        "derivedLeaks": [],
+        "zeroPrivacyLeakPassed": true,
+        "privacyLeaks": []
+      },
+      "25271317917_zip_allLaps": {
+        "fileName": "25271317917_ACTIVITY_llm_prompt.txt",
+        "autoBinWidthSec": 10,
+        "compactRows": 355,
+        "compactChars": 26817,
+        "compactEstimatedTokens": 7450,
+        "compactItEstimatedTokens": 7617,
+        "full1HzRows": 3547,
+        "full1HzEstimatedTokens": 53955,
+        "full1HzApproxSizeKb": 189.7,
+        "lapCount": 10,
+        "uiIncludedLapCount": 10,
+        "hasWorkoutPlan": true,
+        "lapsHeader": "lap,phase,run_type,ui_inc,trigger,wkt_step,start_m,dist_m,elapsed_s,timer_s,pause_s,asc_m,desc_m,v_avg_ms,v_max_ms,hr_avg,hr_max,cad_avg,cad_max,pwr_avg,pwr_max,gct_avg,vo_avg,bal_l,sl_cm",
+        "telemetryHeader": "lap,t_s,dt_s,dist_m,v_ms,alt_m,hr_bpm,cad_spm,pwr_w,gct_ms,vo_mm,bal_l,sl_cm,pause_s",
+        "triggeredCaveatIds": [
+          "CAVEAT_RD_TIER1_PELVIC",
+          "CAVEAT_POWER_GARMIN",
+          "CAVEAT_PROFILE_DEFAULT"
+        ],
+        "availableStreams": [
+          "gps_track",
+          "altitude",
+          "heart_rate",
+          "cadence",
+          "power",
+          "stance_time",
+          "vertical_oscillation",
+          "gct_balance",
+          "step_length"
+        ],
+        "unavailableStreams": [
+          "temperature"
+        ],
+        "zeroDerivedLeakPassed": true,
+        "derivedLeaks": [],
+        "zeroPrivacyLeakPassed": true,
+        "privacyLeaks": []
+      },
+      "25136401457_zip_tcx": {
+        "fileName": "25136401457_ACTIVITY_llm_prompt.txt",
+        "autoBinWidthSec": 10,
+        "compactRows": 319,
+        "compactChars": 19138,
+        "compactEstimatedTokens": 5317,
+        "compactItEstimatedTokens": 5485,
+        "full1HzRows": 3162,
+        "full1HzEstimatedTokens": 30960,
+        "full1HzApproxSizeKb": 108.8,
+        "lapCount": 27,
+        "uiIncludedLapCount": 27,
+        "hasWorkoutPlan": false,
+        "lapsHeader": "lap,phase,run_type,ui_inc,trigger,start_m,dist_m,elapsed_s,timer_s,pause_s,asc_m,desc_m,v_avg_ms,v_max_ms,hr_avg,hr_max,cad_avg,cad_max",
+        "telemetryHeader": "lap,t_s,dt_s,dist_m,v_ms,alt_m,hr_bpm,cad_spm,pause_s",
+        "triggeredCaveatIds": [
+          "CAVEAT_HR_OPTICAL",
+          "CAVEAT_NO_RD",
+          "CAVEAT_ALT_GPS",
+          "CAVEAT_TCX_SPEED",
+          "CAVEAT_PROFILE_DEFAULT"
+        ],
+        "availableStreams": [
+          "gps_track",
+          "altitude",
+          "heart_rate",
+          "cadence"
+        ],
+        "unavailableStreams": [
+          "power",
+          "stance_time",
+          "vertical_oscillation",
+          "gct_balance",
+          "step_length",
+          "temperature"
+        ],
+        "zeroDerivedLeakPassed": true,
+        "derivedLeaks": [],
+        "zeroPrivacyLeakPassed": true,
+        "privacyLeaks": []
+      }
     }
   }
 }

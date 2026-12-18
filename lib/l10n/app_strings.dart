@@ -1459,4 +1459,103 @@ class AppStrings {
         avgHrBpm != null ? '${avgHrBpm.round()} bpm' : (isIt ? '— bpm' : '— bpm');
     return '$gapPart • $hrPart';
   }
+
+  // Sprint 14 v1.13: External LLM Deep-Analysis Prompt Export
+  String get llmExportCardTitle => isIt
+      ? 'Analisi Approfondita con LLM Esterno'
+      : 'Deep Analysis with External LLM';
+
+  String get llmExportCardSubtitle => isIt
+      ? 'Telemetria grezza imparziale, tutti i lap e note sensori — privacy-safe e ottimizzato per token'
+      : 'Unbiased raw telemetry, all laps & sensor caveats — privacy-safe & token-optimized';
+
+  String get llmExportResolutionLabel =>
+      isIt ? 'Granularità Telemetria' : 'Telemetry Granularity';
+
+  String llmExportResAuto(int sec) => 'Auto (${sec}s)';
+
+  String get llmExportRes10s => '10s';
+
+  String get llmExportRes30s => '30s';
+
+  String get llmExportResLapsOnly => isIt ? 'Solo Lap' : 'Laps Only';
+
+  String _formatThousands(int value) {
+    final sep = isIt ? '.' : ',';
+    final s = value.abs().toString();
+    final buf = StringBuffer();
+    if (value < 0) buf.write('-');
+    for (int i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 == 0) {
+        buf.write(sep);
+      }
+      buf.write(s[i]);
+    }
+    return buf.toString();
+  }
+
+  String llmExportTokensEst(int tokens, int rows) {
+    final tok = _formatThousands(tokens);
+    final rowStr = _formatThousands(rows);
+    return isIt
+        ? '~$tok token • $rowStr righe'
+        : '~$tok tokens • $rowStr rows';
+  }
+
+  String llmExportTokensLapsOnly(int tokens, int laps) {
+    final tok = _formatThousands(tokens);
+    return isIt ? '~$tok token • $laps lap' : '~$tok tokens • $laps laps';
+  }
+
+  String get llmExportCopyBtn =>
+      isIt ? 'Copia Prompt Compatto' : 'Copy Compact Prompt';
+
+  String get llmExportCopiedBtn => isIt ? 'Copiato!' : 'Copied!';
+
+  String llmExportCopiedToast(int tokens) {
+    final tok = _formatThousands(tokens);
+    return isIt
+        ? 'Prompt copiato negli appunti (~$tok token)'
+        : 'Prompt copied to clipboard (~$tok tokens)';
+  }
+
+  String get llmExportDownload1HzBtn =>
+      isIt ? 'Scarica Completo 1 Hz (.txt)' : 'Download Full 1 Hz (.txt)';
+
+  String get llmExportDownload1HzHint => isIt
+      ? 'Ideale da allegare a ChatGPT / Claude / Gemini con Code Interpreter'
+      : 'Best for attaching to ChatGPT / Claude / Gemini Code Interpreter';
+
+  String llmExportDownload1HzMetaHint(int rawRecords) {
+    final approxKb = ((rawRecords * 56) / 1024.0).round();
+    final recStr = _formatThousands(rawRecords);
+    return isIt
+        ? '$llmExportDownload1HzHint ($recStr righe, ~$approxKb KB)'
+        : '$llmExportDownload1HzHint ($recStr rows, ~$approxKb KB)';
+  }
+
+  String get llmExportPrivacyBadge => isIt
+      ? 'Privacy-Safe (Senza coordinate GPS, ID o nome)'
+      : 'Privacy-Safe (No GPS coords, IDs, or name)';
+
+  String get llmExportZeroDerivedBadge =>
+      isIt ? 'Zero Dati Derivati' : 'Zero Derived Metrics';
+
+  String get llmExportPreviewBtn => isIt ? 'Anteprima' : 'Preview';
+
+  String get llmExportPreviewTitle =>
+      isIt ? 'Anteprima Prompt LLM' : 'LLM Prompt Preview';
+
+  String llmExportPreviewLapsChip(int count) =>
+      isIt ? '$count lap' : '$count ${count == 1 ? 'lap' : 'laps'}';
+
+  String llmExportPreviewCaveatsChip(int count) => isIt
+      ? '$count ${count == 1 ? 'avvertenza' : 'avvertenze'}'
+      : '$count ${count == 1 ? 'caveat' : 'caveats'}';
+
+  String get llmExportClipboardFallbackHint => isIt
+      ? 'La copia automatica negli appunti è stata bloccata dal browser. Seleziona e copia manualmente il prompt qui sotto.'
+      : 'Automatic clipboard copy was blocked by the browser. Select and copy the prompt manually below.';
+
+  String get llmExportCloseBtn => isIt ? 'Chiudi' : 'Close';
 }

@@ -562,5 +562,43 @@ void main() {
     final s13Parity = s13Syn['singleSessionParity'] as Map<String, dynamic>;
     expect(s13Parity['absDiff'] as int, lessThanOrEqualTo(1));
     expect(s13Syn['auto1KmOverlapMappedCount'] as int, greaterThan(0));
+
+    // Sprint 14 External LLM Deep-Analysis Prompt Export Audit
+    expect(mdStr, contains('Sprint 14 External LLM Deep-Analysis Prompt Export'));
+    final sprint14 = decoded['sprint14LlmPromptExport'] as Map<String, dynamic>;
+    final s14Scores =
+        sprint14['triFixtureInvarianceScores'] as Map<String, dynamic>;
+    expect(s14Scores['24915433799_zip'], equals(84));
+    expect(s14Scores['25271317917_zip_activeOnly'], equals(71));
+    expect(s14Scores['25136401457_zip_tcx'], equals(83));
+    expect(sprint14['zeroDerivedLeakPassed'], isTrue);
+    expect(sprint14['zeroPrivacyLeakPassed'], isTrue);
+
+    final s14Fixtures = sprint14['fixtures'] as Map<String, dynamic>;
+    final s14Long = s14Fixtures['24915433799_zip'] as Map<String, dynamic>;
+    expect(s14Long['autoBinWidthSec'], equals(20));
+    expect(s14Long['full1HzRows'], equals(9068));
+    expect(s14Long['lapCount'], equals(29));
+    expect(s14Long['zeroDerivedLeakPassed'], isTrue);
+    expect(s14Long['zeroPrivacyLeakPassed'], isTrue);
+
+    final s14Active =
+        s14Fixtures['25271317917_zip_activeOnly'] as Map<String, dynamic>;
+    expect(s14Active['lapCount'], equals(10));
+    expect(s14Active['uiIncludedLapCount'], equals(4));
+    expect(s14Active['hasWorkoutPlan'], isTrue);
+
+    final s14All =
+        s14Fixtures['25271317917_zip_allLaps'] as Map<String, dynamic>;
+    expect(s14All['lapCount'], equals(10));
+    expect(s14All['uiIncludedLapCount'], equals(10));
+    expect(s14All['hasWorkoutPlan'], isTrue);
+
+    final s14Tcx = s14Fixtures['25136401457_zip_tcx'] as Map<String, dynamic>;
+    expect(s14Tcx['autoBinWidthSec'], equals(10));
+    expect(
+      s14Tcx['triggeredCaveatIds'] as List<dynamic>,
+      containsAll(['CAVEAT_NO_RD', 'CAVEAT_TCX_SPEED', 'CAVEAT_ALT_GPS', 'CAVEAT_HR_OPTICAL']),
+    );
   });
 }

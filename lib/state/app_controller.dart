@@ -9,14 +9,17 @@ import '../domain/models/editable_lap.dart';
 import '../domain/models/heuristic_phase_detection.dart';
 import '../domain/models/lap_filter_state.dart';
 import '../domain/models/lap_inspector_data.dart';
+import '../domain/models/llm_prompt_export.dart';
 import '../domain/models/raw_fit_activity.dart';
 import '../domain/models/runner_profile.dart';
 import '../domain/models/session_run_type.dart';
 import '../domain/services/activity_analyzer.dart';
 import '../domain/services/lap_editor_service.dart';
 import '../domain/services/lap_inspector_service.dart';
+import '../domain/services/llm_prompt_exporter.dart';
 import '../platform/file_picker_adapter.dart';
 import '../platform/storage_adapter.dart';
+import '../platform/text_export_adapter.dart';
 
 enum SampleFixtureId {
   longRun24915433799(
@@ -48,6 +51,8 @@ class AppController extends ChangeNotifier {
   final FilePickerAdapter filePicker;
   final StorageAdapter _storage;
   final LapInspectorService _lapInspectorService;
+  final LlmPromptExporter llmPromptExporter;
+  final TextExportAdapter textExportAdapter;
 
   RawFitActivity? _rawActivity;
   PreparedRawActivity? _preparedActivity;
@@ -93,15 +98,25 @@ class AppController extends ChangeNotifier {
   int _cachedInspectorRevision = -1;
   int? _cachedInspectorLapIndex;
 
+  // Sprint 14: External LLM Deep-Analysis Prompt Export State (memoized compact only)
+  LlmExportGranularity _llmExportGranularity = LlmExportGranularity.auto;
+  LlmPromptPackage? _cachedCompactLlmPackage;
+  int _cachedLlmRevision = -1;
+  AppLocale? _cachedLlmLocale;
+  LlmExportGranularity? _cachedLlmGranularity;
+
   AppController({
     ProfileRepository? profileRepo,
     this.activityIngestor = const ActivityIngestor(),
     this.activityAnalyzer = const ActivityAnalyzer(),
     LapInspectorService lapInspectorService = const LapInspectorService(),
+    this.llmPromptExporter = const LlmPromptExporter(),
     FilePickerAdapter? filePicker,
     StorageAdapter? storage,
+    TextExportAdapter? textExportAdapter,
   })  : _storage = storage ?? StorageAdapter.create(),
         _lapInspectorService = lapInspectorService,
+        textExportAdapter = textExportAdapter ?? TextExportAdapter.create(),
         profileRepo = profileRepo ?? ProfileRepository(storage: storage),
         filePicker = filePicker ?? FilePickerAdapter.create();
 
@@ -165,6 +180,77 @@ class AppController extends ChangeNotifier {
   MapTileStyle get mapTileStyle => _mapTileStyle;
   MapRouteColorMode get mapColorMode => _mapColorMode;
   List<LapOverlayMetric> get activeLapOverlays => _activeLapOverlays;
+
+  LlmExportGranularity get llmExportGranularity => _llmExportGranularity;
+
+  int get autoLlmBinWidthSec {
+    final activity = _analyzedActivity;
+    if (activity == null) return 10;
+    return LlmPromptExporter.computeAutoBaseBinWidthSec(
+      activity.rawTotalActiveSec,
+    );
+  }
+
+  void setLlmExportGranularity(LlmExportGranularity granularity) {
+    if (_llmExportGranularity == granularity) return;
+    _llmExportGranularity = granularity;
+    _cachedCompactLlmPackage = null;
+    notifyListeners();
+  }
+
+  /// Returns the memoized compact LLM export package for the active state.
+  LlmPromptPackage? get compactLlmPromptPackage {
+    final activity = _analyzedActivity;
+    if (activity == null) return null;
+    if (_cachedCompactLlmPackage != null &&
+        _cachedLlmRevision == _analysisRevision &&
+        _cachedLlmLocale == _locale &&
+        _cachedLlmGranularity == _llmExportGranularity) {
+      return _cachedCompactLlmPackage;
+    }
+    final built = llmPromptExporter.export(
+      activity: activity,
+      profile: activeProfile,
+      locale: _locale,
+      granularity: _llmExportGranularity,
+      mode: LlmExportMode.compact,
+      fullCleanedRecords: _preparedActivity?.fullCleanedRecords,
+    );
+    _cachedCompactLlmPackage = built;
+    _cachedLlmRevision = _analysisRevision;
+    _cachedLlmLocale = _locale;
+    _cachedLlmGranularity = _llmExportGranularity;
+    return built;
+  }
+
+  /// Lazily builds the Full 1 Hz LLM package on demand (never cached permanently).
+  LlmPromptPackage? buildFull1HzLlmPromptPackage() {
+    final activity = _analyzedActivity;
+    if (activity == null) return null;
+    return llmPromptExporter.export(
+      activity: activity,
+      profile: activeProfile,
+      locale: _locale,
+      granularity: _llmExportGranularity,
+      mode: LlmExportMode.full1Hz,
+      fullCleanedRecords: _preparedActivity?.fullCleanedRecords,
+    );
+  }
+
+  Future<bool> copyCompactLlmPrompt() {
+    final pkg = compactLlmPromptPackage;
+    if (pkg == null) return Future<bool>.value(false);
+    return textExportAdapter.copyTextToClipboard(pkg.text);
+  }
+
+  Future<bool> downloadFull1HzLlmPrompt() async {
+    final pkg = buildFull1HzLlmPromptPackage();
+    if (pkg == null) return false;
+    return textExportAdapter.downloadTextFile(
+      fileName: pkg.fileName,
+      content: pkg.text,
+    );
+  }
 
   LapInspectorData? get inspectedLapData {
     final lapIdx = _inspectedLapIndex;
@@ -325,6 +411,11 @@ class AppController extends ChangeNotifier {
         LapOverlayMetric.pace,
         LapOverlayMetric.gap,
       ];
+      _llmExportGranularity = LlmExportGranularity.auto;
+      _cachedCompactLlmPackage = null;
+      _cachedLlmRevision = -1;
+      _cachedLlmLocale = null;
+      _cachedLlmGranularity = null;
 
       final prepared = _preparedActivity!;
       final fullDist = prepared.rawTotalDistanceM;

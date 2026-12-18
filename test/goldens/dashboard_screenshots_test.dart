@@ -11,6 +11,7 @@ import 'package:run_analyzer/data/fit/activity_ingestor.dart';
 import 'package:run_analyzer/domain/models/app_locale.dart';
 import 'package:run_analyzer/domain/models/explorer_metric.dart';
 import 'package:run_analyzer/domain/models/lap_inspector_data.dart';
+import 'package:run_analyzer/domain/models/llm_prompt_export.dart';
 import 'package:run_analyzer/domain/models/raw_fit_activity.dart';
 import 'package:run_analyzer/domain/models/session_run_type.dart';
 import 'package:run_analyzer/domain/services/chart_reading_guide_builder.dart';
@@ -22,6 +23,8 @@ import 'package:run_analyzer/platform/storage_adapter_stub.dart';
 import 'package:run_analyzer/state/app_controller.dart';
 import 'package:run_analyzer/ui/common/metric_tooltip.dart';
 import 'package:run_analyzer/ui/dashboard_screen.dart';
+import 'package:run_analyzer/ui/footer/llm_prompt_export_card.dart';
+import 'package:run_analyzer/ui/footer/llm_prompt_preview_dialog.dart';
 import 'package:run_analyzer/ui/header/activity_banner.dart';
 import 'package:run_analyzer/ui/header/activity_lap_summary_bar.dart';
 import 'package:run_analyzer/ui/header/hardware_details_sheet.dart';
@@ -2926,6 +2929,161 @@ void main() {
         outputPath:
             'docs/04-reviews/screenshots/63-sprint13-mobile-portrait-per-lap.png',
         size: const Size(390, 844),
+      );
+    });
+
+    testWidgets('64: Sprint 14 Desktop Footer LLM Export Card Below Tier 4 (1440x900)', (tester) async {
+      final longCtrl = AppController(storage: InMemoryStorageAdapter());
+      await longCtrl.initialize();
+      longCtrl.ingestAndAnalyzeBytes(
+        File('test/fixtures/24915433799.zip').readAsBytesSync(),
+        '24915433799.zip',
+        sampleFixture: SampleFixtureId.longRun24915433799,
+      );
+
+      await captureWidget(
+        tester: tester,
+        widget: DashboardScreen(controller: longCtrl),
+        outputPath:
+            'docs/04-reviews/screenshots/64-sprint14-footer-llm-export-card-desktop.png',
+        size: const Size(1440, 900),
+        beforeCapture: () async {
+          final scrollState = tester.state<ScrollableState>(
+            find.descendant(
+              of: find.byKey(const ValueKey('dashboard_main_scroll_view')),
+              matching: find.byType(Scrollable),
+            ).first,
+          );
+          scrollState.position.jumpTo(scrollState.position.maxScrollExtent);
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('65: Sprint 14 Preview Modal & Laps Only on 25271317917.zip (1440x900)', (tester) async {
+      final threshCtrl = AppController(storage: InMemoryStorageAdapter());
+      await threshCtrl.initialize();
+      threshCtrl.ingestAndAnalyzeBytes(
+        File('test/fixtures/25271317917.zip').readAsBytesSync(),
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+      threshCtrl.setLlmExportGranularity(LlmExportGranularity.lapsOnly);
+      final pkg = threshCtrl.compactLlmPromptPackage!;
+
+      await captureWidget(
+        tester: tester,
+        widget: Container(
+          color: LabTheme.background,
+          child: Stack(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(20),
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: LlmPromptExportCard(controller: threshCtrl),
+                ),
+              ),
+              Container(color: Colors.black.withOpacity(0.55)),
+              Center(
+                child: LlmPromptPreviewDialog(
+                  controller: threshCtrl,
+                  package: pkg,
+                ),
+              ),
+            ],
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/65-sprint14-preview-modal-and-laps-only-desktop.png',
+        size: const Size(1440, 900),
+        beforeCapture: () async {
+          final scrollState = tester.state<ScrollableState>(
+            find.descendant(
+              of: find.byKey(const ValueKey('llm_export_preview_dialog')),
+              matching: find.byType(Scrollable),
+            ).first,
+          );
+          scrollState.position.jumpTo(scrollState.position.maxScrollExtent);
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('66: Sprint 14 Italian TCX Footer & Preview Modal (1440x900)', (tester) async {
+      final tcxCtrl = AppController(storage: InMemoryStorageAdapter());
+      await tcxCtrl.initialize(systemLanguageCode: 'it');
+      tcxCtrl.ingestAndAnalyzeBytes(
+        File('test/fixtures/25136401457.zip').readAsBytesSync(),
+        '25136401457.zip',
+        sampleFixture: SampleFixtureId.tcxTrackRun25136401457,
+      );
+      await tcxCtrl.setLocale(AppLocale.it);
+      final pkg = tcxCtrl.compactLlmPromptPackage!;
+
+      await captureWidget(
+        tester: tester,
+        widget: Container(
+          color: LabTheme.background,
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              LlmPromptExportCard(controller: tcxCtrl),
+              const SizedBox(height: 14),
+              Expanded(
+                child: LlmPromptPreviewDialog(
+                  controller: tcxCtrl,
+                  package: pkg,
+                  clipboardFallbackMode: true,
+                ),
+              ),
+            ],
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/66-sprint14-italian-tcx-footer-and-preview.png',
+        size: const Size(1440, 900),
+        beforeCapture: () async {
+          final scrollState = tester.state<ScrollableState>(
+            find.descendant(
+              of: find.byKey(const ValueKey('llm_export_preview_dialog')),
+              matching: find.byType(Scrollable),
+            ).first,
+          );
+          scrollState.position.jumpTo(
+            (scrollState.position.maxScrollExtent * 0.20).clamp(0.0, scrollState.position.maxScrollExtent),
+          );
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('67: Sprint 14 Mobile Portrait (390x844) Footer LLM Export Card', (tester) async {
+      final longCtrl = AppController(storage: InMemoryStorageAdapter());
+      await longCtrl.initialize();
+      longCtrl.ingestAndAnalyzeBytes(
+        File('test/fixtures/24915433799.zip').readAsBytesSync(),
+        '24915433799.zip',
+        sampleFixture: SampleFixtureId.longRun24915433799,
+      );
+
+      await captureWidget(
+        tester: tester,
+        widget: DashboardScreen(controller: longCtrl),
+        outputPath:
+            'docs/04-reviews/screenshots/67-sprint14-mobile-portrait-llm-export-card.png',
+        size: const Size(390, 844),
+        beforeCapture: () async {
+          final scrollState = tester.state<ScrollableState>(
+            find.descendant(
+              of: find.byKey(const ValueKey('dashboard_main_scroll_view')),
+              matching: find.byType(Scrollable),
+            ).first,
+          );
+          scrollState.position.jumpTo(scrollState.position.maxScrollExtent);
+          await tester.pumpAndSettle();
+        },
       );
     });
   });

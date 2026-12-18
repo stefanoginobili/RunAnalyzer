@@ -1922,3 +1922,169 @@ Implements 100% of the canonical localization keys defined in [`docs/01-product/
 | `lap_editor_run_type_auto_switch_hint` | `Changing a lap's run type activates Per-Lap mode when you click Apply` | `Modificare il tipo corsa di un lap attiva la modalità Per-Lap all'applicazione` |
 | `lap_editor_reset_run_types_btn` | `Reset Lap Types (Auto)` | `Ripristina Tipi (Auto)` |
 | `lap_inspector_per_lap_badge` | `Lap Target` | `Target Lap` |
+
+
+---
+
+## 18. Sprint 14 (`RunAnalyzer v1.13`) — External LLM Deep-Analysis Prompt Export: Dual-Mode Privacy-Safe Telemetry Package & 2-Phase Interactive Coaching Protocol
+
+Sprint 14 delivers an unbiased, privacy-safe, token-optimized **External LLM Deep-Analysis Prompt Export** module grounded in [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md) §17. It allows any runner to copy or download a structured telemetry package for deep independent coaching analysis in external LLMs (ChatGPT, Claude, Gemini) without anchoring bias from RunAnalyzer's own scores or browser-freezing 1 Hz clipboard payloads, while preserving **100% Sprint 1–13 analytical invariance**.
+
+### 18.1 Functional & UX Vision (Sprint 14)
+
+1. **Strict Zero-Derived-Data & Privacy-Safe Boundary (§17.1, §17.4.1)**:
+   - Excludes **100%** of RunAnalyzer computed KPIs, Health Pillar Scores, coaching verdicts, stiffness/GAP/decoupling models, and rolling-smoothed streams, as well as Garmin/Firstbeat firmware-derived models (`normalizedPowerWatts`, `aerobicTrainingEffect`, `anaerobicTrainingEffect`, `totalCaloriesKcal`), algebraically redundant streams (`verticalRatioPercent`, `stanceTimePercent`, `accumulatedPowerJoules`), and raw unfiltered `rrIntervalsMs` arrays (replaced by a 1-line sample count and ectopic-artifact warning).
+   - Preserves **Stage-1 sentinel hygiene** (physiological bounds masking to empty CSV cells `""`), explicit `pause_s` / `act` markers, decoded hardware provenance (`DetectedHardwareProfile`), and `powerWatts` with explicit source attribution (`Garmin Native` vs. `Stryd Footpod`).
+   - Automatically strips all PII and sensitive location/hardware identifiers before serialization: GPS `latitudeDeg`/`longitudeDeg`/bounds, `RunnerProfile.id` & `RunnerProfile.name`, device serial numbers, BLE MAC addresses, ANT+ device IDs, and file directory paths.
+
+2. **Dual-Mode Export Resolving Sensitivity vs. Token Compactness (§17.2–§17.3)**:
+   - **Mode A — Primary `Copy Compact Prompt`**: Exports lap-boundary-aligned, active-only adaptive block-averaged telemetry with a 4-option quick granularity selector (**`Auto` [Default]** | **`10s`** | **`30s`** | **`Laps Only`**), keeping typical prompts within `~4k–13k` tokens (`<= 500` rows) for smooth multi-turn chat pasting across all major LLMs.
+   - **Mode B — Secondary `Download Full 1 Hz (.txt)`**: Exports the full Stage-1-masked 1 Hz telemetry bundle (`{sanitizedBaseName}_llm_1hz_prompt.txt`, zero smoothing/interpolation, `act` `1`/`0` flag) for direct file attachment to ChatGPT / Claude / Gemini **Code Interpreter** sandboxes.
+   - **Standard Readable Physical Units & Dynamic Column Omission**: Uses compact English CSV headers with human/Python-safe physical units (`t_s`, `dt_s`, `dist_m`, `v_ms`, `alt_m`, `hr_bpm`, `cad_spm`, `pwr_w`, `gct_ms`, `vo_mm`, `bal_l`, `sl_cm`, `pause_s`/`act`), dynamically omitting entirely absent columns (e.g., RD/power on TCX files) and `pause_s` when zero across all bins.
+
+3. **All-Laps Export, Hardware Provenance & Automatic Sensor Caveats (§17.1.1, §17.4.2–§17.4.3)**:
+   - Exports **all** `EditableLap` rows (`1..K`)—including warm-up, standing/walking rest laps (preserving Heart Rate Recovery), and cool-down even when excluded from dashboard KPIs—annotated with `phase`, `ui_inc` (`1`/`0`), decoded `trigger`, `wkt_step`, `elapsed_s`, `timer_s`, `pause_s`, and Sprint 13 `run_type` provenance (`{shortCode}(auto|man)`).
+   - Evaluates and emits only applicable warnings from the 14-rule deterministic `[SENSOR_CAVEATS]` matrix (e.g., optical PPG cadence-lock risk, RD placement Tier 1–4 caveats, Garmin Native vs. Stryd power offset, wrist thermistor `+5 °C to +12 °C` skin-heat bias, GPS-only altitude noise, TCX speed jitter, `default-runner` placeholder, weight mismatch, unmeasured leg length).
+
+4. **Bilingual (`EN` / `IT`) 2-Phase Interactive Coaching Protocol (§17.5)**:
+   - `[INSTRUCTIONS]` and `[SENSOR_CAVEATS]` automatically follow the active **`EN` / `IT`** app locale toggle in `TopControlBar` (zero redundant language selector inside the export card), while CSV headers stay compact English for token efficiency and Python parsing reliability.
+   - Enforces a strict **2-Phase Protocol**: **Phase 1 (Intake Gate)** forbids premature analysis and caps clarifying questions to **one concise numbered batch (max 6–8 targeted, skippable questions)** covering external confounders absent from `.fit`/`.tcx` files; **Phase 2 (Deep Analysis)** instructs the LLM to run Python / Code Execution when available (or avoid fabricated decimal precision in text-only chat) and strictly respect `[SENSOR_CAVEATS]` and `unavailable_streams`.
+
+5. **Clean Footer Placement & Dual-Mode UX (`DashboardScreen`, Below Tier 4 Only)**:
+   - Renders as a dedicated laboratory `SectionCard` footer strictly **below Tier 4 (`SliverSplitsHeatmapTable`)** — with **zero** button, chip, or anchor link added to `ActivityBanner` or `TopControlBar`.
+   - Includes `Privacy-Safe` and `Zero Derived Metrics` trust badges, resolution selector, live monospace token/row estimator (`ceil(length / 3.6)`), primary `Copy Compact Prompt`, secondary `Download Full 1 Hz (.txt)`, and tertiary **`Preview`** modal (which also serves as an automatic selectable-text manual-copy fallback if Safari/HTTP restricts the Web Clipboard API).
+
+---
+
+### 18.2 Sprint 14 Prioritized Backlog Summary (`US-75` – `US-79`)
+
+| ID | User Story / Functional Requirement | Priority | Status |
+| :--- | :--- | :---: | :---: |
+| `US-75` | **Zero-Derived-Data, Privacy-Redacted Context, Hardware Provenance & Sensor Caveats Export Engine** | `P0 - Critical` | `READY` |
+| `US-76` | **All-Laps Export, Adaptive Lap-Aligned Compact Telemetry & Full 1 Hz Package Generation** | `P0 - Critical` | `READY` |
+| `US-77` | **Bilingual (`EN`/`IT`) 2-Phase Interactive Intake Protocol & Python/Code-Execution Guardrails** | `P0 - Critical` | `READY` |
+| `US-78` | **Footer `LLM Prompt Export` Card UI (Below Tier 4 Only), Dual-Mode Actions (`Copy` + `Download 1 Hz`), Live Token Estimator & `Preview` / Manual-Copy Fallback Modal (Desktop `1440px` & Mobile `375px`)** | `P0 - Critical` | `READY` |
+| `US-79` | **Tri-Fixture Automated Verification, Privacy/Zero-Derived-Leak Counter-Tests, Diagnostic Prompt Evidence & Sprint 14 Golden Visual Suite (`64`–`67`)** | `P0 - Critical` | `READY` |
+
+---
+
+### 18.3 Detailed User Stories & Acceptance Criteria (`US-75` – `US-79`)
+
+#### `US-75` — Zero-Derived-Data, Privacy-Redacted Context, Hardware Provenance & Sensor Caveats Export Engine
+- **As a** runner exporting an activity to a third-party cloud LLM for an unbiased second opinion,
+- **I want** a pure-Dart export engine that packages full athlete/session context, workout targets, hardware provenance, and clinically accurate sensor caveats while strictly stripping all PII, GPS coordinates, and RunAnalyzer/Firstbeat derived metrics,
+- **So that** my privacy is protected and the target LLM evaluates my run from objective raw sensor context without anchoring bias or sensor blind spots.
+- **Acceptance Criteria**:
+  1. **Strict Zero-Derived-Data Exclusion (§17.1)**:
+     - Excludes 100% of RunAnalyzer computed scores, KPIs, and models (`GAP`, `v_NGP`, `RE`, `RE_GAP`, `C_mech`, `SEF`, `PER`, `k_leg`, `k_vert`, `massNormalizedStiffness`, `dimensionlessLegStiffness`, `peakForceN/Bw`, `flightTimeMs`, `stepDutyFactor`, `strideDutyFactor`, `contactTimeAsymmetryMs`, `asymmetryIndexPercent`, `ORI`, `Pa:Hr`, `Pw:Hr`, `EF`, `BFDI`, `Δk_leg`, `Δt_c`, `ΔVR`, `Δ|AI_GCT|`, `PaceBucketSummary`, `HealthPillarScores`, `CoachingStrength`, `CoachingPrescription`, `kpiStatusZones`, and all `smoothed*` series).
+     - Excludes Garmin/Firstbeat derived fields (`normalizedPowerWatts`, `aerobicTrainingEffect`, `anaerobicTrainingEffect`, `totalCaloriesKcal`), redundant stream columns (`verticalRatioPercent`, `stanceTimePercent`, `accumulatedPowerJoules`), and raw `rrIntervalsMs` arrays (emitting only a 1-line `rr_intervals_count` summary + ectopic-artifact notice in `[CONTEXT]` when non-empty).
+  2. **Mandatory Privacy Redaction Invariant (§17.4.1)**:
+     - Strips all GPS coordinates (`latitudeDeg`, `longitudeDeg`, min/max lat/lon bounds), `RunnerProfile.id` & `RunnerProfile.name`, all device hardware identifiers (`serialNumber`, `macAddressHex`, `antDeviceNumber`, `fileId.serialNumber`, `pairedSensors.serialNumber/macAddressHex`), and any directory path segments from `fileName` (sanitized basename only).
+  3. **Complete `[CONTEXT]` & Optional `[WORKOUT_PLAN]` Serialization (§17.1, §17.4.2)**:
+     - Emits session metadata (`file_name`, `source_format`, `start_time_utc`, `sport`, `sub_sport`, `outdoor_gps`, `gps_track_breaks`, `total_distance_m`, `total_elapsed_s`, `active_running_s`, `paused_or_non_running_s`, `total_ascent_m`, `total_descent_m`, `run_type_mode`, `session_run_type` + `auto`/`manual`, `lap_source`, `temp_c` min/avg/max summary when non-null, `raw_record_count`, `active_sample_count`, `masked_sentinel_count`).
+     - Emits athlete parameters (`weight_kg`, `height_cm`, `leg_length_cm` strictly emitting `not_measured` whenever `explicitLegLengthCm == null || <= 0` — never emitting `0.530 * H` as measured — `resting_hr_bpm`, `max_hr_bpm`, `lthr_bpm`, `threshold_pace_s_per_km` with `M:SS/km`, `rftp_w` or `not_set`, plus `age_years` & `sex` from `rawActivity.userProfile` or `not_in_file`).
+     - Emits hardware provenance (`primary_recorder`, `external_sensors`, `hr_source_type`, `rd_placement_tier`, `placement_confidence`, `placement_reason`, deterministic `power_source` & `altitude_source`, `available_streams`, `unavailable_streams`).
+     - Emits `[WORKOUT_PLAN]` (`workout_name`, `target_modality`, decoded `RawWorkoutStep` rows) when `rawActivity.workout != null || rawActivity.workoutSteps.isNotEmpty`; omits block cleanly otherwise.
+  4. **14-Rule Automatic `[SENSOR_CAVEATS]` Engine (§17.4.3)**:
+     - Evaluates all 14 deterministic caveat triggers (`CAVEAT_HR_OPTICAL`, `CAVEAT_RD_TIER1_PELVIC`, `CAVEAT_RD_TIER2_CHEST`, `CAVEAT_RD_TIER3_FOOTPOD`, `CAVEAT_RD_TIER4_WRIST`, `CAVEAT_NO_RD`, `CAVEAT_POWER_GARMIN`, `CAVEAT_ALT_GPS`, `CAVEAT_TCX_SPEED`, `CAVEAT_INDOOR_NO_GPS`, `CAVEAT_TEMP_WRIST`, `CAVEAT_PROFILE_DEFAULT`, `CAVEAT_WEIGHT_MISMATCH`, `CAVEAT_LEG_UNMEASURED`) and emits **only** triggered warnings in the active locale (`EN`/`IT`).
+  5. **Strict Pure-Dart Isolation**: `0` Flutter imports in `lib/domain/`.
+
+#### `US-76` — All-Laps Export, Adaptive Lap-Aligned Compact Telemetry & Full 1 Hz Package Generation
+- **As a** runner analyzing structured intervals, long runs with stops, or TCX files in either quick chat paste or Python Code Interpreter,
+- **I want** every lap exported with truthful active/recovery HRR semantics alongside both a token-compact lap-aligned adaptive CSV stream and a downloadable Stage-1-cleaned Full 1 Hz `.txt` package,
+- **So that** copy-pasting never hits LLM token limits while full 1 Hz precision remains one click away for programmatic analysis.
+- **Acceptance Criteria**:
+  1. **Shared Stage-1 Sentinel Hygiene & Stage-2 Active Gate (§17.2.1)**:
+     - Masks out-of-bounds/FIT-sentinel values across `speedMs`, `heartRateBpm`, `cadenceSpm`, `powerWatts`, `stanceTimeMs`, `verticalOscillationMm`, `stanceTimeBalancePercent`, and `stepLengthMm` to empty CSV cells (`""` — never `0`, `null`, or `N/A`), and reuses `SignalCleaner` Stage 2 `isRunningActive` verbatim.
+  2. **All-Laps `[LAPS]` Table & Standing/Recovery HRR Rule (§17.1.1)**:
+     - Exports **all** `editableLaps` (`1..K`) regardless of dashboard inclusion filters, reflecting custom splits/merges (`LapSource.fitOriginal`/`auto1Km`/`custom`) and strictly partitioning records via §10.4.1 half-open raw distance bounds.
+     - Emits `lap`, `phase`, `run_type` (`{shortCode}(auto|man)` using English codes `CR`/`CL`/`LL`/`RM`/`CV`/`INT`), `ui_inc` (`1`/`0`), decoded `trigger`, `wkt_step` (omitted if all-null), `start_m`, `dist_m`, `elapsed_s`, `timer_s`, `pause_s`, `asc_m`, `desc_m`, `v_avg_ms`, `v_max_ms`, `hr_avg`, `hr_max`, `cad_avg`, `cad_max`, `pwr_avg`, `pwr_max`, `gct_avg`, `vo_avg`, `bal_l`, `sl_cm`.
+     - For `0`-active-sample standing/walking recovery laps, preserves `v_avg_ms`, `v_max_ms`, `hr_avg`, and `hr_max` over all Stage-1-masked lap records (preserving HRR) while emitting `""` for running-only biomechanics.
+  3. **Mode A — Compact Adaptive Telemetry (`Auto` | `10s` | `30s` | `Laps Only`, §17.2.2)**:
+     - Implements the exact `Auto` duration-to-bin-width table (`<= 30m -> 5s`, `30–60m -> 10s`, `60–105m -> 15s`, `105–180m -> 20s`, `> 180m -> 30s`) plus the **Short-Interval Fidelity Guard** (`phase ∈ {active, interval} && elapsed_s <= 180s -> min(W_base, 10s)`).
+     - Bins NEVER span across lap boundaries; applies the Tail-Sliver Merge Guard (`< max(3.0s, W_k / 3.0)`), computes `pause_s` (inactive seconds + watch-pause gaps `> 3.0s`, clamped to `[0, dt_s]`), computes active-only sensor means (preserving HRR `v_ms`/`hr_bpm` on pure-pause bins), and omits `[TELEMETRY]` completely in `Laps Only` mode.
+  4. **Mode B — Full 1 Hz Package (`{sanitizedBaseName}_llm_1hz_prompt.txt`, §17.2.3)**:
+     - Emits identical `[INSTRUCTIONS]`, `[CONTEXT]`, `[SENSOR_CAVEATS]`, `[WORKOUT_PLAN]`, and `[LAPS]` blocks followed by full native 1 Hz `[TELEMETRY]` (Stage-1-masked, zero smoothing, zero gap interpolation) with `act` (`1`/`0`) replacing `dt_s` and `pause_s`.
+  5. **Standard Physical Units, Dynamic Omission & Token Estimator (§17.2.4, §17.3)**:
+     - Formats compact English CSV headers using standard physical units (`v_ms` 2 dec, `alt_m` & `bal_l` 1 dec, all others integer; `sl_cm = mm / 10`), dynamically omits any all-null stream column (and omits `pause_s` from compact `[TELEMETRY]` when `0` across all bins), and exposes $\widehat{\text{Tokens}} = \lceil \text{promptText.length} / 3.6 \rceil$.
+
+#### `US-77` — Bilingual (`EN`/`IT`) 2-Phase Interactive Intake Protocol & Python/Code-Execution Guardrails
+- **As a** runner pasting the exported prompt into ChatGPT, Claude, or Gemini,
+- **I want** the prompt instructions to follow my active app language (`EN` or `IT`), force the LLM to gather missing real-world context in one concise batch before analyzing, and enforce rigorous computation & sensor-honesty guardrails,
+- **So that** the resulting coaching report accounts for weather, shoes, RPE, and fueling without endless back-and-forth interrogation or fabricated numbers.
+- **Acceptance Criteria**:
+  1. **Deterministic 6-Section Envelope (§17.5)**:
+     - Generates sections in exact order: `[INSTRUCTIONS]`, `[CONTEXT]`, `[SENSOR_CAVEATS]`, `[WORKOUT_PLAN]` (only when present), `[LAPS]`, `[TELEMETRY]` (omitted in `Laps Only`).
+  2. **App-Locale-Synced Bilingual Instructions (§17.5.1–§17.5.2)**:
+     - Renders the canonical English `[INSTRUCTIONS]` block + English caveats when `AppLocale.en` is active and the canonical Italian `[INSTRUCTIONS]` block + Italian caveats when `AppLocale.it` is active (no redundant language toggle inside the export card).
+     - Keeps all CSV headers and telemetry field keys in compact English in both locales.
+  3. **Strict 2-Phase Interactive Protocol & Anti-Hallucination Guardrails**:
+     - **Phase 1 (Intake Gate)**: Instructs the LLM to silently inspect all data, withhold the run analysis, and ask **one single numbered batch of at most 6–8 targeted, skippable questions** covering missing confounders (goal/block/race, RPE & limiter, real weather/wind/surface/camber, footwear/wear, pre-run readiness, fueling/hydration for `> 60 min`, pain/injury/form cues, and observed data anomalies).
+     - **Phase 2 (Deep Analysis)**: Instructs the LLM to parse CSVs via Python / Code Execution when available (or strictly rely on verifiable trends without fabricating decimal precision when text-only), obey every caveat in `[SENSOR_CAVEATS]`, never invent `unavailable_streams`, and organize output into 4 coaching sections (Executive Summary, Pacing/Topography/Cardio, Biomechanics/Fatigue, Actionable Coaching Plan).
+
+#### `US-78` — Footer `LLM Prompt Export` Card UI (Below Tier 4 Only), Dual-Mode Actions (`Copy` + `Download 1 Hz`), Live Token Estimator & `Preview` / Manual-Copy Fallback Modal (Desktop `1440px` & Mobile `375px`)
+- **As a** runner finishing an inspection of Tiers 1–4 on desktop or mobile,
+- **I want** a clean, unobtrusive `Deep Analysis with External LLM` footer card directly below Tier 4 offering 1-click compact copy, 1-click Full 1 Hz `.txt` download, live token/row transparency, and an inspectable `Preview` / manual-copy fallback dialog,
+- **So that** I can seamlessly hand off my activity to any external LLM with full confidence in privacy and token size, without cluttering the dashboard header or charts.
+- **Acceptance Criteria**:
+  1. **Strict Footer-Only Placement (`DashboardScreen`)**:
+     - Renders as a `SliverToBoxAdapter` laboratory `SectionCard` directly below Tier 4 `SliverSplitsHeatmapTable` whenever an activity is loaded (`act != null`).
+     - **Zero** button, chip, or jump-link is added to `ActivityBanner` or `TopControlBar`.
+  2. **Trust Badges, Resolution Selector & Live Token Estimator**:
+     - Displays the `Privacy-Safe` (`LabTheme.optimalGreen` lock pill) and `Zero Derived Metrics` badges in the card header.
+     - Provides a 4-option segmented selector: `Auto ({Sec}s)` | `10s` | `30s` | `Laps Only` (defaulting to `Auto`), synced immediately to a monospace live estimate (`~{Tokens} tokens • {Rows} rows` or `~{Tokens} tokens • {Laps} laps`).
+     - Automatically recomputes estimates and payloads whenever the runner switches locale (`EN`/`IT`), edits/excludes laps, changes `RunTypeMode`, or switches `RunnerProfile`.
+  3. **Dual-Mode Action Bar + `Preview` & Safari/HTTP Clipboard Fallback**:
+     - **Primary CTA (`Copy Compact Prompt`)**: Copies the compact prompt via `Clipboard.setData` (or web adapter), switches briefly (`~2.5 s`) to `✓ Copied` feedback + confirmation toast/snackbar showing `~{Tokens}`. If Web Clipboard API fails or is blocked (e.g., Safari/non-HTTPS), automatically opens the **`Preview` / Manual-Copy modal** with selectable text and a clear manual-copy hint so the action never fails silently.
+     - **Secondary CTA (`Download Full 1 Hz (.txt)`)**: Triggers a pure client-side browser Blob download of `{sanitizedBaseName}_llm_1hz_prompt.txt` (zero new `pubspec.yaml` dependencies) accompanied by the Code Interpreter usage hint (`llm_export_download_1hz_hint`) and approximate file size.
+     - **Tertiary Action (`Preview`)**: Opens a read-only monospace dialog displaying the exact active prompt (`SelectableText`), live token/row metadata, and Copy / Download / Close actions.
+  4. **4-Viewport Responsive Polish (`EN` & `IT`)**:
+     - **Desktop (`1440×900`)**: Compact horizontal 2-band footer card with zero clipping.
+     - **Mobile (`375×812` / `390×844`)**: Clean vertical stack with full-width resolution control, `>= 44 px` Primary CTA, and wrap-safe secondary actions (`Download Full 1 Hz` + `Preview`), verified with zero RenderFlex overflows across `375×812`, `812×375`, `768×1024`, and `1440×900`.
+
+#### `US-79` — Tri-Fixture Automated Verification, Privacy/Zero-Derived-Leak Counter-Tests, Diagnostic Prompt Evidence & Sprint 14 Golden Visual Suite (`64`–`67`)
+- **As a** sports scientist (`domain-expert`) and runner (`user`) validating Sprint 14,
+- **I want** 100% `EN`/`IT` localization, verified Sprint 1–13 tri-fixture invariance, programmatic privacy and zero-derived-data leak assertions across all 3 real fixtures, expanded diagnostic prompt telemetry, automated Docker unit/widget tests across all 4 viewports, and 4 Golden PNG screenshots (`64`–`67`),
+- **So that** every prompt contract, caveat trigger, token budget, and responsive UI state is objectively verified before release.
+- **Acceptance Criteria**:
+  1. **100% Bilingual Coverage (`EN` / `IT`)**: Implements all canonical keys from [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md) §17.6.2 and §18.4 below with zero hardcoded untranslated strings.
+  2. **Expanded Diagnostic Report (`diagnostic-report.{json,md}`)**:
+     - Confirms exact Sprint 1–13 tri-fixture analytical invariance (`24915433799.zip` = `84/100`, `25271317917.zip` Active-Only = `71/100`, `25136401457.zip` = `83/100`).
+     - Reports Sprint 14 prompt export telemetry across all 3 fixtures (`24915433799.zip` Auto `20s` + Full 1 Hz `9,068` rows; `25271317917.zip` both `Active`-Only `4/10` and `All Laps 10/10` confirming all `10` laps exported + `[WORKOUT_PLAN]` + Auto `10s`; `25136401457.zip` TCX Auto `10s` + dynamic RD/power omission + 4 caveats), plus explicit PASS/FAIL results for Zero-Derived-Leak and Zero-Privacy-Leak audits.
+  3. **Automated Docker Test Suite (`0` `dart analyze` warnings, 100% passing)**:
+     - **Pure-Dart Unit & Counter-Tests**: Zero-Derived-Leak scanner (blocking RunAnalyzer & Firstbeat derived tokens), Zero-Privacy-Leak scanner (blocking GPS lat/lon, serial numbers `3467387796`/`3630688735`/`3391373735`, BLE MAC `9D:A8:4B:84:75:C9`, ANT IDs, and `Default Runner`), Stage-1 sentinel masking (`""` never `0`/`null`), standing/recovery `0`-active-sample lap HRR preservation, all 5 `Auto` bin-width brackets + short-interval `<= 180s` guard + lap-boundary non-crossing + tail-sliver merge, `Laps Only` `[TELEMETRY]` omission, Full 1 Hz row-count & zero-smoothing invariance, dynamic all-null & zero-pause column omission, all 14 `[SENSOR_CAVEATS]` triggers, and `EN`/`IT` 2-Phase `[INSTRUCTIONS]` parity.
+     - **Widget & 4-Viewport Regression Tests (`375×812`, `812×375`, `768×1024`, `1440×900` in `EN` & `IT`)**: Zero RenderFlex overflows; verifies strict below-Tier-4 placement (zero export controls in `ActivityBanner`/`TopControlBar`), live token update across `Auto`/`10s`/`30s`/`Laps Only`, clipboard success toast & clipboard-error fallback opening Preview modal, `Download Full 1 Hz` trigger, and `EN`/`IT` switching.
+  4. **Sprint 14 Golden Visual Evidence Suite (`docs/04-reviews/screenshots/64`–`67`)**:
+     - `64-sprint14-footer-llm-export-card-desktop.png` (`1440×900` — Desktop footer card below Tier 4 on `24915433799.zip` showing `Privacy-Safe` & `Zero Derived Metrics` badges, `Auto (20s)` selector, live token/row estimate, `Copy Compact Prompt`, `Download Full 1 Hz (.txt)` + hint, and `Preview` button).
+     - `65-sprint14-preview-modal-and-laps-only-desktop.png` (`1440×900` — `Preview` modal open on `25271317917.zip` displaying the clean 6-section envelope `[INSTRUCTIONS]`, `[CONTEXT]`, `[SENSOR_CAVEATS]`, `[WORKOUT_PLAN]`, `[LAPS]` with all `10` laps, `ui_inc`, and Sprint 13 `run_type` provenance, confirming zero PII or derived metrics).
+     - `66-sprint14-italian-tcx-footer-and-preview.png` (`1440×900` — Full Italian (`IT`) localization on `25136401457.zip` TCX verifying Italian footer card UI, Italian `[INSTRUCTIONS]` & `[SENSOR_CAVEATS]`, and compact English CSV headers dynamically omitting unavailable RD/power columns).
+     - `67-sprint14-mobile-portrait-llm-export-card.png` (`390×844` — Smartphone Portrait verifying zero-overflow stacked footer card below Tier 4, segmented resolution picker, live token readout, full-width `>= 44 px` Primary CTA, and clean secondary actions).
+
+---
+
+### 18.4 Sprint 14 Bilingual Copy Keys (`en` / `it`)
+
+Implements 100% of the canonical localization keys defined in [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md) §17.6.2 (`llm_export_card_title` through `llm_export_zero_derived_badge`), plus the following supplementary Preview / fallback UI keys:
+
+| Key | English (`en`) | Italian (`it`) |
+| :--- | :--- | :--- |
+| `llm_export_card_title` | `Deep Analysis with External LLM` | `Analisi Approfondita con LLM Esterno` |
+| `llm_export_card_subtitle` | `Unbiased raw telemetry, all laps & sensor caveats — privacy-safe & token-optimized` | `Telemetria grezza imparziale, tutti i lap e note sensori — privacy-safe e ottimizzato per token` |
+| `llm_export_resolution_label` | `Telemetry Granularity` | `Granularità Telemetria` |
+| `llm_export_res_auto` | `Auto ({Sec}s)` | `Auto ({Sec}s)` |
+| `llm_export_res_10s` | `10s` | `10s` |
+| `llm_export_res_30s` | `30s` | `30s` |
+| `llm_export_res_laps_only` | `Laps Only` | `Solo Lap` |
+| `llm_export_tokens_est` | `~{Tokens} tokens • {Rows} rows` | `~{Tokens} token • {Rows} righe` |
+| `llm_export_tokens_laps_only` | `~{Tokens} tokens • {Laps} laps` | `~{Tokens} token • {Laps} lap` |
+| `llm_export_copy_btn` | `Copy Compact Prompt` | `Copia Prompt Compatto` |
+| `llm_export_copied_btn` | `Copied!` | `Copiato!` |
+| `llm_export_copied_toast` | `Prompt copied to clipboard (~{Tokens} tokens)` | `Prompt copiato negli appunti (~{Tokens} token)` |
+| `llm_export_download_1hz_btn` | `Download Full 1 Hz (.txt)` | `Scarica Completo 1 Hz (.txt)` |
+| `llm_export_download_1hz_hint` | `Best for attaching to ChatGPT / Claude / Gemini Code Interpreter` | `Ideale da allegare a ChatGPT / Claude / Gemini con Code Interpreter` |
+| `llm_export_privacy_badge` | `Privacy-Safe (No GPS coords, IDs, or name)` | `Privacy-Safe (Senza coordinate GPS, ID o nome)` |
+| `llm_export_zero_derived_badge` | `Zero Derived Metrics` | `Zero Dati Derivati` |
+| `llm_export_preview_btn` | `Preview` | `Anteprima` |
+| `llm_export_preview_title` | `LLM Prompt Preview` | `Anteprima Prompt LLM` |
+| `llm_export_clipboard_fallback_hint` | `Automatic clipboard copy was blocked by the browser. Select and copy the prompt manually below.` | `La copia automatica negli appunti è stata bloccata dal browser. Seleziona e copia manualmente il prompt qui sotto.` |
+| `llm_export_close_btn` | `Close` | `Chiudi` |

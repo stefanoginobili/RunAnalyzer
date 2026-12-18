@@ -2736,3 +2736,287 @@ Add three deterministic methods alongside existing `detectDefaultRunType`:
    - `61-sprint13-tier4-type-col-tooltip-inspector-and-chart1.png` (`1440×900`)
    - `62-sprint13-italian-per-lap-localization.png` (`1440×900`)
    - `63-sprint13-mobile-portrait-per-lap.png` (`390×844`)
+
+
+---
+
+## 18. Sprint 14 (`v1.13`) — External LLM Deep-Analysis Prompt Export Architecture (`US-75` – `US-79`)
+
+Sprint 14 adds an unbiased, privacy-redacted, token-optimized **External LLM Deep-Analysis Prompt Export** module strictly below Tier 4 (`SliverSplitsHeatmapTable`), grounded in [`docs/01-product/domain-guidelines.md`](../01-product/domain-guidelines.md) §17 and [`docs/01-product/prd.md`](../01-product/prd.md) §18. It adds **zero** new `pubspec.yaml` dependencies and preserves **100% bit-for-bit Sprint 1–13 analytical invariance**.
+
+### 18.1 Architectural Philosophy: KISS/YAGNI vs. Strategic Foresight
+
+| Design Seam | KISS / YAGNI (Keep Minimal Today) | Strategic Foresight (Targeted Seam Today) |
+| :--- | :--- | :--- |
+| **Pure-Dart Export Engine** | Single deterministic service `LlmPromptExporter` (`lib/domain/services/llm_prompt_exporter.dart`, `0` Flutter imports) rendering plain-text 6-section envelope (`[INSTRUCTIONS]`, `[CONTEXT]`, `[SENSOR_CAVEATS]`, `[WORKOUT_PLAN]`, `[LAPS]`, `[TELEMETRY]`) using `StringBuffer`. Zero template libraries, zero JSON-LD bloat. | Clean immutable `LlmPromptPackage` DTO with `triggeredCaveatIds`, `availableStreams`, `unavailableStreams`, `effectiveBinWidthSec`, and `estimatedTokens` so UI badges, `DiagnosticExporter`, and counter-tests inspect metadata programmatically without regex-parsing UI text. |
+| **DRY Stage-1 Hygiene** | Extract static physiological bounds + `SignalCleaner.maskRawRecord(RawRecord)` helper so `LlmPromptExporter` and `SignalCleaner.cleanRecords` share one single source of truth with **zero** changes to Sprint 1–13 analytics. | Accept optional `List<CleanedRecordData>? fullCleanedRecords` in `LlmPromptExporter.export(...)` so `AppController` reuses `PreparedRawActivity.fullCleanedRecords` (`O(1)` lookup of Stage-2 `isRunningActive` & monotonic `rawDistanceM`), while standalone callers/tests can pass only `AnalyzedActivity` + `RunnerProfile`. |
+| **Zero-Dependency Web Export** | Match the codebase's existing `dart:html` conditional-import pattern (`lib/platform/text_export_adapter.dart` + `_web.dart` + `_stub.dart`) for clipboard copy (`navigator.clipboard` + synchronous `execCommand('copy')` fallback) and Blob `.txt` download. | Return `Future<bool>` from `copyTextToClipboard` and inject `TextExportAdapter` into `AppController` so Safari/HTTP clipboard denials cleanly trigger `LlmPromptPreviewDialog` in manual-copy fallback mode and widget tests run 100% deterministically with zero browser DOM dependency. |
+| **Memoization & Lazy 1 Hz** | Cache **only** the active compact `LlmPromptPackage` in `AppController` keyed on `(_analysisRevision, _locale, _llmExportGranularity)` — zero recomputation during scroll or hover. | Generate Full 1 Hz (`LlmExportMode.full1Hz`, 9,000–14,400 rows) strictly **lazily on click** inside `downloadFull1HzLlmPrompt()` without retaining a multi-hundred-KB string in RAM. |
+
+---
+
+### 18.2 Pure-Dart Domain Models (`lib/domain/models/llm_prompt_export.dart`)
+
+Strictly **0 Flutter imports** (`lib/domain/`).
+
+```dart
+enum LlmExportGranularity {
+  auto,
+  s10,
+  s30,
+  lapsOnly,
+}
+
+enum LlmExportMode {
+  compact,
+  full1Hz,
+}
+
+class LlmExportCaveat {
+  final String id;      // Canonical §17.4.3 ID, e.g. 'CAVEAT_POWER_GARMIN'
+  final String message; // Localized EN or IT warning text
+
+  const LlmExportCaveat({
+    required this.id,
+    required this.message,
+  });
+}
+
+class LlmPromptPackage {
+  final String text;
+  final int charCount;
+  final int estimatedTokens; // ceil(charCount / 3.6) per §17.2.4
+  final int rowCount;        // 0 in lapsOnly mode; bin count in compact; record count in full1Hz
+  final int lapCount;        // Always all editableLaps (1..K)
+  final int? effectiveBinWidthSec; // Base bin width (5/10/15/20/30) in compact; 1 in full1Hz; null in lapsOnly
+  final String fileName;     // '{sanitizedBaseName}_llm_1hz_prompt.txt' (or compact variant)
+  final LlmExportMode mode;
+  final LlmExportGranularity granularity;
+  final List<String> triggeredCaveatIds;
+  final List<String> availableStreams;
+  final List<String> unavailableStreams;
+
+  const LlmPromptPackage({
+    required this.text,
+    required this.charCount,
+    required this.estimatedTokens,
+    required this.rowCount,
+    required this.lapCount,
+    required this.effectiveBinWidthSec,
+    required this.fileName,
+    required this.mode,
+    required this.granularity,
+    this.triggeredCaveatIds = const [],
+    this.availableStreams = const [],
+    this.unavailableStreams = const [],
+  });
+
+  /// Approximate UTF-8 payload size in KB for UI display on Full 1 Hz download hints.
+  double get approxSizeKb => charCount / 1024.0;
+}
+```
+
+---
+
+### 18.3 Shared Stage-1 Masking Helper (`lib/domain/services/signal_cleaner.dart`)
+
+To satisfy §17.2.1 (**zero micro-gap interpolation** and **zero rolling smoothing** in Full 1 Hz & Compact raw exports) without duplicating physiological bounds constants or altering Sprint 1–13 analytics:
+
+1. Expose canonical static bounds constants on `SignalCleaner`:
+   - `minSpeedMs = 0.0`, `maxSpeedMs = 12.0`
+   - `minHrBpm = 35.0`, `maxHrBpm = 230.0`
+   - `minCadenceSpm = 110.0`, `maxCadenceSpm = 240.0`
+   - `minStanceTimeMs = 120.0`, `maxStanceTimeMs = 450.0`
+   - `minStanceBalancePct = 40.0`, `maxStanceBalancePct = 60.0`
+   - `minVerticalOscillationMm = 30.0`, `maxVerticalOscillationMm = 180.0`
+   - `minStepLengthMm = 400.0`, `maxStepLengthMm = 2500.0`
+   - `minPowerWatts = 0.0`, `maxPowerWatts = 1000.0`
+2. Add lightweight value class `Stage1MaskedRecord` and pure static helper:
+   - `static Stage1MaskedRecord maskRawRecord(RawRecord r)` returning the 8 physiologically masked nullable fields (`speedMs`, `heartRateBpm`, `cadenceSpm`, `stanceTimeMs`, `stanceTimeBalancePercent`, `verticalOscillationMm`, `stepLengthMm`, `powerWatts`), raw nullable `altitudeM` (never coerced to `0.0`), and `int maskedFieldCount` (number of non-null raw values rejected as out-of-bounds/sentinels on this record).
+3. Update `SignalCleaner.cleanRecords` Stage 1 loop to delegate its 8 range checks to `maskRawRecord(r)`, preserving **100% bit-for-bit identical** output for Stages 1–4.
+
+---
+
+### 18.4 Pure-Dart Export Service (`lib/domain/services/llm_prompt_exporter.dart`)
+
+Strictly **0 Flutter imports**. Single entry point:
+
+```dart
+class LlmPromptExporter {
+  final SignalCleaner _signalCleaner;
+  final ActivityPhaseFilterService _phaseFilter;
+
+  const LlmPromptExporter({
+    SignalCleaner signalCleaner = const SignalCleaner(),
+    ActivityPhaseFilterService phaseFilter = const ActivityPhaseFilterService(),
+  })  : _signalCleaner = signalCleaner,
+        _phaseFilter = phaseFilter;
+
+  LlmPromptPackage export({
+    required AnalyzedActivity activity,
+    required RunnerProfile profile,
+    required AppLocale locale,
+    LlmExportGranularity granularity = LlmExportGranularity.auto,
+    LlmExportMode mode = LlmExportMode.compact,
+    List<CleanedRecordData>? fullCleanedRecords,
+  });
+}
+```
+
+#### 18.4.1 Strict Input Alignment & Record Ownership
+1. **Cleaned Alignment**: Use `fullCleanedRecords` directly when non-null and `fullCleanedRecords.length == activity.rawActivity.records.length`; otherwise compute `_signalCleaner.cleanRecords(activity.rawActivity.records)`.
+2. **Stage-1 Raw Masking**: Map every `rawActivity.records[i]` through `SignalCleaner.maskRawRecord(r)` (zero micro-gap interpolation, zero smoothing) and sum `maskedFieldCount` into `masked_sentinel_count`. Pair each index `i` with `cleaned[i].isRunningActive`, `cleaned[i].elapsedSec`, and monotonic `rawDist[i]` (`HeuristicWarmupDetector.computeMonotonicDistances(cleaned)`).
+3. **All-Laps Ownership**: Partition all records `0..N-1` across **all** `activity.editableLaps` (`1..K`) via `_phaseFilter.assignRecordsToLaps(activity.editableLaps, cleaned)` (exact §10.4.1 half-open `[start, end)`, closed on lap `K`). If `editableLaps` is empty (synthetic edge case), synthesize a single fallback lap `1` spanning `[0, rawTotalDistanceM]`.
+
+#### 18.4.2 Privacy Redaction & Sanitization (§17.4.1)
+- **`sanitizeBaseName(String rawName)`**: Strip any `/` or `\` directory prefixes, remove control characters, keep safe filename characters `[A-Za-z0-9._-]`. For download filename, strip trailing `.fit`/`.tcx`/`.zip` (case-insensitive) and append `_llm_1hz_prompt.txt` (or `_llm_prompt.txt` if compact).
+- **Strict Redaction**: Never serialize `latitudeDeg`, `longitudeDeg`, `GpsTrackQuality.minLatDeg/maxLatDeg/minLonDeg/maxLonDeg`, `RunnerProfile.id`, `RunnerProfile.name`, `RawFileId.serialNumber`, `RawDeviceInfo.serialNumber/macAddressHex/antDeviceNumber/battery*`, `RawPairedSensorInfo.serialNumber/macAddressHex`, or `RawDeveloperDataInfo.applicationIdBytes`.
+
+#### 18.4.3 Deterministic 6-Section Serialization Pipeline (§17.1–§17.5)
+Write sequentially to a single `StringBuffer` in exact canonical order:
+
+1. **`[INSTRUCTIONS]`**:
+   - Emit the verbatim bilingual 2-phase coaching protocol from `domain-guidelines.md` §17.5.1 (`AppLocale.en`) or §17.5.2 (`AppLocale.it`).
+2. **`[CONTEXT]`**:
+   - **Session Metadata**: `file_name` (sanitized basename), `source_format` (`FIT`/`TCX`), `start_time_utc` (ISO-8601 UTC from `rawActivity.session?.startTime ?? rawActivity.records.firstOrNull?.timestamp`), `sport` & `sub_sport` (decoded FIT labels, defaulting `running`/`generic`), `outdoor_gps` (`activity.hasValidGpsTrack`), `gps_track_breaks` (`activity.gpsTrackQuality.trackBreakCount`), `total_distance_m` (`round(activity.rawTotalDistanceM)`), `total_elapsed_s` (`round(activity.rawTotalElapsedSec)`), `active_running_s` (`round(activity.rawTotalActiveSec)`), `paused_or_non_running_s` (`max(0, total_elapsed_s - active_running_s)`), `total_ascent_m` / `total_descent_m` (sum of lap positive/negative altitude deltas, or `not_recorded` when `!hasAltitude`), `run_type_mode` (`singleSession`/`perLap`), `session_run_type` (`{shortCode} ({auto|manual})` using English `shortLabel(AppLocale.en)`), `lap_source` (`fitOriginal`/`auto1Km`/`custom`), `temp_c` (`min=X.X, avg=Y.Y, max=Z.Z (wrist_device_sensor)` when any finite raw `temperatureCelsius` in `[-30, 60]` exists, else omit or `not_recorded`), `raw_record_count`, `active_sample_count`, `masked_sentinel_count`.
+   - **HRV Notice**: When `rawActivity.rrIntervalsMs.isNotEmpty`, emit 1-line `rr_intervals_count: {N} (raw stream omitted for token optimization; unfiltered R-R requires ectopic artifact cleaning before HRV/DFA-a1 analysis)`.
+   - **Zero-Pause Telemetry Note**: In compact mode, if `pause_s == 0` across all emitted bins, emit `total_pause_s: 0` in `[CONTEXT]` and omit `pause_s` column from `[TELEMETRY]`.
+   - **Athlete Profile**: `weight_kg` (1 dec), `height_cm` (1 dec), `leg_length_cm` (1 dec **strictly** when `profile.explicitLegLengthCm != null && profile.explicitLegLengthCm! > 0`, else `not_measured`), `resting_hr_bpm`, `max_hr_bpm`, `lthr_bpm`, `threshold_pace_s_per_km` (`{sec} ({M:SS}/km)`), `rftp_w` (`{W}` or `not_set`), `age_years` (`rawActivity.userProfile?.ageYears ?? 'not_in_file'`), `sex` (FIT gender `0=female`, `1=male`, else `not_in_file`).
+   - **Hardware & Provenance**: `primary_recorder` (`displayName`, `manufacturerName`, `softwareVersion`, `isSmartphone`), `external_sensors` (list of `displayName (role, protocol, sw=...)` or `none`), `hr_source_type` + `primary_hr_sensor.displayName`, `rd_placement_tier` (`inferredPlacementTier?.name ?? 'none'`), `placement_confidence`, `placement_reason`, deterministic `power_source` & `altitude_source` (§17.4.2), `available_streams` & `unavailable_streams` (derived from `streams` + actual non-null Stage-1-masked coverage across `gps_track`, `altitude`, `heart_rate`, `cadence`, `power`, `stance_time`, `vertical_oscillation`, `gct_balance`, `step_length`, `temperature`).
+3. **`[SENSOR_CAVEATS]`**:
+   - Evaluate all 14 deterministic rules from `domain-guidelines.md` §17.4.3 (`CAVEAT_HR_OPTICAL` through `CAVEAT_LEG_UNMEASURED`), render **only** triggered caveats in `locale` (`EN` or `IT`) prefixed with `- [{ID}] {message}` (if `0` caveats fire, emit `- none`), and record triggered IDs in `LlmPromptPackage.triggeredCaveatIds`.
+4. **`[WORKOUT_PLAN]`** *(conditionally omitted if `rawActivity.workout == null && rawActivity.workoutSteps.isEmpty`)*:
+   - Emit `workout_name`, `target_modality`, and compact CSV `step_idx,step_name,phase,duration_type,duration_val,target_type,target_val,target_low,target_high` decoding standard FIT workout scales:
+     - `durationType`: `0=time` (`durationValue/1000` s), `1=distance` (`durationValue/100` m), `2=hr_less_than` / `3=hr_greater_than` (`>100 ? v-100 bpm : v%max`), `4=calories`, `5=open`, `6=repeat_until_steps_cmplt` (`from_step=durationValue,reps=targetValue`), `28=lap_press`, fallback `code_$t`.
+     - `targetType`: `0=speed` (`low/1000`..`high/1000` m/s, 2 dec, or `zone_$targetValue`), `1=heart_rate` (`>100 ? v-100 bpm : v%max`, or `zone_$targetValue`), `2=open`, `3=cadence` (`spm`), `4=power` (`>1000 ? v-1000 W : v%ftp`), fallback `code_$t`.
+5. **`[LAPS]`** *(always ALL `editableLaps` `1..K`, §17.1.1)*:
+   - Resolve `ui_inc = activity.filterState.isIncluded(lap) ? 1 : 0`.
+   - Resolve Sprint 13 `run_type` provenance (`{EnglishShortCode}(auto|man)`):
+     - If `lap` is in `activity.includedLapSummaries`: use `summary.effectiveRunType` and `summary.isRunTypeManualOverride`.
+     - If `lap` is excluded: use `lap.manualRunType ?? activity.autoDetectedLapRunTypes[lap.lapIndex] ?? activity.sessionRunType` and `isManual = lap.manualRunType != null`.
+     - Always format via `rt.shortLabel(AppLocale.en)` (`CR`, `CL`, `LL`, `RM`, `CV`, `INT`).
+   - Resolve `trigger` & `wkt_step` per §17.1.1 (`fitOriginal` 1:1 raw FIT decode vs. `auto_1km` vs. `custom`).
+   - Aggregate `elapsed_s`, `timer_s`, `pause_s`, `asc_m`, `desc_m`, and Stage-1-masked sensor averages/maxes:
+     - `activeCount >= 1`: aggregate all sensor averages/maxes strictly over `isRunningActive == true` records in lap `k`.
+     - `activeCount == 0` (standing/walking rest lap): compute `v_avg_ms`, `v_max_ms`, `hr_avg`, `hr_max` over **all** Stage-1-masked records in lap `k` (preserving HRR!) and leave running-only biomechanics (`cad`, `pwr`, `gct`, `vo`, `bal_l`, `sl_cm`) empty (`""`).
+   - Dynamically omit any optional column (`wkt_step`, `asc_m`/`desc_m`, `hr_*`, `cad_*`, `pwr_*`, `gct_avg`, `vo_avg`, `bal_l`, `sl_cm`) that is null/absent across all `K` laps.
+6. **`[TELEMETRY]`** *(omitted when `mode == compact && granularity == lapsOnly`)*:
+   - **Compact Mode (`LlmExportMode.compact`)**:
+     - Resolve base bin width $W_{\text{base}}$ from $T_{\text{active,min}} = \text{rawTotalActiveSec} / 60.0$ per §17.2.2 (`<=30 -> 5`, `<=60 -> 10`, `<=105 -> 15`, `<=180 -> 20`, `>180 -> 30`; fixed `10` for `s10`; fixed `30` for `s30`).
+     - Per-lap Short-Interval Fidelity Guard (in `auto` only): if `lap.phase ∈ {active, interval} && lapElapsedSec <= 180.0`, use $W_k = \min(W_{\text{base}}, 10)$.
+     - Run lap-boundary-aligned block binning (§17.2.2) with Tail-Sliver Merge Guard (`< max(3.0, W_k / 3.0)`), pause-seconds accounting (`inactiveSec + max(0, dt - 1.0)` when `dt > 3.0`, clamped `[0, dt_s]`), active-only sensor means, and pure-pause HRR preservation (`v_ms` & `hr_bpm` emitted; running-only biomechanics `""`).
+     - Header legend + CSV columns (`lap,t_s,dt_s,dist_m,v_ms[,alt_m][,hr_bpm][,cad_spm][,pwr_w][,gct_ms][,vo_mm][,bal_l][,sl_cm][,pause_s]`) dynamically omitting all-null columns and omitting `pause_s` when `0` across all bins.
+   - **Full 1 Hz Mode (`LlmExportMode.full1Hz`)**:
+     - Emit 1 row per original record `i = 0..N-1` (Stage-1-masked, zero smoothing, zero gap interpolation) with columns `lap,t_s,dist_m,v_ms[,alt_m][,hr_bpm][,cad_spm][,pwr_w][,gct_ms][,vo_mm][,bal_l][,sl_cm],act` (`act = 1` if `isRunningActive`, else `0`).
+7. **Token Estimator (§17.2.4)**: `estimatedTokens = (text.length / 3.6).ceil()`.
+
+---
+
+### 18.5 Zero-Dependency Platform Export Adapter (`lib/platform/text_export_adapter*.dart`)
+
+Follows the exact conditional-import architecture of `lib/platform/file_picker_adapter.dart` and `lib/platform/storage_adapter.dart` (uses `dart:html` matching this Flutter SDK — zero new dependencies):
+
+1. **`lib/platform/text_export_adapter.dart`**:
+   ```dart
+   import 'text_export_adapter_stub.dart'
+       if (dart.library.html) 'text_export_adapter_web.dart';
+
+   abstract class TextExportAdapter {
+     /// Copies [text] synchronously within a user gesture. Returns `false` if
+     /// browser security (Safari / non-HTTPS) blocks clipboard writes so the UI
+     /// can open the manual-copy Preview fallback cleanly.
+     Future<bool> copyTextToClipboard(String text);
+
+     /// Triggers a UTF-8 client-side file download named [fileName].
+     Future<bool> downloadTextFile({
+       required String fileName,
+       required String content,
+     });
+
+     static TextExportAdapter create() => getTextExportAdapter();
+   }
+   ```
+2. **`lib/platform/text_export_adapter_web.dart`** (`// ignore: avoid_web_libraries_in_flutter`, `import 'dart:html' as html;`):
+   - `copyTextToClipboard(String text)`:
+     1. When `(html.window.isSecureContext ?? false) && html.window.navigator.clipboard != null`: call `await html.window.navigator.clipboard!.writeText(text)` (initiated synchronously inside button tap — zero `await` prior to `writeText` so Safari preserves user-gesture activation!) and return `true`.
+     2. On catch or insecure HTTP LAN context (`http://192.168.x.x:8080`): execute synchronous fallback via an off-screen read-only `html.TextAreaElement` (`value = text`, `position: fixed`, `opacity: 0`), append to `document.body`, `.focus()`, `.select()`, call `html.document.execCommand('copy')`, remove in `finally`, and return the boolean result. Never throws.
+   - `downloadTextFile({required String fileName, required String content})`:
+     - Construct `html.Blob([content], 'text/plain;charset=utf-8')`, create object URL via `html.Url.createObjectUrlFromBlob(blob)`, trigger synthetic `html.AnchorElement(href: url)..download = fileName..style.display = 'none'` click, remove anchor immediately, and revoke object URL after `Duration(seconds: 2)` (preventing Safari from aborting large 1 Hz downloads). Return `true` (`false` on catch).
+3. **`lib/platform/text_export_adapter_stub.dart`**:
+   - `StubTextExportAdapter` capturing `lastCopiedText`, `lastDownloadedFileName`, `lastDownloadedContent`, `copyCallCount`, `downloadCallCount`, with configurable `bool shouldCopySucceed = true` and `bool shouldDownloadSucceed = true` for deterministic unit/widget testing.
+
+---
+
+### 18.6 State Management & Memoization (`lib/state/app_controller.dart`)
+
+Extend `AppController` with minimal, zero-jank export state:
+
+- **Constructor DI**: Add optional `LlmPromptExporter llmPromptExporter = const LlmPromptExporter()` and `TextExportAdapter? textExportAdapter` (defaulting to `TextExportAdapter.create()`).
+- **State & Cache**:
+  - `LlmExportGranularity _llmExportGranularity = LlmExportGranularity.auto;`
+  - `LlmPromptPackage? _cachedCompactLlmPackage;`
+  - `int _cachedLlmRevision = -1;`
+  - `AppLocale? _cachedLlmLocale;`
+  - `LlmExportGranularity? _cachedLlmGranularity;`
+- **Lifecycle**: Reset `_llmExportGranularity = LlmExportGranularity.auto;` and `_cachedCompactLlmPackage = null;` inside `ingestAndAnalyzeBytes(...)` on new activity load.
+- **Public API**:
+  - `LlmExportGranularity get llmExportGranularity => _llmExportGranularity;`
+  - `void setLlmExportGranularity(LlmExportGranularity granularity)`: updates granularity, clears `_cachedCompactLlmPackage`, calls `notifyListeners()` (**no** `reanalyze()`, **no** `_analysisRevision++`).
+  - `LlmPromptPackage? get compactLlmPromptPackage`: returns memoized package in `O(1)` whenever `_cachedLlmRevision == _analysisRevision && _cachedLlmLocale == _locale && _cachedLlmGranularity == _llmExportGranularity`; otherwise computes once using `_preparedActivity?.fullCleanedRecords` (takes `< 3 ms` synchronously — zero jank, Safari-safe) and caches it.
+  - `LlmPromptPackage? buildFull1HzLlmPromptPackage()`: strictly **lazy on-demand** (never cached permanently, never computed on dashboard scroll/build); builds `LlmExportMode.full1Hz` when user clicks `Download Full 1 Hz (.txt)`.
+  - `Future<bool> copyCompactLlmPrompt()`: reads already-memoized `compactLlmPromptPackage` synchronously and invokes `textExportAdapter.copyTextToClipboard(pkg.text)`.
+  - `Future<bool> downloadFull1HzLlmPrompt()`: builds lazy `buildFull1HzLlmPromptPackage()` and invokes `textExportAdapter.downloadTextFile(fileName: pkg.fileName, content: pkg.text)`.
+
+---
+
+### 18.7 Footer UI Architecture & Localization (`US-78`)
+
+#### 18.7.1 Strict Below-Tier-4 Placement (`lib/ui/dashboard_screen.dart`)
+- **Zero edits** to `TopControlBar` or `ActivityBanner`.
+- Immediately after `SliverPadding(sliver: SliverSplitsHeatmapTable(...))` inside `DashboardScreen`'s `CustomScrollView`, append one `SliverToBoxAdapter` wrapping `LlmPromptExportCard(controller: controller)` with matching horizontal `pagePad` and bottom padding `pagePad.bottom + 32` (reducing `SliverSplitsHeatmapTable`'s bottom padding to `20`).
+
+#### 18.7.2 `LlmPromptExportCard` (`lib/ui/footer/llm_prompt_export_card.dart`)
+- Styled as a dark laboratory `SectionCard` (`ValueKey('llm_export_footer_card')`) with subtle cyan accent border (`LabTheme.primaryCyan.withOpacity(0.28)`).
+- **Header Band**:
+  - Title (`s.llmExportCardTitle`, icon `Icons.auto_awesome_outlined`) + subtitle (`s.llmExportCardSubtitle`).
+  - Two trust pills wrapped cleanly (`Wrap`):
+    - `ValueKey('llm_export_privacy_badge')` (`Icons.lock_outline`, `LabTheme.optimalGreen`, `s.llmExportPrivacyBadge`).
+    - `ValueKey('llm_export_zero_derived_badge')` (`Icons.verified_outlined`, `LabTheme.primaryCyan`, `s.llmExportZeroDerivedBadge`).
+- **Controls & Action Band**:
+  - **4-Option Resolution Selector**: `Auto ({Sec}s)` (`llm_export_granularity_auto`, showing live resolved `effectiveBinWidthSec` when `auto` is selected, or computed Auto base width), `10s` (`llm_export_granularity_10s`), `30s` (`llm_export_granularity_30s`), `Laps Only` (`llm_export_granularity_laps_only`), paired with a monospace live estimate pill (`ValueKey('llm_export_token_estimate')` displaying `s.llmExportTokensEst(tokens, rows)` or `s.llmExportTokensLapsOnly(tokens, laps)`).
+  - **Action Row (Desktop horizontal / Mobile stacked, `>= 44 px` touch targets)**:
+    - **Primary CTA** (`ValueKey('llm_export_copy_btn')`, filled `LabTheme.primaryCyan` button): `s.llmExportCopyBtn` → briefly switches (`~2.5 s`, cancellable `Timer` disposed in `dispose()`) to `Icons.check` + `s.llmExportCopiedBtn` + `ScaffoldMessenger` snackbar (`s.llmExportCopiedToast(tokens)`). If `copyCompactLlmPrompt()` returns `false`, immediately opens `showLlmPromptPreviewDialog(..., clipboardFallbackMode: true)`.
+    - **Secondary CTA** (`ValueKey('llm_export_download_1hz_btn')`, `OutlinedButton`): `s.llmExportDownload1HzBtn` + subtle muted hint (`s.llmExportDownload1HzHint`, plus approximate 1 Hz size / raw record count).
+    - **Tertiary Action** (`ValueKey('llm_export_preview_btn')`, compact `TextButton` / `OutlinedButton`): opens `showLlmPromptPreviewDialog(context, controller: controller, package: pkg)`.
+- **Responsive Layout**: Uses `Responsive.isMobile(context)` (`< 720 px`) to stack header, full-width resolution chips, full-width Primary CTA (`minimumSize: Size(double.infinity, 44)`), and wrap-safe Secondary/Tertiary actions cleanly across `375×812`, `812×375`, `768×1024`, and `1440×900` in `EN` and `IT`.
+
+#### 18.7.3 `LlmPromptPreviewDialog` (`lib/ui/footer/llm_prompt_preview_dialog.dart`)
+- Responsive modal (`ValueKey('llm_export_preview_dialog')`, `maxWidth: 880 px`, `maxHeight: 0.82 * viewportHeight`, full-bleed margins on mobile).
+- Displays title (`s.llmExportPreviewTitle`), live metadata chips (`~{Tokens}`, `{Rows}`/`{Laps}`, active granularity), conditional Amber fallback notice (`ValueKey('llm_export_preview_fallback_banner')`, `s.llmExportClipboardFallbackHint`) when opened via clipboard denial, scrollable monospace `SelectableText` (`ValueKey('llm_export_preview_text')`), and footer actions: `Copy` (`llm_export_preview_copy_btn`), `Download Full 1 Hz (.txt)` (`llm_export_preview_download_btn`), and `Close` (`llm_export_preview_close_btn`).
+
+#### 18.7.4 Bilingual Localization (`lib/l10n/app_strings.dart`)
+- Add all 20 Sprint 14 `EN` / `IT` keys from PRD §18.4 (`llmExportCardTitle` through `llmExportCloseBtn`), plus formatters `llmExportResAuto(int sec)`, `llmExportTokensEst(int tokens, int rows)`, `llmExportTokensLapsOnly(int tokens, int laps)`, and `llmExportCopiedToast(int tokens)` using compact thousands formatting (e.g., `~9.4k` or `9,420` / `9.420`).
+
+---
+
+### 18.8 Verification & Visual Evidence Architecture (`US-79`)
+
+1. **Pure-Dart Unit & Counter-Tests (`test/unit/llm_prompt_exporter_test.dart`)**:
+   - **Zero-Derived-Leak Audit**: Scans `[CONTEXT]`, `[WORKOUT_PLAN]`, `[LAPS]`, and `[TELEMETRY]` across all 3 real fixtures (both Compact and Full 1 Hz) verifying zero presence of RunAnalyzer/Firstbeat derived fields (`Health Score`, `BFDI`, `ORI`, `k_leg`, `k_vert`, `GAP`, `v_NGP`, `RE_GAP`, `C_mech`, `SEF`, `Pa:Hr`, `Pw:Hr`, `Training Effect`, `normalizedPower`, `Calories`, `Vertical Ratio`, `Duty Factor`, `Flight Time`, `Coaching`, `smoothed`).
+   - **Zero-Privacy-Leak Audit**: Scans the **entire** prompt (`[INSTRUCTIONS]` through `[TELEMETRY]`) across all 3 fixtures confirming zero GPS lat/lon strings, zero serial numbers (`3467387796`, `3630688735`, `3391373735`), zero BLE MAC (`9D:A8:4B:84:75:C9`), zero ANT IDs, zero `Default Runner`, and zero directory path separators in `file_name`.
+   - **Tri-Fixture Telemetry & Binning Counter-Tests**:
+     - `24915433799.zip`: Auto selects `20s`, ~450–480 rows, ~8k–12k tokens, 29 laps, `pause_s > 0`, triggers `CAVEAT_RD_TIER1_PELVIC`, `CAVEAT_POWER_GARMIN`, `CAVEAT_PROFILE_DEFAULT`; Full 1 Hz emits exact `9,068` rows with `act` `1`/`0` and zero micro-gap interpolation.
+     - `25271317917.zip`: Both `Active`-Only (`4/10` included) and `All Laps` (`10/10`) export all `10` laps with truthful `ui_inc` (`4` vs. `10` ones), `[WORKOUT_PLAN]` steps, Auto `10s`, and Sprint 13 `CL`/`CV`/`CR`/`RM` provenance tags.
+     - `25136401457.zip` (TCX): Auto `10s`, dynamically omits `pwr_w`/`gct_ms`/`vo_mm`/`bal_l`/`sl_cm`, populates `unavailable_streams`, triggers `CAVEAT_NO_RD`, `CAVEAT_TCX_SPEED`, `CAVEAT_ALT_GPS`, `CAVEAT_HR_OPTICAL`.
+     - **Synthetic Counter-Tests**: All 5 `Auto` duration brackets (`5s`/`10s`/`15s`/`20s`/`30s`), short-interval `<= 180s` guard, lap-boundary non-crossing, tail-sliver merge, `Laps Only` omitting `[TELEMETRY]`, `0`-active-sample standing rest lap preserving `hr_avg`/`hr_max`/`v_avg_ms` while blanking running-only biomechanics, Stage-1 sentinel masking to `""` (never `0`/`null`), all-zero `pause_s` column omission, every one of the 14 `[SENSOR_CAVEATS]` rules, `leg_length_cm: not_measured` when unmeasured, `rr_intervals_count` 1-line summary, and `EN`/`IT` 2-phase `[INSTRUCTIONS]` parity.
+2. **Widget & 4-Viewport Regression Suite (`test/widget/llm_prompt_export_card_test.dart`)**:
+   - Zero `RenderFlex` overflows across `375×812`, `812×375`, `768×1024`, and `1440×900` in both `EN` and `IT`.
+   - Asserts strict below-Tier-4 placement (**zero** export buttons inside `ActivityBanner` or `TopControlBar`).
+   - Tests granularity switching (`Auto`/`10s`/`30s`/`Laps Only`) updating live token estimate without re-running `ActivityAnalyzer`, clipboard success toast (`StubTextExportAdapter(shouldCopySucceed: true)`), Safari/HTTP fallback automatically opening `LlmPromptPreviewDialog` with fallback banner (`shouldCopySucceed: false`), `Download Full 1 Hz (.txt)` filename & 1 Hz row-count verification, and `EN`/`IT` locale switching.
+3. **Expanded Diagnostic Report (`lib/domain/services/diagnostic_exporter.dart` & `test/reports/diagnostic_report_generator_test.dart`)**:
+   - Append `sprint14LlmPromptExport` audit section to `diagnostic-report.json` and `diagnostic-report.md` reporting exact token/row/lap/bin-width/caveat metrics across all 3 fixtures (including `25271317917.zip` both `Active`-Only and `All Laps`), plus explicit `zeroDerivedLeakPassed: true` and `zeroPrivacyLeakPassed: true` assertions alongside Sprint 1–13 invariance (`84/100`, `71/100`, `83/100`).
+4. **Sprint 14 Golden PNG Suite (`docs/04-reviews/screenshots/64`–`67`, `test/goldens/dashboard_screenshots_test.dart`)**:
+   - `64-sprint14-footer-llm-export-card-desktop.png` (`1440×900` — Desktop footer card below Tier 4 on `24915433799.zip`)
+   - `65-sprint14-preview-modal-and-laps-only-desktop.png` (`1440×900` — `Preview` modal open on `25271317917.zip` in `Laps Only` showing `[INSTRUCTIONS]`, `[CONTEXT]`, `[SENSOR_CAVEATS]`, `[WORKOUT_PLAN]`, `[LAPS]` with all `10` laps)
+   - `66-sprint14-italian-tcx-footer-and-preview.png` (`1440×900` — Full Italian (`IT`) localization on `25136401457.zip` TCX footer + preview confirming Italian prose & dynamic English CSV omission of RD/power)
+   - `67-sprint14-mobile-portrait-llm-export-card.png` (`390×844` — Smartphone Portrait verifying zero-overflow stacked footer card below Tier 4)

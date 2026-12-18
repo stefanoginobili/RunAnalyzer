@@ -613,3 +613,50 @@ Audited every lap against `Default Runner` (`paceLT = 275.0 s/km`, `LTHR = 165 b
 
 ### 4. Sign-Off
 All Sprint 13 (§16) scientific, biomechanical, per-lap auto-detection, smart auto-activation, hybrid Tier 1–4 calibration, work-bout `BFDI` isolation, localization, and responsive criteria are satisfied with **100% Sprint 1–12 tri-fixture invariance**. Cleared for Client Demo (**`APPROVED_FOR_DEMO`**).
+
+
+---
+
+## DREV-14 — Sprint 14 (v1.13) Pre-Demo Domain Validation: External LLM Deep-Analysis Prompt Export (Zero-Derived Telemetry, Sensor Caveats & 2-Phase Coaching Protocol)
+
+- **Date**: `2026-12-18`
+- **Reviewer**: Domain Expert (Running & Biomechanics Consultant)
+- **Reference Specification**: [`docs/01-product/domain-guidelines.md`](../01-product/domain-guidelines.md) (§17)
+- **Audited Artifacts**:
+  - [`docs/04-reviews/screenshots/diagnostic-report.md`](./screenshots/diagnostic-report.md) (§1–§15, specifically §15 `Sprint 14 External LLM Deep-Analysis Prompt Export Audit`)
+  - [`lib/domain/services/llm_prompt_exporter.dart`](../../lib/domain/services/llm_prompt_exporter.dart) (full telemetry, privacy, binning, caveat, and bilingual prompt audit)
+  - [`64-sprint14-footer-llm-export-card-desktop.png`](./screenshots/64-sprint14-footer-llm-export-card-desktop.png)
+  - [`65-sprint14-preview-modal-and-laps-only-desktop.png`](./screenshots/65-sprint14-preview-modal-and-laps-only-desktop.png)
+  - [`66-sprint14-italian-tcx-footer-and-preview.png`](./screenshots/66-sprint14-italian-tcx-footer-and-preview.png)
+  - [`67-sprint14-mobile-portrait-llm-export-card.png`](./screenshots/67-sprint14-mobile-portrait-llm-export-card.png)
+- **Verdict**: **`APPROVED_FOR_DEMO`**
+
+### 1. Quantitative & Tri-Fixture Analytical Invariance Audit (§17.6.1)
+Verified zero drift across all Sprint 1–13 biomechanical, physiological, and Health Pillar Score outputs (`281 / 281` passing Docker tests, `0` analyzer warnings):
+- **`24915433799.zip` (`29/29` Unstructured Long Run, `28.90 km`)**: Overall **`84 / 100`** (`81 / 85 / 84 / 86`), `Avg Pace 5:13 /km`, `GAP 5:09 /km`, `Pa:Hr 4.20%`, `BFDI 0.9 / 100`. **PASS.**
+- **`25271317917.zip` (Default `Active`-Only `L2, L4, L6, L8`, `6.38 km`)**: Overall **`71 / 100`**, `Avg Pace / GAP 4:26 /km`, `Avg HR 160.7 bpm`, `Work-Bout Pa:Hr 0.80%`, `BFDI 26.2 / 100`. **PASS.**
+- **`25136401457.zip` (TCX `27/27`, `10.08 km`, `No Running Dynamics`)**: Overall **`83 / 100`** (`2/4 Pillars`, `Spring = N/A`, `Symmetry = N/A`), `Pa:Hr 2.92%`. **PASS.**
+
+### 2. Zero-Derived-Data, Privacy Redaction, Telemetry Hygiene & Tri-Fixture Export Audit (§17.1–§17.5)
+Audited `LlmPromptExporter` line-by-line and verified `diagnostic-report.md` §15 across all 4 fixture scenarios:
+- **Zero-Derived-Data Boundary (`zeroDerivedLeakPassed = true`)**: Strictly excludes all RunAnalyzer models/scores/verdicts (`Health Scores`, `BFDI`, `ORI`, `k_leg`, `k_vert`, `GAP`, `Pa:Hr`, `Pw:Hr`, `RE`, `EF`, `Flight Time`, `Duty Factor`, `Vertical Ratio`, `Coaching Prescriptions`), Garmin/Firstbeat physiological ratings (`Normalized Power`, `Training Effect`, `Calories`), redundant record columns (`accumulatedPowerJoules`, `stanceTimePercent`, `verticalRatioPercent`, per-row `temperatureCelsius`), derived leg-length fallback (`not_measured` when `explicitLegLengthCm == null`), and raw `rrIntervalsMs` arrays (count + artifact-cleaning note only). **PASS.**
+- **Privacy Redaction (`zeroPrivacyLeakPassed = true`)**: Strips GPS `latitudeDeg`/`longitudeDeg`, athlete `RunnerProfile.id`/`name`, device `serialNumber`, BLE `macAddressHex`, `antDeviceNumber`, battery fields, and directory paths from `fileName`. **PASS.**
+- **Stage-1 Masking, Lap-Aligned Adaptive Binning & Standing/Recovery HRR**:
+  - Exact deterministic §17.2.2 `Auto` base bin widths (`<=30m -> 5s`, `<=60m -> 10s`, `<=105m -> 15s`, `<=180m -> 20s`, `>180m -> 30s`) with short-interval `<=180s` clamp to `min(W_base, 10s)`, strict lap-boundary alignment, tail-sliver merge guard `< max(3.0, W_k/3.0)`, active-only biomechanical averaging, standing/recovery lap HRR preservation (`v_ms` & `hr_bpm` retained over non-active rest pools while running-only biomechanics stay blank), and Stage-1-masked zero-smoothing Full 1 Hz mode (`act = 1/0`). **PASS.**
+- **Tri-Fixture Export Verification**:
+  - **`24915433799.zip`**: `Auto = 20s`, `462` compact rows (`9,766 EN / 9,933 IT` est. tokens), `9,068` Full 1 Hz rows (`487.4 KB`), all `29` laps (`ui_inc=1` on `29`), caveats `[CAVEAT_RD_TIER1_PELVIC, CAVEAT_POWER_GARMIN, CAVEAT_PROFILE_DEFAULT]`, `PASS / PASS` leak checks. **PASS.**
+  - **`25271317917.zip` (`Active`-Only & `All Laps`)**: Both views export all `10` laps (preserving Warm-Up `L1`, Rest HRR `L3/L5/L7`, Cool-Down `L9/L10`), with `ui_inc=1` truthfully tracking `4` laps (`Active`-Only) vs `10` laps (`All Laps`); `Auto = 10s`, `355` compact rows (`~7.5k` tokens), `3,547` Full 1 Hz rows (`189.7 KB`), `[WORKOUT_PLAN]` cleanly decodes `4x1600m Threshold` steps (`1600m`, `3.45–3.85 m/s`, `4 reps`, `180s` rest). **PASS.**
+  - **`25136401457.zip` (TCX)**: `Auto = 10s`, `319` compact rows (`5,317 EN / 5,485 IT` tokens), `3,162` Full 1 Hz rows (`108.8 KB`), all `27` laps, dynamically omits absent `pwr_*`, `gct_avg`, `vo_avg`, `bal_l`, `sl_cm` CSV columns, and triggers all 5 degraded-telemetry caveats (`CAVEAT_HR_OPTICAL, CAVEAT_NO_RD, CAVEAT_ALT_GPS, CAVEAT_TCX_SPEED, CAVEAT_PROFILE_DEFAULT`). **PASS.**
+- **Bilingual 2-Phase Protocol**: `_instructionsEn` and `_instructionsIt` match §17.5.1–§17.5.2 verbatim (Phase 1 single-round 6–8 question intake gate + Phase 2 Python/Code Execution preference, anti-hallucination rule, sensor honesty, and 3-layer coaching deliverable). **PASS.**
+
+### 3. Visual, Responsive (`1440 px` & `390×844`) & Bilingual (`EN` / `IT`) Golden PNG Audit (PNGs 64–67)
+- **PNG 64 (`footer-llm-export-card-desktop`, `24915433799.zip`, `EN`)**: Export card sits strictly in the footer below Tier 4 (`Lap 21`–`Lap 29`, zero link in `ActivityBanner`), showing `Privacy-Safe` & `Zero Derived Metrics` badges, `Auto (20s) | 10s | 30s | Laps Only` picker, `~9,766 tokens • 462 rows` chip, primary `Copy Compact Prompt`, secondary `Download Full 1 Hz (.txt)`, `Preview`, and Code Interpreter hint. **PASS.**
+- **PNG 65 (`preview-modal-and-laps-only-desktop`, `25271317917.zip` `Active`-Only, `Laps Only`, `EN`)**: `LLM Prompt Preview` dialog renders `~1,877 tokens • 10 laps`, `Laps Only`, `10 laps`, `3 caveats`, `[WORKOUT_PLAN]` (`4x1600m Threshold`), and all `10` `[LAPS]` rows with accurate `ui_inc` (`1` on `L2/L4/L6/L8`, `0` on `WU/Rest/CD`). **PASS.**
+- **PNG 66 (`italian-tcx-footer-and-preview`, `25136401457.zip` TCX, `IT`)**: Authentic Italian UI localization matching §17.6.2 verbatim (`Analisi Approfondita con LLM Esterno`, `Solo Lap`, `~5.485 token • 319 righe`, `Copia Prompt Compatto`, `Scarica Completo 1 Hz (.txt)`, `Anteprima`, `5 avvertenze`), graceful clipboard-blocked amber fallback banner, Italian caveats, and English compact CSV headers omitting all absent RD/Power columns. **PASS.**
+- **PNG 67 (`mobile-portrait-llm-export-card`, `390×844`, `EN`)**: Zero-overflow mobile portrait layout cleanly stacking badges, granularity picker, token chip, full-width `Copy Compact Prompt` CTA, and paired `Download Full 1 Hz (.txt)` + `Preview` buttons below Tier 4. **PASS.**
+
+### 4. Minor Non-Blocking Future Polish Note
+- In `[LAPS]` and `[TELEMETRY]`, the static `units:` legend line lists all canonical unit definitions even when unavailable sensor columns (e.g., `pwr_*`, `gct_avg`, `bal_l`) are omitted from the CSV header (seen on TCX `PNG 66`). Because the CSV header itself cleanly omits those columns and `unavailable_streams` explicitly lists them, this is completely safe and zero-impact; optionally trimming the `units:` legend to present columns only can be considered in a future polish pass.
+
+### 5. Sign-Off
+All Sprint 14 (§17) scientific, zero-derived-data, privacy-redaction, telemetry-hygiene, sensor-caveat, bilingual (`EN`/`IT`), and responsive criteria are satisfied with **100% Sprint 1–13 tri-fixture invariance**. Cleared for Client Demo (**`APPROVED_FOR_DEMO`**).

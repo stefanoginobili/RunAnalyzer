@@ -12,6 +12,7 @@ import '../models/heuristic_phase_detection.dart';
 import '../models/lap_filter_state.dart';
 import '../models/lap_inspector_data.dart';
 import '../models/lap_track_telemetry.dart';
+import '../models/llm_prompt_export.dart';
 import '../models/raw_fit_activity.dart';
 import '../models/runner_profile.dart';
 import '../models/session_run_type.dart';
@@ -22,6 +23,7 @@ import 'hardware_detection_service.dart';
 import 'lap_editor_map_service.dart';
 import 'lap_editor_service.dart';
 import 'lap_inspector_service.dart';
+import 'llm_prompt_exporter.dart';
 import 'run_type_detector.dart';
 import 'signal_cleaner.dart';
 import 'split_calculator.dart';
@@ -86,6 +88,11 @@ class DiagnosticExporter {
     );
     map['sprint13PerLapRunType'] = _buildSprint13AuditJson(
       baseline: baseline,
+      scenarios: scenarios,
+    );
+    map['sprint14LlmPromptExport'] = _buildSprint14AuditJson(
+      baseline: baseline,
+      baselinePrepared: baselinePrepared,
       scenarios: scenarios,
     );
     return encoder.convert(map);
@@ -969,6 +976,13 @@ class DiagnosticExporter {
     _appendSprint13MarkdownSection(
       buf,
       baseline: baseline,
+      scenarios: scenarios,
+    );
+
+    _appendSprint14MarkdownSection(
+      buf,
+      baseline: baseline,
+      baselinePrepared: baselinePrepared,
       scenarios: scenarios,
     );
 
@@ -2647,6 +2661,315 @@ class DiagnosticExporter {
       '`singleSessionParity=${parity['perLapOverall']} vs ${parity['singleSessionOverall']} (diff=${parity['absDiff']})`, '
       '`auto1KmMapped=${syn['auto1KmOverlapMappedCount']} splits (${syn['auto1KmFirstMappedRunType']})`',
     );
+  }
+
+  Map<String, dynamic> _buildSprint14AuditJson({
+    required AnalyzedActivity baseline,
+    PreparedRawActivity? baselinePrepared,
+    required List<DiagnosticScenarioReport> scenarios,
+  }) {
+    const exporter = LlmPromptExporter();
+    final targets = <(String, AnalyzedActivity, PreparedRawActivity?)>[
+      ('24915433799_zip', baseline, baselinePrepared),
+    ];
+    for (final s in scenarios) {
+      if (s.key == '25271317917_defaultActiveOnly') {
+        targets.add(('25271317917_zip_activeOnly', s.activity, s.prepared));
+      } else if (s.key == '25271317917_allPhasesUnfiltered') {
+        targets.add(('25271317917_zip_allLaps', s.activity, s.prepared));
+      } else if (s.key == '25136401457_tcxTrackRun') {
+        targets.add(('25136401457_zip_tcx', s.activity, s.prepared));
+      }
+    }
+
+    final fixturesJson = <String, dynamic>{};
+    bool allDerivedClean = true;
+    bool allPrivacyClean = true;
+    final triScores = <String, int?>{};
+
+    for (final (key, act, prep) in targets) {
+      if (key == '24915433799_zip' ||
+          key == '25271317917_zip_activeOnly' ||
+          key == '25136401457_zip_tcx') {
+        triScores[key] = act.healthScores.overallScore;
+      }
+
+      final compactEn = exporter.export(
+        activity: act,
+        profile: act.profile,
+        locale: AppLocale.en,
+        granularity: LlmExportGranularity.auto,
+        mode: LlmExportMode.compact,
+        fullCleanedRecords: prep?.fullCleanedRecords,
+      );
+      final compactIt = exporter.export(
+        activity: act,
+        profile: act.profile,
+        locale: AppLocale.it,
+        granularity: LlmExportGranularity.auto,
+        mode: LlmExportMode.compact,
+        fullCleanedRecords: prep?.fullCleanedRecords,
+      );
+      final full1Hz = exporter.export(
+        activity: act,
+        profile: act.profile,
+        locale: AppLocale.en,
+        mode: LlmExportMode.full1Hz,
+        fullCleanedRecords: prep?.fullCleanedRecords,
+      );
+
+      final derivedCompact = _findDerivedLeaks(compactEn.text);
+      final derived1Hz = _findDerivedLeaks(full1Hz.text);
+      final privacyCompact = _findPrivacyLeaks(compactEn.text, act);
+      final privacy1Hz = _findPrivacyLeaks(full1Hz.text, act);
+      final privacyIt = _findPrivacyLeaks(compactIt.text, act);
+
+      final derivedPass = derivedCompact.isEmpty && derived1Hz.isEmpty;
+      final privacyPass =
+          privacyCompact.isEmpty && privacy1Hz.isEmpty && privacyIt.isEmpty;
+      if (!derivedPass) allDerivedClean = false;
+      if (!privacyPass) allPrivacyClean = false;
+
+      final lapsSection = _extractPromptSection(compactEn.text, '[LAPS]');
+      final lapCsvLines = lapsSection
+          .split('\n')
+          .where((l) => l.isNotEmpty)
+          .toList();
+      final uiIncCount = _countUiIncludedLaps(lapCsvLines);
+      final lapsHeader = lapCsvLines.length >= 4 ? lapCsvLines[3] : '';
+      final telSection = _extractPromptSection(compactEn.text, '[TELEMETRY]');
+      final telLines = telSection
+          .split('\n')
+          .where((l) => l.isNotEmpty)
+          .toList();
+      final telHeader = telLines.length >= 4 ? telLines[3] : '';
+
+      fixturesJson[key] = {
+        'fileName': compactEn.fileName,
+        'autoBinWidthSec': compactEn.effectiveBinWidthSec,
+        'compactRows': compactEn.rowCount,
+        'compactChars': compactEn.charCount,
+        'compactEstimatedTokens': compactEn.estimatedTokens,
+        'compactItEstimatedTokens': compactIt.estimatedTokens,
+        'full1HzRows': full1Hz.rowCount,
+        'full1HzEstimatedTokens': full1Hz.estimatedTokens,
+        'full1HzApproxSizeKb': double.parse(full1Hz.approxSizeKb.toStringAsFixed(1)),
+        'lapCount': compactEn.lapCount,
+        'uiIncludedLapCount': uiIncCount,
+        'hasWorkoutPlan':
+            _extractPromptSection(compactEn.text, '[WORKOUT_PLAN]').isNotEmpty,
+        'lapsHeader': lapsHeader,
+        'telemetryHeader': telHeader,
+        'triggeredCaveatIds': compactEn.triggeredCaveatIds,
+        'availableStreams': compactEn.availableStreams,
+        'unavailableStreams': compactEn.unavailableStreams,
+        'zeroDerivedLeakPassed': derivedPass,
+        'derivedLeaks': [...derivedCompact, ...derived1Hz],
+        'zeroPrivacyLeakPassed': privacyPass,
+        'privacyLeaks': [...privacyCompact, ...privacy1Hz, ...privacyIt],
+      };
+    }
+
+    return {
+      'triFixtureInvarianceScores': triScores,
+      'zeroDerivedLeakPassed': allDerivedClean,
+      'zeroPrivacyLeakPassed': allPrivacyClean,
+      'fixtures': fixturesJson,
+    };
+  }
+
+  static String _extractPromptSection(String text, String tag) {
+    final headerMatch = RegExp(
+      '^${RegExp.escape(tag)}\\r?\$',
+      multiLine: true,
+    ).firstMatch(text);
+    if (headerMatch == null) return '';
+    final start = headerMatch.start;
+    final nextHeader = RegExp(
+      r'^\[[A-Z_]+\]\r?$',
+      multiLine: true,
+    ).firstMatch(text.substring(headerMatch.end));
+    if (nextHeader == null) return text.substring(start);
+    return text.substring(start, headerMatch.end + nextHeader.start);
+  }
+
+  static int _countUiIncludedLaps(List<String> lapSectionLines) {
+    if (lapSectionLines.length < 5) return 0;
+    final header = lapSectionLines[3].split(',');
+    final uiIncIdx = header.indexOf('ui_inc');
+    if (uiIncIdx < 0) return 0;
+    int count = 0;
+    for (int i = 4; i < lapSectionLines.length; i++) {
+      final cols = lapSectionLines[i].split(',');
+      if (uiIncIdx < cols.length && cols[uiIncIdx] == '1') {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  static List<String> _findDerivedLeaks(String promptText) {
+    final dataBody = StringBuffer();
+    for (final tag in ['[CONTEXT]', '[WORKOUT_PLAN]', '[LAPS]', '[TELEMETRY]']) {
+      final sec = _extractPromptSection(promptText, tag);
+      if (sec.isNotEmpty) {
+        dataBody.writeln(sec);
+      }
+    }
+    final lower = dataBody.toString().toLowerCase();
+    final leaks = <String>[];
+
+    const forbiddenSubstrings = [
+      'health score',
+      'bfdi',
+      'k_leg',
+      'k_vert',
+      'v_ngp',
+      're_gap',
+      'c_mech',
+      'pa:hr',
+      'pw:hr',
+      'training effect',
+      'normalizedpower',
+      'normalized power',
+      'calories',
+      'vertical ratio',
+      'duty factor',
+      'flight time',
+      'coaching',
+      'smoothed',
+    ];
+    for (final token in forbiddenSubstrings) {
+      if (lower.contains(token)) {
+        leaks.add(token);
+      }
+    }
+
+    final wordRegexes = <String, RegExp>{
+      'ori': RegExp(r'\bori\b'),
+      'gap': RegExp(r'\bgap\b'),
+      'sef': RegExp(r'\bsef\b'),
+    };
+    for (final entry in wordRegexes.entries) {
+      if (entry.value.hasMatch(lower)) {
+        leaks.add(entry.key);
+      }
+    }
+    return leaks;
+  }
+
+  static List<String> _findPrivacyLeaks(
+    String fullPrompt,
+    AnalyzedActivity activity,
+  ) {
+    final leaks = <String>[];
+    final lower = fullPrompt.toLowerCase();
+
+    const knownSerials = ['3467387796', '3630688735', '3391373735'];
+    for (final s in knownSerials) {
+      if (fullPrompt.contains(s)) leaks.add('serial:$s');
+    }
+    if (lower.contains('9d:a8:4b:84:75:c9')) {
+      leaks.add('mac:9D:A8:4B:84:75:C9');
+    }
+    if (lower.contains('default runner') || lower.contains('default-runner')) {
+      leaks.add('profile_name_or_id');
+    }
+    if (activity.profile.name.isNotEmpty &&
+        lower.contains(activity.profile.name.toLowerCase())) {
+      leaks.add('active_profile_name');
+    }
+
+    for (final d in activity.rawActivity.devices) {
+      if (d.serialNumber != null &&
+          d.serialNumber! > 1000 &&
+          fullPrompt.contains(d.serialNumber.toString())) {
+        leaks.add('device_serial:${d.serialNumber}');
+      }
+      if (d.macAddressHex != null &&
+          d.macAddressHex!.isNotEmpty &&
+          lower.contains(d.macAddressHex!.toLowerCase())) {
+        leaks.add('device_mac:${d.macAddressHex}');
+      }
+      if (d.antDeviceNumber != null &&
+          d.antDeviceNumber! > 1000 &&
+          fullPrompt.contains(d.antDeviceNumber.toString())) {
+        leaks.add('ant_id:${d.antDeviceNumber}');
+      }
+    }
+
+    final fileNameMatch =
+        RegExp(r'^file_name:\s*(.+)$', multiLine: true).firstMatch(fullPrompt);
+    if (fileNameMatch != null) {
+      final val = fileNameMatch.group(1)!.trim();
+      if (val.contains('/') || val.contains(r'\')) {
+        leaks.add('file_name_path_separator');
+      }
+    }
+
+    // Check first valid GPS coordinate formatted to 4 decimals is absent
+    for (final r in activity.rawActivity.records) {
+      if (r.latitudeDeg != null &&
+          r.longitudeDeg != null &&
+          r.latitudeDeg!.abs() > 1.0) {
+        final latStr = r.latitudeDeg!.toStringAsFixed(4);
+        final lonStr = r.longitudeDeg!.toStringAsFixed(4);
+        if (fullPrompt.contains(latStr)) leaks.add('gps_lat:$latStr');
+        if (fullPrompt.contains(lonStr)) leaks.add('gps_lon:$lonStr');
+        break;
+      }
+    }
+
+    return leaks;
+  }
+
+  void _appendSprint14MarkdownSection(
+    StringBuffer buf, {
+    required AnalyzedActivity baseline,
+    PreparedRawActivity? baselinePrepared,
+    required List<DiagnosticScenarioReport> scenarios,
+  }) {
+    final audit = _buildSprint14AuditJson(
+      baseline: baseline,
+      baselinePrepared: baselinePrepared,
+      scenarios: scenarios,
+    );
+    final scores = audit['triFixtureInvarianceScores'] as Map<String, dynamic>;
+    final fixtures = audit['fixtures'] as Map<String, dynamic>;
+
+    buf.writeln();
+    buf.writeln('---');
+    buf.writeln(
+      '## 15. Sprint 14 External LLM Deep-Analysis Prompt Export Audit',
+    );
+    buf.writeln();
+    buf.writeln(
+      '- **Sprint 1–13 Tri-Fixture Analytical Invariance**: '
+      '`24915433799.zip` = `${scores['24915433799_zip']}/100`, '
+      '`25271317917.zip` Active-Only = `${scores['25271317917_zip_activeOnly']}/100`, '
+      '`25136401457.zip` TCX = `${scores['25136401457_zip_tcx']}/100`',
+    );
+    buf.writeln(
+      '- **Guardrail Audits**: `zeroDerivedLeakPassed=${audit['zeroDerivedLeakPassed']}`, '
+      '`zeroPrivacyLeakPassed=${audit['zeroPrivacyLeakPassed']}`',
+    );
+    buf.writeln();
+    buf.writeln(
+      '| Fixture | Auto Bin | Compact Rows | Est. Tokens (EN / IT) | Full 1 Hz Rows (KB) | Laps (ui_inc=1) | Workout Plan | Caveats | Leaks (Derived / Privacy) |',
+    );
+    buf.writeln(
+      '| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- | :---: |',
+    );
+    for (final entry in fixtures.entries) {
+      final f = entry.value as Map<String, dynamic>;
+      final caveats = (f['triggeredCaveatIds'] as List<dynamic>).join(', ');
+      final derivedOk = f['zeroDerivedLeakPassed'] == true ? 'PASS' : 'FAIL';
+      final privacyOk = f['zeroPrivacyLeakPassed'] == true ? 'PASS' : 'FAIL';
+      buf.writeln(
+        '| `${entry.key}` | `${f['autoBinWidthSec']}s` | ${f['compactRows']} | ${f['compactEstimatedTokens']} / ${f['compactItEstimatedTokens']} | ${f['full1HzRows']} (${f['full1HzApproxSizeKb']} KB) | ${f['lapCount']} (${f['uiIncludedLapCount']}) | ${f['hasWorkoutPlan']} | `$caveats` | $derivedOk / $privacyOk |',
+      );
+    }
+    buf.writeln();
   }
 
   static Map<String, dynamic> _stats(

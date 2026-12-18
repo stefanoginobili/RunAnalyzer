@@ -3132,3 +3132,302 @@ Before `APPROVED_FOR_DEMO`, `DREV-13` will audit:
 | `lap_editor_run_type_label` | `Lap Run Type` | `Tipo Corsa Lap` |
 | `lap_editor_run_type_auto_hint` | `Auto-detected from lap GAP & steady HR` | `Rilevato automaticamente da GAP e FC stazionaria del lap` |
 | `lap_inspector_per_lap_badge` | `Lap Target` | `Target Lap` |
+
+
+---
+
+## 17. Sprint 14 (v1.13) — External LLM Deep-Analysis Prompt Export: Telemetry Specification, Sensor Caveats & 2-Phase Coaching Protocol
+
+Sprint 14 introduces an **External LLM Deep-Analysis Prompt Export** footer module (placed strictly below Tier 4; **never** inside `ActivityBanner`) allowing the athlete to export an unbiased, privacy-redacted, sensor-annotated, zero-derived-data telemetry package for deep coaching analysis in external LLMs (ChatGPT, Claude, Gemini).
+
+To eliminate **anchoring bias** (from pre-computed RunAnalyzer scores/verdicts) and prevent **LLM numeric hallucination** (from pasting 150k+ tokens of uncleaned 1 Hz noise or unlabeled sensor biases), Section 17 establishes deterministic contracts for:
+1. Strict **Zero-Derived-Data Inclusion/Exclusion Boundaries**;
+2. **Stage-1 Sentinel Hygiene, Lap-Aligned Adaptive Binning, Pause Accounting & Full 1 Hz Export**;
+3. **Standard Physical Units, Rounding & Dynamic All-Null Column Omission**;
+4. **Hardware Provenance, Privacy Redaction & Automatic Sensor Caveat Triggers**;
+5. **Bilingual (`en` / `it`) 2-Phase Interactive Coaching Prompt Structure**;
+6. **Pre-Demo Tri-Fixture Validation Criteria (`DREV-14`) & UI Glossary**.
+
+---
+
+### 17.1 Strict "Zero Derived Data" Inclusion / Exclusion Matrix
+
+The exported package MUST contain **only** athlete/session context, hardware provenance, prescribed workout structure, curated lap boundaries/tags, and Stage-1-hygienized physical sensor telemetry. Every RunAnalyzer biomechanical/physiological model and every proprietary watch/Firstbeat physiological rating is **strictly excluded**.
+
+| Domain Block | Strictly INCLUDED (Raw / Context / Provenance) | Strictly EXCLUDED (Derived / Redundant / PII) |
+| :--- | :--- | :--- |
+| **Session Context** | Sanitized basename `file_name`, `source_format` (`FIT`/`TCX`), `start_time_utc` (ISO-8601), `sport`, `sub_sport`, `outdoor_gps` (`true`/`false`), `gps_track_breaks`, `total_distance_m`, `total_elapsed_s`, `active_running_s`, `paused_or_non_running_s`, `total_ascent_m`, `total_descent_m`, `run_type_mode` (`singleSession`/`perLap`), `session_run_type` + provenance (`auto`/`manual`), `lap_source` (`fitOriginal`/`auto1Km`/`custom`), `temp_c` (`min/avg/max` from raw records if non-null), `raw_record_count`, `active_sample_count`, `masked_sentinel_count`. | Garmin/Firstbeat derived fields (`normalizedPowerWatts`, `aerobicTrainingEffect`, `anaerobicTrainingEffect`, `totalCaloriesKcal`); ALL RunAnalyzer computed KPIs & aggregates (`GAP`, `v_NGP`, `RE`, `RE_GAP`, `C_mech`, `SEF`, `PER`, `k_leg`, `k_vert`, `massNormalizedStiffness`, `dimensionlessLegStiffness`, `peakForceN/Bw`, `flightTimeMs`, `stepDutyFactor`, `strideDutyFactor`, `contactTimeAsymmetryMs`, `asymmetryIndexPercent`, `ORI`, `Pa:Hr`, `Pw:Hr`, `EF`, `BFDI`, `Δk_leg`, `Δt_c`, `ΔVR`, `Δ\|AI_GCT\|`, `PaceBucketSummary`, `HealthPillarScores`, `CoachingStrength`, `CoachingPrescription`, `kpiStatusZones`). |
+| **Athlete Profile** | `weight_kg`, `height_cm`, `leg_length_cm` (ONLY when `explicitLegLengthCm != null && > 0`; otherwise emit `not_measured` — **never** emit the derived `0.530 * H` fallback as measured), `resting_hr_bpm`, `max_hr_bpm`, `lthr_bpm`, `threshold_pace_s_per_km` (with `M:SS/km`), `rftp_w` (if set, else `not_set`); plus `age_years` and `sex` from `rawActivity.userProfile` if present (else `not_in_file`). | `RunnerProfile.id`, `RunnerProfile.name` (PII redacted); derived `effectiveLegLengthM` when unmeasured. |
+| **Hardware & Provenance** | `primary_recorder` (`displayName`, `manufacturerName`, `softwareVersion`, `isSmartphone`), `external_sensors` (`displayName`, `role`, `protocol`, `softwareVersion`), `hr_source_type` + `primary_hr_sensor.displayName`, `rd_placement_tier`, `placement_confidence`, `placement_reason`, `power_source`, `altitude_source`, `available_streams`, `unavailable_streams`, triggered `[SENSOR_CAVEATS]`. | `serialNumber`, `macAddressHex`, `antDeviceNumber`, `fileId.serialNumber`, `pairedSensors.macAddressHex/serialNumber`, `batteryLevelPercent/Status/Voltage`, `developerDataIds.applicationIdBytes`. |
+| **Workout Plan** | Present whenever `rawActivity.workout != null` or `rawActivity.workoutSteps.isNotEmpty`: `workout_name`, `target_modality`, and all `RawWorkoutStep` rows (`step_idx`, `step_name`, `phase`, `duration_type`, `duration_val`, `target_type`, `target_val`, `target_low`, `target_high` decoded per FIT standard scales where applicable). | — (Omit `[WORKOUT_PLAN]` block cleanly if no structured workout metadata exists in the file.) |
+| **Laps Table (`[LAPS]`)** | **ALL** `editableLaps` (`1..K`), including warmup, rest/recovery, and cooldown even when excluded from dashboard KPIs. Reflects any custom splits/merges (`LapSource.custom` / `auto1Km`). Columns: `lap`, `phase`, `run_type` (`{shortCode}(auto)` or `{shortCode}(man)`), `ui_inc` (`1`/`0`), `trigger`, `wkt_step`, `start_m`, `dist_m`, `elapsed_s`, `timer_s`, `pause_s`, `asc_m`, `desc_m`, `v_avg_ms`, `v_max_ms`, `hr_avg`, `hr_max`, `cad_avg`, `cad_max`, `pwr_avg`, `pwr_max`, `gct_avg`, `vo_avg`, `bal_l`, `sl_cm` (dynamically omitting all-null columns). | Derived lap metrics (`GAP`, `avgGradePercent`, `RE`, `k_leg`, `k_vert`, `ORI`, `flightTimeMs`, `DF`, `VR`, `peakForceBw`, `SEF`, `C_mech`, heatmap zones). |
+| **Telemetry Stream (`[TELEMETRY]`)** | Stage-1 sentinel-masked physical streams: `lap`, `t_s`, (`dt_s` compact only), `dist_m`, `v_ms`, `alt_m`, `hr_bpm`, `cad_spm`, `pwr_w`, `gct_ms`, `vo_mm`, `bal_l`, `sl_cm`, (`pause_s` compact only; `act` 1 Hz only). Dynamically omit all-null columns. | `latitudeDeg`, `longitudeDeg` (PII + ~40% token waste), `gradePercent` (null/derived), `accumulatedPowerJoules` (redundant), `stanceTimePercent` (redundant), `verticalRatioPercent` (redundant), `temperatureCelsius` per-row (moved to session summary), all derived `SamplePoint` fields, all rolling-smoothed (`smoothed*`) streams. |
+| **HRV / R-R (`rrIntervalsMs`)** | 1-line summary in `[CONTEXT]` when `rrIntervalsMs.isNotEmpty`: `rr_intervals_count: {N} (raw stream omitted for token optimization; unfiltered R-R requires ectopic artifact cleaning before HRV/DFA-a1 analysis)`. | Raw `rrIntervalsMs` numeric array (10k–25k values). |
+
+#### 17.1.1 Standing / Recovery Lap Aggregation Rule (`[LAPS]`)
+Every lap $k \in \{1, \dots, K\}$ in `[LAPS]` owns records strictly via §10.4.1 half-open raw distance bounds ($d_{\text{start},k} \le d_{\text{raw},i} < d_{\text{end},k}$, closed $\le d_{\text{end},K}$ on lap $K$):
+- **`elapsed_s`**: Wall-clock span of lap $k$ (`round(last.rawElapsedSec - first.rawElapsedSec + 1)`, or `RawLap.totalElapsedTimeSec` when `lapSource == fitOriginal` and indices align 1:1).
+- **`timer_s`**: Sum of active running seconds (`isRunningActive == true`, capped $\Delta t_i \in [0, 5]\text{ s}$) inside lap $k$.
+- **`pause_s`**: `max(0, elapsed_s - timer_s)`.
+- **`asc_m` / `desc_m`**: Sum of positive / negative consecutive `altitudeM` deltas strictly within lap $k$ (matching §10.4.2; rounded to integer `m`).
+- **Active vs. Non-Running Lap Averages**:
+  - When lap $k$ has $\ge 1$ `isRunningActive == true` sample: compute `v_avg_ms`, `v_max_ms`, `hr_avg`, `hr_max`, `cad_avg`, `cad_max`, `pwr_avg`, `pwr_max`, `gct_avg`, `vo_avg`, `bal_l`, `sl_cm` over lap $k$'s `isRunningActive == true` Stage-1-masked samples.
+  - When lap $k$ has **`0` active running samples** (e.g., a standing or walking recovery rest lap): still compute `v_avg_ms`, `v_max_ms`, `hr_avg`, and `hr_max` across **all** Stage-1-masked samples in lap $k$ (preserving **Heart Rate Recovery [HRR]**!), while emitting empty cells (`""`) for running-only biomechanics (`cad`, `pwr`, `gct`, `vo`, `bal_l`, `sl_cm`).
+- **`trigger` & `wkt_step`**: When `lapSource == fitOriginal` and `editableLaps.length == rawActivity.laps.length`, decode `rawLap.lapTrigger` (`0=manual`, `1=time`, `2=distance`, `3=pos_start`, `4=pos_lap`, `5=pos_waypoint`, `6=pos_marked`, `7=session_end`, `8=fitness_equip`, else `other`) and `wkt_step = rawLap.wktStepIndex`; when `lapSource == auto1Km`, emit `trigger = auto_1km` and empty `wkt_step`; when `lapSource == custom`, emit `trigger = custom` and empty `wkt_step`.
+- **`run_type` Provenance**: Emit `{shortCode}(auto)` or `{shortCode}(man)` using Sprint 13's `effectiveRunType` for lap $k$ (English short codes: `CR`, `CL`, `LL`, `RM`, `CV`, `INT`).
+
+---
+
+### 17.2 Stage-1 Sentinel Hygiene, Adaptive Binning & Dual-Mode Export Rules
+
+#### 17.2.1 Stage-1 Sentinel & Physical Bounds Masking (Shared by Both Modes)
+Apply identical physiological bounds masking (§1.3 / `SignalCleaner` Stage 1) to `rawActivity.records` before export:
+
+| Stream | Valid Physical Range | Out-of-Bounds / FIT Sentinel Action |
+| :--- | :--- | :--- |
+| `speedMs` | $[0.0,\; 12.0]\text{ m/s}$ | Mask to `null` (empty CSV cell `""`) |
+| `heartRateBpm` | $[35.0,\; 230.0]\text{ bpm}$ | Mask to `null` (`""`) |
+| `cadenceSpm` | $[110.0,\; 240.0]\text{ spm}$ | Mask to `null` (`""`) |
+| `powerWatts` | $[0.0,\; 1000.0]\text{ W}$ | Mask to `null` (`""`) |
+| `stanceTimeMs` | $[120.0,\; 450.0]\text{ ms}$ | Mask to `null` (`""`) |
+| `verticalOscillationMm` | $[30.0,\; 180.0]\text{ mm}$ | Mask to `null` (`""`) |
+| `stanceTimeBalancePercent` | $[40.0,\; 60.0]\text{ \%L}$ | Mask to `null` (`""`) |
+| `stepLengthMm` | $[400.0,\; 2500.0]\text{ mm}$ (`40..250 cm`) | Mask to `null` (`""`) |
+
+- **Zero Coercion**: Masked values are ALWAYS emitted as empty CSV cells (`""`), **never** as `0`, `null`, or `N/A`.
+- **Stage-2 Active Gate (`isRunningActive`)**: Reuse `SignalCleaner` Stage 2 verbatim ($v \ge 1.80\text{ m/s}$, $\text{cadence} \ge 135\text{ spm}$ when present, `activityType != 6`, plus 3 s pause-edge trim around $v < 0.5\text{ m/s}$ or $\Delta t > 3.0\text{ s}$).
+- **No Synthetic Smoothing / No Gap Interpolation in Full 1 Hz Mode**: In **Full 1 Hz Mode (`.txt`)**, emit strictly Stage-1-masked original records (zero micro-gap interpolation, zero rolling smoothing) accompanied by `act` (`1` = `isRunningActive`, `0` = pause/stop/walk).
+
+#### 17.2.2 Mode A — Primary Compact Prompt Export (`Copy Compact Prompt`)
+Exposes a 4-option quick resolution selector: **`Auto` (Default)** | **`10s`** | **`30s`** | **`Laps Only`**.
+
+1. **Deterministic `Auto` Bin-Width Table ($W_{\text{base}}$)**:
+   Let $T_{\text{active,min}} = T_{\text{raw,active}} / 60.0$ be total active running minutes across all laps `1..K`:
+
+   | Total Active Duration ($T_{\text{active,min}}$) | Base Bin Width ($W_{\text{base}}$) | Expected Bin Count | Target Token Budget |
+   | :--- | :---: | :---: | :---: |
+   | $T_{\text{active,min}} \le 30.0\text{ min}$ | **`5 s`** | $\le 360$ rows | $\sim 4\text{k}–7\text{k}$ tokens |
+   | $30.0 < T_{\text{active,min}} \le 60.0\text{ min}$ | **`10 s`** | $180–360$ rows | $\sim 5\text{k}–8\text{k}$ tokens |
+   | $60.0 < T_{\text{active,min}} \le 105.0\text{ min}$ | **`15 s`** | $240–420$ rows | $\sim 6\text{k}–10\text{k}$ tokens |
+   | $105.0 < T_{\text{active,min}} \le 180.0\text{ min}$ | **`20 s`** | $315–540$ rows | $\sim 8\text{k}–12\text{k}$ tokens |
+   | $T_{\text{active,min}} > 180.0\text{ min}$ | **`30 s`** | $\ge 360$ rows | $\sim 8\text{k}–13\text{k}$ tokens |
+
+   - **Short-Interval Fidelity Guard (in `Auto` mode only)**: For any lap $k$ with `phase ∈ {active, interval}` and `elapsed_s <= 180 s`, clamp that lap's bin width to $W_k = \min(W_{\text{base}}, 10\text{ s})$ so short track repeats or hill reps inside longer runs retain high temporal fidelity. For all other laps, $W_k = W_{\text{base}}$.
+   - **Fixed Override Options**:
+     - `10s` $\implies W_k = 10\text{ s}$ for all laps.
+     - `30s` $\implies W_k = 30\text{ s}$ for all laps.
+     - `Laps Only` $\implies$ Omit `[TELEMETRY]` block completely; export `[INSTRUCTIONS]`, `[CONTEXT]`, `[SENSOR_CAVEATS]`, `[WORKOUT_PLAN]` (if present), and `[LAPS]` ($\sim 1.5\text{k}–2.5\text{k}$ tokens).
+
+2. **Lap-Boundary-Aligned Anti-Aliased Block Averaging Algorithm**:
+   - Process laps sequentially $k = 1 \dots K$. **Bins NEVER span across a lap boundary.**
+   - Within lap $k$, iterate chronologically through its owned records. Start a new bin when the current bin is empty or when `(r.rawElapsedSec - binFirst.rawElapsedSec) >= W_k`.
+   - **Tail-Sliver Merge Guard**: If the last bin of lap $k$ has wall-clock span $< \max(3.0\text{ s},\; W_k / 3.0)$ and lap $k$ already has $\ge 1$ preceding bin, merge the trailing sliver's records into that preceding bin.
+   - **Bin Output Fields**:
+     - `lap`: `k`
+     - `t_s`: `round(binLast.rawElapsedSec)` (cumulative wall-clock elapsed seconds at bin end)
+     - `dt_s`: `max(1, round(binLast.rawElapsedSec - prevBinEndElapsedSec))` (for the very first bin of the activity, `max(1, round(binLast.rawElapsedSec - binFirst.rawElapsedSec + 1))`)
+     - `dist_m`: `round(binLast.distanceM)` (cumulative raw distance at bin end)
+     - `alt_m`: arithmetic mean of non-null `altitudeM` in bin (1 decimal)
+     - `pause_s`: sum of wall-clock seconds in the bin where `isRunningActive == false` plus any inter-record watch-pause gap $(\Delta t_i - 1.0)$ when $\Delta t_i > 3.0\text{ s}$, rounded and clamped to `[0, dt_s]`.
+     - **Active-Only Sensor Means** (`v_ms`, `hr_bpm`, `cad_spm`, `pwr_w`, `gct_ms`, `vo_mm`, `bal_l`, `sl_cm`):
+       - If the bin contains $\ge 1$ `isRunningActive == true` record: arithmetic mean over the bin's `isRunningActive == true` non-null masked records.
+       - If the bin contains **`0` active running records** (pure pause/standing/walking bin): emit `v_ms` (mean raw speed over all bin records) and `hr_bpm` (mean non-null HR over all bin records to preserve HRR), and emit empty cells (`""`) for `cad_spm`, `pwr_w`, `gct_ms`, `vo_mm`, `bal_l`, `sl_cm`.
+
+#### 17.2.3 Mode B — Secondary Full 1 Hz Package (`Download Full 1 Hz (.txt)`)
+- Generates a UTF-8 `.txt` file named `{sanitizedBaseName}_llm_1hz_prompt.txt` containing the exact same `[INSTRUCTIONS]`, `[CONTEXT]`, `[SENSOR_CAVEATS]`, `[WORKOUT_PLAN]`, and `[LAPS]` blocks, followed by `[TELEMETRY]` at full native 1 Hz resolution (every record $i = 0 \dots N-1$, Stage-1 masked, zero smoothing/interpolation) with `act` (`1`/`0`) replacing `dt_s` and `pause_s`.
+- Designed specifically for uploading/attaching to LLM environments with **Python / Code Interpreter** sandboxes (avoiding browser clipboard / chat input token limits).
+
+#### 17.2.4 Live Token Budget Estimator
+For UI transparency, display an estimated token count before copying:
+$$\widehat{\text{Tokens}} = \left\lceil \frac{\text{promptText.length}}{3.6} \right\rceil$$
+*(Empirical calibration factor `3.6 chars/token` accounts for dense numeric CSV punctuation/digits, which tokenize slightly denser than English prose `~4.0 chars/token`.)*
+
+---
+
+### 17.3 Standard Readable Physical Units, Rounding & Dynamic Column Omission
+
+CSV headers and unit legends are **always emitted in compact English** (regardless of `IT`/`EN` UI locale) to maximize token compactness and Python parsing reliability across all LLMs.
+
+| CSV Column | Physical Unit | Rounding / Format | Applicable Scope | Dynamic Omission Rule |
+| :--- | :--- | :--- | :--- | :--- |
+| `lap` | index (`1..K`) | integer | Laps, Compact, 1 Hz | Always present |
+| `t_s` | elapsed seconds (`s`) | integer | Compact, 1 Hz | Always present |
+| `dt_s` | bin duration (`s`) | integer | Compact only | Always present (Compact) |
+| `dist_m` | meters (`m`) | integer | Laps (`dist_m`, `start_m`), Compact, 1 Hz | Always present |
+| `v_ms` | velocity (`m/s`) | 2 decimals (`3.21`) | Laps (`v_avg_ms`, `v_max_ms`), Compact, 1 Hz | Always present |
+| `alt_m` | altitude (`m`) | 1 decimal (`142.4`) | Compact, 1 Hz (Laps use integer `asc_m`/`desc_m`) | Omit if `!streams.hasAltitude` or all-null |
+| `hr_bpm` | heart rate (`bpm`) | integer (`154`) | Laps (`hr_avg`, `hr_max`), Compact, 1 Hz | Omit if all-null |
+| `cad_spm` | cadence (`spm`, both feet) | integer (`178`) | Laps (`cad_avg`, `cad_max`), Compact, 1 Hz | Omit if all-null |
+| `pwr_w` | running power (`W`) | integer (`396`) | Laps (`pwr_avg`, `pwr_max`), Compact, 1 Hz | Omit if all-null |
+| `gct_ms` | ground contact time (`ms`) | integer (`260`) | Laps (`gct_avg`), Compact, 1 Hz | Omit if all-null |
+| `vo_mm` | vertical oscillation (`mm`) | integer (`74`) | Laps (`vo_avg`), Compact, 1 Hz | Omit if all-null |
+| `bal_l` | L/R GCT balance (`% Left`) | 1 decimal (`49.3`) | Laps (`bal_l`), Compact, 1 Hz | Omit if all-null |
+| `sl_cm` | step length (`cm` = `mm / 10`) | integer (`107`) | Laps (`sl_cm`), Compact, 1 Hz | Omit if all-null |
+| `pause_s` | paused/non-running time (`s`) | integer (`0..dt_s`) | Laps, Compact only | Omit from `[TELEMETRY]` if `0` across ALL bins (note `total_pause_s: 0` in `[CONTEXT]`) |
+| `act` | running-active flag (`1`/`0`) | `1` or `0` | Full 1 Hz only | Always present (1 Hz) |
+| `wkt_step` | FIT workout step index | integer | Laps only | Omit if all-null |
+
+---
+
+### 17.4 Hardware Provenance, Privacy Redaction & Automatic Sensor Caveat Rules
+
+#### 17.4.1 Mandatory Privacy Redaction Invariant
+Before serializing any text, the export engine MUST strip:
+1. All GPS coordinates (`latitudeDeg`, `longitudeDeg`, `minLatDeg`/`maxLatDeg`/`minLonDeg`/`maxLonDeg`).
+2. All athlete names and IDs (`RunnerProfile.name`, `RunnerProfile.id`).
+3. All device hardware identifiers (`serialNumber`, `macAddressHex`, `antDeviceNumber`, `fileId.serialNumber`, `pairedSensors.serialNumber/macAddressHex`).
+4. Any directory path components from `fileName` (basename only).
+
+#### 17.4.2 Deterministic `altitude_source` & `power_source` Classification
+- **`altitude_source`**:
+  - `!streams.hasAltitude` $\implies$ `none`
+  - `sourceFormat == fit && !primaryRecorder.isSmartphone && primaryRecorder.manufacturerId == 1` $\implies$ `barometric`
+  - Otherwise $\implies$ `gps_or_unverified`
+- **`power_source`**:
+  - `!streams.hasPower` $\implies$ `none`
+  - `detectedHardware.isStrydPower` $\implies$ `Stryd Footpod`
+  - `primaryRecorder.manufacturerId == 1` $\implies$ `Garmin Native (wrist/RD-pod model)`
+  - Otherwise $\implies$ `External / Native (non-Stryd)`
+
+#### 17.4.3 Automatic Sensor & Profile Caveat Trigger Matrix
+Emit **only** caveats whose trigger condition evaluates to `true` (keeping `[SENSOR_CAVEATS]` concise and high-signal). Render caveats in the active prompt locale (`EN` or `IT`):
+
+| Caveat ID | Deterministic Trigger Condition | Clinical / Telemetry Warning Conveyed to Target LLM |
+| :--- | :--- | :--- |
+| `CAVEAT_HR_OPTICAL` | `streams.hasHeartRate && (hrSourceType == opticalWrist || hrSourceType == unspecified)` | HR is optical wrist PPG (or unverified source): susceptible to **cadence lock** (~170–185 bpm plateaus), cold vasoconstriction dropouts, and 10–20 s lag on short intervals. |
+| `CAVEAT_RD_TIER1_PELVIC` | `streams.hasRunningDynamics && inferredPlacementTier == tier1PelvicCoM` | Running Dynamics measured at Pelvic CoM (Gold Standard RD Pod). Note: off-center clip placement on loose shorts can introduce a static L/R GCT balance offset. |
+| `CAVEAT_RD_TIER2_CHEST` | `streams.hasRunningDynamics && inferredPlacementTier == tier2ThoracicStrap` | Running Dynamics measured via Thoracic Chest Strap (High Confidence). Vertical Oscillation typically reads ~0.5–1.0 cm higher than Pelvic CoM due to torso pitch. |
+| `CAVEAT_RD_TIER3_FOOTPOD` | `streams.hasRunningDynamics && inferredPlacementTier == tier3Footpod` | Footpod sensor (e.g., Stryd): high pace/distance/power/GCT precision; single-foot mounting provides no bilateral L/R GCT balance. |
+| `CAVEAT_RD_TIER4_WRIST` | `streams.hasRunningDynamics && (inferredPlacementTier == tier4WristOnly || placementConfidence == assumedUnknownFallback)` | Running Dynamics estimated from wrist arm-swing (or unverified placement): lower GCT/VO precision, no L/R balance, sensitive to watch checks or holding bottles/gels. |
+| `CAVEAT_NO_RD` | `!streams.hasRunningDynamics` | Running Dynamics channels (GCT, VO, L/R Balance) are absent in this file. Do NOT infer or fabricate them. |
+| `CAVEAT_POWER_GARMIN` | `streams.hasPower && !isStrydPower && primaryRecorder.manufacturerId == 1` | Running Power is **Garmin Native** (reads ~15–25% higher than Stryd/cycling watts). Do NOT benchmark raw W or W/kg against Stryd norms. |
+| `CAVEAT_ALT_GPS` | `altitude_source == gps_or_unverified` | Altitude is GPS-derived (or unverified barometer): micro-grade variations and cumulative ascent/descent carry elevated noise. |
+| `CAVEAT_TCX_SPEED` | `sourceFormat == tcx` | Source is `.tcx`: speed is GPS-differentiated (higher short-window jitter) and ANT+/BLE sensor metadata & Running Dynamics are absent. |
+| `CAVEAT_INDOOR_NO_GPS` | `!gpsTrackQuality.hasValidGpsTrack` | No valid outdoor GPS track detected (indoor/treadmill or GPS-off): speed/distance rely on inertial calibration, and treadmill belt mechanics alter GCT/VO/stiffness. |
+| `CAVEAT_TEMP_WRIST` | At least one raw record has non-null `temperatureCelsius` | Device temperature is from a wrist-worn thermistor biased **+5 °C to +12 °C above true ambient air temperature** due to skin heat. Never diagnose heat stress from device temperature alone. |
+| `CAVEAT_PROFILE_DEFAULT` | `profile.id == 'default-runner'` | Athlete profile uses the default placeholder ID (`default-runner`): confirm actual weight, height, and HR/pace thresholds in Phase 1 before relying on mass/zone-dependent math. |
+| `CAVEAT_WEIGHT_MISMATCH` | `rawActivity.userProfile?.weightKg != null && (profile.weightKg - rawActivity.userProfile!.weightKg!).abs() >= 2.0` | Configured profile weight (`{profileKg} kg`) differs from FIT file user profile weight (`{fitKg} kg`); confirm true body mass in Phase 1. |
+| `CAVEAT_LEG_UNMEASURED` | `profile.explicitLegLengthCm == null || profile.explicitLegLengthCm! <= 0` | Standing leg length ($L_0$) is not explicitly measured; if computing Morin (2005) spring-mass leg stiffness, use Winter's anthropometric estimate $L_0 = 0.530 \times H$ and state it as an estimate. |
+
+---
+
+### 17.5 Bilingual (`en` / `it`) 2-Phase Interactive Coaching Prompt Architecture
+
+Every exported prompt follows a deterministic 6-section envelope:
+```text
+[INSTRUCTIONS]
+[CONTEXT]
+[SENSOR_CAVEATS]
+[WORKOUT_PLAN]   <-- omitted if no workout / workout steps exist
+[LAPS]
+[TELEMETRY]      <-- omitted in Laps Only mode
+```
+
+#### 17.5.1 Canonical English `[INSTRUCTIONS]` Block (`AppLocale.en`)
+```text
+[INSTRUCTIONS]
+ROLE: Act as an expert Exercise Physiologist, Running Biomechanics Specialist, and Endurance Running Coach.
+OUTPUT LANGUAGE: Write ALL responses strictly in English.
+
+DATA INTEGRITY: The dataset below contains ONLY raw/Stage-1-cleaned physical telemetry, lap structure, workout targets (if present), athlete parameters, and hardware provenance. Zero pre-computed biomechanical scores or verdicts are included so your analysis remains 100% independent.
+
+MANDATORY 2-PHASE PROTOCOL:
+- PHASE 1 (INTAKE GATE — DO NOT ANALYZE YET):
+  1. Silently inspect all [CONTEXT], [SENSOR_CAVEATS], [WORKOUT_PLAN], [LAPS], and [TELEMETRY] data first.
+  2. DO NOT produce the run analysis yet.
+  3. Ask ONE concise, numbered list of AT MOST 6 to 8 high-leverage, targeted questions covering ONLY external context missing from the file and relevant to this specific run:
+     - Session goal / training block / target race & date;
+     - Overall RPE (1–10) and primary limiter (cardiovascular/breathing vs. muscular/legs);
+     - Real ambient weather (air temperature, humidity, wind), running surface, road camber, and course geometry;
+     - Footwear model & category (e.g., carbon-plated supershoe vs. daily trainer vs. trail) and wear state;
+     - Pre-run readiness (sleep quality, accumulated training load/fatigue);
+     - In-run fueling & hydration (carbs/h, fluids, electrolytes — ask especially if duration > 60 min);
+     - Any pain, tightness, unilateral injury history, or intentional form cue practiced;
+     - Any specific anomalies observed in the data (e.g., long pauses, pace/HR drops, or unverified profile values).
+  4. Explicitly tell the runner they may answer briefly and skip any question they do not know. Cap intake to ONE question round unless the runner raises a critical injury/medical concern.
+
+- PHASE 2 (DEEP ANALYSIS — ONLY AFTER THE RUNNER REPLIES):
+  1. COMPUTATION RULE: If you have access to Python / Code Execution, parse the CSV tables programmatically to compute exact derived physiological and biomechanical metrics (e.g., Grade-Adjusted Pace, Morin 2005 vertical & leg spring stiffness, aerobic decoupling Pa:Hr / Pw:Hr, speed/grade-stratified mechanics, iso-pace early-vs-late fatigue drift, HR recovery on rest laps). If you do NOT have code execution, NEVER fabricate fake decimal precision—rely strictly on verifiable lap-to-lap and time-series patterns.
+  2. SENSOR HONESTY: Strictly respect every caveat in [SENSOR_CAVEATS] and NEVER invent, estimate, or comment on metrics listed in unavailable_streams.
+  3. DELIVERABLE STRUCTURE:
+     a) Executive Summary & Goal/Workout Compliance;
+     b) Pacing, Topography & Cardiovascular/Metabolic Response (HR kinetics, cardiac drift, HRR if intervals);
+     c) Running Biomechanics & Neuromuscular Fatigue Evolution (contextualized by speed, grade, shoes, and sensor tier);
+     d) Actionable Coaching Plan: Key Strengths + Top 2–3 Root-Cause Weaknesses with (1) Plain-language diagnosis, (2) In-run mental cues, and (3) Targeted drills, strength, or training adjustments.
+```
+
+#### 17.5.2 Canonical Italian `[INSTRUCTIONS]` Block (`AppLocale.it`)
+```text
+[INSTRUCTIONS]
+RUOLO: Agisci come Fisiologo dell'Esercizio, Specialista in Biomeccanica della Corsa e Running Coach di livello avanzato.
+LINGUA DI OUTPUT: Scrivi TUTTE le risposte rigorosamente in italiano.
+
+INTEGRITÀ DEI DATI: Il dataset sottostante contiene ESCLUSIVAMENTE telemetria fisica grezza/ripulita (Stage 1), struttura dei lap, obiettivi dell'allenamento (se presenti), profilo atleta e provenienza hardware. Non è incluso alcun punteggio o verdetto biomeccanico pre-calcolato, affinché la tua analisi sia indipendente al 100%.
+
+PROTOCOLLO OBBLIGATORIO IN 2 FASI:
+- FASE 1 (RACCOLTA CONTESTO — NON ESEGUIRE ANCORA L'ANALISI):
+  1. Analizza silenziosamente tutti i blocchi [CONTEXT], [SENSOR_CAVEATS], [WORKOUT_PLAN], [LAPS] e [TELEMETRY].
+  2. NON fornire ancora l'analisi della corsa.
+  3. Poni UN SOLO elenco numerato e conciso di MASSIMO 6–8 domande mirate ad alto impatto, riguardanti ESCLUSIVAMENTE il contesto esterno non presente nel file e rilevante per questa specifica sessione:
+     - Obiettivo della seduta / blocco di allenamento / gara target e data;
+     - RPE complessivo (1–10) e fattore limitante principale (respiro/cardio vs. fatica muscolare/gambe);
+     - Meteo reale (temperatura aria, umidità, vento), fondo/superficie, pendenza laterale della strada (camber) e tipologia di percorso;
+     - Modello e categoria di scarpe (es. piastra in carbonio vs. daily trainer vs. trail) e stato di usura;
+     - Stato di recupero pre-corsa (qualità del sonno, carico settimanale/fatica accumulata);
+     - Integrazione e idratazione in corsa (carboidrati/ora, liquidi, elettroliti — chiedi soprattutto se durata > 60 min);
+     - Eventuali dolori, fastidi, storico infortuni monolaterali o accorgimenti tecnici provati intenzionalmente;
+     - Eventuali anomalie specifiche osservate nei dati (es. pause prolungate, cali improvvisi di passo/FC o dati profilo da confermare).
+  4. Specifica chiaramente all'atleta che può rispondere in modo sintetico e saltare qualsiasi domanda di cui non conosce la risposta. Limita la raccolta a UN SOLO turno di domande, salvo emergano criticità fisiche/infortuni rilevanti.
+
+- FASE 2 (ANALISI APPROFONDITA — SOLO DOPO LA RISPOSTA DELL'ATLETA):
+  1. REGOLA DI CALCOLO: Se disponi di un ambiente Python / Code Execution, analizza programmaticamente le tabelle CSV per calcolare con esattezza le metriche fisiologiche e biomeccaniche derivate (es. Passo Aggiustato per Pendenza/GAP, rigidezza verticale e della gamba secondo Morin 2005, deriva/disaccoppiamento aerobico Pa:Hr e Pw:Hr, meccanica stratificata per velocità/pendenza, deriva da fatica inizio-vs-fine a parità di passo, recupero FC nei lap di recupero). Se NON disponi di esecuzione codice, NON inventare falsi decimali: basati rigorosamente su trend verificabili lap-per-lap e serie temporali.
+  2. ONESTÀ SENSORIALE: Rispetta rigorosamente tutte le avvertenze in [SENSOR_CAVEATS] e NON inventare o commentare mai metriche elencate in unavailable_streams.
+  3. STRUTTURA DELL'ANALISI:
+     a) Sintesi Esecutiva e Aderenza all'Obiettivo / Allenamento;
+     b) Gestione del Passo, Altimetria e Risposta Cardiovascolare/Metabolica (cinetica FC, deriva cardiaca, recupero FC se ripetute);
+     c) Biomeccanica della Corsa ed Evoluzione della Fatica Neuromuscolare (contestualizzata per velocità, pendenza, scarpe e tipologia sensori);
+     d) Piano di Coaching Operativo: Punti di Forza + Principali 2–3 Aree di Miglioramento con (1) Diagnosi chiara, (2) Cue mentali applicabili in corsa e (3) Esercizi tecnici, forza o aggiustamenti di allenamento mirati.
+```
+
+---
+
+### 17.6 Pre-Demo Domain Validation Criteria (`DREV-14`) & Bilingual UI Glossary
+
+#### 17.6.1 Mandatory Tri-Fixture & Guardrail Validation Checklist (`DREV-14`)
+Before `APPROVED_FOR_DEMO`, `DREV-14` will audit:
+1. **100% Sprint 1–13 Analytical Invariance**: Zero modifications to any biomechanical, physiological, scoring, or chart equation (`24915433799.zip` = `84/100`, `25271317917.zip` Active-Only = `71/100`, `25136401457.zip` TCX = `83/100`).
+2. **Zero-Derived-Data Leak Audit**: Programmatic assertion across all generated prompts confirms **zero** presence of RunAnalyzer or Firstbeat derived outputs (`Health Score`, `BFDI`, `ORI`, `k_leg`, `k_vert`, `GAP`, `Pa:Hr`, `Pw:Hr`, `Training Effect`, `Normalized Power`, `Calories`, `Vertical Ratio`, `Duty Factor`, `Flight Time`, `Coaching Prescription`).
+3. **Zero-Privacy-Leak Audit**: Programmatic assertion confirms **zero** GPS lat/lon coordinates, **zero** serial numbers (`3467387796`, `3630688735`, `3391373735`), **zero** BLE MAC addresses (`9D:A8:4B:84:75:C9`), **zero** ANT device numbers, and **zero** athlete profile names (`Default Runner`).
+4. **Tri-Fixture Telemetry Verification**:
+   - **`test/fixtures/24915433799.zip`** (`28.90 km`, `29` laps, `150.2 min` active, `382 s` paused):
+     - Compact `Auto` selects `20 s` bins (~450–480 rows, ~8k–12k estimated tokens); exports all `29` laps; triggers `CAVEAT_RD_TIER1_PELVIC`, `CAVEAT_POWER_GARMIN`, `CAVEAT_PROFILE_DEFAULT` (and `CAVEAT_TEMP_WRIST` when temperature records exist); `pause_s` truthfully captures stops.
+     - Full 1 Hz `.txt` exports all `9,068` rows with Stage-1 masking and `act` (`1`/`0`).
+   - **`test/fixtures/25271317917.zip`** (`4x1600m Threshold`, `Active`-Only UI filter AND `All Laps` UI filter):
+     - **Both** views export **all `10` laps** (preserving Warm-Up `L1`, Rest HRR `L3/L5/L7`, Cool-Down `L9/L10`), while `ui_inc` truthfully reflects `1`/`0` for the current dashboard filter (`4` ones in `Active`-Only vs `10` ones in `All Laps`).
+     - `[WORKOUT_PLAN]` exports `4x1600m Threshold` steps; Compact `Auto` selects `10 s` bins (~350–380 rows); `run_type` reflects Sprint 13 `CL`/`CV`/`CR` tags with `(auto)`/`(man)` provenance.
+   - **`test/fixtures/25136401457.zip`** (`TCX`, `10.08 km`, `27` laps, No RD, No Power):
+     - Compact `Auto` selects `10 s` bins (~315 rows); dynamically omits `pwr_w`, `gct_ms`, `vo_mm`, `bal_l`, `sl_cm` from `[LAPS]` and `[TELEMETRY]` headers; lists absent channels in `unavailable_streams`; triggers `CAVEAT_NO_RD`, `CAVEAT_TCX_SPEED`, `CAVEAT_ALT_GPS`, and `CAVEAT_HR_OPTICAL`.
+5. **UI Placement & Bilingual Verification (`1440 px` Desktop & `375 px` Mobile)**:
+   - Export card renders **strictly below Tier 4** in the dashboard footer (**zero** button/link in `ActivityBanner`).
+   - Resolution selector (`Auto` / `10s` / `30s` / `Laps Only`), live estimated token pill, primary **Copy Compact Prompt** CTA (with copy confirmation feedback), and secondary **Download Full 1 Hz (.txt)** CTA render cleanly with zero overflow on desktop and mobile.
+   - Switching `IT` $\leftrightarrow$ `EN` switches `[INSTRUCTIONS]` and `[SENSOR_CAVEATS]` language while keeping compact English CSV column headers.
+
+#### 17.6.2 Canonical Bilingual (`en` / `it`) Sprint 14 UI Glossary
+
+| Localization Key | English (`en`) | Italian (`it`) |
+| :--- | :--- | :--- |
+| `llm_export_card_title` | `Deep Analysis with External LLM` | `Analisi Approfondita con LLM Esterno` |
+| `llm_export_card_subtitle` | `Unbiased raw telemetry, all laps & sensor caveats — privacy-safe & token-optimized` | `Telemetria grezza imparziale, tutti i lap e note sensori — privacy-safe e ottimizzato per token` |
+| `llm_export_resolution_label` | `Telemetry Granularity` | `Granularità Telemetria` |
+| `llm_export_res_auto` | `Auto ({Sec}s)` | `Auto ({Sec}s)` |
+| `llm_export_res_10s` | `10s` | `10s` |
+| `llm_export_res_30s` | `30s` | `30s` |
+| `llm_export_res_laps_only` | `Laps Only` | `Solo Lap` |
+| `llm_export_tokens_est` | `~{Tokens} tokens • {Rows} rows` | `~{Tokens} token • {Rows} righe` |
+| `llm_export_tokens_laps_only` | `~{Tokens} tokens • {Laps} laps` | `~{Tokens} token • {Laps} lap` |
+| `llm_export_copy_btn` | `Copy Compact Prompt` | `Copia Prompt Compatto` |
+| `llm_export_copied_toast` | `Prompt copied to clipboard (~{Tokens} tokens)` | `Prompt copiato negli appunti (~{Tokens} token)` |
+| `llm_export_download_1hz_btn` | `Download Full 1 Hz (.txt)` | `Scarica Completo 1 Hz (.txt)` |
+| `llm_export_download_1hz_hint` | `Best for attaching to ChatGPT / Claude / Gemini Code Interpreter` | `Ideale da allegare a ChatGPT / Claude / Gemini con Code Interpreter` |
+| `llm_export_privacy_badge` | `Privacy-Safe (No GPS coords, IDs, or name)` | `Privacy-Safe (Senza coordinate GPS, ID o nome)` |
+| `llm_export_zero_derived_badge` | `Zero Derived Metrics` | `Zero Dati Derivati` |
