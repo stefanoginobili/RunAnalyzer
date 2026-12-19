@@ -1,7 +1,7 @@
 # Project Status — RunAnalyzer
 
-- **Current Phase**: `COMPLETED — Sprint 15 (RunAnalyzer v1.14 — Smart Lap Division, Universal Terrain Slope Tags & Hip-Driven vs. Leg-Driven Propulsion Analysis)`
-- **Iteration / Sprint**: `Sprint 15 (RunAnalyzer v1.14)`
+- **Current Phase**: `COMPLETED — Sprint 16 (RunAnalyzer v1.15 — TP-PLA Topographic Auto-Lapping, Contextual Granularity Banner & Universal 5-Tier Terrain Classification)`
+- **Iteration / Sprint**: `Sprint 16 (RunAnalyzer v1.15)`
 - **Active Agent**: `None (Milestone Complete & Validated)`
 - **Last Updated**: 2026-12-19
 
@@ -11,29 +11,32 @@
 
 | Phase | Status | Reference Document | Owner |
 | :--- | :--- | :--- | :--- |
-| 1. Agent Profiles & Skills Definition | `COMPLETED` | [`.agents/agents/`](../.agents/agents/) | Initial Setup |
-| 2. Discovery, Domain Consulting & PRD (Sprint 15) | `COMPLETED` | [`docs/01-product/domain-guidelines.md`](./01-product/domain-guidelines.md) (§18), [`docs/01-product/prd.md`](./01-product/prd.md) (§19, `US-80`–`US-84`), [`docs/01-product/feedback-log.md`](./01-product/feedback-log.md) (`CONFIRMED_FOR_SPRINT_15`) | `user` ↔ `analyst` ↔ `domain-expert` |
-| 3. Architecture & Technical Specs (Sprint 15) | `COMPLETED` | [`docs/02-architecture/tech-spec.md`](./02-architecture/tech-spec.md) (§19), [`docs/03-tasks/backlog.md`](./03-tasks/backlog.md) (`TASK-78`–`TASK-82`) | `tech-lead` |
-| 4. Development & Technical Code Review (Sprint 15) | `COMPLETED` | [`docs/03-tasks/backlog.md`](./03-tasks/backlog.md) (`TASK-78`–`TASK-82` `DONE`), [`docs/04-reviews/code-reviews.md`](./04-reviews/code-reviews.md) (`CREV-16: APPROVED`) | `tech-lead` ↔ `developer` |
-| 5. Pre-Demo Domain Review (Sprint 15) | `COMPLETED` | [`docs/04-reviews/domain-reviews.md`](./04-reviews/domain-reviews.md) (`DREV-15: APPROVED_FOR_DEMO`) | `analyst` ↔ `domain-expert` |
-| 6. User Validation & Feedback (Sprint 15) | `COMPLETED` | [`docs/01-product/feedback-log.md`](./01-product/feedback-log.md) (`SPRINT_15_VALIDATED`) | `analyst` ↔ `user` |
+| 1. Agent Profiles & Skills Definition | `COMPLETED` | [`.agents/agents/`](../.agents/agents/) (incl. strengthened `domain-expert.md` §3.2 Visual Alignment Audit) | Initial Setup / Updated Sprint 16 |
+| 2. Discovery, Domain Consulting & PRD (Sprint 16) | `COMPLETED` | [`docs/01-product/domain-guidelines.md`](./01-product/domain-guidelines.md) (§19), [`docs/01-product/prd.md`](./01-product/prd.md) (§20, `US-85`–`US-88`), [`docs/01-product/feedback-log.md`](./01-product/feedback-log.md) (`CONFIRMED_FOR_SPRINT_16`) | `user` ↔ `analyst` ↔ `domain-expert` |
+| 3. Architecture & Technical Specs (Sprint 16) | `COMPLETED` | [`docs/02-architecture/tech-spec.md`](./02-architecture/tech-spec.md) (§20), [`docs/03-tasks/backlog.md`](./03-tasks/backlog.md) (`TASK-83`–`TASK-86`) | `tech-lead` |
+| 4. Development & Technical Code Review (Sprint 16) | `COMPLETED` | [`docs/03-tasks/backlog.md`](./03-tasks/backlog.md) (`TASK-83`–`TASK-86` `DONE`), [`docs/04-reviews/code-reviews.md`](./04-reviews/code-reviews.md) (`CREV-17: APPROVED`) | `tech-lead` ↔ `developer` |
+| 5. Pre-Demo Domain Review (Sprint 16) | `COMPLETED` | [`docs/04-reviews/domain-reviews.md`](./04-reviews/domain-reviews.md) (`DREV-16: APPROVED_FOR_DEMO`), [`docs/04-reviews/screenshots/diagnostic-report.md`](./04-reviews/screenshots/diagnostic-report.md) (§17), Golden PNGs `68`, `73`–`75` | `analyst` ↔ `domain-expert` |
+| 6. User Validation & Feedback (Sprint 16) | `COMPLETED` | [`docs/01-product/feedback-log.md`](./01-product/feedback-log.md) (`SPRINT_16_VALIDATED`) | `analyst` ↔ `user` |
 
 ---
 
-## Checkpoint 5 Summary (Sprint 15 / RunAnalyzer v1.14 — Completed & Validated)
+## Checkpoint 5 Summary (Sprint 16 / RunAnalyzer v1.15 — Completed & Validated)
 
-1. **Discovery, Sports-Science Consulting & PRD (`US-80`–`US-84`)**:
-   - Conducted upfront multidisciplinary evaluation (`domain-expert`, `analyst`) confirmed by the Physical Human (`A1`–`A4`): **Feature 1** (`Single Lap` Blank Canvas + 1-click `Split by Grade` distance-domain `W = 100 m` macro-slope FSM with `±2.0%`/`±1.0%` hysteresis, 4-pass anti-fragmentation, non-destructive Indoor/Flat-Course guards, and universal font-safe `LapTerrainCategory` tags) and **Feature 2** (transparent 5-factor grade-/speed-/anthropometry-compensated Hip-Driven vs. Leg-Driven propulsion likelihood model across **Tier 3 Chart 8**, **Tier 2 Chart 1 Track #15**, and **Tier 4 `HIP/LEG`**, with 100% Tier 1 & Virtual Coach invariance). Formalized in [`docs/01-product/domain-guidelines.md`](./01-product/domain-guidelines.md) §18 and [`docs/01-product/prd.md`](./01-product/prd.md) §19.
-2. **Architecture, 100% Dockerized Implementation & Code Review (`TASK-78`–`TASK-82`, `CREV-16: APPROVED`)**:
-   - Authored §19 of [`docs/02-architecture/tech-spec.md`](./02-architecture/tech-spec.md) (`tech-lead`) preserving **zero new `pubspec.yaml` dependencies**, **`0` Flutter imports in `lib/domain/`**, and **zero edits** to Tier 1, Virtual Coach, `AppController`, or `LlmPromptExporter`.
-   - Passed 2-round Tech Lead Code Review (`CREV-16: APPROVED`, fixing dynamic `/15` Markdown track denominator, localized Italian `TCS`/`Oscillazione Verticale` Chart 8 fallback chips + tooltip typo, and complete 4-guard Italian TCX Golden PNG `71`) inside Docker with **`0` `dart analyze` warnings**, **`302 / 302` passing tests** (across `375×812`, `812×375`, `768×1024`, `1440×900` in `EN` & `IT`), refreshed `diagnostic-report.{json,md}` §16 (`llmZeroDerivedPropulsionPassed = true`), and **`72 / 72` Golden PNGs (`01`–`72`, including Sprint 15 `68`–`72`)**.
-3. **Pre-Demo Domain Validation (`DREV-15: APPROVED_FOR_DEMO`) & Client Sign-Off (`SPRINT_15_VALIDATED`)**:
-   - Audited by `domain-expert` in [`docs/04-reviews/domain-reviews.md`](./04-reviews/domain-reviews.md) confirming exact Sprint 1–14 tri-fixture invariance (`84/100`, `71/100`, `83/100`), `23` terrain laps on `24915433799.zip`, accurate `62.43% Hip` / `L1–2` vs. `L16–24` vs. non-penalized uphill `L8` calibration, `4x1600m` `L4/L6` overstriding dip + `L8` recovery, TCX strict `null`, and synthetic counter-tests (`gradeConfounderΔ = 1.69 pp`, `noPowerWeightSum = 1.0`, `steepSlopeContextFlag = true`).
-   - Validated (`SPRINT_15_VALIDATED`) by `user` in [`docs/01-product/feedback-log.md`](./01-product/feedback-log.md) with zero requested changes.
+1. **Knowledge Revision, Domain Spec & PRD (`US-85`–`US-88`)**:
+   - Diagnosed and permanently documented why local-derivative fixed-threshold Schmitt-trigger FSMs fail on rolling road courses ([`docs/01-product/domain-guidelines.md`](./01-product/domain-guidelines.md) §19.1), strengthened [`.agents/agents/domain-expert.md`](../.agents/agents/domain-expert.md) §3.2 with a mandatory **Visual Signal-to-Boundary Alignment & Anti-Chatter Checklist**, and formalized the 5-stage **`TP-PLA`** engine, contextual **`Macro` | `Balanced` | `Detailed`** banner switcher (`A1`), same-sign slope knees (`A2`), and **5-tier dual-criteria `LapTerrainCategory`** (`A3`) in [`docs/01-product/domain-guidelines.md`](./01-product/domain-guidelines.md) §19 and [`docs/01-product/prd.md`](./01-product/prd.md) §20.
+2. **Architecture, 100% Dockerized Implementation & Code Review (`TASK-83`–`TASK-86`, `CREV-17: APPROVED`)**:
+   - Authored §20 of [`docs/02-architecture/tech-spec.md`](./02-architecture/tech-spec.md) (`tech-lead`) preserving **zero new `pubspec.yaml` dependencies**, **`0` Flutter imports in `lib/domain/`**, and **zero edits** to Tier 1, Virtual Coach, `PropulsionEngine`, `LlmPromptExporter`, or `AppController`.
+   - Passed 2-round Tech Lead Code Review (`CREV-17: APPROVED`, vertically centering granularity pill labels via `Center(widthFactor: 1.0)` and adding the non-destructive preset-switch flat-fallback regression test) inside Docker with **`0` `dart analyze` warnings**, **`323 / 323` passing tests** (across `375×812`, `812×375`, `768×1024`, `1440×900` in `EN` & `IT`, including permanent real-world regression coverage for `test/fixtures/invernalissima_2026.zip`), updated `diagnostic-report.{json,md}` §17, and **`76 / 76` Golden PNGs (`01`–`76`, refreshed `68` + new `73`–`76`)**.
+3. **Pre-Demo Domain Validation (`DREV-16: APPROVED_FOR_DEMO`) & Client Sign-Off (`SPRINT_16_VALIDATED`)**:
+   - Audited by `domain-expert` in [`docs/04-reviews/domain-reviews.md`](./04-reviews/domain-reviews.md): confirmed exact Sprint 1–15 tri-fixture invariance (`84/100` `62.43% Hip`, `71/100` `31.37% Hip`, `83/100` `2/4` pillars `propulsionNull=true`, `llmZeroLeakPassed=true`), monotonic `24915433799.zip` `TP-PLA` scaling (`macro=6 <= balanced=13 <= detailed=28`, `err=0.0 m`, twin 5-sliver summit explosions eliminated), exact `6`-lap alignment on the `18.0 km` synthetic user-screenshot morphology fixture (`maxPinErr=10.0 m`), flat-course & barometric-drift guards, same-sign knee split (`pinErr=10.0 m`), and crisp 5-tier font-safe Material-icon badges in `EN` & `IT` with zero `▯` boxes.
+   - Validated (`SPRINT_16_VALIDATED`) by `user` in [`docs/01-product/feedback-log.md`](./01-product/feedback-log.md) with zero requested changes.
 
 ---
 
 ## Previous Milestone Checkpoints
+
+### Sprint 15 / RunAnalyzer v1.14 — Smart Lap Division, Universal Terrain Slope Tags & Hip-Driven vs. Leg-Driven Propulsion Analysis (`US-80`–`US-84`, `TASK-78`–`TASK-82`)
+- **Status**: `COMPLETED & VALIDATED` (`302 / 302` passing Docker tests across `375×812`, `812×375`, `768×1024`, `1440×900` in `EN` & `IT`, `0` `dart analyze` warnings, `CREV-16: APPROVED`, `DREV-15: APPROVED_FOR_DEMO`, Client `SPRINT_15_VALIDATED`, `72 / 72` Golden PNGs `01`–`72`; Grade-splitting FSM & 3-tier terrain taxonomy superseded in Sprint 16 by `TP-PLA` & 5-tier `LapTerrainCategory`).
 
 ### Sprint 14 / RunAnalyzer v1.13 — External LLM Deep-Analysis Prompt Export: Dual-Mode Compact Copy + Full 1 Hz Download (`US-75`–`US-79`, `TASK-73`–`TASK-77`)
 - **Status**: `COMPLETED & VALIDATED` (`281 / 281` passing Docker tests across `375×812`, `812×375`, `768×1024`, `1440×900` in `EN` & `IT`, `0` `dart analyze` warnings, `CREV-15: APPROVED`, `DREV-14: APPROVED_FOR_DEMO`, Client `SPRINT_14_VALIDATED`, `67 / 67` Golden PNGs `01`–`67`).

@@ -2294,3 +2294,119 @@ Implements 100% of the canonical localization keys defined in [`docs/01-product/
    - Secondary detail strips that may contain multiple badges/chips (such as Chart 8's terrain tag and Top 2–3 biomechanical drivers) must be rendered **below** the plot canvas inside a reserved-height slot (`minHeight`) rather than conditionally appearing above the chart.
 2. **Tier 4 Splits & Lap Heatmap Table — Terrain Slope Icon in `GRADE` Column**:
    - Each lap row in the bottom Splits & Lap Heatmap Table (`TIER 4 • CHART 7B`) displays the canonical climb / flat / descent Material icon (`TerrainSlopeBadge.iconFor` / `TerrainSlopeBadge.colorFor`) alongside the average grade percentage in the `GRADE` column whenever `terrainCategory != null` (with localized tooltip `Climb`/`Flat`/`Descent` or `Salita`/`Piano`/`Discesa`, and plain text fallback when elevation/terrain is unavailable on indoor runs).
+
+
+---
+
+## 20. Sprint 16 (`RunAnalyzer v1.15`) — Topographic-Persistence & Piecewise-Linear Auto-Lapping (`TP-PLA`), Contextual Granularity Presets & Universal 5-Tier Terrain Classification (`US-85` – `US-88`)
+
+Following real-world client screenshot feedback (`docs/01-product/feedback-log.md`, `CONFIRMED_FOR_SPRINT_16`) and the scientific replacement specification in [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md) §19, **Sprint 16 (`RunAnalyzer v1.15`)** supersedes Sprint 15's §18.2 fixed-threshold local-derivative FSM (`US-80`/`US-81` grade-splitting engine and 3-tier terrain taxonomy) with the scale-aware **5-Stage `TP-PLA` Topographic Auto-Lapping Engine**, introduces a zero-clutter **contextual `Macro` | `Balanced` | `Detailed` granularity switcher inside the post-split confirmation banner**, and upgrades universal terrain badges to **5 Dual-Criteria tiers** across the Lap Editor, Lap Inspector, Tier 3 Chart 8, and Tier 4 `GRADE` column — while maintaining **100% Sprint 1–15 analytical, Health Score, Virtual Coach, Propulsion, and LLM Export invariance**.
+
+---
+
+### 20.1 Functional & UX Vision (Sprint 16)
+
+1. **Scale-Aware 5-Stage `TP-PLA` Topographic Engine (`LapEditorService`, `GradeSplitGranularity`, `GradeSplitConfig`)**:
+   - **Zero Opposite-Sign Welding & Zero Summit Chattering**: Replaces the `W = 100 m` `±2.0%/±1.0%` Schmitt-trigger FSM with a uniform `10.0 m` spatial grid, dual zero-phase symmetric Gaussian smoothing ($\sigma_d = 40.0\text{ m}$ macro profile + $\sigma_{\text{snap}} = 15.0\text{ m}$ visual pin-snapping profile), 1D topological persistence pruning (prominence $\ge \varepsilon_z$) guaranteeing every prominent crest and valley is isolated, constrained vertical-residual RDP (`splitKnees`) detecting both `Flat ↔ Slope` and same-sign `Gentle ↔ Steep` knees, and Stage 5 zero-lag visual extremum snapping (`±50 m`), sliver protection, same-sign redundancy cleanup, and final flat-course / barometric-drift guards.
+   - **Guaranteed Monotonic Granularity**: Encapsulates all 9 preset parameters cleanly for `GradeSplitGranularity` (`macro`, `balanced`, `detailed`) so $N_{\text{macro}} \le N_{\text{balanced}} \le N_{\text{detailed}}$ with exact distance conservation (`±0.01 m`) and `>= 50.0 m` minimum lap length.
+2. **Zero-Clutter Contextual Post-Split Granularity Banner UX (`LapPhaseMapEditorModal`, `LapEditorDraftController`)**:
+   - **Idle Toolbar Preserved**: Row 2 (`Laps: FIT/TCX Laps | Auto 1 km | Single Lap | Split by Grade`) keeps **zero extra toolbar controls**; clicking **`Split by Grade`** (`Lap per Pendenza`) executes **`Balanced`** immediately in 1 click and ensures the `Elevation` trace is active on `LapEditorTrack`.
+   - **Contextual Inline Switcher**: Immediately upon a successful grade split, the confirmation info banner (`"Created {Count} terrain laps ({Granularity})"`) embeds a compact 3-way segmented pill — **`Macro` | `Balanced` | `Detailed`** (`Macro` | `Bilanciato` | `Dettagliato`) with localized descriptive tooltips (`grade_granularity_*_hint`) — allowing 1-tap live re-segmentation without leaving the modal or crowding `375 px` mobile viewports. Dismissing the banner, switching to `FIT/TCX Laps`/`Auto 1 km`/`Single Lap`, or manually editing boundaries cleanly hides the granularity switcher.
+   - **Updated Plain-Language Copy**: Replaces the stale Sprint 15 tooltip `(±2% / 250m / 6m)` with plain-language topographic copy (`Auto-split laps at major crests, valleys & slope changes (Balanced)`).
+3. **Universal 5-Tier Font-Safe Terrain Badges (`LapTerrainCategory`, `TerrainSlopeBadge`)**:
+   - Upgrades `LapTerrainCategory` to 5 dual-criteria tiers combining average grade $\bar{g}_k$ and sign-consistent net elevation displacement $\Delta z_{\text{net},k} = (\bar{g}_k \cdot D_k) / 100.0$:
+     - **`Steep Climb`** (`Salita Ripida`) — `#F97316`, `Icons.keyboard_double_arrow_up` (ASCII `++`)
+     - **`Gentle Climb`** (`Salita Leggera`) — `#FBBF24`, `Icons.trending_up` (ASCII `+`)
+     - **`Flat`** (`Piano`) — `#94A3B8`, `Icons.trending_flat` (ASCII `=`)
+     - **`Gentle Descent`** (`Discesa Leggera`) — `#38BDF8`, `Icons.trending_down` (ASCII `-`)
+     - **`Steep Descent`** (`Discesa Ripida`) — `#818CF8`, `Icons.keyboard_double_arrow_down` (ASCII `--`)
+   - Applied uniformly with zero raw Unicode arrows (`0` missing-glyph `▯` boxes) across **`LapActionBottomSheet`**, **`LapInspectorHeader`**, **Tier 3 Chart 8 (`HipVsLegPropulsionChart`) hover readout**, and **Tier 4 `SplitsHeatmapTable` `GRADE` column** (preserving `US-81` & §19.5 contracts).
+
+---
+
+### 20.2 Sprint 16 Prioritized Backlog Summary (`US-85` – `US-88`)
+
+| ID | User Story / Functional Requirement | Priority | Status |
+| :--- | :--- | :---: | :---: |
+| `US-85` | **Pure-Dart 5-Stage `TP-PLA` Topographic Auto-Lapping Engine (`GradeSplitGranularity` `macro`/`balanced`/`detailed`, Zero-Phase Gaussian $\sigma=40/15\text{ m}$, 1D Persistence, Constrained vRDP Knees, Flat/Barometric-Drift Guards) & 5-Tier Dual-Criteria `LapTerrainCategory`** | `P0 - Critical` | `READY` |
+| `US-86` | **Contextual Post-Split Granularity Banner UX (`Macro` \| `Balanced` \| `Detailed` Inside Confirmation Banner, 1-Click `Balanced` Button, Updated `EN`/`IT` Tooltips) & Universal 5-Tier Font-Safe Terrain Badges Across Lap Action Sheet, Lap Inspector, Tier 3 Chart 8 & Tier 4 `GRADE` Column** | `P0 - Critical` | `READY` |
+| `US-87` | **Sprint 16 Diagnostic Report Extension (§17: `24915433799.zip` `Macro`/`Balanced`/`Detailed` Audit, Real Flat-Course Guards, Synthetic Screenshot-Morphology / Same-Sign Knee / Barometric-Drift Counter-Tests & 100% Sprint 1–15 Invariance)** | `P0 - Critical` | `READY` |
+| `US-88` | **Sprint 16 Bilingual Localization (`EN`/`IT`), 4-Viewport Automated Docker Test Suite (`375×812`, `812×375`, `768×1024`, `1440×900`) & Golden Visual Evidence Suite (Refreshed `68` + New `73`–`75`)** | `P0 - Critical` | `READY` |
+
+---
+
+### 20.3 Detailed User Stories & Acceptance Criteria (`US-85` – `US-88`)
+
+#### `US-85` — Pure-Dart 5-Stage `TP-PLA` Topographic Auto-Lapping Engine & 5-Tier Dual-Criteria `LapTerrainCategory`
+- **As a** runner segmenting rolling, hilly, or mountain activities by route slope,
+- **I want** a pure-Dart topographic geometry engine (`TP-PLA`) that locates prominent crests, valleys, and slope-regime knees regardless of whether grades are `0.7%` or `8%`, ignores overpass/bridge notches and slow barometric drift, supports `Macro` / `Balanced` / `Detailed` presets, and classifies every lap across 5 dual-criteria terrain tiers,
+- **So that** climbs and descents are never welded together, rolling hills never fracture into micro-slivers, pins snap cleanly to visible peaks/troughs, and multi-kilometer gentle hills are truthfully labeled.
+- **Acceptance Criteria**:
+  1. **Stage 1 — `10.0 m` Spatial Grid & Dual Zero-Phase Gaussian Smoothing (§19.2)**:
+     - Extracts finite strictly-increasing elevation-distance profile $\mathcal{E}$ from `fullCleaned` (averaging duplicate distances), resamples to a uniform `10.0 m` grid $d_0 \dots d_J$, and applies boundary-clamped symmetric zero-phase Gaussian convolution to produce primary macro profile $\tilde{z}_j$ ($\sigma_d = 40.0\text{ m}$, $R = 12$) and visual pin-snapping profile $\tilde{z}^{\text{snap}}_j$ ($\sigma_{\text{snap}} = 15.0\text{ m}$, $R = 5$).
+  2. **Stage 2 — Indoor/Flat Pre-Guard & `GradeSplitGranularity` Presets (§19.2)**:
+     - Returns non-destructive `noElevationStream` when `!hasValidElevationStream` and non-destructive `flatCourseNoTransitions` when $\Delta z_{\text{raw}} < 10.0\text{ m}$ OR $\Delta z_{\text{smooth}} < 8.0\text{ m}$.
+     - Defines `enum GradeSplitGranularity { macro, balanced, detailed }` (`balanced` default) implementing the exact 9-parameter table in §19.2 (`α`, `P_min`, `P_max`, `E_knee`, `L_min`, `Δg_flatToSlope`, `Δg_sameSign`, `Δg_merge`, `L_tail`) and adaptive vertical prominence $\varepsilon_z = \text{clamp}(\alpha \cdot \Delta z_{\text{smooth}}, P_{\min}, P_{\max})$.
+  3. **Stage 3 — 1D Topological Persistence Primary Anchors (§19.2)**:
+     - Extracts alternating strict extrema (midpoint for interior plateaus), iteratively prunes interior peak–valley pairs with $h_p < \varepsilon_z$ (deterministic smallest-index tie-break), prunes leading/trailing endpoint wobbles ($< \varepsilon_z$ and strictly smaller than adjacent swing), and tags surviving interior extrema with `isPrimaryExtremum = true` and `crest`/`valley` type so every span $[a_r, a_{r+1}]$ is strictly monotonic.
+  4. **Stage 4 — Constrained Vertical-Residual RDP Slope Knees (§19.2)**:
+     - Recursively splits monotonic anchor spans (`d_v - d_u >= 2 * L_min`, sub-legs `>= L_min`, max chord residual $\delta(w^*) \ge E_{\text{knee}}$) whenever the dual slope-contrast gate passes: **`Flat ↔ Slope`** (`(catL == flat) != (catR == flat)` AND $|\bar{g}_L - \bar{g}_R| \ge \Delta g_{\text{flatToSlope}}$) **OR** **same-sign pitch change** (`|\bar{g}_L - \bar{g}_R| \ge \Delta g_{\text{sameSign}}`), tagging accepted knees with `isPrimaryExtremum = false`.
+  5. **Stage 5 — Visual Pin Snapping, Sliver Protection, Same-Sign Cleanup & Final Drift Guard (§19.2)**:
+     - Snaps every `isPrimaryExtremum == true` boundary within its safe `±50.0 m` window onto $\arg\max/\arg\min$ of $\tilde{z}^{\text{snap}}_j$ with zero boundary inversion; absorbs boundary tail slivers (`< L_tail && |Δz| < ε_z`); enforces hard `50.0 m` floor; merges redundant adjacent same-sign non-primary splits (`cat_{q-1} == cat_q && |Δg| < Δg_merge`) while strictly protecting primary opposite-sign crests/valleys; and triggers non-destructive `flatCourseNoTransitions` whenever `n <= 1` OR **every** candidate lap classifies as `LapTerrainCategory.flat` (rejecting slow barometric weather drift).
+     - Preserves exact `EditableLap` output invariants (`phase = LapPhase.unknown`, `manualRunType = null`, `LapSource.custom`, `isIncluded = true`, $\sum D_r = D_{\text{raw,total}} \pm 0.01\text{ m}$, every $D_r \ge 50.0\text{ m}$).
+  6. **Universal 5-Tier Dual-Criteria `LapTerrainCategory` (§19.3)**:
+     - Replaces the 3-value enum with `enum LapTerrainCategory { steepClimb, gentleClimb, flat, gentleDescent, steepDescent }` evaluated from `avgGradePercent` ($\bar{g}_k$) and $\Delta z_{\text{net},k} = (\bar{g}_k \cdot D_k)/100.0$ using exact top-to-bottom §19.3 thresholds (`±3.0% & ±4 m`, `±1.5% & ±4 m OR ±0.5% & ±10 m`, else `flat`; `null` when elevation/grade invalid or $D_k \le 0$).
+  7. **Strict Pure-Dart Isolation**: `0` Flutter imports in `lib/domain/`; zero new `pubspec.yaml` dependencies.
+
+#### `US-86` — Contextual Post-Split Granularity Banner UX & Universal 5-Tier Font-Safe Terrain Badges
+- **As a** runner inspecting and fine-tuning slope-based laps on desktop or mobile,
+- **I want** a clean 1-click `Split by Grade` toolbar button (`Balanced` default), an immediate contextual `Macro` | `Balanced` | `Detailed` selector inside the post-split confirmation banner, and crisp 5-tier font-safe terrain badges everywhere laps are shown,
+- **So that** I can switch terrain resolution in 1 tap with zero idle toolbar clutter and immediately distinguish steep climbs/descents from sustained gentle hills.
+- **Acceptance Criteria**:
+  1. **Zero Idle Toolbar Clutter & 1-Click `Balanced` Execution (`LapPhaseMapEditorModal`, `LapEditorDraftController`)**:
+     - Row 2 toolbar remains strictly `FIT/TCX Laps`, `Auto 1 km`, `Single Lap`, and `Split by Grade` (no extra permanent selector on Row 2).
+     - Clicking `Split by Grade` runs `GradeSplitGranularity.balanced`, updates draft state atomically (100% reversible via `Cancel`), auto-enables `Elevation` on `LapEditorTrack`, and updates tooltip copy to `lap_editor_auto_grade_tooltip` (§19.4.2).
+  2. **Contextual Post-Split Granularity Banner (`Macro` | `Balanced` | `Detailed`)**:
+     - On successful split, the inline confirmation banner displays `Created {Count} terrain laps ({Granularity})` alongside a compact 3-way segmented control (`Macro` | `Balanced` | `Detailed` / `Macro` | `Bilanciato` | `Dettagliato`) with localized hints (`grade_granularity_*_hint`).
+     - Tapping any granularity option immediately re-runs `TP-PLA` over the activity's cleaned elevation stream, updates the draft laps & banner lap count live, and preserves `Unsaved Draft` reversibility.
+     - On flat outdoor runs (`flatCourseNoTransitions`), preserves existing draft laps untouched and shows `lap_editor_auto_grade_flat_notice` (without misleading active granularity changes if all presets are flat, or cleanly informing the user if switching to `Macro` yields `flatCourseNoTransitions`).
+     - Zero RenderFlex overflow across `1440×900`, `768×1024`, `812×375`, and `375×812` (`EN` & `IT`); wraps cleanly on narrow portrait screens with `>= 32 px` touch targets.
+  3. **Universal 5-Tier Font-Safe Terrain Badges (`TerrainSlopeBadge` & All 4 UI Surfaces)**:
+     - Maps all 5 `LapTerrainCategory` tiers strictly to §19.3 colors and native Material `Icon` widgets (`#F97316` `keyboard_double_arrow_up`, `#FBBF24` `trending_up`, `#94A3B8` `trending_flat`, `#38BDF8` `trending_down`, `#818CF8` `keyboard_double_arrow_down`) and pure-ASCII canvas prefixes (`++`, `+`, `=`, `-`, `--`) — strictly zero raw Unicode arrows (`0` `▯` missing glyphs).
+     - Renders consistently across **`LapActionBottomSheet`**, **`LapInspectorHeader`**, **Tier 3 Chart 8 (`HipVsLegPropulsionChart`) hover readout** (preserving §19.5 zero-flicker reserved height), and **Tier 4 `SplitsHeatmapTable` `GRADE` column** (with localized 5-tier tooltip).
+
+#### `US-87` — Sprint 16 Diagnostic Report Extension (§17) & 100% Sprint 1–15 Invariance Audit
+- **As a** sports scientist (`domain-expert`) auditing Sprint 16 before client sign-off,
+- **I want** a dedicated §17 Sprint 16 section in `diagnostic-report.{json,md}` reporting real-fixture `TP-PLA` results across all 3 granularities, flat guards, and synthetic counter-tests alongside full Sprint 1–15 invariance checks,
+- **So that** mathematical accuracy, monotonic scaling, barometric-drift immunity, and zero regressions are quantitatively verified.
+- **Acceptance Criteria**:
+  1. **100% Sprint 1–15 Invariance**: Re-confirms `24915433799.zip` (**`84/100`**, `0` coach prescriptions, Propulsion `62.43% Hip / 37.57% Leg`), `25271317917.zip` `Active`-Only (**`71/100`**, `31.37% Hip`), `25136401457.zip` TCX (**`83/100`**, `2/4` pillars, Propulsion `null`), and Sprint 14 LLM Export parity (`llmZeroDerivedPropulsionPassed = true`).
+  2. **Real-Fixture `TP-PLA` Audit (`24915433799.zip`)**: Reports exact lap counts, conservation error (`<= 0.01 m`), min lap length (`>= 50.0 m`), per-lap start/end distance, net elevation, avg grade, and 5-tier `LapTerrainCategory` distribution for **`macro`** (`~6–8` laps), **`balanced`** (`~6–14` laps, zero 5-sliver summit fragmentation, sustained gentle climbs/descents tagged `Gentle Climb`/`Gentle Descent`), and **`detailed`**, proving $N_{\text{macro}} \le N_{\text{balanced}} \le N_{\text{detailed}}$.
+  3. **Real-Fixture Flat Guards**: Confirms `25271317917.zip` (`10` laps preserved) and `25136401457.zip` (`27` laps preserved) trigger non-destructive `flatCourseNoTransitions` across all 3 granularities (`macro`, `balanced`, `detailed`).
+  4. **Synthetic Counter-Test Audit**: Records pass/fail and quantitative outputs for:
+     - Indoor/null-elevation guard (`noElevationStream`, `LapTerrainCategory == null`);
+     - Slow barometric drift (`15.0 km`, `+12.0 m` linear `+0.08%` → Stage 5 `flatCourseNoTransitions`);
+     - User-screenshot morphology fixture (`18.0 km` §19.4.1 → exact `6` clean `Balanced` laps with pins within `±60 m` of `5.4, 8.1, 10.5, 11.4, 12.6 km`, zero overpass splits, zero rolling-hump slivers);
+     - Same-sign knee fixture (`2.5 km +0.8%` → `1.5 km +3.6%` → split at `2.5 km ± 60 m` into `Gentle Climb` + `Steep Climb`);
+     - 5-tier `LapTerrainCategory` boundary suite.
+
+#### `US-88` — Sprint 16 Bilingual Localization (`EN`/`IT`), 4-Viewport Docker Test Suite & Golden Visual Evidence (`68` Refreshed + `73`–`75`)
+- **As a** sports scientist (`domain-expert`) and runner (`user`) validating Sprint 16 visually and interactively,
+- **I want** 100% `EN`/`IT` localization, comprehensive pure-Dart & 4-viewport Docker regression tests, and refreshed/new Golden PNG visual proof verifying peak/trough pin alignment and zero micro-slivers,
+- **So that** every algorithmic fix and UX detail is visibly proven before demo sign-off.
+- **Acceptance Criteria**:
+  1. **100% Bilingual Coverage (`EN` / `IT`)**: Implements all 15 canonical keys from [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md) §19.4.2 with zero untranslated strings and zero missing-glyph `▯` boxes.
+  2. **Automated Docker Test Suite (`0` `dart analyze` warnings, 100% passing)**:
+     - **Pure-Dart Unit & Counter-Tests (§19.4.1)**: Stage 1 Gaussian overpass attenuation & zero phase shift; Stage 2 indoor & flat pre-guards + monotonic `macro <= balanced <= detailed` scaling; Stage 3 persistence peak/valley extraction & plateau/wobble handling; Stage 4 `Flat ↔ Slope` & same-sign `Gentle → Steep` knees; Stage 5 `±50 m` visual pin snapping, tail sliver absorption, `50 m` floor, same-sign redundancy merge with opposite-sign primary protection, and Stage 5 barometric-drift guard; User-screenshot morphology exact `6`-lap assertion; all 5-tier `LapTerrainCategory` boundaries + short-glitch `< 4 m` → `flat`.
+     - **Widget & 4-Viewport Regression Tests (`375×812`, `812×375`, `768×1024`, `1440×900` in `EN` & `IT`)**: Zero RenderFlex overflows; verifies idle Row 2 toolbar cleanliness, 1-click `Split by Grade` (`Balanced`), live `Macro` / `Balanced` / `Detailed` switching inside the confirmation banner, `Cancel` reversibility, flat-course preservation, and 5-tier Material-icon badges across `LapActionBottomSheet`, `LapInspectorHeader`, Chart 8 hover readout, and Tier 4 `GRADE` column.
+  3. **Sprint 16 Golden Visual Evidence Suite (`docs/04-reviews/screenshots/`)**:
+     - **Refreshed `68-sprint15-lap-editor-auto-grade-and-single-lap-desktop.png`** (`1440×900` — `24915433799.zip` after 1-click `Split by Grade` (`Balanced`), proving twin 5-sliver summit explosions are completely eliminated, pins sit visually dead-on the twin summits and valley troughs, confirmation banner displays the compact `Macro | Balanced | Detailed` selector, and bottom showcase displays all 5 font-safe `LapTerrainCategory` badges).
+     - **New `73-sprint16-synthetic-screenshot-morphology-6-laps-desktop.png`** (`1440×900` — `LapPhaseMapEditorModal` on the `18.0 km` synthetic user-screenshot morphology fixture proving `TP-PLA` `Balanced` produces exactly `6` clean, peak/trough-aligned laps with zero climb+descent mergers, zero overpass false splits, and zero middle-ridge micro-slivers).
+     - **New `74-sprint16-italian-5tier-terrain-badges-and-granularity-desktop.png`** (`1440×900` — Full Italian (`IT`) localization showcasing `Macro` / `Bilanciato` / `Dettagliato` granularity view and crisp 5-tier Italian badges (`Salita Ripida`, `Salita Leggera`, `Piano`, `Discesa Leggera`, `Discesa Ripida`) across `LapActionBottomSheet`, `LapInspectorHeader`, Tier 3 Chart 8 hover readout, and Tier 4 `GRADE` column with zero `▯` missing glyphs).
+     - **New `75-sprint16-mobile-portrait-granularity-banner-and-5tier-badges.png`** (`390×844` — Smartphone Portrait verifying zero-overflow post-split confirmation banner with `Macro | Balanced | Detailed` selector, crisp elevation-aligned pins, and wrap-safe 5-tier badges).
+
+---
+
+### 20.4 Sprint 16 Bilingual Copy Keys (`en` / `it`)
+
+Implements 100% of the canonical Sprint 16 glossary in [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md) §19.4.2 (`lap_editor_auto_grade_btn`, `lap_editor_auto_grade_tooltip`, `lap_editor_auto_grade_applied`, `lap_editor_auto_grade_flat_notice`, `grade_granularity_macro`/`_hint`, `grade_granularity_balanced`/`_hint`, `grade_granularity_detailed`/`_hint`, and all 5 `terrain_tag_*` keys: `steep_climb`, `gentle_climb`, `flat`, `gentle_descent`, `steep_descent`).

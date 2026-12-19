@@ -142,6 +142,9 @@ class _FullRunEditorMapViewState extends State<FullRunEditorMapView> {
       decoration: BoxDecoration(
         color: LabTheme.background,
         borderRadius: BorderRadius.circular(10),
+      ),
+      foregroundDecoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(color: LabTheme.borderLight),
       ),
       clipBehavior: Clip.antiAlias,

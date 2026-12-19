@@ -3453,3 +3453,379 @@ Implement 100% of PRD §19.4 / Domain Guidelines §18.4.2 keys in `EN` and `IT`,
 2. **Tier 4 `GRADE` Column Terrain Slope Icon (`lib/ui/tier4_splits/splits_heatmap_table.dart`)**:
    - Widen `GRADE` column (`kMetricColWidths[3]`) from `76.0` to `84.0` (`kTotalMetricsWidth: 1384.0`) to accommodate the icon + signed percentage without truncation across all viewports.
    - Render `_buildGradeCell(sp, s, lapIdx)` reusing `TerrainSlopeBadge.iconFor(terrain)` (`Icons.trending_up` / `Icons.trending_flat` / `Icons.trending_down`) and `TerrainSlopeBadge.colorFor(terrain)` (Amber for climb, Slate for flat, Cyan for descent) with subtle `0.12` non-punitive pill tint on climb/descent, tabular figures, localized `Tooltip`, and plain grade text fallback when `sp.terrainCategory == null` (indoor/no-elevation runs).
+
+
+---
+
+## 20. Sprint 16 (`RunAnalyzer v1.15`) Architecture — 5-Stage `TP-PLA` Topographic Auto-Lapping, Contextual Granularity Banner & Universal 5-Tier Terrain Classification (`US-85` – `US-88`)
+
+> **Author**: `tech-lead`  
+> **Status**: `APPROVED_FOR_DEVELOPMENT`  
+> **Scope**: `US-85` (Pure-Dart 5-stage `TP-PLA` topographic auto-lapping engine, `GradeSplitGranularity` / `GradeSplitConfig`, and 5-tier dual-criteria `LapTerrainCategory`), `US-86` (Contextual post-split `Macro | Balanced | Detailed` granularity banner in `LapPhaseMapEditorModal` + `LapEditorDraftController`, zero idle Row 2 toolbar clutter, and universal 5-tier font-safe Material-icon badges across all 4 UI surfaces), `US-87` (Sprint 16 Diagnostic Report §17 extension + 100% Sprint 1–15 invariance), `US-88` (Sprint 16 `EN`/`IT` localization, 4-viewport Docker regression suite, refreshed Golden PNG `68` & new Golden PNGs `73`–`75`).
+
+---
+
+### 20.1 Architectural Philosophy, Invariance & Non-Negotiable Constraints
+
+1. **Zero New `pubspec.yaml` Dependencies**: Remains strictly `flutter` + `archive`. Gaussian convolution, 1D topological persistence, and constrained vertical-residual RDP are implemented in pure Dart (`dart:math`).
+2. **Strict Pure-Dart Domain Isolation**: `0` Flutter imports inside `lib/domain/`. All topographic segmentation, preset configuration, and 5-tier terrain classification execute deterministically in pure Dart (`< 2 ms` for a `50 km` run on Dart VM & Flutter Web JS/WASM).
+3. **100% Dockerized Execution**: All static analysis (`./scripts/analyze.sh`), unit/counter/widget tests (`./scripts/test.sh`), diagnostic exports, and Golden PNGs (`./scripts/generate-reports.sh`) run strictly inside Docker.
+4. **KISS / YAGNI + Strategic Foresight**:
+   - *KISS*: Keep the Row 2 Lap Editor toolbar strictly untouched (`FIT/TCX Laps`, `Auto 1 km`, `Single Lap`, `Split by Grade`); 1-click `Split by Grade` runs `Balanced` immediately with zero modal dialogs or raw numeric sliders.
+   - *Strategic Foresight*: Encapsulate all 9 §19.2 parameters in an immutable `GradeSplitConfig` value object and expose `GradeSplitGranularity` (`macro`, `balanced`, `detailed`) as an optional named parameter on `LapEditorService.autoSplitByTerrainGrade(...)` so both the contextual post-split banner and future presets share one pure-Dart contract.
+5. **Strict Zero-Touch Invariance List (Sprint 1–15 Analytical Parity)**:
+   - **Zero** modifications to `SignalCleaner`, `BiomechanicsEngine`, `ThresholdEvaluator`, `DurabilityEngine`, `RunTypeDetector`, `VirtualCoach`, `PropulsionEngine`, `LlmPromptExporter`, `HealthScorePanel`, `KpiCardsGrid`, `VirtualCoachPanel`, `TopControlBar`, `ActivityBanner`, or `AppController` core scoring pipelines.
+   - Re-confirm exact baseline parity across all 3 real fixtures:
+     - `24915433799.zip` (`29/29`): **`84 / 100`** (`81/85/84/86`), `0` coach prescriptions, Propulsion `62.43% Hip / 37.57% Leg`.
+     - `25271317917.zip` (`Active`-Only `L2, L4, L6, L8`): **`71 / 100`**, `6.38 km`, Propulsion `31.37% Hip`.
+     - `25136401457.zip` (TCX `27/27`): **`83 / 100`** (`2/4` pillars), Propulsion `null`.
+     - Sprint 14 LLM Export: `0` derived leaks, `0` privacy leaks.
+
+---
+
+### 20.2 Pure-Dart Domain Models & 5-Tier `LapTerrainCategory` (`US-85`)
+
+#### 20.2.1 Universal 5-Tier Dual-Criteria `LapTerrainCategory` (`lib/domain/models/editable_lap.dart`)
+
+Replace the Sprint 15 3-value `LapTerrainCategory` with the §19.3 5-tier dual-criteria taxonomy (0 Flutter imports):
+
+```dart
+/// Universal 5-tier dual-criteria terrain slope classification (§19.3).
+enum LapTerrainCategory {
+  steepClimb,
+  gentleClimb,
+  flat,
+  gentleDescent,
+  steepDescent;
+
+  bool get isClimb => this == steepClimb || this == gentleClimb;
+  bool get isDescent => this == steepDescent || this == gentleDescent;
+  bool get isFlat => this == flat;
+
+  /// Pure-ASCII prefix for headless-safe CustomPainter / TextPainter canvases (§19.3).
+  String get asciiPrefix {
+    switch (this) {
+      case LapTerrainCategory.steepClimb:
+        return '++';
+      case LapTerrainCategory.gentleClimb:
+        return '+';
+      case LapTerrainCategory.flat:
+        return '=';
+      case LapTerrainCategory.gentleDescent:
+        return '-';
+      case LapTerrainCategory.steepDescent:
+        return '--';
+    }
+  }
+
+  /// Convenience static forwarder to [classifyLapTerrainCategory].
+  static LapTerrainCategory? classify({
+    required double? avgGradePercent,
+    required double distanceM,
+    required bool hasValidElevationStream,
+  }) =>
+      classifyLapTerrainCategory(
+        avgGradePercent: avgGradePercent,
+        distanceM: distanceM,
+        hasValidElevationStream: hasValidElevationStream,
+      );
+}
+
+/// Evaluates the exact §19.3 5-tier dual-criteria terrain taxonomy using mean
+/// grade (%) and sign-consistent net elevation displacement
+/// `deltaZNetM = (avgGradePercent * distanceM) / 100.0`.
+LapTerrainCategory? classifyLapTerrainCategory({
+  required double? avgGradePercent,
+  required double distanceM,
+  required bool hasValidElevationStream,
+}) {
+  if (!hasValidElevationStream ||
+      avgGradePercent == null ||
+      !avgGradePercent.isFinite ||
+      !distanceM.isFinite ||
+      distanceM <= 0.0) {
+    return null;
+  }
+  final deltaZNetM = (avgGradePercent * distanceM) / 100.0;
+  if (avgGradePercent >= 3.0 && deltaZNetM >= 4.0) {
+    return LapTerrainCategory.steepClimb;
+  }
+  if ((avgGradePercent >= 1.5 && deltaZNetM >= 4.0) ||
+      (avgGradePercent >= 0.5 && deltaZNetM >= 10.0)) {
+    return LapTerrainCategory.gentleClimb;
+  }
+  if (avgGradePercent <= -3.0 && deltaZNetM <= -4.0) {
+    return LapTerrainCategory.steepDescent;
+  }
+  if ((avgGradePercent <= -1.5 && deltaZNetM <= -4.0) ||
+      (avgGradePercent <= -0.5 && deltaZNetM <= -10.0)) {
+    return LapTerrainCategory.gentleDescent;
+  }
+  return LapTerrainCategory.flat;
+}
+```
+
+#### 20.2.2 Complete Callsite Audit for `classifyLapTerrainCategory` (All 4 Production Callsites)
+
+Every production callsite of Sprint 15's `LapTerrainCategory.fromAvgGradePercent` MUST be updated to pass `distanceM` cleanly:
+
+1. `lib/domain/services/activity_analyzer.dart` (`includedLapSummaries`, line ~384):
+   `classifyLapTerrainCategory(avgGradePercent: withRunType.avgGradePercent, distanceM: withRunType.distanceM, hasValidElevationStream: hasValidElevationStream)`
+2. `lib/domain/services/activity_analyzer.dart` (`autoSplits`, line ~419):
+   `classifyLapTerrainCategory(avgGradePercent: sp.avgGradePercent, distanceM: sp.distanceM, hasValidElevationStream: hasValidElevationStream)`
+3. `lib/domain/services/lap_inspector_service.dart` (`_buildTerrainSummary`, line ~659):
+   `classifyLapTerrainCategory(avgGradePercent: resolvedAvgGrade, distanceM: selectedLap.distanceM, hasValidElevationStream: hasValidElevationStream)`
+4. `lib/ui/header/lap_editor/lap_editor_draft_controller.dart` (`terrainCategoryFor(int lapIndex)`, line ~120):
+   Resolve `lap.distanceM` for `lapIndex` from `_draftLaps` and call `classifyLapTerrainCategory(avgGradePercent: _draftLapAvgGrades[lapIndex], distanceM: lap.distanceM, hasValidElevationStream: hasValidElevationStream)` (returns `null` if `lapIndex` not found).
+
+#### 20.2.3 `GradeSplitGranularity`, `GradeSplitConfig` & Upgraded `GradeAutoSplitResult` (`lib/domain/services/lap_editor_service.dart`)
+
+Add the immutable preset models directly alongside `GradeAutoSplitStatus` and `GradeAutoSplitResult` (strictly 0 Flutter imports):
+
+```dart
+/// Contextual granularity presets for the 5-Stage TP-PLA engine (§19.2).
+enum GradeSplitGranularity {
+  macro,
+  balanced,
+  detailed,
+}
+
+/// Immutable parameter bundle encapsulating all 9 §19.2 TP-PLA constants.
+class GradeSplitConfig {
+  final GradeSplitGranularity granularity;
+  final double alpha;                     // Adaptive span ratio
+  final double prominenceFloorM;          // P_min (m)
+  final double prominenceCapM;            // P_max (m)
+  final double kneeResidualFactor;        // E_knee = kneeResidualFactor * eps_z
+  final double minLegLengthM;             // L_min (m)
+  final double flatToSlopeGradeDeltaPct;  // Delta g_flatToSlope (%)
+  final double sameSignGradeDeltaPct;     // Delta g_sameSign (%)
+  final double sameSignMergeGradeDeltaPct;// Delta g_merge (%)
+  final double tailSliverMaxDistanceM;    // L_tail (m)
+
+  const GradeSplitConfig({
+    required this.granularity,
+    required this.alpha,
+    required this.prominenceFloorM,
+    required this.prominenceCapM,
+    required this.kneeResidualFactor,
+    required this.minLegLengthM,
+    required this.flatToSlopeGradeDeltaPct,
+    required this.sameSignGradeDeltaPct,
+    required this.sameSignMergeGradeDeltaPct,
+    required this.tailSliverMaxDistanceM,
+  });
+
+  static const GradeSplitConfig macro = GradeSplitConfig(
+    granularity: GradeSplitGranularity.macro,
+    alpha: 0.18,
+    prominenceFloorM: 15.0,
+    prominenceCapM: 40.0,
+    kneeResidualFactor: 1.25,
+    minLegLengthM: 400.0,
+    flatToSlopeGradeDeltaPct: 1.0,
+    sameSignGradeDeltaPct: 2.0,
+    sameSignMergeGradeDeltaPct: 1.5,
+    tailSliverMaxDistanceM: 300.0,
+  );
+
+  static const GradeSplitConfig balanced = GradeSplitConfig(
+    granularity: GradeSplitGranularity.balanced,
+    alpha: 0.10,
+    prominenceFloorM: 8.0,
+    prominenceCapM: 25.0,
+    kneeResidualFactor: 1.00,
+    minLegLengthM: 250.0,
+    flatToSlopeGradeDeltaPct: 0.8,
+    sameSignGradeDeltaPct: 1.4,
+    sameSignMergeGradeDeltaPct: 1.0,
+    tailSliverMaxDistanceM: 200.0,
+  );
+
+  static const GradeSplitConfig detailed = GradeSplitConfig(
+    granularity: GradeSplitGranularity.detailed,
+    alpha: 0.06,
+    prominenceFloorM: 5.0,
+    prominenceCapM: 15.0,
+    kneeResidualFactor: 0.85,
+    minLegLengthM: 150.0,
+    flatToSlopeGradeDeltaPct: 0.6,
+    sameSignGradeDeltaPct: 1.0,
+    sameSignMergeGradeDeltaPct: 0.7,
+    tailSliverMaxDistanceM: 120.0,
+  );
+
+  static GradeSplitConfig forGranularity(GradeSplitGranularity g) {
+    switch (g) {
+      case GradeSplitGranularity.macro:
+        return macro;
+      case GradeSplitGranularity.balanced:
+        return balanced;
+      case GradeSplitGranularity.detailed:
+        return detailed;
+    }
+  }
+}
+
+/// Typed result emitted by [LapEditorService.autoSplitByTerrainGrade].
+class GradeAutoSplitResult {
+  final GradeAutoSplitStatus status;
+  final GradeSplitGranularity granularity;
+  final List<EditableLap> laps;
+  final int steepClimbCount;
+  final int gentleClimbCount;
+  final int flatCount;
+  final int gentleDescentCount;
+  final int steepDescentCount;
+  final double rawElevationRangeM;
+  final double smoothElevationRangeM;
+
+  const GradeAutoSplitResult({
+    required this.status,
+    this.granularity = GradeSplitGranularity.balanced,
+    required this.laps,
+    this.steepClimbCount = 0,
+    this.gentleClimbCount = 0,
+    this.flatCount = 0,
+    this.gentleDescentCount = 0,
+    this.steepDescentCount = 0,
+    this.rawElevationRangeM = 0.0,
+    this.smoothElevationRangeM = 0.0,
+  });
+
+  bool get didCreateLaps => status == GradeAutoSplitStatus.created;
+  int get climbCount => steepClimbCount + gentleClimbCount;
+  int get descentCount => steepDescentCount + gentleDescentCount;
+}
+```
+
+---
+
+### 20.3 Clean 5-Stage `TP-PLA` Implementation Layout (`lib/domain/services/lap_editor_service.dart`)
+
+Replace the Sprint 15 Schmitt-trigger FSM constants & helpers (`_SlopeState`, `_SlopeSegment`, `_computeMacroGrades`, `_classifySlopeHysteresis`, `_bridgeBriefBenches`, `_absorbSubThresholdBumps`, `_mergeBoundarySliversAndFloor`) cleanly with modular, single-responsibility private helpers (each `< 55` lines, strictly deterministic):
+
+- **Class Constants**:
+  - `gradeGridStepM = 10.0`
+  - `gradeMacroGaussianSigmaM = 40.0` ($R = \lceil 3 \cdot 40 / 10 \rceil = 12$)
+  - `gradeSnapGaussianSigmaM = 15.0` ($R = \lceil 3 \cdot 15 / 10 \rceil = 5$)
+  - `flatCourseMinRawElevationRangeM = 10.0`
+  - `flatCourseMinSmoothElevationRangeM = 8.0`
+  - `visualPinSnapMaxOffsetNodes = 5` ($\pm 50.0\text{ m}$ on the `10.0 m` grid)
+- **Public Entry Point** (backward-compatible default `granularity: GradeSplitGranularity.balanced`):
+  ```dart
+  GradeAutoSplitResult autoSplitByTerrainGrade({
+    required List<CleanedRecordData> fullCleaned,
+    required double rawTotalDistanceM,
+    required bool hasValidElevationStream,
+    GradeSplitGranularity granularity = GradeSplitGranularity.balanced,
+  })
+  ```
+- **Private Data Types & Helper Decomposition**:
+  - `class _TpPlaBoundary { int gridIndex; final bool isPrimaryExtremum; final bool isCrest; }`
+  - **Stage 1 (`_buildElevationProfile`, `_buildUniformDistanceGrid`, `_resampleUniformProfile`, `_gaussianSmoothClamped`)**:
+    1. Build strictly increasing `(distanceM, altitudeM)` profile $\mathcal{E}$ (collapsing `|Δd| < 1e-6` by arithmetic mean) + `rawRangeM`.
+    2. Build `10.0 m` uniform grid $d_0 \dots d_J$ and sample `zRaw[j] = _interpolateAltitude(profile, grid[j])`.
+    3. Compute normalized symmetric discrete Gaussian kernel `w[-R..+R]` and convolve with boundary clamping (`idx.clamp(0, J)`) to produce `zMacro` ($\sigma = 40.0\text{ m}$) and `zSnap` ($\sigma = 15.0\text{ m}$), plus `smoothRangeM = max(zMacro) - min(zMacro)`.
+  - **Stage 2 (Pre-Guards & Adaptive Scale)**:
+    1. If `!hasValidElevationStream || fullCleaned.length < 2 || !rawTotalDistanceM.isFinite || rawTotalDistanceM < minLapDistanceM` $\to$ `noElevationStream`.
+    2. If `profile.length < 2 || rawRangeM < flatCourseMinRawElevationRangeM || smoothRangeM < flatCourseMinSmoothElevationRangeM` $\to$ `flatCourseNoTransitions`.
+    3. Resolve `config = GradeSplitConfig.forGranularity(granularity)`, `epsilonZ = (config.alpha * smoothRangeM).clamp(config.prominenceFloorM, config.prominenceCapM).toDouble()`, and `eKnee = config.kneeResidualFactor * epsilonZ`.
+  - **Stage 3 (`_extractPrimaryPersistenceAnchors`)**:
+    1. Scan `zMacro` to collect alternating strict local maxima & minima (midpoint `(a + b) ~/ 2` for constant interior plateaus strictly above/below both neighbors), anchored with pinned endpoints `0` and `J`.
+    2. Interior persistence loop (`while (E.length >= 4)`): find interior pair `(p, p + 1)` ($1 \le p \le |E| - 3$) minimizing `|zMacro[E[p+1]] - zMacro[E[p]]|` (smallest-index tie-break via strict `<`); if `< epsilonZ`, remove both `E[p]` and `E[p+1]`, else break.
+    3. Leading wobble loop (`while (E.length >= 3)`): if `|z[E[1]] - z[E[0]]| < epsilonZ && |z[E[1]] - z[E[0]]| < |z[E[2]] - z[E[1]]|`, remove `E[1]`, else break.
+    4. Trailing wobble loop (`while (E.length >= 3)`): symmetric check on `(E[k-1], E[k-2], E[k-3])`, removing `E[k-2]`.
+    5. Tag each interior survivor with `isPrimaryExtremum: true` and `isCrest: zMacro[a_r] > zMacro[a_{r-1}]`.
+  - **Stage 4 (`_findSlopeKneesRecursive`)**:
+    1. For each monotonic Stage 3 span `[u, v]`, return `const []` if `(grid[v] - grid[u]) < 2.0 * config.minLegLengthM`.
+    2. Over all `w` with `(grid[w] - grid[u]) >= config.minLegLengthM && (grid[v] - grid[w]) >= config.minLegLengthM`, find `wStar` maximizing vertical chord residual `δ(w)` (strict `>` tie-break).
+    3. Reject if `wStar == -1 || maxDelta < eKnee`.
+    4. Compute `gL`, `gR` on `zMacro`, evaluate `catL`, `catR` via `classifyLapTerrainCategory(..., hasValidElevationStream: true)`, and accept iff `((catL == flat) != (catR == flat) && |gL - gR| >= config.flatToSlopeGradeDeltaPct) || (|gL - gR| >= config.sameSignGradeDeltaPct)`.
+    5. Recurse on `[u, wStar]` and `[wStar, v]`, emitting `isPrimaryExtremum: false` boundaries in sorted order.
+  - **Stage 5 (`_snapPrimaryExtremaToVisual`, `_absorbBoundaryTailSlivers`, `_enforceHardMinLapFloor`, `_cleanupSameSignRedundancy`, final guard & `EditableLap` emission)**:
+    1. **Visual Pin Snap**: For each interior `isPrimaryExtremum == true` boundary `B[q]`, search `j in [max(idx - 5, prevIdx + 5), min(idx + 5, nextIdx - 5)]` on `zSnap` for `argmax` (`isCrest`) or `argmin` (`!isCrest`) (strict `>`/`<` tie-break).
+    2. **Tail Sliver Absorption**: Absorb leading/trailing segments with `dist < config.tailSliverMaxDistanceM && |zMacro[end] - zMacro[start]| < epsilonZ`.
+    3. **Hard `50.0 m` Floor**: While any segment has `dist < minLapDistanceM` (`50.0 m`) and `B.length >= 3`, drop the non-primary adjacent interior boundary (or merge into the longer neighbor, left on tie, when both boundaries have equal priority).
+    4. **Same-Sign Redundancy Cleanup**: Loop until stable; for any interior boundary with `isPrimaryExtremum == false`, compute true cleaned-profile grades `gPrev`, `gNext` via `_interpolateAltitude(profile, ...)` and 5-tier categories `catPrev`, `catNext`; if `catPrev == catNext && |gPrev - gNext| < config.sameSignMergeGradeDeltaPct`, remove boundary. Primary opposite-sign crests/valleys (`isPrimaryExtremum == true`) are **never** removed.
+    5. **Final Flat-Course & Barometric-Drift Guard**: Evaluate all candidate laps' 5-tier `LapTerrainCategory` from true cleaned-profile net grade & distance. If `laps.length <= 1` OR every candidate lap classifies as `LapTerrainCategory.flat`, return `flatCourseNoTransitions` with `laps: const []` (non-destructive).
+    6. **Emit**: Contiguous `EditableLap`s (`lapIndex: 1..n`, `startDistanceM` exact `0.0`, final `endDistanceM` exact `rawTotalDistanceM`, `phase: LapPhase.unknown`, `isPhaseManuallyEdited: false`, `manualRunType: null`) + 5-tier counts.
+
+---
+
+### 20.4 UI State, Contextual Granularity Banner & Universal 5-Tier Badges (`US-86`)
+
+#### 20.4.1 `LapEditorDraftController` Contract (`lib/ui/header/lap_editor/lap_editor_draft_controller.dart`)
+
+- **New State & Getters**:
+  - `GradeSplitGranularity? _activeGradeGranularity;` + `GradeSplitGranularity? get activeGradeGranularity => _activeGradeGranularity;`
+  - `bool _showGradeGranularityControls = false;` + `bool get showGradeGranularityControls => _showGradeGranularityControls;`
+- **DRY Banner Reset Helper**:
+  - Add `void _clearInfoBannerState()` resetting `_infoBannerMessage = null; _activeGradeGranularity = null; _showGradeGranularityControls = false;`.
+  - Invoke `_clearInfoBannerState()` inside `clearInfoBanner()` AND at the top of every non-grade draft mutation (`togglePhaseFilter`, `toggleLapInclusion`, `selectAllLaps`, `selectActiveOnly`, `resetToFitLaps`, `resetToAuto1Km`, `clearToSingleLap`, `splitLapAt`, `updateLapRunType`, `resetAllLapRunTypesToAuto`, `moveLapBoundary`, `removeLapBoundary`, `updateLapPhase`, `_applyPrecisionBoundaryEdit`).
+  - `Cancel` disposes the draft controller without modifying `AppController` (100% atomic revert).
+- **Upgraded Grade-Split Method**:
+  ```dart
+  GradeAutoSplitResult autoSplitByTerrainGrade({
+    GradeSplitGranularity granularity = GradeSplitGranularity.balanced,
+  })
+  ```
+  - Calls `activityAnalyzer.lapEditor.autoSplitByTerrainGrade(..., granularity: granularity)`.
+  - On `noElevationStream`: no-op, return result.
+  - On `flatCourseNoTransitions`: **never mutates `_draftLaps`, `_draftSource`, or `_draftFilterState`**. Sets `_guardrailReason = null`, `_infoBannerMessage = AppStrings.of(locale).lapEditorAutoGradeFlatNotice`. If triggered from the toolbar (`!_showGradeGranularityControls`), keeps `_activeGradeGranularity = null` and `_showGradeGranularityControls = false`; if triggered by switching presets inside an already-open confirmation banner (e.g. tapping `Macro` on a moderate course), keeps `_showGradeGranularityControls = true` and preserves the previous `_activeGradeGranularity` so the runner can immediately switch back to `Balanced` or `Detailed`. Calls `notifyListeners()`.
+  - On `created`: sets `_draftLaps`, `_draftSource = LapSource.custom`, `_draftFilterState = {PhaseFilterGroup.unstructured}`, `_lapRunTypeTouched = false`, `_guardrailReason = null`, `_selectedLapIndex = 1`, `_elevationEnsureRevision++`, `_activeGradeGranularity = granularity`, `_showGradeGranularityControls = true`, `_infoBannerMessage = AppStrings.of(locale).lapEditorAutoGradeApplied(result.laps.length, granularity)`, and `_commitDraftMutation()`.
+- **Updated `terrainCategoryFor(int lapIndex)`**:
+  - Looks up `EditableLap` for `lapIndex` in `_draftLaps` and passes `distanceM: lap.distanceM` to `classifyLapTerrainCategory(...)`.
+
+#### 20.4.2 `LapPhaseMapEditorModal` Contextual Post-Split Granularity Banner (`lib/ui/header/lap_editor/lap_phase_map_editor_modal.dart`)
+
+- **Zero Idle Row 2 Clutter**: Row 2 (`lap_modal_generators_bar`) keeps strictly `FIT/TCX Laps`, `Auto 1 km`, `Single Lap`, and `Split by Grade` (calling `() => _draft.autoSplitByTerrainGrade()` with `balanced` default and updated tooltip `s.lapEditorAutoGradeTooltip`).
+- **Contextual Inline Banner (`_buildInfoBanner(AppStrings s, String message, {required bool isDesktopWorkspace})`)**:
+  - Preserves `ValueKey('lap_modal_info_banner')` and `ValueKey('lap_modal_info_banner_close_btn')`.
+  - When `_draft.showGradeGranularityControls == true`, embeds a compact 3-way segmented pill (`ValueKey('lap_modal_grade_granularity_selector')`) inside the banner containing `Macro` (`ValueKey('grade_granularity_btn_macro')`), `Balanced` (`ValueKey('grade_granularity_btn_balanced')`), and `Detailed` (`ValueKey('grade_granularity_btn_detailed')`), each wrapped in a `Tooltip(message: s.gradeGranularityHint(g))` with `minHeight: 32.0` touch targets and active Amber/Cyan highlight matching `_draft.activeGradeGranularity == g`.
+  - **Responsive Layout**:
+    - Desktop (`isDesktopWorkspace == true`, `1440 px`): single-row `Row` (`Icon` + `Expanded(Text)` + segmented pill + close `InkWell`).
+    - Compact / Mobile (`isDesktopWorkspace == false`, `375 px` / `390 px` / `768 px` / `812 px`): clean `Column` (top row: `Icon` + `Expanded(Text)` + close `InkWell`; second row `SizedBox(height: 6)` + `Wrap` holding the 3 segmented pills with `minHeight: 32.0`) guaranteeing zero RenderFlex overflow in both `EN` and `IT`.
+
+#### 20.4.3 Universal 5-Tier Font-Safe Terrain Badges Across All 4 UI Surfaces
+
+1. **`lib/ui/common/terrain_slope_badge.dart`**:
+   - Update `iconFor(LapTerrainCategory)` & `colorFor(LapTerrainCategory)` strictly to §19.3:
+     - `steepClimb` $\to$ `Icons.keyboard_double_arrow_up`, `Color(0xFFF97316)`
+     - `gentleClimb` $\to$ `Icons.trending_up`, `Color(0xFFFBBF24)`
+     - `flat` $\to$ `Icons.trending_flat`, `Color(0xFF94A3B8)`
+     - `gentleDescent` $\to$ `Icons.trending_down`, `Color(0xFF38BDF8)`
+     - `steepDescent` $\to$ `Icons.keyboard_double_arrow_down`, `Color(0xFF818CF8)`
+   - Zero raw Unicode directional arrows anywhere in Flutter widgets or `CustomPainter` canvases.
+2. **All 4 Consuming UI Surfaces** (verified already wired through `TerrainSlopeBadge` & `AppStrings.terrainTagLabel`):
+   - `lib/ui/header/lap_editor/lap_action_bottom_sheet.dart` (`ValueKey('lap_sheet_terrain_badge')`)
+   - `lib/ui/tier4_splits/lap_inspector/lap_inspector_header.dart` (`ValueKey('lap_inspector_terrain_badge')`)
+   - `lib/ui/tier3_correlations/hip_vs_leg_propulsion_chart.dart` (`ValueKey('chart8_readout_terrain_badge')`, preserving §19.5 zero-flicker `chart8_drivers_slot` `minHeight: 36.0`)
+   - `lib/ui/tier4_splits/splits_heatmap_table.dart` (`_buildGradeCell`, `ValueKey('tier4_grade_cell_$lapIdx')` & `ValueKey('tier4_terrain_icon_$lapIdx')`, rendering subtle `0.12` color tint for all 4 non-flat tiers and transparent background for `flat`).
+
+#### 20.4.4 Bilingual Localization (`lib/l10n/app_strings.dart`)
+
+Implement all 15 canonical §19.4.2 keys in both `EN` and `IT`:
+- Update `lapEditorAutoGradeTooltip`, `lapEditorAutoGradeFlatNotice`, and `lapEditorAutoGradeApplied(int count, GradeSplitGranularity granularity)`.
+- Add `gradeGranularityLabel(GradeSplitGranularity)` and `gradeGranularityHint(GradeSplitGranularity)` (`Macro`/`Balanced`/`Detailed` & `Macro`/`Bilanciato`/`Dettagliato` + 3 localized hints).
+- Replace 3 terrain getters with all 5 (`terrainTagSteepClimb`, `terrainTagGentleClimb`, `terrainTagFlat`, `terrainTagGentleDescent`, `terrainTagSteepDescent`) and update `terrainTagLabel(LapTerrainCategory)`.
+
+---
+
+### 20.5 Diagnostic Report Extension (§17), Docker Verification & Golden Evidence (`US-87`, `US-88`)
+
+1. **Diagnostic Report Extension (`lib/domain/services/diagnostic_exporter.dart` & `test/reports/diagnostic_report_generator_test.dart`)**:
+   - Append `sprint16TpPlaTopographicAutoLapping` to `diagnostic-report.json` and Section `## 17. Sprint 16 TP-PLA Topographic Auto-Lapping & 5-Tier Terrain Classification Audit` to `diagnostic-report.md`:
+     - Sprint 1–15 tri-fixture invariance (`24915433799.zip` `84/100` `62.43% Hip`, `25271317917.zip` `71/100` `31.37% Hip`, `25136401457.zip` `83/100` `2/4` pillars `propulsion=null`, LLM zero-derived/privacy leak parity).
+     - `24915433799.zip` full `TP-PLA` audit across **`macro`**, **`balanced`**, and **`detailed`**: lap count, monotonic check $N_{\text{macro}} \le N_{\text{balanced}} \le N_{\text{detailed}}$, distance conservation error (`<= 0.01 m`), min lap length (`>= 50.0 m`), 5-tier category counts, and per-lap breakdown table (`start–end km`, distance, net $\Delta z$, avg grade, 5-tier category) for `Balanced`.
+     - Real flat-course guards on `25271317917.zip` and `25136401457.zip` across all 3 granularities (`flatCourseNoTransitions`).
+     - Synthetic counter-tests: indoor `noElevationStream`, `15 km / +12 m` linear barometric-drift Stage 5 guard (`flatCourseNoTransitions`), `18.0 km` §19.4.1 user-screenshot morphology fixture (exact `6` `Balanced` laps with pins within `±60 m` of `5.4, 8.1, 10.5, 11.4, 12.6 km`), `2.5 km +0.8% → 1.5 km +3.6%` same-sign knee split (`2.5 km ± 60 m` → `gentleClimb` + `steepClimb`), and 5-tier `LapTerrainCategory` boundary audit.
+2. **Pure-Dart Unit & Counter-Tests (`test/unit/sprint16_tp_pla_auto_lapping_test.dart` + migrated `test/unit/sprint15_smart_lap_division_test.dart`)**:
+   - Comprehensive stage-by-stage verification of Stages 1–5, all 9 preset parameters, monotonic scaling, `24915433799.zip` quality bar (`~6–14` Balanced / `~6–8` Macro), flat guards, barometric drift, user-screenshot `6`-lap regression, `Flat ↔ Slope` & same-sign knees, plateau/wobble/50 m floor edge cases, `< 5 ms` 50 km performance budget, and all 5-tier `LapTerrainCategory` boundaries.
+3. **4-Viewport Docker Widget & Localization Suite (`test/widget/sprint16_tp_pla_widget_test.dart`)**:
+   - Viewports `375×812`, `812×375`, `768×1024`, `1440×900` in `EN` & `IT` with `0` `RenderFlex` overflows: idle Row 2 toolbar cleanliness, 1-click `Split by Grade` (`Balanced`), live `Macro | Balanced | Detailed` banner switching, flat-course non-destructive preservation, banner auto-hide on manual edits & `Cancel` revert, and 5-tier Material-icon badges across all 4 UI surfaces.
+4. **Golden Visual Evidence (`test/goldens/dashboard_screenshots_test.dart`, `75/75` PNGs)**:
+   - Refresh `68-sprint15-lap-editor-auto-grade-and-single-lap-desktop.png` (`1440×900` — `24915433799.zip` `TP-PLA` `Balanced` + contextual `Macro | Balanced | Detailed` banner + all 5 `LapTerrainCategory` badges).
+   - Add `73-sprint16-synthetic-screenshot-morphology-6-laps-desktop.png` (`1440×900`).
+   - Add `74-sprint16-italian-5tier-terrain-badges-and-granularity-desktop.png` (`1440×900`).
+   - Add `75-sprint16-mobile-portrait-granularity-banner-and-5tier-badges.png` (`390×844`).

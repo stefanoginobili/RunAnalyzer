@@ -1622,3 +1622,90 @@ Allowed task statuses: `TODO` | `IN_PROGRESS` | `IN_REVIEW` | `CHANGES_REQUESTED
   - [x] `./scripts/analyze.sh` passes inside Docker with `0` errors and `0` warnings.
   - [x] `./scripts/test.sh` passes `100%` of existing and new Sprint 15 unit, counter, invariance, and 4-viewport widget tests inside Docker with zero external network calls and zero `RenderFlex` overflows.
   - [x] `./scripts/generate-reports.sh` updates `docs/04-reviews/screenshots/diagnostic-report.{json,md}` (confirming exact Sprint 1–14 invariance `84/100`, `71/100`, `83/100` + complete Sprint 15 Feature 1 & Feature 2 audits) and emits all `72/72` Golden PNGs (`01`–`72`, including Sprint 15 `68`–`72`) with zero missing-glyph `▯` boxes cleanly inside Docker.
+
+
+---
+
+## Sprint 16 — `TP-PLA` Topographic Auto-Lapping, Contextual Granularity Presets & Universal 5-Tier Terrain Classification (`US-85` – `US-88`)
+
+| Task ID | Title | Linked Stories | Status |
+| :--- | :--- | :---: | :---: |
+| `TASK-83` | Pure-Dart 5-Stage `TP-PLA` Topographic Auto-Lapping Engine (`GradeSplitGranularity`/`GradeSplitConfig`) & Universal 5-Tier Dual-Criteria `LapTerrainCategory` + Unit/Counter-Tests | `US-85` | `DONE` |
+| `TASK-84` | Contextual Post-Split Granularity Banner (`Macro \| Balanced \| Detailed`), Universal 5-Tier Font-Safe Terrain Badges Across All 4 UI Surfaces & Sprint 16 Bilingual `AppStrings` (`EN`/`IT`) | `US-86`, `US-88` | `DONE` |
+| `TASK-85` | Sprint 16 Diagnostic Report Extension (§17 in `DiagnosticExporter` & `diagnostic-report.{json,md}`) + 100% Sprint 1–15 Invariance Audit | `US-87` | `DONE` |
+| `TASK-86` | 4-Viewport Docker Widget & Localization Regression Suite (`EN`/`IT`) + Refreshed Golden PNG `68` & New Golden PNGs `73`–`75` (`75/75`) | `US-88` | `DONE` |
+
+---
+
+### `TASK-83` — Pure-Dart 5-Stage `TP-PLA` Topographic Auto-Lapping Engine (`GradeSplitGranularity`/`GradeSplitConfig`) & Universal 5-Tier Dual-Criteria `LapTerrainCategory` + Unit/Counter-Tests
+- **Linked Requirements**: `US-85`, `Domain Guidelines §19.1–§19.3`, `Tech-Spec §20.2–§20.3`
+- **Technical Goal**: Upgrade `LapTerrainCategory` in `lib/domain/models/editable_lap.dart` to the 5-tier dual-criteria taxonomy (`steepClimb`, `gentleClimb`, `flat`, `gentleDescent`, `steepDescent`) with `classifyLapTerrainCategory({required double? avgGradePercent, required double distanceM, required bool hasValidElevationStream})`, `isClimb`/`isDescent`/`isFlat`, and font-safe `asciiPrefix`; update all domain callsites (`activity_analyzer.dart` `includedLapSummaries` & `autoSplits`, `lap_inspector_service.dart` `_buildTerrainSummary`); add `GradeSplitGranularity`, immutable 9-parameter `GradeSplitConfig` (`macro`, `balanced`, `detailed`), and 5-tier counts on `GradeAutoSplitResult` (retaining `climbCount`/`descentCount` convenience getters); replace the Sprint 15 Schmitt-trigger FSM inside `LapEditorService.autoSplitByTerrainGrade` with the exact 5-stage `TP-PLA` pipeline (10 m grid + dual zero-phase clamped Gaussian $\sigma=40/15\text{ m}$, flat pre-guard $\Delta z_{\text{raw}}<10\text{ m} \lor \Delta z_{\text{smooth}}<8\text{ m}$, 1D topological persistence crests/valleys + plateau/wobble pruning, constrained vertical-residual RDP `Flat↔Slope` & `Gentle↔Steep` knees, Stage 5 `±50 m` visual pin snap, tail sliver absorption, `50 m` floor, same-sign redundancy merge protecting primary crests/valleys, and final flat/barometric-drift guard); migrate `test/unit/sprint15_smart_lap_division_test.dart`; and author exhaustive pure-Dart unit & counter-tests in `test/unit/sprint16_tp_pla_auto_lapping_test.dart`.
+- **Involved Files / Modules**:
+  - `lib/domain/models/editable_lap.dart`
+  - `lib/domain/services/lap_editor_service.dart`
+  - `lib/domain/services/activity_analyzer.dart` (pass `distanceM` to `classifyLapTerrainCategory` only; zero scoring/propulsion changes)
+  - `lib/domain/services/lap_inspector_service.dart` (pass `selectedLap.distanceM` to `classifyLapTerrainCategory` only)
+  - `test/unit/sprint15_smart_lap_division_test.dart` (migrate to 5-tier `classifyLapTerrainCategory` & `TP-PLA` assertions)
+  - `test/unit/sprint16_tp_pla_auto_lapping_test.dart` (new)
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Keep `TP-PLA` in clean, small (< 55-line) deterministic helpers inside `LapEditorService` using zero external packages and zero stateful caches.
+  - *Strategic Foresight*: Encapsulate all 9 preset parameters in `GradeSplitConfig` with default `granularity = GradeSplitGranularity.balanced` so callers remain backward-compatible while enabling 1-tap `Macro` / `Balanced` / `Detailed` switching and deterministic unit testing.
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] Zero Flutter imports in `lib/domain/`; `pubspec.yaml`, `ThresholdEvaluator`, `VirtualCoach`, `PropulsionEngine`, and `LlmPromptExporter` are 100% untouched.
+  - [x] On `24915433799.zip`: $N_{\text{macro}} \le N_{\text{balanced}} \le N_{\text{detailed}}$, `Balanced` yields `~6–14` clean laps (zero 5-sliver summit explosions, sustained climbs/descents tagged `Gentle Climb`/`Gentle Descent`), `Macro` yields `~6–8` laps, distance conservation error `<= 0.01 m`, every lap `>= 50.0 m`.
+  - [x] Flat guards return `flatCourseNoTransitions` across all 3 granularities on `25271317917.zip` & `25136401457.zip`; indoor returns `noElevationStream`.
+  - [x] Synthetic counter-tests pass: `15 km / +12 m` linear barometric drift $\to$ Stage 5 `flatCourseNoTransitions`; `18.0 km` §19.4.1 user-screenshot morphology fixture $\to$ exact `6` clean `Balanced` laps with pins within `±60 m` of `5.4, 8.1, 10.5, 11.4, 12.6 km` (zero overpass splits, zero hump slivers); `2.5 km +0.8% → 1.5 km +3.6%` same-sign knee $\to$ split at `2.5 km ± 60 m` (`gentleClimb` + `steepClimb`); all 5-tier `LapTerrainCategory` boundaries + `< 4 m` short-glitch $\to$ `flat`; 50 km synthetic profile executes in `< 5 ms`.
+
+---
+
+### `TASK-84` — Contextual Post-Split Granularity Banner (`Macro | Balanced | Detailed`), Universal 5-Tier Font-Safe Terrain Badges Across All 4 UI Surfaces & Sprint 16 Bilingual `AppStrings` (`EN`/`IT`)
+- **Linked Requirements**: `US-86`, `US-88`, `Domain Guidelines §19.2–§19.4.2`, `PRD §20.1 & §20.4`, `Tech-Spec §20.4`
+- **Technical Goal**: Implement all 15 canonical Sprint 16 `EN`/`IT` localization keys and granularity/terrain helpers in `lib/l10n/app_strings.dart`; upgrade `TerrainSlopeBadge` (`lib/ui/common/terrain_slope_badge.dart`) to all 5 §19.3 colors and font-safe Material icons (`#F97316` `Icons.keyboard_double_arrow_up`, `#FBBF24` `Icons.trending_up`, `#94A3B8` `Icons.trending_flat`, `#38BDF8` `Icons.trending_down`, `#818CF8` `Icons.keyboard_double_arrow_down`); update `LapEditorDraftController` with `activeGradeGranularity`, `showGradeGranularityControls`, DRY `_clearInfoBannerState()`, `autoSplitByTerrainGrade({GradeSplitGranularity granularity = GradeSplitGranularity.balanced})`, and `distanceM`-aware `terrainCategoryFor(lapIndex)`; upgrade `LapPhaseMapEditorModal._buildInfoBanner` to host the contextual 3-way `Macro | Balanced | Detailed` segmented pill (`lap_modal_grade_granularity_selector`, desktop inline row & mobile clean vertical wrap with `>= 32 px` touch targets) while keeping Row 2 toolbar completely clutter-free; and verify seamless 5-tier badge rendering across `LapActionBottomSheet`, `LapInspectorHeader`, Tier 3 Chart 8 (`HipVsLegPropulsionChart`, preserving §19.5 zero-flicker `chart8_drivers_slot`), and Tier 4 `SplitsHeatmapTable` `GRADE` column.
+- **Involved Files / Modules**:
+  - `lib/l10n/app_strings.dart`
+  - `lib/ui/common/terrain_slope_badge.dart`
+  - `lib/ui/header/lap_editor/lap_editor_draft_controller.dart`
+  - `lib/ui/header/lap_editor/lap_phase_map_editor_modal.dart`
+  - `lib/ui/header/lap_editor/lap_action_bottom_sheet.dart` (verify 5-tier badge wiring)
+  - `lib/ui/tier4_splits/lap_inspector/lap_inspector_header.dart` (verify 5-tier badge wiring)
+  - `lib/ui/tier3_correlations/hip_vs_leg_propulsion_chart.dart` (verify 5-tier badge wiring & zero-flicker slot)
+  - `lib/ui/tier4_splits/splits_heatmap_table.dart` (verify 5-tier `_buildGradeCell` icon/color/tooltip wiring)
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Keep Row 2 toolbar strictly 4 generator buttons (`FIT/TCX`, `Auto 1 km`, `Single Lap`, `Split by Grade`); render the granularity switcher strictly inside the contextual post-split confirmation banner so idle users see zero extra chrome.
+  - *Strategic Foresight*: Centralize `_clearInfoBannerState()` in `LapEditorDraftController` so every manual edit or reset cleanly dismisses the contextual switcher without stale granularity indicators.
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] All 15 §19.4.2 keys implemented in both `EN` and `IT`; zero raw Unicode arrows (`↗`, `↘`, `→`, `↑`, `↓`) in widgets or `CustomPainter`s.
+  - [x] 1-click `Split by Grade` runs `Balanced`, auto-enables `Elevation` trace, and opens the contextual confirmation banner with `Macro | Balanced | Detailed` pills + localized tooltips; tapping another preset re-segments live; switching to a flat preset preserves draft laps non-destructively; manual edits, other generators, banner close, and `Cancel` cleanly clear/revert state.
+  - [x] All 4 UI surfaces (`LapActionBottomSheet`, `LapInspectorHeader`, Chart 8 hover readout, Tier 4 `GRADE` column) render all 5 tiers accurately with zero `RenderFlex` overflows across `375×812`, `812×375`, `768×1024`, and `1440×900` in `EN` & `IT`.
+
+---
+
+### `TASK-85` — Sprint 16 Diagnostic Report Extension (§17 in `DiagnosticExporter` & `diagnostic-report.{json,md}`) + 100% Sprint 1–15 Invariance Audit
+- **Linked Requirements**: `US-87`, `Domain Guidelines §19.4.1`, `Tech-Spec §20.5`
+- **Technical Goal**: Extend `DiagnosticExporter` (`lib/domain/services/diagnostic_exporter.dart`) and `test/reports/diagnostic_report_generator_test.dart` with the `sprint16TpPlaTopographicAutoLapping` JSON block and Section `## 17.` Markdown report auditing: exact Sprint 1–15 tri-fixture invariance (`84/100` `62.43% Hip`, `71/100` `31.37% Hip`, `83/100` `2/4` pillars `propulsion=null`, LLM zero-leak parity); `24915433799.zip` `TP-PLA` results across `macro`, `balanced`, and `detailed` (lap counts, monotonicity, conservation error, min lap length, 5-tier distribution, and `Balanced` per-lap table); real flat-course guards on `25271317917.zip` & `25136401457.zip` across all 3 granularities; and synthetic counter-tests (indoor, `15 km/+12 m` barometric drift, `18.0 km` user-screenshot morphology `6`-lap fixture, same-sign knee, and 5-tier boundary matrix). Regenerate `docs/04-reviews/screenshots/diagnostic-report.{json,md}` inside Docker.
+- **Involved Files / Modules**:
+  - `lib/domain/services/diagnostic_exporter.dart`
+  - `test/reports/diagnostic_report_generator_test.dart`
+  - `docs/04-reviews/screenshots/diagnostic-report.json` (regenerated via Docker)
+  - `docs/04-reviews/screenshots/diagnostic-report.md` (regenerated via Docker)
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] `diagnostic-report.json` and `diagnostic-report.md` contain complete Section `## 17.` outputs matching §19.4.1 with zero NaNs and exact Sprint 1–15 invariance (`84/100`, `71/100`, `83/100`).
+  - [x] `test/reports/diagnostic_report_generator_test.dart` asserts all Sprint 16 real-fixture and synthetic counter-test invariants and passes 100% inside Docker.
+
+---
+
+### `TASK-86` — 4-Viewport Docker Widget & Localization Regression Suite (`EN`/`IT`) + Refreshed Golden PNG `68` & New Golden PNGs `73`–`75` (`75/75`)
+- **Linked Requirements**: `US-88`, `Domain Guidelines §19.4.1`, `AGENTS.md §1.6`, `Tech-Spec §20.5`
+- **Technical Goal**: Author comprehensive 4-viewport (`375×812`, `812×375`, `768×1024`, `1440×900`, `EN` & `IT`) Docker widget & localization regression tests (`test/widget/sprint16_tp_pla_widget_test.dart`) verifying idle toolbar cleanliness, 1-click `Split by Grade` (`Balanced`), live `Macro | Balanced | Detailed` banner switching, flat-course preservation, `Cancel` reversibility, and 5-tier Material-icon badges across all 4 UI surfaces with zero `RenderFlex` overflows; update `test/widget/sprint15_widget_test.dart` if any assertion references removed 3-tier copy; refresh Golden PNG `68` (`68-sprint15-lap-editor-auto-grade-and-single-lap-desktop.png`) and append Sprint 16 Golden PNGs `73`–`75` in `test/goldens/dashboard_screenshots_test.dart`; and verify 100% green execution inside Docker.
+- **Involved Files / Modules**:
+  - `test/widget/sprint16_tp_pla_widget_test.dart` (new)
+  - `test/widget/sprint15_widget_test.dart` (verify / migrate any 3-tier copy checks)
+  - `test/goldens/dashboard_screenshots_test.dart` (refresh `68`, add `73`–`75`)
+  - `docs/04-reviews/screenshots/68-sprint15-lap-editor-auto-grade-and-single-lap-desktop.png` (refreshed via Docker)
+  - `docs/04-reviews/screenshots/73-sprint16-synthetic-screenshot-morphology-6-laps-desktop.png` (new via Docker)
+  - `docs/04-reviews/screenshots/74-sprint16-italian-5tier-terrain-badges-and-granularity-desktop.png` (new via Docker)
+  - `docs/04-reviews/screenshots/75-sprint16-mobile-portrait-granularity-banner-and-5tier-badges.png` (new via Docker)
+- **Docker Verification Commands & DoD**:
+  - [x] `./scripts/analyze.sh` passes inside Docker with `0` errors and `0` warnings.
+  - [x] `./scripts/test.sh` passes `100%` of existing and new Sprint 16 unit, counter, invariance, and 4-viewport widget tests inside Docker with zero external network calls and zero `RenderFlex` overflows.
+  - [x] `./scripts/generate-reports.sh` emits updated `diagnostic-report.{json,md}` and all `75/75` Golden PNGs (`01`–`75`, including refreshed `68` and new `73`–`75`) cleanly inside Docker with zero missing-glyph `▯` boxes.

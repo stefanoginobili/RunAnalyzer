@@ -9,6 +9,7 @@ import '../domain/models/propulsion_analysis.dart';
 import '../domain/models/raw_fit_activity.dart';
 import '../domain/models/runner_profile.dart';
 import '../domain/models/session_run_type.dart';
+import '../domain/services/lap_editor_service.dart';
 
 class AppStrings {
   final AppLocale locale;
@@ -1581,33 +1582,82 @@ class AppStrings {
       isIt ? 'Lap per Pendenza' : 'Split by Grade';
 
   String get lapEditorAutoGradeTooltip => isIt
-      ? 'Dividi automaticamente su salite, tratti piani e discese significative (±2% / 250m / 6m)'
-      : 'Auto-split laps on significant climbs, flats & descents (±2% / 250m / 6m)';
+      ? 'Dividi automaticamente su creste, valli e cambi di pendenza (Bilanciato)'
+      : 'Auto-split laps at major crests, valleys & slope changes (Balanced)';
 
   String get lapEditorAutoGradeNoElevationTooltip => isIt
       ? 'Nessun Dato Altimetrico (Indoor / Tapis Roulant)'
       : 'No Elevation Data (Indoor / Treadmill)';
 
   String get lapEditorAutoGradeFlatNotice => isIt
-      ? 'Nessuna variazione significativa di pendenza rilevata (Percorso pianeggiante)'
-      : 'No significant terrain grade variations detected (Flat course)';
+      ? 'Nessuna variazione altimetrica significativa rilevata (Percorso pianeggiante)'
+      : 'No significant elevation changes detected (Flat course)';
 
-  String lapEditorAutoGradeApplied(int count) => isIt
-      ? 'Creati $count lap in base alla pendenza'
-      : 'Created $count terrain-grade laps';
+  String lapEditorAutoGradeApplied(
+    int count, [
+    GradeSplitGranularity granularity = GradeSplitGranularity.balanced,
+  ]) {
+    final gLabel = gradeGranularityLabel(granularity);
+    return isIt
+        ? 'Creati $count lap per pendenza ($gLabel)'
+        : 'Created $count terrain laps ($gLabel)';
+  }
 
-  String get terrainTagClimb => isIt ? 'Salita' : 'Climb';
+  String get gradeGranularityMacro => 'Macro';
+  String get gradeGranularityBalanced => isIt ? 'Bilanciato' : 'Balanced';
+  String get gradeGranularityDetailed => isIt ? 'Dettagliato' : 'Detailed';
+
+  String gradeGranularityLabel(GradeSplitGranularity granularity) {
+    switch (granularity) {
+      case GradeSplitGranularity.macro:
+        return gradeGranularityMacro;
+      case GradeSplitGranularity.balanced:
+        return gradeGranularityBalanced;
+      case GradeSplitGranularity.detailed:
+        return gradeGranularityDetailed;
+    }
+  }
+
+  String get gradeGranularityMacroHint =>
+      isIt ? 'Solo grandi salite e discese' : 'Major climbs & descents only';
+  String get gradeGranularityBalancedHint => isIt
+      ? 'Creste, valli e cambi netti di pendenza'
+      : 'Crests, valleys & clear slope changes';
+  String get gradeGranularityDetailedHint => isIt
+      ? 'Include salite brevi e ondulazioni'
+      : 'Includes shorter hills & rolling undulations';
+
+  String gradeGranularityHint(GradeSplitGranularity granularity) {
+    switch (granularity) {
+      case GradeSplitGranularity.macro:
+        return gradeGranularityMacroHint;
+      case GradeSplitGranularity.balanced:
+        return gradeGranularityBalancedHint;
+      case GradeSplitGranularity.detailed:
+        return gradeGranularityDetailedHint;
+    }
+  }
+
+  String get terrainTagSteepClimb => isIt ? 'Salita Ripida' : 'Steep Climb';
+  String get terrainTagGentleClimb => isIt ? 'Salita Leggera' : 'Gentle Climb';
   String get terrainTagFlat => isIt ? 'Piano' : 'Flat';
-  String get terrainTagDescent => isIt ? 'Discesa' : 'Descent';
+  String get terrainTagGentleDescent =>
+      isIt ? 'Discesa Leggera' : 'Gentle Descent';
+  String get terrainTagSteepDescent =>
+      isIt ? 'Discesa Ripida' : 'Steep Descent';
 
   String terrainTagLabel(LapTerrainCategory category) {
     switch (category) {
-      case LapTerrainCategory.climb:
-        return terrainTagClimb;
+      case LapTerrainCategory.steepClimb:
+        return terrainTagSteepClimb;
+      case LapTerrainCategory.gentleClimb:
+        return terrainTagGentleClimb;
       case LapTerrainCategory.flat:
         return terrainTagFlat;
-      case LapTerrainCategory.descent:
-        return terrainTagDescent;
+      case LapTerrainCategory.gentleDescent:
+        return terrainTagGentleDescent;
+      case LapTerrainCategory.steepDescent:
+        return terrainTagSteepDescent;
     }
   }
 

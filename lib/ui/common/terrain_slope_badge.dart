@@ -4,9 +4,10 @@ import '../../domain/models/app_locale.dart';
 import '../../domain/models/editable_lap.dart';
 import '../../l10n/app_strings.dart';
 
-/// Shared font-safe terrain slope badge rendering strictly Material icons
-/// (`Icons.trending_up` / `Icons.trending_flat` / `Icons.trending_down`) with
-/// zero raw Unicode arrow glyphs so headless Docker PNGs never show `▯` boxes.
+/// Shared font-safe 5-tier terrain slope badge rendering strictly Material
+/// icons (`keyboard_double_arrow_up`, `trending_up`, `trending_flat`,
+/// `trending_down`, `keyboard_double_arrow_down`) with zero raw Unicode arrow
+/// glyphs so headless Docker PNGs never show `▯` boxes (§19.3).
 class TerrainSlopeBadge extends StatelessWidget {
   final LapTerrainCategory category;
   final AppLocale locale;
@@ -23,23 +24,31 @@ class TerrainSlopeBadge extends StatelessWidget {
 
   static IconData iconFor(LapTerrainCategory category) {
     switch (category) {
-      case LapTerrainCategory.climb:
+      case LapTerrainCategory.steepClimb:
+        return Icons.keyboard_double_arrow_up;
+      case LapTerrainCategory.gentleClimb:
         return Icons.trending_up;
       case LapTerrainCategory.flat:
         return Icons.trending_flat;
-      case LapTerrainCategory.descent:
+      case LapTerrainCategory.gentleDescent:
         return Icons.trending_down;
+      case LapTerrainCategory.steepDescent:
+        return Icons.keyboard_double_arrow_down;
     }
   }
 
   static Color colorFor(LapTerrainCategory category) {
     switch (category) {
-      case LapTerrainCategory.climb:
-        return const Color(0xFFF59E0B); // Vivid Amber
+      case LapTerrainCategory.steepClimb:
+        return const Color(0xFFF97316); // Vivid Coral-Orange
+      case LapTerrainCategory.gentleClimb:
+        return const Color(0xFFFBBF24); // Warm Amber
       case LapTerrainCategory.flat:
         return const Color(0xFF94A3B8); // Muted Slate
-      case LapTerrainCategory.descent:
-        return const Color(0xFF38BDF8); // Sky / Cyan
+      case LapTerrainCategory.gentleDescent:
+        return const Color(0xFF38BDF8); // Sky Cyan
+      case LapTerrainCategory.steepDescent:
+        return const Color(0xFF818CF8); // Bright Indigo
     }
   }
 

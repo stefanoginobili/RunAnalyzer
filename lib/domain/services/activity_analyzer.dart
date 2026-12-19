@@ -381,8 +381,9 @@ class ActivityAnalyzer {
             effectiveRunType: effectiveRt,
             isRunTypeManualOverride: isRowManual,
           );
-          final terrain = LapTerrainCategory.fromAvgGradePercent(
-            withRunType.avgGradePercent,
+          final terrain = classifyLapTerrainCategory(
+            avgGradePercent: withRunType.avgGradePercent,
+            distanceM: withRunType.distanceM,
             hasValidElevationStream: hasValidElevationStream,
           );
           final propulsion = _propulsionEngine.evaluateSplitSummary(
@@ -416,8 +417,9 @@ class ActivityAnalyzer {
     final autoSplits = <SplitSummary>[
       for (final sp in mappedAutoSplits)
         sp.copyWithAnalysis(
-          terrainCategory: LapTerrainCategory.fromAvgGradePercent(
-            sp.avgGradePercent,
+          terrainCategory: classifyLapTerrainCategory(
+            avgGradePercent: sp.avgGradePercent,
+            distanceM: sp.distanceM,
             hasValidElevationStream: hasValidElevationStream,
           ),
           propulsion: _propulsionEngine.evaluateSplitSummary(

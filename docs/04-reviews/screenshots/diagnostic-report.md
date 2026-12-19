@@ -1,6 +1,6 @@
 # RunAnalyzer Biomechanical & Physiological Diagnostic Report
 
-> **Generated**: 2026-12-19T15:08:37.512762Z  
+> **Generated**: 2026-12-19T21:15:16.683370Z  
 > **Activity File**: `24915433799_ACTIVITY.fit` (419.9 KB)  
 > **Active Runner Profile**: `Default Runner` (mass=91.0 kg, height=172.0 cm, L0=0.80 m)  
 > **Session Run Type**: `Long Endurance Run (LL)` (Auto-detected: `Long Endurance Run (LL)`, Manual Override: false)  
@@ -577,9 +577,57 @@
 
 - **Sprint 1–14 Tri-Fixture Analytical Invariance**: `24915433799.zip` = `84/100` (`rx=0`), `25271317917.zip` Active-Only = `71/100`, `25136401457.zip` TCX = `83/100` (`2/4` pillars)
 - **Feature 1 — Single Lap (`24915433799.zip`)**: `laps=1`, `err=0.0 m`, `phase=unknown`, `manualRunType=null`
-- **Feature 1 — Split by Grade (`24915433799.zip`)**: `status=created`, `laps=23` (`climb=6`, `flat=12`, `descent=5`), `minLap=320.0 m`, `err=0.0 m`; Flat guards: `25271317917=flatCourseNoTransitions`, `25136401457=flatCourseNoTransitions`; Indoor guard: `noElevationStream`
+- **Feature 1 — Split by Grade (`24915433799.zip`)**: `status=created`, `laps=13` (`climb=4`, `flat=3`, `descent=6`), `minLap=380.0 m`, `err=0.0 m`; Flat guards: `25271317917=flatCourseNoTransitions`, `25136401457=flatCourseNoTransitions`; Indoor guard: `noElevationStream`
 - **Feature 2 — `24915433799.zip` Propulsion**: `62.43% Hip / 37.57% Leg` (`hipDriven`, `high`), `L1-2=36.36%`, `L16-24=69.83%`, `L8=58.7%`, `rollingPts=9012`
 - **Feature 2 — `25271317917.zip` Active-Only Propulsion**: `31.37% Hip` (`high`), per-lap={L2: 34.38, L4: 25.99, L6: 25.28, L8: 39.79}
 - **Feature 2 — `25136401457.zip` TCX Propulsion**: `propulsionSummaryIsNull=true`, `nonNullLapCount=0`
 - **Synthetic Counter-Tests**: `gradeConfounderΔ=1.69 pp` (`pass=true`), `noPowerWeightSum=1.0`, `steepSlopeFlag=true` (`wHat3=0.0805`), `llmZeroDerivedPropulsionPassed=true`
+
+
+---
+## 17. Sprint 16 TP-PLA Topographic Auto-Lapping & 5-Tier Terrain Classification Audit
+
+- **Sprint 1–15 Tri-Fixture Invariance**: `24915433799.zip` = `84/100` (`62.43% Hip`, `rx=0`), `25271317917.zip` Active-Only = `71/100` (`31.37% Hip`), `25136401457.zip` TCX = `83/100` (`2/4` pillars, `propulsionNull=true`), `llmZeroLeakPassed=true`
+- **`24915433799.zip` Monotonic Scaling**: `macro=6` <= `balanced=13` <= `detailed=28` (`monotonic=true`, `smoothRange=64.98 m`, `err=0.0 m`, `minLap=380.0 m`)
+
+| Preset | Status | Laps | Steep+ | Gentle+ | Flat | Gentle- | Steep- | Err (m) | Min Lap (m) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `macro` | `created` | 6 | 0 | 3 | 0 | 3 | 0 | 0.0 | 1640.0 |
+| `balanced` | `created` | 13 | 1 | 3 | 3 | 2 | 4 | 0.0 | 380.0 |
+| `detailed` | `created` | 28 | 2 | 4 | 12 | 6 | 4 | 0.0 | 200.0 |
+
+### `24915433799.zip` `Balanced` Per-Lap Breakdown
+
+| Lap | Start–End (km) | Dist (m) | Net Δz (m) | Avg Grade (%) | 5-Tier Category |
+| :---: | :---: | :---: | :---: | :---: | :--- |
+| L1 | 0.0–1.11 | 1110.0 | -8.2 | -0.74% | `flat` |
+| L2 | 1.11–1.64 | 530.0 | -19.4 | -3.66% | `steepDescent` |
+| L3 | 1.64–7.97 | 6330.0 | 64.19 | 1.01% | `gentleClimb` |
+| L4 | 7.97–8.36 | 390.0 | -15.99 | -4.1% | `steepDescent` |
+| L5 | 8.36–10.34 | 1980.0 | -17.4 | -0.88% | `gentleDescent` |
+| L6 | 10.34–13.49 | 3150.0 | -11.72 | -0.37% | `flat` |
+| L7 | 13.49–14.06 | 570.0 | -19.88 | -3.49% | `steepDescent` |
+| L8 | 14.06–19.52 | 5460.0 | 45.0 | 0.82% | `gentleClimb` |
+| L9 | 19.52–20.41 | 890.0 | 20.8 | 2.34% | `gentleClimb` |
+| L10 | 20.41–20.79 | 380.0 | -15.8 | -4.16% | `steepDescent` |
+| L11 | 20.79–27.22 | 6430.0 | -49.8 | -0.77% | `gentleDescent` |
+| L12 | 27.22–27.74 | 520.0 | 20.2 | 3.88% | `steepClimb` |
+| L13 | 27.74–28.9 | 1160.4 | 9.8 | 0.84% | `flat` |
+
+- **Real Flat-Course Guards**: `25271317917={macro: flatCourseNoTransitions, balanced: flatCourseNoTransitions, detailed: flatCourseNoTransitions}`, `25136401457={macro: flatCourseNoTransitions, balanced: flatCourseNoTransitions, detailed: flatCourseNoTransitions}`
+- **Synthetic Counter-Tests**: `indoor=noElevationStream`, `barometricDrift15km12m=flatCourseNoTransitions` (`passed=true`), `screenshotMorphology18km=6 laps` (`maxPinErr=10.0 m`, `passed=true`), `sameSignKnee=2 laps` (`pinErr=10.0 m`, `passed=true`)
+
+### `invernalissima_2026.zip` Real Half-Marathon `TP-PLA` Regression Audit
+
+- **Monotonic Scaling**: `macro=2` <= `balanced=7` <= `detailed=9` (`monotonic=true`, `smoothRange=50.77 m`, `err=0.0 m`, `minLap=940.0 m`)
+
+| Lap | Start–End (km) | Dist (m) | Net Δz (m) | Avg Grade (%) | 5-Tier Category |
+| :---: | :---: | :---: | :---: | :---: | :--- |
+| L1 | 0.0–6.51 | 6510.0 | 28.08 | 0.43% | `flat` |
+| L2 | 6.51–9.35 | 2840.0 | -11.28 | -0.4% | `flat` |
+| L3 | 9.35–10.81 | 1460.0 | 22.4 | 1.53% | `gentleClimb` |
+| L4 | 10.81–12.44 | 1630.0 | 5.48 | 0.34% | `flat` |
+| L5 | 12.44–13.38 | 940.0 | -10.68 | -1.14% | `gentleDescent` |
+| L6 | 13.38–14.93 | 1550.0 | 16.8 | 1.08% | `gentleClimb` |
+| L7 | 14.93–21.276 | 6346.3 | -49.6 | -0.78% | `gentleDescent` |
 

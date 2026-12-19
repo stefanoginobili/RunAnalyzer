@@ -39,6 +39,8 @@ class LapEditorDraftController extends ChangeNotifier {
   MapTileStyle _mapTileStyle;
   FilterGuardrailReason? _guardrailReason;
   String? _infoBannerMessage;
+  GradeSplitGranularity? _activeGradeGranularity;
+  bool _showGradeGranularityControls = false;
   int _elevationEnsureRevision = 0;
   int _draftRevision = 0;
   bool _lapRunTypeTouched = false;
@@ -108,6 +110,8 @@ class LapEditorDraftController extends ChangeNotifier {
   MapTileStyle get mapTileStyle => _mapTileStyle;
   FilterGuardrailReason? get guardrailReason => _guardrailReason;
   String? get infoBannerMessage => _infoBannerMessage;
+  GradeSplitGranularity? get activeGradeGranularity => _activeGradeGranularity;
+  bool get showGradeGranularityControls => _showGradeGranularityControls;
   int get elevationEnsureRevision => _elevationEnsureRevision;
   List<PhaseGroupSummary> get phaseSummaries => _phaseSummaries;
   LapEditorMapSnapshot get mapSnapshot => _mapSnapshot;
@@ -117,11 +121,21 @@ class LapEditorDraftController extends ChangeNotifier {
 
   double? avgGradePercentFor(int lapIndex) => _draftLapAvgGrades[lapIndex];
 
-  LapTerrainCategory? terrainCategoryFor(int lapIndex) =>
-      LapTerrainCategory.fromAvgGradePercent(
-        _draftLapAvgGrades[lapIndex],
-        hasValidElevationStream: hasValidElevationStream,
-      );
+  LapTerrainCategory? terrainCategoryFor(int lapIndex) {
+    EditableLap? matched;
+    for (final lap in _draftLaps) {
+      if (lap.lapIndex == lapIndex) {
+        matched = lap;
+        break;
+      }
+    }
+    if (matched == null) return null;
+    return classifyLapTerrainCategory(
+      avgGradePercent: _draftLapAvgGrades[lapIndex],
+      distanceM: matched.distanceM,
+      hasValidElevationStream: hasValidElevationStream,
+    );
+  }
 
   bool get isAlreadySingleUnstructuredLap =>
       _draftLaps.length == 1 &&
@@ -286,14 +300,24 @@ class LapEditorDraftController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void clearInfoBanner() {
-    if (_infoBannerMessage == null) return;
+  void _clearInfoBannerState() {
     _infoBannerMessage = null;
+    _activeGradeGranularity = null;
+    _showGradeGranularityControls = false;
+  }
+
+  void clearInfoBanner() {
+    if (_infoBannerMessage == null &&
+        _activeGradeGranularity == null &&
+        !_showGradeGranularityControls) {
+      return;
+    }
+    _clearInfoBannerState();
     notifyListeners();
   }
 
   bool togglePhaseFilter(PhaseFilterGroup group) {
-    _infoBannerMessage = null;
+    _clearInfoBannerState();
     final res = activityAnalyzer.phaseFilter.togglePhaseGroup(
       current: _draftFilterState,
       group: group,
@@ -312,7 +336,7 @@ class LapEditorDraftController extends ChangeNotifier {
   }
 
   bool toggleLapInclusion(int lapIndex, {bool? forceInclude}) {
-    _infoBannerMessage = null;
+    _clearInfoBannerState();
     final res = activityAnalyzer.phaseFilter.toggleLapOverride(
       current: _draftFilterState,
       lapIndex: lapIndex,
@@ -332,7 +356,7 @@ class LapEditorDraftController extends ChangeNotifier {
   }
 
   void selectAllLaps() {
-    _infoBannerMessage = null;
+    _clearInfoBannerState();
     final allGroups = {
       for (final lap in _draftLaps) PhaseFilterGroup.fromLapPhase(lap.phase),
     };
@@ -342,7 +366,7 @@ class LapEditorDraftController extends ChangeNotifier {
   }
 
   bool selectActiveOnly() {
-    _infoBannerMessage = null;
+    _clearInfoBannerState();
     const candidate = LapFilterState(
       selectedPhases: {PhaseFilterGroup.active},
     );
@@ -363,7 +387,7 @@ class LapEditorDraftController extends ChangeNotifier {
   }
 
   void resetToFitLaps() {
-    _infoBannerMessage = null;
+    _clearInfoBannerState();
     _draftLaps = List<EditableLap>.unmodifiable(
       activityAnalyzer.lapEditor.fromFitLaps(
         resolvedRawLaps: prepared.resolvedRawLaps,
@@ -382,7 +406,7 @@ class LapEditorDraftController extends ChangeNotifier {
   }
 
   void resetToAuto1Km() {
-    _infoBannerMessage = null;
+    _clearInfoBannerState();
     _draftLaps = List<EditableLap>.unmodifiable(
       activityAnalyzer.lapEditor.fromAuto1Km(
         rawTotalDistanceM: prepared.rawTotalDistanceM,
@@ -412,18 +436,21 @@ class LapEditorDraftController extends ChangeNotifier {
     );
     _lapRunTypeTouched = false;
     _guardrailReason = null;
-    _infoBannerMessage = null;
+    _clearInfoBannerState();
     _selectedLapIndex = 1;
     _commitDraftMutation();
   }
 
-  /// Runs macro-slope auto-lapping in distance domain (§18.2). Non-destructive
-  /// on flat outdoor courses and indoor/altitude-less activities.
-  GradeAutoSplitResult autoSplitByTerrainGrade() {
+  /// Runs 5-stage TP-PLA topographic auto-lapping in distance domain (§19.2).
+  /// Non-destructive on flat outdoor courses and indoor/altitude-less runs.
+  GradeAutoSplitResult autoSplitByTerrainGrade({
+    GradeSplitGranularity granularity = GradeSplitGranularity.balanced,
+  }) {
     final result = activityAnalyzer.lapEditor.autoSplitByTerrainGrade(
       fullCleaned: prepared.fullCleanedRecords,
       rawTotalDistanceM: prepared.rawTotalDistanceM,
       hasValidElevationStream: hasValidElevationStream,
+      granularity: granularity,
     );
     switch (result.status) {
       case GradeAutoSplitStatus.noElevationStream:
@@ -432,6 +459,10 @@ class LapEditorDraftController extends ChangeNotifier {
         _guardrailReason = null;
         _infoBannerMessage =
             AppStrings.of(locale).lapEditorAutoGradeFlatNotice;
+        if (!_showGradeGranularityControls) {
+          _activeGradeGranularity = null;
+          _showGradeGranularityControls = false;
+        }
         notifyListeners();
         return result;
       case GradeAutoSplitStatus.created:
@@ -444,15 +475,17 @@ class LapEditorDraftController extends ChangeNotifier {
         _guardrailReason = null;
         _selectedLapIndex = 1;
         _elevationEnsureRevision++;
-        _infoBannerMessage =
-            AppStrings.of(locale).lapEditorAutoGradeApplied(result.laps.length);
+        _activeGradeGranularity = granularity;
+        _showGradeGranularityControls = true;
+        _infoBannerMessage = AppStrings.of(locale)
+            .lapEditorAutoGradeApplied(result.laps.length, granularity);
         _commitDraftMutation();
         return result;
     }
   }
 
   void splitLapAt(double distanceM) {
-    _infoBannerMessage = null;
+    _clearInfoBannerState();
     int? targetLapIdx;
     for (final lap in _draftLaps) {
       if (distanceM >= lap.startDistanceM + LapEditorService.minLapDistanceM - 1e-6 &&
@@ -478,7 +511,7 @@ class LapEditorDraftController extends ChangeNotifier {
   }
 
   void updateLapRunType(int lapIndex, SessionRunType selected) {
-    _infoBannerMessage = null;
+    _clearInfoBannerState();
     final autoRt = autoDetectedRunTypeFor(lapIndex);
     final SessionRunType? manual = (selected == autoRt) ? null : selected;
     final updated = activityAnalyzer.lapEditor.setLapRunType(
@@ -494,7 +527,7 @@ class LapEditorDraftController extends ChangeNotifier {
   }
 
   void resetAllLapRunTypesToAuto() {
-    _infoBannerMessage = null;
+    _clearInfoBannerState();
     final updated =
         activityAnalyzer.lapEditor.clearAllManualRunTypes(_draftLaps);
     _draftLaps = List<EditableLap>.unmodifiable(updated);
@@ -504,7 +537,7 @@ class LapEditorDraftController extends ChangeNotifier {
   }
 
   void moveLapBoundary(int markerIndex, double newDistanceM) {
-    _infoBannerMessage = null;
+    _clearInfoBannerState();
     final updated = activityAnalyzer.lapEditor.moveMarkerTo(
       _draftLaps,
       markerIndex,
@@ -528,7 +561,7 @@ class LapEditorDraftController extends ChangeNotifier {
   }
 
   void removeLapBoundary(int markerIndex) {
-    _infoBannerMessage = null;
+    _clearInfoBannerState();
     final updated =
         activityAnalyzer.lapEditor.removeMarkerAt(_draftLaps, markerIndex);
     if (identical(updated, _draftLaps)) return;
@@ -550,7 +583,7 @@ class LapEditorDraftController extends ChangeNotifier {
   }
 
   void updateLapPhase(int lapIndex, LapPhase phase) {
-    _infoBannerMessage = null;
+    _clearInfoBannerState();
     EditableLap? beforeLap;
     for (final lap in _draftLaps) {
       if (lap.lapIndex == lapIndex) {
@@ -607,7 +640,7 @@ class LapEditorDraftController extends ChangeNotifier {
     List<EditableLap> updated,
     int editedLapIndex,
   ) {
-    _infoBannerMessage = null;
+    _clearInfoBannerState();
     if (identical(updated, _draftLaps)) {
       _draftRevision++;
       notifyListeners();

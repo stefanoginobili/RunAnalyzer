@@ -3465,6 +3465,9 @@ Inside the Lap, Phase & Map Editor Modal (`LapEditorService`), the **"Clear All 
 
 ### 18.2 Feature 1B — Distance-Domain Macro-Slope Auto-Lapping Algorithm & Universal Terrain Slope Classification
 
+> [!NOTE]
+> **Superseded in Sprint 16 (§19)**: The Sprint 15 local-derivative `±2.0% / ±1.0%` Schmitt-trigger FSM (`W = 100 m`) and 3-tier `±1.5%` terrain classifier below have been **superseded by Section 19 (`TP-PLA` Topographic-Persistence & Piecewise-Linear Auto-Lapping, Contextual `Macro`/`Balanced`/`Detailed` Presets, and 5-Tier Dual-Criteria `LapTerrainCategory`)**. §18.2 is retained solely for historical audit traceability.
+
 #### 18.2.1 Distance-Domain Macro-Grade Extraction ($g_{\text{macro}}(d)$)
 
 Naive slope splitting on Stage 3 `gradePercent` (`30 m` window) fragments rolling road courses on minor curb ramps, highway overpasses, and barometric quantization blips. Execute macro-slope segmentation strictly in the **distance domain** over `fullCleaned`:
@@ -3744,3 +3747,234 @@ Before signing off `APPROVED_FOR_DEMO`, `DREV-15` will audit:
 | `explorer_track_hip_drive` | `Hip Drive %` | `Spinta Anca %` |
 | `tier4_col_hip_leg` | `HIP/LEG` | `ANCA/GAMBA` |
 | `propulsion_no_rd_msg` | `Requires Running Dynamics Sensor (GCT & Vertical Oscillation)` | `Richiede Sensore Running Dynamics (TCS e Oscillazione Verticale)` |
+
+
+---
+
+## 19. Sprint 16 (v1.15) — Topographic-Persistence & Piecewise-Linear Auto-Lapping (TP-PLA), Contextual Granularity Presets & 5-Tier Terrain Classification
+
+Sprint 16 replaces the Sprint 15 §18.2 local-derivative Schmitt-trigger FSM with a **scale-aware, zero-phase topographic-geometry segmentation engine (`TP-PLA`)**, introduces a contextual **`Macro` / `Balanced` / `Detailed`** granularity switcher inside the post-split confirmation banner (preserving 1-click `Balanced` direct execution in the toolbar), and upgrades `LapTerrainCategory` to a **5-tier dual-criteria classifier** (`Steep Climb`, `Gentle Climb`, `Flat`, `Gentle Descent`, `Steep Descent`).
+
+---
+
+### 19.1 Permanent Scientific & Algorithmic Anti-Pattern Note (Why Fixed-Threshold Derivative FSMs Fail)
+
+> [!WARNING]
+> **Permanent Knowledge Rule — Never Segment Running Elevation via Fixed-Threshold Local-Derivative FSMs**:
+> Real-world validation against rolling road courses and `24915433799.zip` exposed five structural failures inherent to local-derivative (`W = 100 m`) Schmitt-trigger (`±2.0% / ±1.0%`) slope segmentation:
+> 1. **Integral Blindness on Long Gentle Hills**: Elevation change is the spatial integral $\Delta z = \int g(d)\,dd$. A sustained `+0.8%` to `+1.8%` climb over `3–6 km` accumulates `+30` to `+90 m` of gravitational work ($W_{\text{grav}} = mg_0\Delta z$) and elevates Minetti (2002) metabolic cost by `+3.5%` to `+8.5%` (`+11` to `+27 s/km` GAP penalty), yet never triggers a `±2.0%` derivative threshold.
+> 2. **Opposite-Sign Macro Cancellation**: Because a derivative FSM has no representation of topographic extrema (crests & valleys), an ascent (`+1.5%`) followed by a long descent (`-1.2%`) remains locked in `flat` across the summit, merging concentric uphill propulsion and eccentric downhill braking into a single `~0.0%` "Flat" lap — destroying the primary biomechanical purpose of terrain lapping.
+> 3. **Simultaneous Chattering & Phase Lag**: A `100 m` finite-difference window oscillates rapidly across `±2.0%` on undulating ridges (spawning `250–400 m` micro-sliver clusters around hill crests), while sequential hysteresis systematically shifts transition boundaries downstream of the visible summit or trough.
+> 4. **Destructive Bump-Absorption Cliffs**: Hard-coded `250 m / 6 m` bump relabeling erases short steep crest kickers sitting between gentle approaches, welding opposite-sign macro trends together while allowing slightly larger rolling noise bumps to survive as slivers.
+> 5. **Grade-Only Terrain Tagging (`±1.5%`)**: Tagging a `3.5 km` `-1.1%` descent (`-38.5 m`) or `5.0 km` `+0.9%` climb (`+45.0 m`) as `Flat` contradicts both physiological reality and visual perception.
+
+All future terrain segmentation in RunAnalyzer **MUST** operate on **zero-phase smoothed elevation-distance geometry $z(d)$** using **topographic prominence (1D persistence)** for primary trend reversals and **constrained vertical-residual piecewise-linear approximation** for slope-regime inflection points.
+
+---
+
+### 19.2 Exact 5-Stage `TP-PLA` Topographic Auto-Lapping Algorithm
+
+Execute all 5 stages deterministically in the **distance domain** over `fullCleaned` (100% invariant to pace slowdowns, stops, and variable GPS sampling intervals).
+
+#### Stage 1 — Uniform `10.0 m` Spatial Grid & Zero-Phase Gaussian Filtering
+
+1. **Clean Strictly Increasing Elevation-Distance Profile ($\mathcal{E}$)**:
+   - Extract all records $r_i \in \texttt{fullCleaned}$ where `r_i.altitudeM != null && r_i.altitudeM!.isFinite && r_i.distanceM.isFinite`.
+   - Collapse consecutive equal-distance records (`|d_m - d_{m-1}| < 1e-6`) by arithmetic mean of `altitudeM`, yielding $\mathcal{E} = \{(d_0, z_0), \dots, (d_{M-1}, z_{M-1})\}$ with piecewise-linear interpolator $\hat{z}(d)$ clamped flat at endpoints.
+2. **Uniform `10.0 m` Resampling Grid**:
+   - Let $D_{\text{total}} = D_{\text{raw,total}}$ and step $\Delta d = 10.0\text{ m}$.
+   - Construct $J + 1$ nodes $d_j = \min(j \cdot 10.0,\; D_{\text{total}})$ for $j = 0, 1, \dots, J = \lceil D_{\text{total}} / 10.0 \rceil$ with raw interpolated values $z_j = \hat{z}(d_j)$.
+3. **Zero-Phase Symmetric Gaussian Smoothing**:
+   - For any spatial standard deviation $\sigma$ (in meters) and discrete truncation radius $R = \lceil 3\sigma / 10.0 \rceil$, define normalized symmetric weights for $k \in [-R, +R]$:
+     $$w_k = \frac{\exp\!\left(-\dfrac{(10.0 \cdot k)^2}{2\sigma^2}\right)}{\sum_{q=-R}^{R} \exp\!\left(-\dfrac{(10.0 \cdot q)^2}{2\sigma^2}\right)}$$
+   - Compute convolved elevation using **boundary clamping** ($z_{\text{clamp}}(u) = z_{\min(\max(u, 0), J)}$):
+     $$z_{\sigma}[j] = \sum_{k=-R}^{R} w_k \cdot z_{\text{clamp}}(j + k)$$
+   - Produce **two** zero-phase curves:
+     - **Primary Macro Profile ($\tilde{z}_j$)**: $\sigma_d = 40.0\text{ m}$ ($R = 12$, support $\pm 120.0\text{ m}$, FWHM $\approx 94\text{ m}$). Per its spatial Fourier transfer function $H(\lambda) = \exp(-2\pi^2\sigma_d^2 / \lambda^2)$, `<100 m` overpass notches, underpasses, and barometric blips are attenuated by `>= 96%` ($H(100) = 0.042$), while `200 m+` hill repeats ($\lambda = 400\text{ m}$) retain `82%` amplitude ($H(400) = 0.82$) with **zero phase shift**.
+     - **Visual Pin-Snapping Profile ($\tilde{z}^{\text{snap}}_j$)**: $\sigma_{\text{snap}} = 15.0\text{ m}$ ($R = 5$, support $\pm 45.0\text{ m}$) for pixel-accurate summit/valley placement in Stage 5.
+
+#### Stage 2 — Indoor/Flat Pre-Guard & Contextual Granularity Presets (`GradeSplitGranularity`)
+
+1. **Indoor / No-Elevation Guard**:
+   - If `!hasValidElevationStream` (`< 2` finite non-null `altitudeM` samples), disable **"Split by Grade"** and return `noElevationStream` (non-destructive).
+2. **Flat-Course Pre-Guard (Non-Destructive)**:
+   - Compute $\Delta z_{\text{raw}} = \max_i z_i - \min_i z_i$ and $\Delta z_{\text{smooth}} = \max_j \tilde{z}_j - \min_j \tilde{z}_j$.
+   - If $\Delta z_{\text{raw}} < 10.0\text{ m}$ **OR** $\Delta z_{\text{smooth}} < 8.0\text{ m}$ → return `flatCourseNoTransitions` immediately without mutating existing draft laps.
+3. **Granularity Preset Enum & Exact Parameter Table**:
+   - Define `enum GradeSplitGranularity { macro, balanced, detailed }` with **`balanced`** as the 1-click default.
+   - Compute the **Adaptive Vertical Prominence Scale**:
+     $$\varepsilon_z = \text{clamp}\!\big(\alpha \cdot \Delta z_{\text{smooth}},\; P_{\min},\; P_{\max}\big)$$
+
+| Parameter | Symbol | `macro` (`Macro`) | `balanced` (`Balanced` — Default) | `detailed` (`Detailed`) |
+| :--- | :---: | :---: | :---: | :---: |
+| Adaptive span ratio | $\alpha$ | `0.18` | `0.10` | `0.06` |
+| Prominence floor | $P_{\min}$ | `15.0 m` | `8.0 m` | `5.0 m` |
+| Prominence ceiling | $P_{\max}$ | `40.0 m` | `25.0 m` | `15.0 m` |
+| Knee vertical residual threshold | $E_{\text{knee}}$ | $1.25 \cdot \varepsilon_z$ | $1.00 \cdot \varepsilon_z$ | $0.85 \cdot \varepsilon_z$ |
+| Minimum sub-leg horizontal length | $L_{\min}$ | `400.0 m` | `250.0 m` | `150.0 m` |
+| Flat $\leftrightarrow$ Slope contrast | $\Delta g_{\text{flatToSlope}}$ | `1.0%` | `0.8%` | `0.6%` |
+| Same-Sign pitch-change contrast | $\Delta g_{\text{sameSign}}$ | `2.0%` | `1.4%` | `1.0%` |
+| Same-Sign redundancy merge floor | $\Delta g_{\text{merge}}$ | `1.5%` | `1.0%` | `0.7%` |
+| Boundary tail sliver threshold | $L_{\text{tail}}$ | `300.0 m` | `200.0 m` | `120.0 m` |
+
+*(Strict Monotonicity Property: Because every pruning/acceptance threshold is monotonically ordered `macro >= balanced >= detailed`, lap granularity reliably satisfies $N_{\text{macro}} \le N_{\text{balanced}} \le N_{\text{detailed}}$ on rolling, hilly, and mountain courses.)*
+
+#### Stage 3 — Primary Structural Anchors via 1D Topological Persistence (Prominent Crests & Valleys)
+
+1. **Alternating Extrema Extraction**:
+   - Scan $\tilde{z}_0, \dots, \tilde{z}_J$ to collect all strict local maxima and minima (for any constant interior plateau $\tilde{z}_a = \dots = \tilde{z}_b$ strictly higher than both $\tilde{z}_{a-1}$ and $\tilde{z}_{b+1}$, emit midpoint $\lfloor(a+b)/2\rfloor$ as a maximum; symmetrically for a minimum).
+   - Construct the strictly alternating index list $E = [e_0, e_1, \dots, e_k]$ where $e_0 = 0$ and $e_k = J$ are pinned endpoints.
+2. **Interior Peak–Valley Persistence Pruning**:
+   - Repeat while $|E| \ge 4$:
+     - For each interior consecutive pair $(e_p, e_{p+1})$ ($1 \le p \le |E| - 3$), compute vertical excursion $h_p = |\tilde{z}(e_{p+1}) - \tilde{z}(e_p)|$.
+     - Select $p^* = \arg\min_{1 \le p \le |E| - 3} h_p$ (deterministic tie-break: smallest index $p$).
+     - If $h_{p^*} < \varepsilon_z$, remove both $e_{p^*}$ and $e_{p^*+1}$ from $E$ (preserving strict alternation and retaining the globally taller summit / deeper valley on double-peaked ridges).
+     - Otherwise terminate the loop.
+3. **Leading & Trailing Endpoint Wobble Pruning**:
+   - **Leading wobble**: While $|E| \ge 3$ and $|\tilde{z}(e_1) - \tilde{z}(e_0)| < \varepsilon_z$ **AND** $|\tilde{z}(e_1) - \tilde{z}(e_0)| < |\tilde{z}(e_2) - \tilde{z}(e_1)|$, remove $e_1$.
+   - **Trailing wobble**: While $|E| \ge 3$ and $|\tilde{z}(e_{|E|-1}) - \tilde{z}(e_{|E|-2})| < \varepsilon_z$ **AND** $|\tilde{z}(e_{|E|-1}) - \tilde{z}(e_{|E|-2})| < |\tilde{z}(e_{|E|-2}) - \tilde{z}(e_{|E|-3})|$, remove $e_{|E|-2}$.
+4. **Output & Monotonicity Guarantee**:
+   - The surviving list $A = [a_0, a_1, \dots, a_m]$ ($a_0 = 0, a_m = J$) marks every macro summit and valley with prominence $\ge \varepsilon_z$. Every interior span $[a_r, a_{r+1}]$ is **strictly monotonic** (pure net ascent or pure net descent — never a climb+descent cancellation). Tag every interior anchor $a_1 \dots a_{m-1}$ with `isPrimaryExtremum = true` and `extremumType` (`crest` if $\tilde{z}(a_r) > \tilde{z}(a_{r-1})$, else `valley`).
+
+#### Stage 4 — Secondary Structural Breakpoints via Constrained Vertical-Residual RDP (Slope Knees)
+
+Within each monotonic anchor span $[a_r, a_{r+1}]$, run deterministic recursive `splitKnees(u, v)` to capture **both** `Flat ↔ Slope` transitions and genuine same-sign pitch breaks (e.g., `Gentle Climb +0.8% → Steep Kicker +3.5%`):
+
+1. If $(d_v - d_u) < 2 \cdot L_{\min}$, return `[]`.
+2. Over all candidate indices $w \in (u, v)$ satisfying $(d_w - d_u) \ge L_{\min}$ **AND** $(d_v - d_w) \ge L_{\min}$, compute vertical chord residual:
+   $$\delta(w) = \left|\tilde{z}_w - \left(\tilde{z}_u + \frac{d_w - d_u}{d_v - d_u}(\tilde{z}_v - \tilde{z}_u)\right)\right|$$
+   Let $w^* = \arg\max_w \delta(w)$ (deterministic tie-break: smallest index $w$).
+3. If no valid $w$ exists **OR** $\delta(w^*) < E_{\text{knee}}$, return `[]`.
+4. Compute smoothed sub-leg average grades:
+   $$\bar{g}_L = \frac{\tilde{z}_{w^*} - \tilde{z}_u}{d_{w^*} - d_u} \times 100.0, \qquad \bar{g}_R = \frac{\tilde{z}_v - \tilde{z}_{w^*}}{d_v - d_{w^*}} \times 100.0$$
+   Evaluate 5-tier categories (§19.3): `catL = classifyTerrain(barG_L, d_w* - d_u)` and `catR = classifyTerrain(barG_R, d_v - d_w*)`.
+5. **Dual Slope-Contrast Acceptance Gate**: Accept $w^*$ **iff**:
+   - **Flat $\leftrightarrow$ Slope Knee**: `(catL == flat) != (catR == flat)` **AND** $|\bar{g}_L - \bar{g}_R| \ge \Delta g_{\text{flatToSlope}}$, **OR**
+   - **Same-Sign Pitch Change Knee (e.g., Gentle $\leftrightarrow$ Steep)**: $|\bar{g}_L - \bar{g}_R| \ge \Delta g_{\text{sameSign}}$.
+6. If accepted, tag $w^*$ with `isPrimaryExtremum = false` and return `[...splitKnees(u, w*), w*, ...splitKnees(w*, v)]`; otherwise return `[]`.
+
+#### Stage 5 — Visual Pin Snapping, Sliver Protection, Same-Sign Cleanup & Final Guard
+
+Combine all Stage 3 and Stage 4 breakpoints into sorted boundary list $B = [b_0, b_1, \dots, b_n]$ ($b_0 = 0, b_n = J$) and execute strictly in order:
+
+1. **Zero-Lag Visual Extremum Snapping**:
+   - For each interior boundary $b_q$ with `isPrimaryExtremum == true`:
+     - Define safe search window $[u_{\min}, u_{\max}] = [\max(b_q - 5,\; b_{q-1} + 5),\; \min(b_q + 5,\; b_{q+1} - 5)]$ ($\pm 50.0\text{ m}$ on the `10 m` grid, guaranteeing zero boundary inversion and preserving `>= 50 m` spacing).
+     - If $u_{\min} \le u_{\max}$, update $b_q$ to $\arg\max_{j \in [u_{\min}, u_{\max}]} \tilde{z}^{\text{snap}}_j$ (if `crest`) or $\arg\min_{j \in [u_{\min}, u_{\max}]} \tilde{z}^{\text{snap}}_j$ (if `valley`) (smallest index on tie).
+2. **Boundary Tail Sliver Absorption**:
+   - While $n \ge 2$ and first segment $S_0$ has $(d_{b_1} - d_{b_0}) < L_{\text{tail}}$ **AND** $|\tilde{z}_{b_1} - \tilde{z}_{b_0}| < \varepsilon_z$: remove $b_1$.
+   - While $n \ge 2$ and last segment $S_{n-1}$ has $(d_{b_n} - d_{b_{n-1}}) < L_{\text{tail}}$ **AND** $|\tilde{z}_{b_n} - \tilde{z}_{b_{n-1}}| < \varepsilon_z$: remove $b_{n-1}$.
+3. **Hard `50.0 m` `EditableLap` Floor**:
+   - While $n \ge 2$ and any segment $S_i$ has $(d_{b_{i+1}} - d_{b_i}) < 50.0\text{ m}$: drop the adjacent interior boundary with `isPrimaryExtremum == false` (if both have equal priority, merge $S_i$ into the longer neighbor, left on tie).
+4. **Same-Sign Redundancy Cleanup (Opposite-Trend Reversal Protected)**:
+   - Repeat until no merge occurs: for any interior boundary $b_q$ ($1 \le q \le n - 1$) with **`isPrimaryExtremum == false`**, compute raw segment grades $\bar{g}_{q-1}, \bar{g}_q$ and 5-tier categories `cat_{q-1}`, `cat_q`.
+   - If `cat_{q-1} == cat_q` **AND** $|\bar{g}_{q-1} - \bar{g}_q| < \Delta g_{\text{merge}}$, remove $b_q$.
+   - **Opposite-Sign Invariant**: A Stage 3 primary crest/valley boundary (`isPrimaryExtremum == true`) separating an uphill leg ($\Delta z \ge +\varepsilon_z$) and a downhill leg ($\Delta z \le -\varepsilon_z$) — or vice versa — is **NEVER** removed.
+5. **Final Flat-Course & Barometric-Drift Guard (Non-Destructive)**:
+   - Convert surviving boundaries $B$ to candidate laps $[d_{b_r}, d_{b_{r+1}}]$ (forcing exact endpoints `startM_0 = 0.0` and `endM_{n-1} = D_total`) and evaluate each lap's 5-tier `LapTerrainCategory` (§19.3) from its true cleaned elevation grade $\bar{g}_r$ and distance $D_r$.
+   - If $n \le 1$ **OR** **every** candidate lap classifies as `LapTerrainCategory.flat` (protects flat runs experiencing slow weather barometric drift, e.g., `+12 m` over `15 km` = `+0.08%`):
+     - Return `flatCourseNoTransitions` without overwriting existing draft laps!
+6. **Output `EditableLap` Contract & Contextual Granularity Banner UX**:
+   - Emit $n$ contiguous `EditableLap` records preserving exact §18.2.4 invariants (`phase = LapPhase.unstructured`, `isIncluded = true`, `manualRunType = null`, `lapSource = LapSource.custom`, $\sum D_r \equiv D_{\text{raw,total}} \pm 0.01\text{ m}$, every $D_r \ge 50.0\text{ m}$).
+   - **Contextual Post-Split Banner UX**: Clicking **"Split by Grade"** in the Lap Editor toolbar executes `GradeSplitGranularity.balanced` immediately in 1 click. The confirmation banner displays the lap count alongside a compact 3-way segmented granularity selector (**`Macro` | `Balanced` | `Detailed`**) so the athlete can re-run at coarser or finer resolution in 1 tap without adding idle toolbar clutter.
+
+---
+
+### 19.3 5-Tier Universal `LapTerrainCategory` Specification (Equations, Palette & Font-Safety Contract)
+
+Upgrade `enum LapTerrainCategory` to **5 mutually exclusive tiers** evaluated dynamically on **every** lap (FIT Original, Auto 1 km, Manual Custom, or TP-PLA Grade-Split):
+
+```dart
+enum LapTerrainCategory {
+  steepClimb,
+  gentleClimb,
+  flat,
+  gentleDescent,
+  steepDescent,
+}
+```
+
+#### Exact Dual-Criteria Classification Equations
+
+For any lap $k$ with `hasValidElevationStream == true`, finite `avgGradePercent` ($\bar{g}_k$), and finite `distanceM` ($D_k > 0$), compute the exact sign-consistent **net elevation displacement**:
+$$\Delta z_{\text{net},k} = \frac{\bar{g}_k \cdot D_k}{100.0}$$
+*(Coupling $\Delta z_{\text{net},k}$ directly to `SplitSummary.avgGradePercent` and `SplitSummary.distanceM` guarantees 100% sign consistency, zero elevation-hysteresis contradiction, and universal availability across every callsite — Lap Editor, Lap Inspector, Chart 8 tooltips, and Tier 4 table.)*
+
+Evaluate strictly in top-to-bottom mutually exclusive order:
+
+1. **Null Guard**: Return `null` iff $\neg\texttt{hasValidElevationStream} \;\lor\; \bar{g}_k == \texttt{null} \;\lor\; \neg\bar{g}_k.\text{isFinite} \;\lor\; D_k \le 0$.
+2. **`steepClimb` (`Steep Climb` / `Salita Ripida`)**:
+   $$\bar{g}_k \ge +3.0\% \;\land\; \Delta z_{\text{net},k} \ge +4.0\text{ m}$$
+3. **`gentleClimb` (`Gentle Climb` / `Salita Leggera`)**:
+   $$\big(\bar{g}_k \ge +1.5\% \;\land\; \Delta z_{\text{net},k} \ge +4.0\text{ m}\big) \;\lor\; \big(\bar{g}_k \ge +0.5\% \;\land\; \Delta z_{\text{net},k} \ge +10.0\text{ m}\big)$$
+4. **`steepDescent` (`Steep Descent` / `Discesa Ripida`)**:
+   $$\bar{g}_k \le -3.0\% \;\land\; \Delta z_{\text{net},k} \le -4.0\text{ m}$$
+5. **`gentleDescent` (`Gentle Descent` / `Discesa Leggera`)**:
+   $$\big(\bar{g}_k \le -1.5\% \;\land\; \Delta z_{\text{net},k} \le -4.0\text{ m}\big) \;\lor\; \big(\bar{g}_k \le -0.5\% \;\land\; \Delta z_{\text{net},k} \le -10.0\text{ m}\big)$$
+6. **`flat` (`Flat` / `Piano`)**: All remaining finite cases.
+
+#### Visual Palette & Mandatory Font-Safety Contract (Zero Missing-Glyph `▯` Boxes)
+
+| `LapTerrainCategory` | English (`en`) | Italian (`it`) | Dark-Mode Color (Hex) | Flutter Widget Material `Icon` | `CustomPainter` Pure-ASCII Prefix |
+| :--- | :--- | :--- | :---: | :--- | :---: |
+| `steepClimb` | `Steep Climb` | `Salita Ripida` | Vivid Coral-Orange (`#F97316`) | `Icons.keyboard_double_arrow_up` | `++` |
+| `gentleClimb` | `Gentle Climb` | `Salita Leggera` | Warm Amber (`#FBBF24`) | `Icons.trending_up` | `+` |
+| `flat` | `Flat` | `Piano` | Muted Slate (`#94A3B8`) | `Icons.trending_flat` | `=` |
+| `gentleDescent` | `Gentle Descent` | `Discesa Leggera` | Sky Cyan (`#38BDF8`) | `Icons.trending_down` | `-` |
+| `steepDescent` | `Steep Descent` | `Discesa Ripida` | Bright Indigo (`#818CF8`) | `Icons.keyboard_double_arrow_down` | `--` |
+
+- **Strict Font-Safety Rule**: Never emit raw Unicode directional arrows (`↗`, `↘`, `→`, `↑`, `↓`) anywhere in Flutter Widgets or `CustomPainter` canvases. Always use native Material `Icon` widgets in Flutter UI and pure ASCII prefixes (`++`, `+`, `=`, `-`, `--`) or localized words inside `CustomPainter` / `TextPainter`.
+
+---
+
+### 19.4 Invariance, Pre-Demo Validation Matrix (`DREV-16`) & Bilingual Glossary
+
+#### 19.4.1 Mandatory Pre-Demo Validation Matrix (`DREV-16`)
+
+Before approving Sprint 16 (`APPROVED_FOR_DEMO`), `DREV-16` will audit:
+
+1. **100% Sprint 1–15 Analytical & Scoring Invariance**:
+   - `test/fixtures/24915433799.zip` (`29/29`): **`84 / 100`** (`81/85/84/86`), `28.90 km`, `Pa:Hr 4.20%`, `BFDI 0.9 / 100`, `0` corrective coach prescriptions, Propulsion `62.43% Hip / 37.57% Leg`.
+   - `test/fixtures/25271317917.zip` (`Active`-Only `L2, L4, L6, L8`): **`71 / 100`**, `6.38 km`, Propulsion `31.37% Hip`.
+   - `test/fixtures/25136401457.zip` (TCX `27/27`): **`83 / 100`** (`2/4` pillars), Propulsion `null`.
+   - External LLM Export (`Sprint 14`): 100% zero-derived-leak and zero-privacy-leak parity.
+2. **Real-Fixture `TP-PLA` Verification on `24915433799.zip` (`28.90 km`, `+297 m / -295 m`, $\Delta z_{\text{smooth}} \approx 75\text{ m}$)**:
+   - **Monotonic Granularity Scaling**: Strict non-decreasing lap count $N_{\text{macro}} \le N_{\text{balanced}} \le N_{\text{detailed}}$ with zero distance conservation error (`<= 0.01 m`) and every lap $\ge 50.0\text{ m}$.
+   - **`Balanced` Quality Bar**: Eliminates Sprint 15's `23`-lap twin 5-sliver summit fragmentation; produces **`~6–14` clean macro laps** (initial descent, Loop 1 climb/kicker, Loop 1 descent, Loop 2 climb/kicker, Loop 2 descent, final climb); the `4–6 km` sustained climbs (`+0.8%–1.0%`) and descents (`-0.8%–1.2%`) are tagged **`Gentle Climb` / `Gentle Descent`**, NOT `Flat`.
+   - **`Macro` Quality Bar**: Produces **`~6–8` pure macro laps** cleanly framing the major ascents and descents.
+   - **Visual Pin Alignment (`68-sprint16-*.png`)**: Inspect rendered elevation timeline to verify split pins sit visually dead-on the twin summits and valley bottoms with zero phase lag and zero unreadable micro-sliver clusters.
+3. **Real-Fixture Flat-Course Guards**:
+   - `25271317917.zip` (`Δz_raw ≈ 1.2 m`) & `25136401457.zip` (`Δz_raw = 0.0 m`): Both trigger `flatCourseNoTransitions` non-destructively (preserving `10` / `27` existing laps) across all 3 granularity presets (`macro`, `balanced`, `detailed`).
+4. **Mandatory Synthetic Counter-Tests**:
+   - **Indoor / Null-Elevation Guard**: `hasValidElevationStream == false` → `noElevationStream`, button disabled, `LapTerrainCategory == null`.
+   - **Slow Barometric-Drift Counter-Test**: `15.0 km` linear drift from `100.0 m` to `112.0 m` (`+12.0 m` gain, `+0.08%` grade) → passes Stage 2 pre-guard (`>= 10 m`) yet triggers **Stage 5 Final Flat-Course Guard** (`flatCourseNoTransitions`) because all resulting laps classify as `flat`.
+   - **User-Screenshot Morphology Regression Fixture (`18.0 km`, $\Delta z_{\text{smooth}} \approx 65\text{ m}$)**: Synthetic profile faithfully reproducing the real-world failure topology:
+     - `0.0–5.4 km`: sustained gentle climb (`+32 m`, `+0.59%`) with a sharp `60 m` `-3.5 m` overpass V-notch at `5.2 km`;
+     - `5.4–8.1 km`: sustained gentle descent (`-18 m`, `-0.67%`);
+     - `8.1–10.5 km`: rolling climb (`+22 m`, `+0.92%`) with 3 superimposed `±3.5 m` undulating humps (`~400 m` each);
+     - `10.5–11.4 km`: saddle descent (`-11 m`, `-1.22%`);
+     - `11.4–12.6 km`: main summit climb (`+22 m`, `+1.83%`);
+     - `12.6–18.0 km`: long final descent (`-47 m`, `-0.87%`) with an `80 m` `+3.5 m` overpass bump at `15.0 km`.
+     - **Required `Balanced` Output**: Exactly **`6` clean macro laps** (`Gentle Climb`, `Gentle Descent`, `Gentle Climb`, `Gentle Descent`, `Gentle Climb`, `Gentle Descent`) with pins snapped within `±60 m` of `5.4, 8.1, 10.5, 11.4, 12.6 km` — **zero** climb+descent mergers, **zero** overpass false splits, and **zero** rolling-hump slivers!
+   - **Same-Sign Knee Counter-Test (`Gentle → Steep`)**: `2.5 km` `+0.8%` (`+20 m`) followed by `1.5 km` `+3.6%` (`+54 m`) → split cleanly at `2.5 km` (`±60 m`) into `Gentle Climb` + `Steep Climb` (Stage 4 knee $\delta \approx 26\text{ m} \ge E_{\text{knee}}$ and $\Delta\bar{g} = 2.8\% \ge 1.4\%$).
+   - **5-Tier Boundary & Font-Safety Audit**: Unit-verify all 5 `LapTerrainCategory` boundaries (`+3.0%/+4m`, `+1.5%/+4m`, `+0.5%/+10m`, flat, symmetric descents, short glitch `<4m` → `flat`), zero `▯` missing-glyph boxes across Desktop (`1440 px`) & Mobile (`375 px`) screenshots, and post-split contextual granularity selector interaction.
+
+#### 19.4.2 Canonical Bilingual (`en` / `it`) Sprint 16 UI Glossary
+
+| Localization Key | English (`en`) | Italian (`it`) |
+| :--- | :--- | :--- |
+| `lap_editor_auto_grade_btn` | `Split by Grade` | `Lap per Pendenza` |
+| `lap_editor_auto_grade_tooltip` | `Auto-split laps at major crests, valleys & slope changes (Balanced)` | `Dividi automaticamente su creste, valli e cambi di pendenza (Bilanciato)` |
+| `lap_editor_auto_grade_applied` | `Created {Count} terrain laps ({Granularity})` | `Creati {Count} lap per pendenza ({Granularity})` |
+| `lap_editor_auto_grade_flat_notice` | `No significant elevation changes detected (Flat course)` | `Nessuna variazione altimetrica significativa rilevata (Percorso pianeggiante)` |
+| `grade_granularity_macro` | `Macro` | `Macro` |
+| `grade_granularity_macro_hint` | `Major climbs & descents only` | `Solo grandi salite e discese` |
+| `grade_granularity_balanced` | `Balanced` | `Bilanciato` |
+| `grade_granularity_balanced_hint` | `Crests, valleys & clear slope changes` | `Creste, valli e cambi netti di pendenza` |
+| `grade_granularity_detailed` | `Detailed` | `Dettagliato` |
+| `grade_granularity_detailed_hint` | `Includes shorter hills & rolling undulations` | `Include salite brevi e ondulazioni` |
+| `terrain_tag_steep_climb` | `Steep Climb` | `Salita Ripida` |
+| `terrain_tag_gentle_climb` | `Gentle Climb` | `Salita Leggera` |
+| `terrain_tag_flat` | `Flat` | `Piano` |
+| `terrain_tag_gentle_descent` | `Gentle Descent` | `Discesa Leggera` |
+| `terrain_tag_steep_descent` | `Steep Descent` | `Discesa Ripida` |

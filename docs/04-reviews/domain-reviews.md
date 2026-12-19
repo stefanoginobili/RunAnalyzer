@@ -721,3 +721,52 @@ Verified **100% bit-for-bit Sprint 1–14 analytical, Tier 1 Health Pillar, and 
 
 ### 5. Sign-Off
 All Sprint 15 (§18) mathematical, topographic, biomechanical, grade-compensation, graceful-degradation, font-safety, bilingual (`EN`/`IT`), and responsive criteria are fully satisfied with **100% Sprint 1–14 tri-fixture Tier 1 & Virtual Coach invariance**. Cleared for Client Demo (**`APPROVED_FOR_DEMO`**).
+
+
+---
+
+## Domain Review `DREV-16` — Sprint 16 (`RunAnalyzer v1.15` — `TP-PLA` Topographic Auto-Lapping, Contextual Granularity Banner & Universal 5-Tier Terrain Classification)
+- **Date**: `2026-12-19`
+- **Reviewer**: `domain-expert` (Running & Biomechanics Consultant)
+- **Coordinator**: `analyst`
+- **Scope**: [`docs/01-product/domain-guidelines.md`](../01-product/domain-guidelines.md) (§19), [`docs/04-reviews/screenshots/diagnostic-report.md`](./screenshots/diagnostic-report.md) (§17), Golden PNGs `68`, `73`, `74`, `75`, and the strengthened Visual Signal-to-Boundary Alignment & Anti-Chatter Checklist ([`.agents/agents/domain-expert.md`](../../.agents/agents/domain-expert.md) §3.2)
+- **Verdict**: **`APPROVED_FOR_DEMO`**
+
+### 1. Sprint 1–15 Tri-Fixture Analytical & Scoring Invariance Audit (§19.4.1)
+- **`24915433799.zip` (`29/29`)**: **`84 / 100`** (`62.43% Hip`, `rx = 0`). **EXACT PARITY.**
+- **`25271317917.zip` (`Active`-Only `L2, L4, L6, L8`)**: **`71 / 100`** (`31.37% Hip`). **EXACT PARITY.**
+- **`25136401457.zip` (TCX `27/27`, No RD)**: **`83 / 100`** (`2/4` pillars, `propulsionNull = true`). **EXACT PARITY.**
+- **Sprint 14 External LLM Export Guardrails**: `llmZeroLeakPassed = true`. **EXACT PARITY.**
+
+### 2. `TP-PLA` Topographic Segmentation & 5-Tier Dual-Criteria Classification Audit (§19.2–§19.3)
+- **`24915433799.zip` (`28.90 km`, `smoothRange = 64.98 m`) Monotonic Granularity Scaling**:
+  - `macro`: **`6` laps** (`3` Gentle Climb, `3` Gentle Descent, `0` Flat; `minLap = 1640.0 m`, `err = 0.0 m`) — cleanly isolates the 6 macro climbs & descents of the twin-loop circuit.
+  - `balanced` *(1-click default)*: **`13` laps** (`1` Steep Climb, `3` Gentle Climb, `3` Flat, `2` Gentle Descent, `4` Steep Descent; `minLap = 380.0 m`, `err = 0.0 m`) — eliminates Sprint 15's `23`-lap twin 5-sliver summit explosions.
+  - `detailed`: **`28` laps** (`2` Steep Climb, `4` Gentle Climb, `12` Flat, `6` Gentle Descent, `4` Steep Descent; `minLap = 200.0 m`, `err = 0.0 m`).
+  - Strict monotonicity verified: `macro (6) <= balanced (13) <= detailed (28)`. **PASS.**
+- **Hand Cross-Check of All 13 `Balanced` Laps Against §19.3 Equations**:
+  - Sustained gentle climbs/descents accurately rescued from false `Flat`: `L3` (`6.33 km`, `+1.01%`, `+64.19 m` $\rightarrow$ `gentleClimb`), `L5` (`1.98 km`, `-0.88%`, `-17.4 m` $\rightarrow$ `gentleDescent`), `L8` (`5.46 km`, `+0.82%`, `+45.0 m` $\rightarrow$ `gentleClimb`), `L11` (`6.43 km`, `-0.77%`, `-49.8 m` $\rightarrow$ `gentleDescent`).
+  - Same-sign knee split verified live on Loop 2 approach: `L8` (`+0.82%`, `5.46 km`) cleanly separated from steeper summit kicker `L9` (`+2.34%`, `890 m`, $\Delta\bar{g} = +1.52\% \ge 1.4\%$).
+  - Steep plunges/kickers accurately tagged: `L2` (`-3.66%`), `L4` (`-4.10%`), `L7` (`-3.49%`), `L10` (`-4.16%`) $\rightarrow$ `steepDescent`; `L12` (`+3.88%`, `+20.2 m`) $\rightarrow$ `steepClimb`.
+  - Sub-threshold boundary cases verified exact: `L1` (`-0.74%`, `-8.2 m` `< 10.0 m`), `L6` (`-0.37%` `< 0.5%`), `L13` (`+0.84%`, `+9.8 m` `< 10.0 m`) $\rightarrow$ `flat`. **PASS.**
+- **Real Flat-Course, Indoor & Synthetic Counter-Tests**:
+  - `25271317917.zip` & `25136401457.zip` (TCX): `flatCourseNoTransitions` across **all 3 presets** (`macro`, `balanced`, `detailed`), preserving existing `10` / `27` laps non-destructively. **PASS.**
+  - Indoor / null-elevation stream: `noElevationStream`. **PASS.**
+  - **Slow Barometric-Drift (`15.0 km`, `+12.0 m`, `+0.08%`)**: Caught cleanly by Stage 5 Final Flat-Course Guard (`flatCourseNoTransitions`, `passed = true`). **PASS.**
+  - **Same-Sign Knee (`+0.8%` $\rightarrow$ `+3.6%`)**: Clean `2`-lap split (`Gentle Climb` + `Steep Climb`, `pinErr = 10.0 m`, `passed = true`). **PASS.**
+  - **User-Screenshot Morphology Regression (`18.0 km`)**: Exact **`6` macro laps** with `maxPinErr = 10.0 m` (`<= 60 m` budget, `passed = true`). **PASS.**
+
+### 3. Visual Signal-to-Boundary Alignment, Anti-Chatter & Font-Safety Audit (PNGs `68`, `73`, `74`, `75`)
+- **PNG 68 (`24915433799.zip`, `Balanced`, `13` laps, Desktop `1440 px`)**:
+  - *Macro Trend Integrity*: Zero opposite-sign macro trends merged across the entire `28.90 km` elevation trace.
+  - *Peak/Valley/Knee Alignment*: Dashed vertical pins align pixel-accurate on both major summits (`7.97 km`, `20.41 km`), all three valley troughs (`1.64 km`, `14.06 km`, `27.22 km`), and every steep-pitch knee with zero hysteresis phase lag.
+  - *Anti-Chatter & UI*: Twin 5-sliver summit explosions eliminated; contextual banner displays `Created 13 terrain laps (Balanced)` with clean `Macro | Balanced | Detailed` selector; bottom legend renders all 5 universal Material-icon badges cleanly (`Steep Climb (+4.2%)`, `Gentle Climb (+1.4%)`, `Flat (+0.1%)`, `Gentle Descent (-1.3%)`, `Steep Descent (-3.9%)`). **PASS.**
+- **PNG 73 (`18.0 km` Synthetic User-Screenshot Morphology, `Balanced`, Desktop `1440 px`)**:
+  - *Macro Trend Integrity & Peak/Valley Alignment*: Exact `6` laps (`L1`–`L6`) with every dashed pin dead-on its crest or valley (`5.4, 8.1, 10.5, 11.4, 12.6 km`). Both the `5.2 km` overpass V-notch inside `L1` and the `15.0 km` overpass bump inside `L6` are visibly ignored; all 3 undulating humps inside `L3` are cleanly unified with zero micro-sliver chatter and 100% legible labels. **PASS.**
+- **PNG 74 (Italian 5-Tier Terrain Badges & Contextual Granularity, Desktop `1440 px`)**:
+  - Authentic Italian localization across all 4 surfaces: Lap Editor (`Creati 13 lap per pendenza (Bilanciato)` + centered `Macro | Bilanciato | Dettagliato`), Lap Inspector (`Discesa Ripida (-4.0%)`), Lap Detail Sheet (`Salita Leggera (+1.2%)`), Tier 3 Chart 8 (`Salita Ripida (+4.0%)`), and Tier 4 `GRADE` column displaying all 5 tiers side-by-side with distinct accessible colors and native Material icons. **Zero missing-glyph `▯` boxes.** **PASS.**
+- **PNG 75 (Mobile Portrait `375 px` Granularity Banner & 5-Tier Badges)**:
+  - Clean responsive wrapping of toolbar (`Split by Grade`), stacked banner with centered `Macro | Balanced | Detailed` tap pills, aligned twin-loop elevation timeline, and 2-row 5-tier badge showcase with zero overflow and zero `▯` boxes. **PASS.**
+
+### 4. Sign-Off
+All Sprint 16 (§19) mathematical, topographic, visual signal-to-boundary alignment, anti-chatter, 5-tier classification, guard, font-safety, bilingual (`EN`/`IT`), and responsive criteria are fully satisfied with **100% Sprint 1–15 tri-fixture invariance**. Cleared for Client Demo (**`APPROVED_FOR_DEMO`**).

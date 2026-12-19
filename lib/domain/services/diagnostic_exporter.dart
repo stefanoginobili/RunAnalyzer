@@ -59,6 +59,7 @@ class DiagnosticExporter {
     AnalyzedActivity baseline,
     List<DiagnosticScenarioReport> scenarios, {
     PreparedRawActivity? baselinePrepared,
+    PreparedRawActivity? invernalissimaPrepared,
   }) {
     const encoder = JsonEncoder.withIndent('  ');
     final map = toJsonMap(baseline);
@@ -100,6 +101,12 @@ class DiagnosticExporter {
     map['sprint15SmartLapsAndPropulsion'] = _buildSprint15AuditJson(
       baseline: baseline,
       baselinePrepared: baselinePrepared,
+      scenarios: scenarios,
+    );
+    map['sprint16TpPlaTopographicAutoLapping'] = _buildSprint16AuditJson(
+      baseline: baseline,
+      baselinePrepared: baselinePrepared,
+      invernalissimaPrepared: invernalissimaPrepared,
       scenarios: scenarios,
     );
     return encoder.convert(map);
@@ -879,6 +886,7 @@ class DiagnosticExporter {
     AnalyzedActivity baseline,
     List<DiagnosticScenarioReport> scenarios, {
     PreparedRawActivity? baselinePrepared,
+    PreparedRawActivity? invernalissimaPrepared,
   }) {
     final buf = StringBuffer(toMarkdown(baseline));
     if (scenarios.isEmpty) return buf.toString();
@@ -997,6 +1005,14 @@ class DiagnosticExporter {
       buf,
       baseline: baseline,
       baselinePrepared: baselinePrepared,
+      scenarios: scenarios,
+    );
+
+    _appendSprint16MarkdownSection(
+      buf,
+      baseline: baseline,
+      baselinePrepared: baselinePrepared,
+      invernalissimaPrepared: invernalissimaPrepared,
       scenarios: scenarios,
     );
 
@@ -3382,6 +3398,573 @@ class DiagnosticExporter {
       '`llmZeroDerivedPropulsionPassed=${syn['llmZeroDerivedPropulsionPassed']}`',
     );
     buf.writeln();
+  }
+
+  Map<String, dynamic> _buildSprint16AuditJson({
+    required AnalyzedActivity baseline,
+    PreparedRawActivity? baselinePrepared,
+    PreparedRawActivity? invernalissimaPrepared,
+    required List<DiagnosticScenarioReport> scenarios,
+  }) {
+    const analyzer = ActivityAnalyzer();
+    const lapEditor = LapEditorService();
+    const llmExporter = LlmPromptExporter();
+
+    AnalyzedActivity? activeOnlyAct;
+    PreparedRawActivity? activeOnlyPrep;
+    AnalyzedActivity? tcxAct;
+    PreparedRawActivity? tcxPrep;
+    for (final s in scenarios) {
+      if (s.key == '25271317917_defaultActiveOnly') {
+        activeOnlyAct = s.activity;
+        activeOnlyPrep = s.prepared;
+      } else if (s.key == '25136401457_tcxTrackRun') {
+        tcxAct = s.activity;
+        tcxPrep = s.prepared;
+      }
+    }
+
+    Map<String, dynamic> summarizePresetFor(
+      PreparedRawActivity prep,
+      GradeSplitGranularity g,
+    ) {
+      final hasElev =
+          LapTrackStreamAvailability.fromPrepared(prep).hasValidElevationStream;
+      final altLookup = _buildDiagnosticAltitudeLookup(prep.fullCleanedRecords);
+      final res = lapEditor.autoSplitByTerrainGrade(
+        fullCleaned: prep.fullCleanedRecords,
+        rawTotalDistanceM: prep.rawTotalDistanceM,
+        hasValidElevationStream: hasElev,
+        granularity: g,
+      );
+      final totalDist =
+          res.laps.fold<double>(0.0, (sum, l) => sum + l.distanceM);
+      final minLap = res.laps.isEmpty
+          ? 0.0
+          : res.laps.map((l) => l.distanceM).reduce(math.min);
+      return {
+        'status': res.status.name,
+        'granularity': g.name,
+        'lapCount': res.laps.length,
+        'steepClimbCount': res.steepClimbCount,
+        'gentleClimbCount': res.gentleClimbCount,
+        'flatCount': res.flatCount,
+        'gentleDescentCount': res.gentleDescentCount,
+        'steepDescentCount': res.steepDescentCount,
+        'rawElevationRangeM':
+            double.parse(res.rawElevationRangeM.toStringAsFixed(2)),
+        'smoothElevationRangeM':
+            double.parse(res.smoothElevationRangeM.toStringAsFixed(2)),
+        'conservationErrorM': double.parse(
+          (totalDist - prep.rawTotalDistanceM).abs().toStringAsFixed(4),
+        ),
+        'minLapDistanceM': double.parse(minLap.toStringAsFixed(2)),
+        if (g == GradeSplitGranularity.balanced)
+          'laps': [
+            for (final lap in res.laps)
+              () {
+                final dz =
+                    altLookup(lap.endDistanceM) - altLookup(lap.startDistanceM);
+                final avgGrade =
+                    lap.distanceM > 0.0 ? (dz / lap.distanceM) * 100.0 : 0.0;
+                final cat = classifyLapTerrainCategory(
+                  avgGradePercent: avgGrade,
+                  distanceM: lap.distanceM,
+                  hasValidElevationStream: true,
+                );
+                return {
+                  'lapIndex': lap.lapIndex,
+                  'startKm': double.parse(
+                      (lap.startDistanceM / 1000.0).toStringAsFixed(3)),
+                  'endKm': double.parse(
+                      (lap.endDistanceM / 1000.0).toStringAsFixed(3)),
+                  'distanceM': double.parse(lap.distanceM.toStringAsFixed(1)),
+                  'netElevationM': double.parse(dz.toStringAsFixed(2)),
+                  'avgGradePercent': double.parse(avgGrade.toStringAsFixed(2)),
+                  'terrainCategory': cat?.name ?? 'flat',
+                };
+              }(),
+          ],
+      };
+    }
+
+    final longPrep = baselinePrepared ?? analyzer.prepare(baseline.rawActivity);
+    final macroSummary = summarizePresetFor(longPrep, GradeSplitGranularity.macro);
+    final balancedSummary =
+        summarizePresetFor(longPrep, GradeSplitGranularity.balanced);
+    final detailedSummary =
+        summarizePresetFor(longPrep, GradeSplitGranularity.detailed);
+
+    final macroN = macroSummary['lapCount'] as int;
+    final balancedN = balancedSummary['lapCount'] as int;
+    final detailedN = detailedSummary['lapCount'] as int;
+
+    Map<String, dynamic>? invernalissimaAudit;
+    if (invernalissimaPrepared != null) {
+      final invMacro = summarizePresetFor(
+        invernalissimaPrepared,
+        GradeSplitGranularity.macro,
+      );
+      final invBal = summarizePresetFor(
+        invernalissimaPrepared,
+        GradeSplitGranularity.balanced,
+      );
+      final invDet = summarizePresetFor(
+        invernalissimaPrepared,
+        GradeSplitGranularity.detailed,
+      );
+      final mN = invMacro['lapCount'] as int;
+      final bN = invBal['lapCount'] as int;
+      final dN = invDet['lapCount'] as int;
+      invernalissimaAudit = {
+        'monotonicCountPassed': mN <= bN && bN <= dN,
+        'macro': invMacro,
+        'balanced': invBal,
+        'detailed': invDet,
+      };
+    }
+
+    Map<String, String> flatGuardsFor(
+      AnalyzedActivity? act,
+      PreparedRawActivity? prepped,
+    ) {
+      if (act == null) return const {};
+      final prep = prepped ?? analyzer.prepare(act.rawActivity);
+      final hasElev =
+          LapTrackStreamAvailability.fromPrepared(prep).hasValidElevationStream;
+      return {
+        for (final g in GradeSplitGranularity.values)
+          g.name: lapEditor
+              .autoSplitByTerrainGrade(
+                fullCleaned: prep.fullCleanedRecords,
+                rawTotalDistanceM: prep.rawTotalDistanceM,
+                hasValidElevationStream: hasElev,
+                granularity: g,
+              )
+              .status
+              .name,
+      };
+    }
+
+    // Synthetic counter-tests (§19.4.1 & §20.5)
+    final indoorRes = lapEditor.autoSplitByTerrainGrade(
+      fullCleaned: const [],
+      rawTotalDistanceM: 5000.0,
+      hasValidElevationStream: false,
+    );
+
+    final driftRecs = _buildDiagnosticLinearRecords(15000.0, 100.0, 112.0);
+    final driftRes = lapEditor.autoSplitByTerrainGrade(
+      fullCleaned: driftRecs,
+      rawTotalDistanceM: 15000.0,
+      hasValidElevationStream: true,
+    );
+
+    final morphRecs = _buildDiagnosticScreenshotMorphologyRecords();
+    final morphRes = lapEditor.autoSplitByTerrainGrade(
+      fullCleaned: morphRecs,
+      rawTotalDistanceM: 18000.0,
+      hasValidElevationStream: true,
+      granularity: GradeSplitGranularity.balanced,
+    );
+    const expectedPins = [5400.0, 8100.0, 10500.0, 11400.0, 12600.0];
+    final morphMaxPinErrM = morphRes.laps.length == 6
+        ? [
+            for (int i = 0; i < expectedPins.length; i++)
+              (morphRes.laps[i].endDistanceM - expectedPins[i]).abs(),
+          ].reduce(math.max)
+        : 9999.0;
+
+    final kneeRecs = _buildDiagnosticSameSignKneeRecords();
+    final kneeRes = lapEditor.autoSplitByTerrainGrade(
+      fullCleaned: kneeRecs,
+      rawTotalDistanceM: 4000.0,
+      hasValidElevationStream: true,
+      granularity: GradeSplitGranularity.balanced,
+    );
+    final kneePinErrM = kneeRes.laps.length == 2
+        ? (kneeRes.laps.first.endDistanceM - 2500.0).abs()
+        : 9999.0;
+
+    final llmExportLong = llmExporter.export(
+      activity: baseline,
+      profile: baseline.profile,
+      locale: AppLocale.en,
+      granularity: LlmExportGranularity.auto,
+      fullCleanedRecords: longPrep.fullCleanedRecords,
+    );
+    const bannedTerms = [
+      'steepClimb',
+      'gentleClimb',
+      'gentleDescent',
+      'steepDescent',
+      'TP-PLA',
+      'GradeSplitGranularity',
+      'hipDrivePercent',
+      'legDrivePercent',
+    ];
+    final llmLeaks = [
+      for (final term in bannedTerms)
+        if (llmExportLong.text.contains(term)) term,
+    ];
+
+    return {
+      'triFixtureInvariance': {
+        '24915433799_zip': {
+          'overall': baseline.healthScores.overallScore,
+          'pillars': [
+            baseline.healthScores.springMassElasticity,
+            baseline.healthScores.gaitPropulsionEconomy,
+            baseline.healthScores.bilateralSymmetry,
+            baseline.healthScores.cardiovascularNeuromuscularDurability,
+          ],
+          'prescriptionCount': baseline.coachingPrescriptions.length,
+          'sessionHipPct': baseline.propulsionSummary == null
+              ? null
+              : double.parse(baseline.propulsionSummary!.hipDrivePercent
+                  .toStringAsFixed(2)),
+        },
+        if (activeOnlyAct != null)
+          '25271317917_zip_activeOnly': {
+            'overall': activeOnlyAct.healthScores.overallScore,
+            'sessionHipPct': activeOnlyAct.propulsionSummary == null
+                ? null
+                : double.parse(activeOnlyAct.propulsionSummary!.hipDrivePercent
+                    .toStringAsFixed(2)),
+          },
+        if (tcxAct != null)
+          '25136401457_zip_tcx': {
+            'overall': tcxAct.healthScores.overallScore,
+            'availablePillarCount': tcxAct.healthScores.availablePillarCount,
+            'propulsionSummaryIsNull': tcxAct.propulsionSummary == null,
+          },
+        'llmZeroLeakPassed': llmLeaks.isEmpty,
+        'llmLeaks': llmLeaks,
+      },
+      'longRun24915433799TpPla': {
+        'monotonicCountPassed': macroN <= balancedN && balancedN <= detailedN,
+        'macro': macroSummary,
+        'balanced': balancedSummary,
+        'detailed': detailedSummary,
+      },
+      if (invernalissimaAudit != null) 'invernalissima2026': invernalissimaAudit,
+      'realFlatCourseGuards': {
+        if (activeOnlyAct != null)
+          '25271317917_zip': flatGuardsFor(activeOnlyAct, activeOnlyPrep),
+        if (tcxAct != null)
+          '25136401457_zip': flatGuardsFor(tcxAct, tcxPrep),
+      },
+      'syntheticCounterTests': {
+        'indoorGuardStatus': indoorRes.status.name,
+        'barometricDrift15km12m': {
+          'status': driftRes.status.name,
+          'rawElevationRangeM':
+              double.parse(driftRes.rawElevationRangeM.toStringAsFixed(2)),
+          'passed': driftRes.status ==
+              GradeAutoSplitStatus.flatCourseNoTransitions,
+        },
+        'screenshotMorphology18km': {
+          'status': morphRes.status.name,
+          'lapCount': morphRes.laps.length,
+          'gentleClimbCount': morphRes.gentleClimbCount,
+          'gentleDescentCount': morphRes.gentleDescentCount,
+          'maxPinErrorM': double.parse(morphMaxPinErrM.toStringAsFixed(1)),
+          'passed': morphRes.status == GradeAutoSplitStatus.created &&
+              morphRes.laps.length == 6 &&
+              morphRes.gentleClimbCount == 3 &&
+              morphRes.gentleDescentCount == 3 &&
+              morphMaxPinErrM <= 60.0,
+        },
+        'sameSignKneeGentleToSteep': {
+          'status': kneeRes.status.name,
+          'lapCount': kneeRes.laps.length,
+          'steepClimbCount': kneeRes.steepClimbCount,
+          'gentleClimbCount': kneeRes.gentleClimbCount,
+          'pinErrorM': double.parse(kneePinErrM.toStringAsFixed(1)),
+          'passed': kneeRes.status == GradeAutoSplitStatus.created &&
+              kneeRes.laps.length == 2 &&
+              kneeRes.gentleClimbCount == 1 &&
+              kneeRes.steepClimbCount == 1 &&
+              kneePinErrM <= 60.0,
+        },
+        'terrainBoundaryMatrix': {
+          'steepClimb_3pct_150m_4_5m': classifyLapTerrainCategory(
+            avgGradePercent: 3.0,
+            distanceM: 150.0,
+            hasValidElevationStream: true,
+          )?.name,
+          'gentleClimb_1_5pct_300m_4_5m': classifyLapTerrainCategory(
+            avgGradePercent: 1.5,
+            distanceM: 300.0,
+            hasValidElevationStream: true,
+          )?.name,
+          'gentleClimb_0_5pct_2000m_10m': classifyLapTerrainCategory(
+            avgGradePercent: 0.5,
+            distanceM: 2000.0,
+            hasValidElevationStream: true,
+          )?.name,
+          'shortGlitch_4pct_80m_3_2m': classifyLapTerrainCategory(
+            avgGradePercent: 4.0,
+            distanceM: 80.0,
+            hasValidElevationStream: true,
+          )?.name,
+          'gentleDescent_neg0_5pct_2000m_neg10m': classifyLapTerrainCategory(
+            avgGradePercent: -0.5,
+            distanceM: 2000.0,
+            hasValidElevationStream: true,
+          )?.name,
+          'steepDescent_neg3pct_150m_neg4_5m': classifyLapTerrainCategory(
+            avgGradePercent: -3.0,
+            distanceM: 150.0,
+            hasValidElevationStream: true,
+          )?.name,
+          'indoorNoElevation': classifyLapTerrainCategory(
+            avgGradePercent: 4.0,
+            distanceM: 1000.0,
+            hasValidElevationStream: false,
+          )?.name,
+        },
+      },
+    };
+  }
+
+  void _appendSprint16MarkdownSection(
+    StringBuffer buf, {
+    required AnalyzedActivity baseline,
+    PreparedRawActivity? baselinePrepared,
+    PreparedRawActivity? invernalissimaPrepared,
+    required List<DiagnosticScenarioReport> scenarios,
+  }) {
+    final audit = _buildSprint16AuditJson(
+      baseline: baseline,
+      baselinePrepared: baselinePrepared,
+      invernalissimaPrepared: invernalissimaPrepared,
+      scenarios: scenarios,
+    );
+    final inv = audit['triFixtureInvariance'] as Map<String, dynamic>;
+    final longTp = audit['longRun24915433799TpPla'] as Map<String, dynamic>;
+    final flatGuards = audit['realFlatCourseGuards'] as Map<String, dynamic>;
+    final syn = audit['syntheticCounterTests'] as Map<String, dynamic>;
+
+    final longInv = inv['24915433799_zip'] as Map<String, dynamic>;
+    final activeInv = inv['25271317917_zip_activeOnly'] as Map<String, dynamic>?;
+    final tcxInv = inv['25136401457_zip_tcx'] as Map<String, dynamic>?;
+    final macro = longTp['macro'] as Map<String, dynamic>;
+    final balanced = longTp['balanced'] as Map<String, dynamic>;
+    final detailed = longTp['detailed'] as Map<String, dynamic>;
+    final balLaps = balanced['laps'] as List<dynamic>;
+
+    buf.writeln();
+    buf.writeln('---');
+    buf.writeln(
+      '## 17. Sprint 16 TP-PLA Topographic Auto-Lapping & 5-Tier Terrain Classification Audit',
+    );
+    buf.writeln();
+    buf.writeln(
+      '- **Sprint 1–15 Tri-Fixture Invariance**: '
+      '`24915433799.zip` = `${longInv['overall']}/100` (`${longInv['sessionHipPct']}% Hip`, `rx=${longInv['prescriptionCount']}`), '
+      '`25271317917.zip` Active-Only = `${activeInv?['overall']}/100` (`${activeInv?['sessionHipPct']}% Hip`), '
+      '`25136401457.zip` TCX = `${tcxInv?['overall']}/100` (`${tcxInv?['availablePillarCount']}/4` pillars, `propulsionNull=${tcxInv?['propulsionSummaryIsNull']}`), '
+      '`llmZeroLeakPassed=${inv['llmZeroLeakPassed']}`',
+    );
+    buf.writeln(
+      '- **`24915433799.zip` Monotonic Scaling**: '
+      '`macro=${macro['lapCount']}` <= `balanced=${balanced['lapCount']}` <= `detailed=${detailed['lapCount']}` '
+      '(`monotonic=${longTp['monotonicCountPassed']}`, '
+      '`smoothRange=${balanced['smoothElevationRangeM']} m`, '
+      '`err=${balanced['conservationErrorM']} m`, '
+      '`minLap=${balanced['minLapDistanceM']} m`)',
+    );
+    buf.writeln();
+    buf.writeln('| Preset | Status | Laps | Steep+ | Gentle+ | Flat | Gentle- | Steep- | Err (m) | Min Lap (m) |');
+    buf.writeln('| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |');
+    for (final entry in [('macro', macro), ('balanced', balanced), ('detailed', detailed)]) {
+      final m = entry.$2;
+      buf.writeln(
+        '| `${entry.$1}` | `${m['status']}` | ${m['lapCount']} | ${m['steepClimbCount']} | ${m['gentleClimbCount']} | ${m['flatCount']} | ${m['gentleDescentCount']} | ${m['steepDescentCount']} | ${m['conservationErrorM']} | ${m['minLapDistanceM']} |',
+      );
+    }
+    buf.writeln();
+    buf.writeln('### `24915433799.zip` `Balanced` Per-Lap Breakdown');
+    buf.writeln();
+    buf.writeln('| Lap | Start–End (km) | Dist (m) | Net Δz (m) | Avg Grade (%) | 5-Tier Category |');
+    buf.writeln('| :---: | :---: | :---: | :---: | :---: | :--- |');
+    for (final rawLap in balLaps) {
+      final l = rawLap as Map<String, dynamic>;
+      buf.writeln(
+        '| L${l['lapIndex']} | ${l['startKm']}–${l['endKm']} | ${l['distanceM']} | ${l['netElevationM']} | ${l['avgGradePercent']}% | `${l['terrainCategory']}` |',
+      );
+    }
+    buf.writeln();
+    buf.writeln(
+      '- **Real Flat-Course Guards**: '
+      '`25271317917=${flatGuards['25271317917_zip']}`, '
+      '`25136401457=${flatGuards['25136401457_zip']}`',
+    );
+    final drift = syn['barometricDrift15km12m'] as Map<String, dynamic>;
+    final morph = syn['screenshotMorphology18km'] as Map<String, dynamic>;
+    final knee = syn['sameSignKneeGentleToSteep'] as Map<String, dynamic>;
+    buf.writeln(
+      '- **Synthetic Counter-Tests**: '
+      '`indoor=${syn['indoorGuardStatus']}`, '
+      '`barometricDrift15km12m=${drift['status']}` (`passed=${drift['passed']}`), '
+      '`screenshotMorphology18km=${morph['lapCount']} laps` (`maxPinErr=${morph['maxPinErrorM']} m`, `passed=${morph['passed']}`), '
+      '`sameSignKnee=${knee['lapCount']} laps` (`pinErr=${knee['pinErrorM']} m`, `passed=${knee['passed']}`)',
+    );
+    final inv26 = audit['invernalissima2026'] as Map<String, dynamic>?;
+    if (inv26 != null) {
+      final invM = inv26['macro'] as Map<String, dynamic>;
+      final invB = inv26['balanced'] as Map<String, dynamic>;
+      final invD = inv26['detailed'] as Map<String, dynamic>;
+      final invLaps = invB['laps'] as List<dynamic>;
+      buf.writeln();
+      buf.writeln('### `invernalissima_2026.zip` Real Half-Marathon `TP-PLA` Regression Audit');
+      buf.writeln();
+      buf.writeln(
+        '- **Monotonic Scaling**: `macro=${invM['lapCount']}` <= `balanced=${invB['lapCount']}` <= `detailed=${invD['lapCount']}` '
+        '(`monotonic=${inv26['monotonicCountPassed']}`, '
+        '`smoothRange=${invB['smoothElevationRangeM']} m`, '
+        '`err=${invB['conservationErrorM']} m`, '
+        '`minLap=${invB['minLapDistanceM']} m`)',
+      );
+      buf.writeln();
+      buf.writeln('| Lap | Start–End (km) | Dist (m) | Net Δz (m) | Avg Grade (%) | 5-Tier Category |');
+      buf.writeln('| :---: | :---: | :---: | :---: | :---: | :--- |');
+      for (final rawLap in invLaps) {
+        final l = rawLap as Map<String, dynamic>;
+        buf.writeln(
+          '| L${l['lapIndex']} | ${l['startKm']}–${l['endKm']} | ${l['distanceM']} | ${l['netElevationM']} | ${l['avgGradePercent']}% | `${l['terrainCategory']}` |',
+        );
+      }
+    }
+    buf.writeln();
+  }
+
+  static double Function(double) _buildDiagnosticAltitudeLookup(
+    List<CleanedRecordData> records,
+  ) {
+    final dists = <double>[];
+    final alts = <double>[];
+    for (final r in records) {
+      if (!r.distanceM.isFinite || !r.altitudeM.isFinite) continue;
+      if (dists.isEmpty || r.distanceM > dists.last + 1e-6) {
+        dists.add(r.distanceM);
+        alts.add(r.altitudeM);
+      }
+    }
+    return (double d) {
+      if (dists.isEmpty) return 0.0;
+      if (d <= dists.first) return alts.first;
+      if (d >= dists.last) return alts.last;
+      int lo = 0;
+      int hi = dists.length - 1;
+      while (lo + 1 < hi) {
+        final mid = (lo + hi) >> 1;
+        if (dists[mid] <= d) {
+          lo = mid;
+        } else {
+          hi = mid;
+        }
+      }
+      final span = dists[hi] - dists[lo];
+      if (span <= 1e-9) return alts[lo];
+      final frac = ((d - dists[lo]) / span).clamp(0.0, 1.0);
+      return alts[lo] + frac * (alts[hi] - alts[lo]);
+    };
+  }
+
+  static List<CleanedRecordData> _buildDiagnosticLinearRecords(
+    double totalDistM,
+    double startAltM,
+    double endAltM,
+  ) {
+    final count = (totalDistM / 10.0).round();
+    final baseTime = DateTime.utc(2026, 12, 19, 8, 0, 0);
+    return [
+      for (int i = 0; i <= count; i++)
+        CleanedRecordData(
+          index: i,
+          timestamp: baseTime.add(Duration(seconds: i * 3)),
+          elapsedSec: i * 3.0,
+          distanceM: i * 10.0,
+          speedMs: 3.33,
+          paceSecPerKm: 300.0,
+          altitudeM: startAltM + (endAltM - startAltM) * (i / count),
+          gradePercent: ((endAltM - startAltM) / totalDistM) * 100.0,
+          isValidSample: true,
+          isRunningActive: true,
+          isSteadyCardioValid: true,
+        ),
+    ];
+  }
+
+  static List<CleanedRecordData> _buildDiagnosticScreenshotMorphologyRecords() {
+    final baseTime = DateTime.utc(2026, 12, 19, 8, 0, 0);
+    final out = <CleanedRecordData>[];
+    for (int i = 0; i <= 1800; i++) {
+      final d = i * 10.0;
+      double alt;
+      if (d <= 5400.0) {
+        alt = 100.0 + 32.0 * (d / 5400.0);
+        final notch = (d - 5200.0).abs();
+        if (notch < 30.0) alt -= 3.5 * (1.0 - notch / 30.0);
+      } else if (d <= 8100.0) {
+        alt = 132.0 - 18.0 * ((d - 5400.0) / 2700.0);
+      } else if (d <= 10500.0) {
+        alt = 114.0 + 22.0 * ((d - 8100.0) / 2400.0);
+        if (d >= 8500.0 && d <= 9700.0) {
+          alt += 3.5 * math.sin(2.0 * math.pi * (d - 8500.0) / 400.0);
+        }
+      } else if (d <= 11400.0) {
+        alt = 136.0 - 11.0 * ((d - 10500.0) / 900.0);
+      } else if (d <= 12600.0) {
+        alt = 125.0 + 22.0 * ((d - 11400.0) / 1200.0);
+      } else {
+        alt = 147.0 - 47.0 * ((d - 12600.0) / 5400.0);
+        final bump = (d - 15000.0).abs();
+        if (bump < 40.0) alt += 3.5 * (1.0 - bump / 40.0);
+      }
+      out.add(CleanedRecordData(
+        index: i,
+        timestamp: baseTime.add(Duration(seconds: i * 3)),
+        elapsedSec: i * 3.0,
+        distanceM: d,
+        speedMs: 3.33,
+        paceSecPerKm: 300.0,
+        altitudeM: alt,
+        gradePercent: 0.0,
+        isValidSample: true,
+        isRunningActive: true,
+        isSteadyCardioValid: true,
+      ));
+    }
+    return out;
+  }
+
+  static List<CleanedRecordData> _buildDiagnosticSameSignKneeRecords() {
+    final baseTime = DateTime.utc(2026, 12, 19, 8, 0, 0);
+    return [
+      for (int i = 0; i <= 400; i++)
+        () {
+          final d = i * 10.0;
+          final alt = d <= 2500.0
+              ? 100.0 + d * 0.008
+              : 120.0 + (d - 2500.0) * 0.036;
+          return CleanedRecordData(
+            index: i,
+            timestamp: baseTime.add(Duration(seconds: i * 3)),
+            elapsedSec: i * 3.0,
+            distanceM: d,
+            speedMs: 3.2,
+            paceSecPerKm: 312.5,
+            altitudeM: alt,
+            gradePercent: d <= 2500.0 ? 0.8 : 3.6,
+            isValidSample: true,
+            isRunningActive: true,
+            isSteadyCardioValid: true,
+          );
+        }(),
+    ];
   }
 
   static Map<String, dynamic> _stats(

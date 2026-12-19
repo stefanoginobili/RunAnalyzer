@@ -17,13 +17,16 @@ void main() {
     final longRunZipFile = File('test/fixtures/24915433799.zip');
     final thresholdZipFile = File('test/fixtures/25271317917.zip');
     final tcxZipFile = File('test/fixtures/25136401457.zip');
+    final invernalissimaZipFile = File('test/fixtures/invernalissima_2026.zip');
     expect(longRunZipFile.existsSync(), isTrue);
     expect(thresholdZipFile.existsSync(), isTrue);
     expect(tcxZipFile.existsSync(), isTrue);
+    expect(invernalissimaZipFile.existsSync(), isTrue);
 
     final longRunBytes = longRunZipFile.readAsBytesSync();
     final thresholdBytes = thresholdZipFile.readAsBytesSync();
     final tcxBytes = tcxZipFile.readAsBytesSync();
+    final invernalissimaBytes = invernalissimaZipFile.readAsBytesSync();
 
     const ingestor = ActivityIngestor();
     const analyzer = ActivityAnalyzer();
@@ -34,6 +37,13 @@ void main() {
     final longRunRaw = ingestor.ingestBytes(longRunBytes, fileName: '24915433799.zip');
     final longRunPrepared = analyzer.prepare(longRunRaw);
     final longRunBaseline = analyzer.analyzePrepared(longRunPrepared, profile);
+
+    // 4th Fixture (Invernalissima 2026 Rolling Half Marathon — Sprint 16 TP-PLA)
+    final invernalissimaRaw = ingestor.ingestBytes(
+      invernalissimaBytes,
+      fileName: 'invernalissima_2026.zip',
+    );
+    final invernalissimaPrepared = analyzer.prepare(invernalissimaRaw);
 
     // Scenario 1: 25271317917.zip Default (Active Only: L2, L4, L6, L8)
     final threshCtrl = AppController(storage: InMemoryStorageAdapter());
@@ -146,11 +156,13 @@ void main() {
       longRunBaseline,
       scenarios,
       baselinePrepared: longRunPrepared,
+      invernalissimaPrepared: invernalissimaPrepared,
     );
     final mdStr = exporter.toDualFixtureMarkdown(
       longRunBaseline,
       scenarios,
       baselinePrepared: longRunPrepared,
+      invernalissimaPrepared: invernalissimaPrepared,
     );
 
     final outputDir = Directory('docs/04-reviews/screenshots');
@@ -598,6 +610,65 @@ void main() {
     expect(s15Syn['noPowerWeightSum'] as double, closeTo(1.0, 0.001));
     expect(s15Syn['steepSlopeContextFlag'], isTrue);
     expect(s15Syn['llmZeroDerivedPropulsionPassed'], isTrue);
+
+    // Sprint 16 TP-PLA Topographic Auto-Lapping & 5-Tier Terrain Classification Audit
+    expect(mdStr, contains('## 17. Sprint 16 TP-PLA Topographic Auto-Lapping'));
+    final sprint16 =
+        decoded['sprint16TpPlaTopographicAutoLapping'] as Map<String, dynamic>;
+    final s16Inv = sprint16['triFixtureInvariance'] as Map<String, dynamic>;
+    expect((s16Inv['24915433799_zip'] as Map<String, dynamic>)['overall'], equals(84));
+    expect((s16Inv['24915433799_zip'] as Map<String, dynamic>)['prescriptionCount'], equals(0));
+    expect((s16Inv['25271317917_zip_activeOnly'] as Map<String, dynamic>)['overall'], equals(71));
+    expect((s16Inv['25136401457_zip_tcx'] as Map<String, dynamic>)['overall'], equals(83));
+    expect(s16Inv['llmZeroLeakPassed'], isTrue);
+
+    final s16Long = sprint16['longRun24915433799TpPla'] as Map<String, dynamic>;
+    expect(s16Long['monotonicCountPassed'], isTrue);
+    final s16Macro = s16Long['macro'] as Map<String, dynamic>;
+    final s16Bal = s16Long['balanced'] as Map<String, dynamic>;
+    final s16Det = s16Long['detailed'] as Map<String, dynamic>;
+    expect(s16Macro['status'], equals('created'));
+    expect(s16Bal['status'], equals('created'));
+    expect(s16Det['status'], equals('created'));
+    expect(s16Macro['lapCount'] as int, lessThanOrEqualTo(s16Bal['lapCount'] as int));
+    expect(s16Bal['lapCount'] as int, lessThanOrEqualTo(s16Det['lapCount'] as int));
+    expect(s16Bal['conservationErrorM'] as double, lessThanOrEqualTo(0.01));
+    expect(s16Bal['minLapDistanceM'] as double, greaterThanOrEqualTo(50.0));
+    expect((s16Bal['laps'] as List<dynamic>).length, equals(s16Bal['lapCount']));
+
+    final s16Guards = sprint16['realFlatCourseGuards'] as Map<String, dynamic>;
+    for (final fix in ['25271317917_zip', '25136401457_zip']) {
+      final gMap = s16Guards[fix] as Map<String, dynamic>;
+      for (final preset in ['macro', 'balanced', 'detailed']) {
+        expect(gMap[preset], equals('flatCourseNoTransitions'));
+      }
+    }
+
+    final s16Syn = sprint16['syntheticCounterTests'] as Map<String, dynamic>;
+    expect(s16Syn['indoorGuardStatus'], equals('noElevationStream'));
+    expect((s16Syn['barometricDrift15km12m'] as Map<String, dynamic>)['passed'], isTrue);
+    expect((s16Syn['screenshotMorphology18km'] as Map<String, dynamic>)['passed'], isTrue);
+    expect((s16Syn['sameSignKneeGentleToSteep'] as Map<String, dynamic>)['passed'], isTrue);
+    final s16Matrix = s16Syn['terrainBoundaryMatrix'] as Map<String, dynamic>;
+    expect(s16Matrix['steepClimb_3pct_150m_4_5m'], equals('steepClimb'));
+    expect(s16Matrix['gentleClimb_1_5pct_300m_4_5m'], equals('gentleClimb'));
+    expect(s16Matrix['gentleClimb_0_5pct_2000m_10m'], equals('gentleClimb'));
+    expect(s16Matrix['shortGlitch_4pct_80m_3_2m'], equals('flat'));
+    expect(s16Matrix['gentleDescent_neg0_5pct_2000m_neg10m'], equals('gentleDescent'));
+    expect(s16Matrix['steepDescent_neg3pct_150m_neg4_5m'], equals('steepDescent'));
+    expect(s16Matrix['indoorNoElevation'], isNull);
+
+    // 4th fixture: invernalissima_2026.zip rolling half-marathon audit
+    expect(mdStr, contains('`invernalissima_2026.zip` Real Half-Marathon'));
+    final s16Inv26 = sprint16['invernalissima2026'] as Map<String, dynamic>;
+    expect(s16Inv26['monotonicCountPassed'], isTrue);
+    expect((s16Inv26['macro'] as Map<String, dynamic>)['lapCount'], equals(2));
+    expect((s16Inv26['balanced'] as Map<String, dynamic>)['lapCount'], equals(7));
+    expect((s16Inv26['detailed'] as Map<String, dynamic>)['lapCount'], equals(9));
+    expect(
+      ((s16Inv26['balanced'] as Map<String, dynamic>)['laps'] as List<dynamic>).length,
+      equals(7),
+    );
     expect(s13Syn['workBoutBfdiActivated'], isTrue);
     final s13Parity = s13Syn['singleSessionParity'] as Map<String, dynamic>;
     expect(s13Parity['absDiff'] as int, lessThanOrEqualTo(1));

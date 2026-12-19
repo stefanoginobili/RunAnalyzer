@@ -9,34 +9,78 @@ enum LapSource {
   custom,
 }
 
-/// Dynamic macro-terrain slope classification evaluated from mean lap grade (%).
+/// Universal 5-tier dual-criteria terrain slope classification (§19.3).
 enum LapTerrainCategory {
-  climb,
+  steepClimb,
+  gentleClimb,
   flat,
-  descent;
+  gentleDescent,
+  steepDescent;
 
-  static const double climbThresholdPercent = 1.5;
-  static const double descentThresholdPercent = -1.5;
+  bool get isClimb => this == steepClimb || this == gentleClimb;
+  bool get isDescent => this == steepDescent || this == gentleDescent;
+  bool get isFlat => this == flat;
 
-  /// Dynamically classifies a lap from its mean grade (%) when a valid
-  /// elevation stream exists; returns `null` on indoor/altitude-less runs.
-  static LapTerrainCategory? fromAvgGradePercent(
-    double? avgGradePercent, {
-    required bool hasValidElevationStream,
-  }) {
-    if (!hasValidElevationStream ||
-        avgGradePercent == null ||
-        !avgGradePercent.isFinite) {
-      return null;
+  /// Pure-ASCII prefix for headless-safe CustomPainter / TextPainter canvases (§19.3).
+  String get asciiPrefix {
+    switch (this) {
+      case LapTerrainCategory.steepClimb:
+        return '++';
+      case LapTerrainCategory.gentleClimb:
+        return '+';
+      case LapTerrainCategory.flat:
+        return '=';
+      case LapTerrainCategory.gentleDescent:
+        return '-';
+      case LapTerrainCategory.steepDescent:
+        return '--';
     }
-    if (avgGradePercent >= climbThresholdPercent) {
-      return LapTerrainCategory.climb;
-    }
-    if (avgGradePercent <= descentThresholdPercent) {
-      return LapTerrainCategory.descent;
-    }
-    return LapTerrainCategory.flat;
   }
+
+  /// Convenience static forwarder to [classifyLapTerrainCategory].
+  static LapTerrainCategory? classify({
+    required double? avgGradePercent,
+    required double distanceM,
+    required bool hasValidElevationStream,
+  }) =>
+      classifyLapTerrainCategory(
+        avgGradePercent: avgGradePercent,
+        distanceM: distanceM,
+        hasValidElevationStream: hasValidElevationStream,
+      );
+}
+
+/// Evaluates the exact §19.3 5-tier dual-criteria terrain taxonomy using mean
+/// grade (%) and sign-consistent net elevation displacement
+/// `deltaZNetM = (avgGradePercent * distanceM) / 100.0`.
+LapTerrainCategory? classifyLapTerrainCategory({
+  required double? avgGradePercent,
+  required double distanceM,
+  required bool hasValidElevationStream,
+}) {
+  if (!hasValidElevationStream ||
+      avgGradePercent == null ||
+      !avgGradePercent.isFinite ||
+      !distanceM.isFinite ||
+      distanceM <= 0.0) {
+    return null;
+  }
+  final deltaZNetM = (avgGradePercent * distanceM) / 100.0;
+  if (avgGradePercent >= 3.0 && deltaZNetM >= 4.0) {
+    return LapTerrainCategory.steepClimb;
+  }
+  if ((avgGradePercent >= 1.5 && deltaZNetM >= 4.0) ||
+      (avgGradePercent >= 0.5 && deltaZNetM >= 10.0)) {
+    return LapTerrainCategory.gentleClimb;
+  }
+  if (avgGradePercent <= -3.0 && deltaZNetM <= -4.0) {
+    return LapTerrainCategory.steepDescent;
+  }
+  if ((avgGradePercent <= -1.5 && deltaZNetM <= -4.0) ||
+      (avgGradePercent <= -0.5 && deltaZNetM <= -10.0)) {
+    return LapTerrainCategory.gentleDescent;
+  }
+  return LapTerrainCategory.flat;
 }
 
 class EditableLap {

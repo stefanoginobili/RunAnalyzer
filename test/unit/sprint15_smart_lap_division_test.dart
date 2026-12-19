@@ -245,31 +245,59 @@ void main() {
 
     test('Dynamic LapTerrainCategory thresholds & indoor null guard', () {
       expect(
-        LapTerrainCategory.fromAvgGradePercent(1.5, hasValidElevationStream: true),
-        equals(LapTerrainCategory.climb),
+        classifyLapTerrainCategory(
+          avgGradePercent: 1.5,
+          distanceM: 1000.0,
+          hasValidElevationStream: true,
+        ),
+        equals(LapTerrainCategory.gentleClimb),
       );
       expect(
-        LapTerrainCategory.fromAvgGradePercent(1.49, hasValidElevationStream: true),
+        classifyLapTerrainCategory(
+          avgGradePercent: 1.49,
+          distanceM: 500.0,
+          hasValidElevationStream: true,
+        ),
         equals(LapTerrainCategory.flat),
       );
       expect(
-        LapTerrainCategory.fromAvgGradePercent(-1.49, hasValidElevationStream: true),
+        classifyLapTerrainCategory(
+          avgGradePercent: -1.49,
+          distanceM: 500.0,
+          hasValidElevationStream: true,
+        ),
         equals(LapTerrainCategory.flat),
       );
       expect(
-        LapTerrainCategory.fromAvgGradePercent(-1.5, hasValidElevationStream: true),
-        equals(LapTerrainCategory.descent),
+        classifyLapTerrainCategory(
+          avgGradePercent: -1.5,
+          distanceM: 1000.0,
+          hasValidElevationStream: true,
+        ),
+        equals(LapTerrainCategory.gentleDescent),
       );
       expect(
-        LapTerrainCategory.fromAvgGradePercent(4.2, hasValidElevationStream: false),
+        classifyLapTerrainCategory(
+          avgGradePercent: 4.2,
+          distanceM: 1000.0,
+          hasValidElevationStream: false,
+        ),
         isNull,
       );
       expect(
-        LapTerrainCategory.fromAvgGradePercent(null, hasValidElevationStream: true),
+        classifyLapTerrainCategory(
+          avgGradePercent: null,
+          distanceM: 1000.0,
+          hasValidElevationStream: true,
+        ),
         isNull,
       );
       expect(
-        LapTerrainCategory.fromAvgGradePercent(double.nan, hasValidElevationStream: true),
+        classifyLapTerrainCategory(
+          avgGradePercent: double.nan,
+          distanceM: 1000.0,
+          hasValidElevationStream: true,
+        ),
         isNull,
       );
     });
@@ -283,7 +311,7 @@ void main() {
       final act = analyzer.analyzePrepared(prep, profile);
       final lap8 = act.includedLapSummaries
           .firstWhere((l) => (l.originalLapIndex ?? l.splitIndex) == 8);
-      expect(lap8.terrainCategory, equals(LapTerrainCategory.climb));
+      expect(lap8.terrainCategory?.isClimb, isTrue);
     });
   });
 }

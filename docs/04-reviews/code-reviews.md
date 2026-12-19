@@ -578,3 +578,39 @@
 
 ### Final Decision (`CREV-16`)
 **`APPROVED`** — Ready for **Phase 4 Pre-Demo Domain Review (`DREV-15`)** by `domain-expert`.
+
+
+---
+
+## `CREV-17` — Sprint 16 (`RunAnalyzer v1.15`): 5-Stage `TP-PLA` Topographic Auto-Lapping, Contextual Granularity Banner & Universal 5-Tier Terrain Classification (`TASK-83` – `TASK-86`)
+
+- **Reviewer**: `tech-lead`
+- **Review Date**: `2026-12-19`
+- **Scope**: `TASK-83`, `TASK-84`, `TASK-85`, `TASK-86` (`US-85` – `US-88`)
+- **Final Verdict**: **`APPROVED`** *(Round 1 `CHANGES_REQUESTED` → Round 2 `APPROVED`)*
+
+### 1. Automated Docker Verification Summary
+- **Static Analysis (`./scripts/analyze.sh`)**: `No issues found!` (`0` errors, `0` warnings).
+- **Test Suite (`./scripts/test.sh`)**: **`321 / 321` All tests passed!** (4-viewport `375×812`, `812×375`, `768×1024`, `1440×900` in `EN` & `IT`, zero `RenderFlex` overflows, zero external network calls).
+- **Diagnostic Reports & Visual Goldens (`./scripts/generate-reports.sh`)**: `1/1` diagnostic report generator (`diagnostic-report.{json,md}` §17) + **`75 / 75`** Golden PNGs (`01`–`75`, including refreshed `68` and new `73`–`75`).
+- **Domain Isolation & Zero-New-Dependencies Check**: `grep -rn "package:flutter" lib/domain/` → `0` matches; `pubspec.yaml` untouched (`flutter` + `archive` only).
+
+### 2. Technical & Clean Code Audit
+1. **5-Stage `TP-PLA` Engine (`lib/domain/services/lap_editor_service.dart`, `TASK-83`)**:
+   - Exact adherence to `domain-guidelines.md` §19.2 and `tech-spec.md` §20.3 across clean, single-responsibility pure-Dart helpers: Stage 1 uniform `10.0 m` grid + boundary-clamped zero-phase Gaussian smoothing ($\sigma=40.0\text{ m}$ macro, $\sigma=15.0\text{ m}$ visual snap); Stage 2 indoor & flat pre-guards ($\Delta z_{\text{raw}} < 10.0\text{ m} \lor \Delta z_{\text{smooth}} < 8.0\text{ m}$) + immutable 9-parameter `GradeSplitConfig` (`macro`, `balanced`, `detailed`); Stage 3 1D topological persistence with plateau-midpoint handling and leading/trailing wobble pruning; Stage 4 constrained vertical-residual RDP (`Flat ↔ Slope` & same-sign `Gentle ↔ Steep` knees); Stage 5 `±50 m` visual pin snapping, tail sliver absorption, hard `50.0 m` floor, same-sign redundancy merge strictly protecting primary crests/valleys, and final flat/barometric-drift guard.
+   - Real-fixture results on `24915433799.zip`: **`macro=6 <= balanced=13 <= detailed=28`** (`monotonic=true`, `err=0.0 m`, `minLap=380.0 m`), completely eliminating Sprint 15's 23-lap twin summit sliver clusters while truthfully tagging sustained `5–6 km` climbs/descents as `gentleClimb`/`gentleDescent`.
+   - Real flat guards (`25271317917.zip` & `25136401457.zip`): `flatCourseNoTransitions` across all 3 presets.
+   - Synthetic counter-tests: `15 km / +12 m` linear barometric drift (`flatCourseNoTransitions`), `18.0 km` user-screenshot morphology (exact **`6` laps**, `maxPinErr=10.0 m`, zero overpass splits, zero rolling-hump slivers), `2.5 km +0.8% → 1.5 km +3.6%` same-sign knee (`2` laps, `pinErr=10.0 m`), plateau extremum, and `50 km` performance well under budget.
+2. **Universal 5-Tier `LapTerrainCategory` & Callsites (`lib/domain/models/editable_lap.dart`, `activity_analyzer.dart`, `lap_inspector_service.dart`, `lap_editor_draft_controller.dart`, `terrain_slope_badge.dart`, `app_strings.dart`, `TASK-83`/`TASK-84`)**:
+   - Exact §19.3 dual-criteria equations ($\bar{g}_k$ + $\Delta z_{\text{net},k} = (\bar{g}_k \cdot D_k)/100.0$) and font-safe `asciiPrefix` (`++`, `+`, `=`, `-`, `--`). All 4 production callsites pass `distanceM` cleanly.
+   - All 15 canonical §19.4.2 `EN`/`IT` localization keys match verbatim; zero raw Unicode arrows; all 4 UI surfaces (`LapActionBottomSheet`, `LapInspectorHeader`, Tier 3 Chart 8 hover readout preserving §19.5 zero-flicker slot, and Tier 4 `GRADE` column) render native Material icons (`keyboard_double_arrow_up`, `trending_up`, `trending_flat`, `trending_down`, `keyboard_double_arrow_down`) with zero `▯` missing glyphs.
+3. **Contextual Post-Split Granularity Banner & Draft State (`lap_editor_draft_controller.dart`, `lap_phase_map_editor_modal.dart`, `TASK-84`)**:
+   - Row 2 toolbar remains strictly 4 generators (`FIT/TCX`, `Auto 1 km`, `Single Lap`, `Split by Grade`) with zero idle clutter; DRY `_clearInfoBannerState()` clears contextual controls cleanly across all 14 non-grade draft mutations; `Cancel` reverts atomically.
+4. **Sprint 1–15 Analytical & Scoring Invariance (`diagnostic-report.md` §17, `TASK-85`)**:
+   - Confirmed exact bit-for-bit parity: `24915433799.zip` = `84/100` (`62.43% Hip`, `rx=0`), `25271317917.zip` Active-Only = `71/100` (`31.37% Hip`), `25136401457.zip` TCX = `83/100` (`2/4` pillars, `propulsionNull=true`), `llmZeroLeakPassed=true`.
+
+### 3. Round 1 Findings & Round 2 Resolution
+1. **Granularity Pill Vertical Alignment (`lap_phase_map_editor_modal.dart` `_buildGranularityPill`)**: Round 1 noted top-aligned pill labels inside `minHeight: 32.0` containers across PNGs `68`/`73`/`74`/`75`. Fixed cleanly in Round 2 using `Center(widthFactor: 1.0, child: Text(...))` with horizontal padding `10.0`; visually re-verified pixel-centered on refreshed PNGs `68` and `75`.
+2. **Non-Destructive Banner Preset-Switch Flat Fallback Test (`test/widget/sprint16_tp_pla_widget_test.dart`)**: Round 1 requested regression coverage for switching from an active `Balanced` banner to `Macro` when `Macro` yields `flatCourseNoTransitions`. Added dedicated widget test `'Banner preset-switch flat fallback preserves draft laps, active granularity & open controls (CREV-17)'` (lines `361–467`), bringing total passing Docker tests to **`321 / 321`**.
+
+**Handoff**: Sprint 16 Loop 1 (`tech-lead` ↔ `developer`) is **`APPROVED`** and ready for Loop 2 Pre-Demo Domain Validation (**`DREV-16`**).

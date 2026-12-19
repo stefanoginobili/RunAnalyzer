@@ -656,8 +656,9 @@ class LapInspectorService {
       elevationAxisMinM: elevAxisMin,
       elevationAxisMaxM: elevAxisMax,
       elevationPlotSpanM: elevAxisMax - elevAxisMin,
-      terrainCategory: LapTerrainCategory.fromAvgGradePercent(
-        resolvedAvgGrade,
+      terrainCategory: classifyLapTerrainCategory(
+        avgGradePercent: resolvedAvgGrade,
+        distanceM: selectedLap.distanceM,
         hasValidElevationStream: hasValidElevationStream,
       ),
       propulsion: matchingSummary?.propulsion,

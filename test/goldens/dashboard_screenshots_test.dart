@@ -14,10 +14,13 @@ import 'package:run_analyzer/domain/models/explorer_metric.dart';
 import 'package:run_analyzer/domain/models/lap_inspector_data.dart';
 import 'package:run_analyzer/domain/models/llm_prompt_export.dart';
 import 'package:run_analyzer/domain/models/raw_fit_activity.dart';
+import 'package:run_analyzer/domain/models/runner_profile.dart';
 import 'package:run_analyzer/domain/models/session_run_type.dart';
+import 'package:run_analyzer/domain/services/activity_analyzer.dart';
 import 'package:run_analyzer/domain/services/chart_reading_guide_builder.dart';
 import 'package:run_analyzer/domain/services/kpi_tooltip_builder.dart';
 import 'package:run_analyzer/domain/services/lap_editor_service.dart';
+import 'package:run_analyzer/domain/services/lap_inspector_service.dart';
 import 'package:run_analyzer/domain/services/split_tooltip_builder.dart';
 import 'package:run_analyzer/l10n/app_strings.dart';
 import 'package:run_analyzer/platform/storage_adapter_stub.dart';
@@ -30,6 +33,8 @@ import 'package:run_analyzer/ui/footer/llm_prompt_preview_dialog.dart';
 import 'package:run_analyzer/ui/header/activity_banner.dart';
 import 'package:run_analyzer/ui/header/activity_lap_summary_bar.dart';
 import 'package:run_analyzer/ui/header/hardware_details_sheet.dart';
+import 'package:run_analyzer/ui/header/lap_editor/lap_action_bottom_sheet.dart';
+import 'package:run_analyzer/ui/header/lap_editor/lap_editor_draft_controller.dart';
 import 'package:run_analyzer/ui/header/lap_editor/lap_phase_map_editor_modal.dart';
 import 'package:run_analyzer/ui/header/placement_warning_banner.dart';
 import 'package:run_analyzer/ui/header/profile_manager_modal.dart';
@@ -48,6 +53,7 @@ import 'package:run_analyzer/ui/tier3_correlations/pace_bucket_profile_chart.dar
 import 'package:run_analyzer/ui/tier3_correlations/stiffness_scatter_chart.dart';
 import 'package:run_analyzer/ui/tier4_splits/lap_inspector/lap_inspector_content.dart';
 import 'package:run_analyzer/ui/tier4_splits/lap_inspector/map_tile_provider.dart';
+import 'package:run_analyzer/ui/tier4_splits/lap_inspector/lap_inspector_header.dart';
 import 'package:run_analyzer/ui/tier4_splits/splits_heatmap_table.dart';
 
 class _FakeIndoorIngestor extends ActivityIngestor {
@@ -3094,7 +3100,7 @@ void main() {
     // Sprint 15 (v1.14) — Smart Lap Division, Terrain Slope Tags & Propulsion (68–72)
     // =========================================================================
 
-    testWidgets('68: Sprint 15 Lap Editor Split by Grade & Single Lap + Terrain Badges (1440x900)', (tester) async {
+    testWidgets('68: Sprint 16 (refreshed) Lap Editor TP-PLA Balanced & 5-Tier Terrain Badges (1440x900)', (tester) async {
       final longCtrl = AppController(storage: InMemoryStorageAdapter());
       await longCtrl.initialize();
       longCtrl.ingestAndAnalyzeBytes(
@@ -3115,11 +3121,14 @@ void main() {
                 child: LapPhaseMapEditorModal(controller: longCtrl),
               ),
               const SizedBox(height: 10),
-              const Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+              const Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 6,
                 children: [
                   Text(
-                    'Universal Terrain Slope Badges (Font-Safe Material Icons):  ',
+                    'Universal 5-Tier Terrain Badges (Font-Safe Material Icons):',
                     style: TextStyle(
                       color: LabTheme.textMuted,
                       fontSize: 11,
@@ -3127,21 +3136,29 @@ void main() {
                     ),
                   ),
                   TerrainSlopeBadge(
-                    category: LapTerrainCategory.climb,
+                    category: LapTerrainCategory.steepClimb,
                     locale: AppLocale.en,
-                    avgGradePercent: 2.8,
+                    avgGradePercent: 4.2,
                   ),
-                  SizedBox(width: 8),
+                  TerrainSlopeBadge(
+                    category: LapTerrainCategory.gentleClimb,
+                    locale: AppLocale.en,
+                    avgGradePercent: 1.4,
+                  ),
                   TerrainSlopeBadge(
                     category: LapTerrainCategory.flat,
                     locale: AppLocale.en,
-                    avgGradePercent: 0.2,
+                    avgGradePercent: 0.1,
                   ),
-                  SizedBox(width: 8),
                   TerrainSlopeBadge(
-                    category: LapTerrainCategory.descent,
+                    category: LapTerrainCategory.gentleDescent,
                     locale: AppLocale.en,
-                    avgGradePercent: -3.1,
+                    avgGradePercent: -1.3,
+                  ),
+                  TerrainSlopeBadge(
+                    category: LapTerrainCategory.steepDescent,
+                    locale: AppLocale.en,
+                    avgGradePercent: -3.9,
                   ),
                 ],
               ),
@@ -3426,7 +3443,395 @@ void main() {
         },
       );
     });
+
+    // =========================================================================
+    // Sprint 16 (v1.15) — TP-PLA Auto-Lapping, Granularity & 5-Tier Badges (73–75)
+    // =========================================================================
+
+    testWidgets('73: Sprint 16 Synthetic 18.0 km Morphology (Exact 6 Clean Macro Laps) (1440x900)', (tester) async {
+      const analyzer = ActivityAnalyzer();
+      final raw = _buildGoldenScreenshotMorphologyFit();
+      final prep = analyzer.prepare(raw);
+      final profile = RunnerProfile.defaultReferenceProfile();
+      final act = analyzer.analyzePrepared(prep, profile);
+
+      final ctrl = AppController(storage: InMemoryStorageAdapter());
+      await ctrl.initialize();
+      final draft = LapEditorDraftController(
+        prepared: prep,
+        activityAnalyzer: analyzer,
+        profile: profile,
+        locale: AppLocale.en,
+        initialLaps: act.editableLaps,
+        initialSource: act.lapSource,
+        initialFilterState: act.filterState,
+        initialMapTileStyle: ctrl.mapTileStyle,
+      );
+      addTearDown(draft.dispose);
+
+      await captureWidget(
+        tester: tester,
+        widget: Container(
+          color: LabTheme.background,
+          padding: const EdgeInsets.all(18),
+          child: LapPhaseMapEditorModal(
+            controller: ctrl,
+            externalDraft: draft,
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/73-sprint16-synthetic-screenshot-morphology-6-laps-desktop.png',
+        size: const Size(1440, 900),
+        beforeCapture: () async {
+          await tester.tap(find.byKey(const ValueKey('lap_modal_auto_grade_btn')));
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('74: Sprint 16 Italian 5-Tier Terrain Badges Across All 4 Surfaces & Granularity (1440x900)', (tester) async {
+      const analyzer = ActivityAnalyzer();
+      final raw = _buildGolden5TierFit();
+      final prep = analyzer.prepare(raw);
+      final profile = RunnerProfile.defaultReferenceProfile();
+      final act = analyzer.analyzePrepared(prep, profile);
+      final lap5Inspector = const LapInspectorService().buildLapInspectorData(
+        prepared: prep,
+        activity: act,
+        lapIndex: 5,
+      )!;
+
+      final ctrl = AppController(storage: InMemoryStorageAdapter());
+      await ctrl.initialize(systemLanguageCode: 'it');
+      await ctrl.setLocale(AppLocale.it);
+      final sheetDraft = LapEditorDraftController(
+        prepared: prep,
+        activityAnalyzer: analyzer,
+        profile: profile,
+        locale: AppLocale.it,
+        initialLaps: act.editableLaps,
+        initialSource: act.lapSource,
+        initialFilterState: act.filterState,
+        initialMapTileStyle: ctrl.mapTileStyle,
+      );
+      addTearDown(sheetDraft.dispose);
+
+      final longCtrl = AppController(storage: InMemoryStorageAdapter());
+      await longCtrl.initialize(systemLanguageCode: 'it');
+      longCtrl.ingestAndAnalyzeBytes(
+        File('test/fixtures/24915433799.zip').readAsBytesSync(),
+        '24915433799.zip',
+        sampleFixture: SampleFixtureId.longRun24915433799,
+      );
+      await longCtrl.setLocale(AppLocale.it);
+
+      await captureWidget(
+        tester: tester,
+        widget: Container(
+          color: LabTheme.background,
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      flex: 6,
+                      child: LapPhaseMapEditorModal(controller: longCtrl),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 4,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          LapInspectorHeader(
+                            controller: ctrl,
+                            data: lap5Inspector,
+                          ),
+                          const SizedBox(height: 8),
+                          Expanded(
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: Material(
+                                color: const Color(0xFF141923),
+                                child: LapActionBottomSheet(
+                                  draft: sheetDraft,
+                                  clickedDistanceM: 1500.0,
+                                  initialLapIndex: 2,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    flex: 5,
+                    child: HipVsLegPropulsionChart(
+                      key: const ValueKey('golden_chart8_it_5tier'),
+                      activity: act,
+                      locale: AppLocale.it,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 5,
+                    child: SplitsHeatmapTable(
+                      activity: act,
+                      controller: ctrl,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/74-sprint16-italian-5tier-terrain-badges-and-granularity-desktop.png',
+        size: const Size(1440, 1080),
+        beforeCapture: () async {
+          await tester.tap(find.byKey(const ValueKey('lap_modal_auto_grade_btn')));
+          await tester.pumpAndSettle();
+          final canvas = tester.getRect(
+            find.descendant(
+              of: find.byKey(const ValueKey('golden_chart8_it_5tier')),
+              matching: find.byKey(const ValueKey('chart8_touch_scrub_area')),
+            ),
+          );
+          await tester.tapAt(
+            Offset(canvas.left + canvas.width * 0.10, canvas.center.dy),
+          );
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('75: Sprint 16 Mobile Portrait (390x844) Wrapped Granularity Banner & 5-Tier Badges', (tester) async {
+      final longCtrl = AppController(storage: InMemoryStorageAdapter());
+      await longCtrl.initialize();
+      longCtrl.ingestAndAnalyzeBytes(
+        File('test/fixtures/24915433799.zip').readAsBytesSync(),
+        '24915433799.zip',
+        sampleFixture: SampleFixtureId.longRun24915433799,
+      );
+
+      await captureWidget(
+        tester: tester,
+        widget: Container(
+          color: LabTheme.background,
+          padding: const EdgeInsets.all(10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: LapPhaseMapEditorModal(controller: longCtrl),
+              ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: LabTheme.cardSurface,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: LabTheme.border),
+                ),
+                child: const Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    TerrainSlopeBadge(
+                      category: LapTerrainCategory.steepClimb,
+                      locale: AppLocale.en,
+                      avgGradePercent: 4.2,
+                      compact: true,
+                    ),
+                    TerrainSlopeBadge(
+                      category: LapTerrainCategory.gentleClimb,
+                      locale: AppLocale.en,
+                      avgGradePercent: 1.2,
+                      compact: true,
+                    ),
+                    TerrainSlopeBadge(
+                      category: LapTerrainCategory.flat,
+                      locale: AppLocale.en,
+                      avgGradePercent: 0.1,
+                      compact: true,
+                    ),
+                    TerrainSlopeBadge(
+                      category: LapTerrainCategory.gentleDescent,
+                      locale: AppLocale.en,
+                      avgGradePercent: -1.1,
+                      compact: true,
+                    ),
+                    TerrainSlopeBadge(
+                      category: LapTerrainCategory.steepDescent,
+                      locale: AppLocale.en,
+                      avgGradePercent: -3.8,
+                      compact: true,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/75-sprint16-mobile-portrait-granularity-banner-and-5tier-badges.png',
+        size: const Size(390, 844),
+        beforeCapture: () async {
+          await tester.tap(find.byKey(const ValueKey('lap_modal_auto_grade_btn')));
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('76: Sprint 16 Invernalissima 2026 Half Marathon TP-PLA Balanced (IT, 1440x860)', (tester) async {
+      final invCtrl = AppController(storage: InMemoryStorageAdapter());
+      await invCtrl.initialize(systemLanguageCode: 'it');
+      invCtrl.ingestAndAnalyzeBytes(
+        File('test/fixtures/invernalissima_2026.zip').readAsBytesSync(),
+        'invernalissima_2026.zip',
+      );
+      await invCtrl.setLocale(AppLocale.it);
+
+      await captureWidget(
+        tester: tester,
+        widget: Container(
+          color: LabTheme.background,
+          padding: const EdgeInsets.all(16),
+          child: LapPhaseMapEditorModal(controller: invCtrl),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/76-sprint16-invernalissima-2026-tp-pla-balanced-desktop.png',
+        size: const Size(1440, 860),
+        beforeCapture: () async {
+          await tester.tap(find.byKey(const ValueKey('lap_modal_auto_grade_btn')));
+          await tester.pumpAndSettle();
+        },
+      );
+    });
   });
+}
+
+RawFitActivity _buildGoldenScreenshotMorphologyFit() {
+  final start = DateTime.utc(2026, 12, 19, 8, 0, 0);
+  final records = <RawRecord>[];
+  for (int i = 0; i <= 1800; i++) {
+    final d = i * 10.0;
+    double alt;
+    if (d <= 5400.0) {
+      alt = 100.0 + 32.0 * (d / 5400.0);
+      final notch = (d - 5200.0).abs();
+      if (notch < 30.0) alt -= 3.5 * (1.0 - notch / 30.0);
+    } else if (d <= 8100.0) {
+      alt = 132.0 - 18.0 * ((d - 5400.0) / 2700.0);
+    } else if (d <= 10500.0) {
+      alt = 114.0 + 22.0 * ((d - 8100.0) / 2400.0);
+      if (d >= 8500.0 && d <= 9700.0) {
+        alt += 3.5 * math.sin(2.0 * math.pi * (d - 8500.0) / 400.0);
+      }
+    } else if (d <= 11400.0) {
+      alt = 136.0 - 11.0 * ((d - 10500.0) / 900.0);
+    } else if (d <= 12600.0) {
+      alt = 125.0 + 22.0 * ((d - 11400.0) / 1200.0);
+    } else {
+      alt = 147.0 - 47.0 * ((d - 12600.0) / 5400.0);
+      final bump = (d - 15000.0).abs();
+      if (bump < 40.0) alt += 3.5 * (1.0 - bump / 40.0);
+    }
+    final theta = 2.0 * math.pi * (i / 1800.0);
+    records.add(RawRecord(
+      timestamp: start.add(Duration(seconds: i * 3)),
+      distanceM: d,
+      speedMs: 3.33,
+      altitudeM: alt,
+      heartRateBpm: 146.0 + 8.0 * math.sin(theta * 2.0),
+      cadenceSpm: 178.0,
+      latitudeDeg: 45.4642 + 0.025 * math.sin(theta),
+      longitudeDeg: 9.1900 + 0.032 * (1.0 - math.cos(theta)),
+      stanceTimeMs: 242.0,
+      verticalOscillationMm: 80.0,
+      verticalRatioPercent: 7.4,
+      stanceTimeBalancePercent: 50.0,
+    ));
+  }
+  const editor = LapEditorService();
+  final autoLaps = editor.fromAuto1Km(rawTotalDistanceM: 18000.0);
+  return RawFitActivity(
+    fileName: 'synthetic_18km_morphology.fit',
+    fileSizeBytes: 4096,
+    parsedAt: start,
+    records: records,
+    laps: [
+      for (final lap in autoLaps)
+        RawLap(
+          lapIndex: lap.lapIndex,
+          startTime: start.add(Duration(seconds: (lap.startDistanceM * 0.3).round())),
+          endTime: start.add(Duration(seconds: (lap.endDistanceM * 0.3).round())),
+          totalElapsedTimeSec: lap.distanceM * 0.3,
+          totalTimerTimeSec: lap.distanceM * 0.3,
+          totalDistanceM: lap.distanceM,
+        ),
+    ],
+  );
+}
+
+RawFitActivity _buildGolden5TierFit() {
+  final start = DateTime.utc(2026, 12, 19, 8, 0, 0);
+  const grades = [4.0, 1.2, 0.1, -1.2, -4.0];
+  final records = <RawRecord>[];
+  final laps = <RawLap>[];
+  double dist = 0.0;
+  double alt = 100.0;
+  int sec = 0;
+
+  for (int l = 0; l < grades.length; l++) {
+    final lapStartTime = start.add(Duration(seconds: sec));
+    final g = grades[l];
+    for (int s = 0; s < 100; s++) {
+      dist += 10.0;
+      alt += 10.0 * (g / 100.0);
+      sec += 3;
+      records.add(RawRecord(
+        timestamp: start.add(Duration(seconds: sec)),
+        distanceM: dist,
+        speedMs: 3.33,
+        altitudeM: alt,
+        heartRateBpm: 152.0 + (g * 2.0),
+        cadenceSpm: 178.0,
+        stanceTimeMs: 242.0 + g * 2.5,
+        verticalOscillationMm: 80.0,
+        verticalRatioPercent: 7.4,
+        stanceTimeBalancePercent: 50.1,
+        powerWatts: 280.0 + g * 12.0,
+      ));
+    }
+    laps.add(RawLap(
+      lapIndex: l + 1,
+      startTime: lapStartTime,
+      endTime: start.add(Duration(seconds: sec)),
+      totalElapsedTimeSec: 300.0,
+      totalTimerTimeSec: 300.0,
+      totalDistanceM: 1000.0,
+    ));
+  }
+
+  return RawFitActivity(
+    fileName: 'synthetic_5tier_it.fit',
+    fileSizeBytes: 2048,
+    parsedAt: start,
+    records: records,
+    laps: laps,
+  );
 }
 
 Widget _goldenMetricTooltipSummary(MetricTooltipSpec spec) {

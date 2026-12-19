@@ -665,3 +665,52 @@ This document tracks all alignment, discovery, and milestone validation sessions
   1. **`LapOverlayMetric.hipDrivePercent` (10th overlay chip)**: Reuses the exact 30-second block-clamped rolling `smoothedHipDrivePercent` from `PropulsionEngine` (`[0%, 100%]` fixed Y-axis with dashed `50%` equilibrium midline, Max-2 FIFO compatible, localized `Hip Drive %` / `Spinta Anca %` chip and `Hip X% / Leg Y%` / `Anca X% / Gamba Y%` scrub readout, disabled with `Requires Running Dynamics Sensor` tooltip on TCX/no-RD laps).
   2. **Header Propulsion Badge (`lap_inspector_propulsion_badge`)**: Displays the inspected lap's compact non-punitive Teal/Slate/Amber propulsion split (`H X% / L Y%` | `A X% / G Y%`) beside `TerrainSlopeBadge` whenever Running Dynamics telemetry is available.
 - **Status**: `APPLIED_AND_VERIFIED`
+
+
+---
+
+### 2026-12-19 — Sprint 16 (`RunAnalyzer v1.15`) Discovery, Root-Cause Audit & Confirmed Scope (`CONFIRMED_FOR_SPRINT_16`)
+
+- **Participants**: `user` (Client / Physical Human) ↔ `analyst`, with independent read-only scientific & architectural audits from `domain-expert` and `tech-lead`
+- **Client Critique & Real-World Evidence**:
+  - The Physical Human shared a real-world Lap Editor screenshot of `Split by Grade` (`Lap per Pendenza`) showing three severe segmentation failures on a rolling road course:
+    1. `L1` welded a sustained gentle climb, an overpass-notched summit, and a long descent into a single lap;
+    2. `L2–L6` fractured a short undulating middle climb into `5` unreadable micro-slivers;
+    3. `L7` welded a saddle, a climb to the highest peak, and a massive `~30%`-of-run final descent into one lap.
+- **Multidisciplinary Root-Cause Audit (`domain-expert` + `tech-lead` + `analyst`)**:
+  - Confirmed a **100% conceptual/algorithmic design flaw** (zero coding bugs) in Sprint 15's §18.2 local-derivative (`W = 100 m`) fixed-threshold (`±2.0% / ±1.0%`) Schmitt-trigger FSM: **integral blindness** on sustained gentle hills (`±0.6%–1.9%`), **opposite-sign climb+descent cancellation** across crests/valleys, **rolling-ridge chattering & phase lag** (also visible in Sprint 15 PNG `68`'s twin 5-sliver summit clusters on `24915433799.zip`), and **grade-only `±1.5%` terrain tagging** mislabeling multi-kilometer climbs/descents as `Flat`.
+  - Converged on **5-Stage `TP-PLA`** (zero-phase Gaussian smoothing + 1D topological persistence crests/valleys + constrained vertical-residual RDP knees + visual pin snapping + flat/barometric-drift guards) and strengthened `.agents/agents/domain-expert.md` §3.2 with a mandatory **Visual Signal-to-Boundary Alignment & Anti-Chatter Checklist** for all future `DREV` reviews.
+- **Confirmed Specification Decisions (`A1`–`A3` Approved by Physical Human)**:
+  1. **`A1` — 1-Click `Balanced` Toolbar Button + Contextual Post-Split Granularity Banner**:
+     - Clicking **`Split by Grade`** (`Lap per Pendenza`) in Row 2 executes **`GradeSplitGranularity.balanced`** immediately in 1 click with zero idle toolbar clutter.
+     - Immediately after splitting, the inline confirmation banner (`Created {Count} terrain laps ({Granularity})`) hosts a compact 3-way segmented selector — **`Macro` | `Balanced` | `Detailed`** (`Macro` | `Bilanciato` | `Dettagliato`) — enabling 1-tap live re-segmentation on the same elevation profile.
+  2. **`A2` — Same-Sign Slope-Regime Knees Enabled (Stage 4 Constrained vRDP)**:
+     - Within each monotonic crest-to-valley span, Stage 4 splits at **both** `Flat ↔ Slope` transitions ($\Delta g_{\text{flatToSlope}}$) **and** genuine same-sign pitch changes (e.g., `Gentle Climb +0.8% → Steep Climb +3.6%`, gated by vertical residual $\ge E_{\text{knee}}$, sub-leg length $\ge L_{\min}$, and $\Delta g_{\text{sameSign}}$).
+  3. **`A3` — Universal 5-Tier Dual-Criteria `LapTerrainCategory`**:
+     - Upgrade `LapTerrainCategory` across all surfaces (`LapActionBottomSheet`, `LapInspectorHeader`, Tier 3 Chart 8 hover readout, and Tier 4 `GRADE` column) to **5 font-safe Material-icon tiers** combining grade `%` and net elevation displacement $\Delta z_{\text{net}}$: **`Steep Climb`** (`Salita Ripida`), **`Gentle Climb`** (`Salita Leggera`), **`Flat`** (`Piano`), **`Gentle Descent`** (`Discesa Leggera`), and **`Steep Descent`** (`Discesa Ripida`).
+- **Status**: `CONFIRMED_FOR_SPRINT_16` (Formalized in [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md) §19 and [`docs/01-product/prd.md`](./prd.md) §20 (`US-85` – `US-88`); ready for `tech-lead` Phase 2 Technical Architecture & Task Breakdown).
+
+
+---
+
+### 2026-12-19 — Sprint 16 (`RunAnalyzer v1.15`) Client Demo & Final Validation (`SPRINT_16_VALIDATED`)
+
+- **Participants**: `analyst` ↔ `user` (Client / Stakeholder)
+- **Demo Package Reviewed**: [`docs/04-reviews/screenshots/diagnostic-report.md`](../04-reviews/screenshots/diagnostic-report.md) (§17), [`docs/04-reviews/domain-reviews.md`](../04-reviews/domain-reviews.md) (`DREV-16: APPROVED_FOR_DEMO`), and Golden PNGs `68` (refreshed), `73`, `74`, `75`.
+- **Client Validation Summary**:
+  - **`A1` (1-Click `Balanced` + Contextual `Macro | Balanced | Detailed` Banner)**: Confirmed clean idle Row 2 toolbar, immediate `13` well-proportioned terrain laps on `24915433799.zip` (replacing Sprint 15's `23` fragmented laps), crisp contextual banner (`Macro | Balanced | Detailed` / `Macro | Bilanciato | Dettagliato`), and zero-overflow mobile portrait (`390×844`) wrapping.
+  - **`A2` (Peak/Trough Alignment, Same-Sign Knees & Overpass/Hump Filtering)**: Confirmed exact `6` clean laps on the `18.00 km` user-screenshot morphology fixture with pins dead-on every crest, valley, and saddle (`maxPinErr = 10.0 m`), ignoring both overpass notches/bumps and middle-ridge micro-undulations.
+  - **`A3` (Universal 5-Tier Font-Safe Terrain Badges)**: Confirmed all 5 color-coded Material-icon tiers (`Steep Climb` / `Salita Ripida`, `Gentle Climb` / `Salita Leggera`, `Flat` / `Piano`, `Gentle Descent` / `Discesa Leggera`, `Steep Descent` / `Discesa Ripida`) across Lap Editor, Lap Inspector, Lap Detail Sheet, Tier 3 Chart 8, and Tier 4 `GRADE` column in `EN` & `IT`.
+- **Verdict**: **`SPRINT_16_VALIDATED`** (Zero requested changes; Checkpoint 5 completed).
+
+
+---
+
+### 2026-12-19 — Sprint 16 Real-World Fixture Follow-Up (`invernalissima_2026.zip` Permanently Added)
+
+- **Participants**: Physical Human ↔ `analyst`
+- **Real-File Verification (`invernalissima_2026.zip` / `25380571975_ACTIVITY.fit`, `21.28 km`, `51.6 m` elevation span)**:
+  - Verified live `TP-PLA` output directly on the Physical Human's real race file: **`Macro` = `2` laps** (`0–14.93 km` outbound climb + `14.93–21.28 km` return descent), **`Balanced` = `7` laps** (detecting the long `6.51–9.35 km` descent `L2`, the `14.93–21.28 km` final descent `L7`, and every intermediate crest/valley while ignoring overpass notches/bumps), **`Detailed` = `9` laps**.
+- **Client Decisions Confirmed**:
+  1. **False-Flat Threshold Retained (`±0.50%`)**: Confirmed `L1` (`+0.43%`, `+28.0 m`) and `L2` (`-0.40%`, `-11.4 m`) remain classified as `Piano` (false-flat) per §19.3 — zero change to the 5-tier dual-criteria thresholds.
+  2. **Permanent Regression Fixture**: Approved adding [`test/fixtures/invernalissima_2026.zip`](../../test/fixtures/invernalissima_2026.zip) permanently to `test/fixtures/` with dedicated unit regression tests, §17 diagnostic report telemetry, and Golden PNG `76`.

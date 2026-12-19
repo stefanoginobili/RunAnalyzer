@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../domain/models/editable_lap.dart';
 import '../../../domain/models/lap_filter_state.dart';
 import '../../../domain/services/lap_editor_map_service.dart';
+import '../../../domain/services/lap_editor_service.dart';
 import '../../../l10n/app_strings.dart';
 import '../../../state/app_controller.dart';
 import '../../common/responsive.dart';
@@ -37,6 +38,7 @@ Future<bool?> showLapPhaseMapEditorModal(
       return Dialog(
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
+        elevation: 0,
         insetPadding: isDesktop
             ? const EdgeInsets.symmetric(horizontal: 24, vertical: 20)
             : EdgeInsets.zero,
@@ -144,44 +146,41 @@ class _LapPhaseMapEditorModalState extends State<LapPhaseMapEditorModal> {
                 effectiveW >= Responsive.desktopBreakpoint && effectiveH >= 520.0;
             final isShortLandscape = effectiveH < 520.0;
 
-            return Container(
+            return Material(
               key: const ValueKey('lap_phase_map_editor_modal'),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0F172A),
+              color: const Color(0xFF0F172A),
+              shape: RoundedRectangleBorder(
                 borderRadius: isDesktopWorkspace
                     ? BorderRadius.circular(14)
                     : BorderRadius.zero,
-                border: isDesktopWorkspace
-                    ? Border.all(
+                side: isDesktopWorkspace
+                    ? BorderSide(
                         color: LabTheme.primaryCyan.withOpacity(0.45),
                         width: 1.2,
                       )
-                    : null,
+                    : BorderSide.none,
               ),
               clipBehavior: Clip.antiAlias,
-              child: Material(
-                color: Colors.transparent,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _buildStickyHeader(
-                      s: s,
-                      isDesktopWorkspace: isDesktopWorkspace,
-                      isShortLandscape: isShortLandscape,
-                    ),
-                    const Divider(height: 1, color: LabTheme.border),
-                    Expanded(
-                      child: isDesktopWorkspace
-                          ? _buildDesktopBody()
-                          : _buildCompactBody(
-                              s: s,
-                              isShortLandscape: isShortLandscape,
-                            ),
-                    ),
-                    const Divider(height: 1, color: LabTheme.border),
-                    _buildStickyFooter(s),
-                  ],
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildStickyHeader(
+                    s: s,
+                    isDesktopWorkspace: isDesktopWorkspace,
+                    isShortLandscape: isShortLandscape,
+                  ),
+                  const Divider(height: 1, color: LabTheme.border),
+                  Expanded(
+                    child: isDesktopWorkspace
+                        ? _buildDesktopBody()
+                        : _buildCompactBody(
+                            s: s,
+                            isShortLandscape: isShortLandscape,
+                          ),
+                  ),
+                  const Divider(height: 1, color: LabTheme.border),
+                  _buildStickyFooter(s),
+                ],
               ),
             );
           },
@@ -308,7 +307,11 @@ class _LapPhaseMapEditorModalState extends State<LapPhaseMapEditorModal> {
             ],
             if (_draft.infoBannerMessage != null) ...[
               const SizedBox(height: 8),
-              _buildInfoBanner(_draft.infoBannerMessage!),
+              _buildInfoBanner(
+                s,
+                _draft.infoBannerMessage!,
+                isDesktopWorkspace: true,
+              ),
             ],
           ],
         ],
@@ -354,7 +357,11 @@ class _LapPhaseMapEditorModalState extends State<LapPhaseMapEditorModal> {
           ],
           if (_draft.infoBannerMessage != null) ...[
             const SizedBox(height: 8),
-            _buildInfoBanner(_draft.infoBannerMessage!),
+            _buildInfoBanner(
+              s,
+              _draft.infoBannerMessage!,
+              isDesktopWorkspace: false,
+            ),
           ],
           const SizedBox(height: 10),
           SizedBox(
@@ -521,7 +528,9 @@ class _LapPhaseMapEditorModalState extends State<LapPhaseMapEditorModal> {
                 : s.lapEditorAutoGradeNoElevationTooltip,
             child: OutlinedButton.icon(
               key: const ValueKey('lap_modal_auto_grade_btn'),
-              onPressed: hasElev ? _draft.autoSplitByTerrainGrade : null,
+              onPressed: hasElev
+                  ? () => _draft.autoSplitByTerrainGrade()
+                  : null,
               icon: const Icon(Icons.terrain_outlined, size: 13),
               label: Text(
                 s.lapEditorAutoGradeBtn,
@@ -758,7 +767,28 @@ class _LapPhaseMapEditorModalState extends State<LapPhaseMapEditorModal> {
     );
   }
 
-  Widget _buildInfoBanner(String message) {
+  Widget _buildInfoBanner(
+    AppStrings s,
+    String message, {
+    required bool isDesktopWorkspace,
+  }) {
+    final showSelector = _draft.showGradeGranularityControls;
+    final closeBtn = InkWell(
+      key: const ValueKey('lap_modal_info_banner_close_btn'),
+      onTap: _draft.clearInfoBanner,
+      borderRadius: BorderRadius.circular(12),
+      child: const Padding(
+        padding: EdgeInsets.all(2),
+        child: Icon(
+          Icons.close,
+          size: 15,
+          color: LabTheme.textSecondary,
+        ),
+      ),
+    );
+
+    final selector = showSelector ? _buildGranularitySelector(s) : null;
+
     return Container(
       key: const ValueKey('lap_modal_info_banner'),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -767,34 +797,122 @@ class _LapPhaseMapEditorModalState extends State<LapPhaseMapEditorModal> {
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: LabTheme.primaryCyan.withOpacity(0.55)),
       ),
-      child: Row(
-        children: [
-          const Icon(
-            Icons.info_outline,
-            size: 15,
-            color: LabTheme.primaryCyan,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              message,
-              style: const TextStyle(
-                color: LabTheme.textPrimary,
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
+      child: isDesktopWorkspace || selector == null
+          ? Row(
+              children: [
+                const Icon(
+                  Icons.info_outline,
+                  size: 15,
+                  color: LabTheme.primaryCyan,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    message,
+                    style: const TextStyle(
+                      color: LabTheme.textPrimary,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                if (selector != null) ...[
+                  const SizedBox(width: 10),
+                  selector,
+                  const SizedBox(width: 8),
+                ],
+                closeBtn,
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.info_outline,
+                      size: 15,
+                      color: LabTheme.primaryCyan,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        message,
+                        style: const TextStyle(
+                          color: LabTheme.textPrimary,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    closeBtn,
+                  ],
+                ),
+                const SizedBox(height: 6),
+                selector,
+              ],
+            ),
+    );
+  }
+
+  Widget _buildGranularitySelector(AppStrings s) {
+    final active = _draft.activeGradeGranularity;
+    return Wrap(
+      key: const ValueKey('lap_modal_grade_granularity_selector'),
+      spacing: 4,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (final g in GradeSplitGranularity.values)
+          _buildGranularityPill(s, g, isActive: active == g),
+      ],
+    );
+  }
+
+  Widget _buildGranularityPill(
+    AppStrings s,
+    GradeSplitGranularity granularity, {
+    required bool isActive,
+  }) {
+    const accent = Color(0xFFFBBF24);
+    return Tooltip(
+      message: s.gradeGranularityHint(granularity),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: ValueKey('grade_granularity_btn_${granularity.name}'),
+          onTap: () => _draft.autoSplitByTerrainGrade(granularity: granularity),
+          borderRadius: BorderRadius.circular(6),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 32.0),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                color: isActive
+                    ? accent.withOpacity(0.22)
+                    : LabTheme.background.withOpacity(0.70),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(
+                  color: isActive ? accent.withOpacity(0.85) : LabTheme.border,
+                  width: isActive ? 1.1 : 0.85,
+                ),
+              ),
+              child: Center(
+                widthFactor: 1.0,
+                child: Text(
+                  s.gradeGranularityLabel(granularity),
+                  style: TextStyle(
+                    color: isActive ? accent : LabTheme.textSecondary,
+                    fontSize: 10.5,
+                    fontWeight: isActive ? FontWeight.w800 : FontWeight.w600,
+                  ),
+                ),
               ),
             ),
           ),
-          InkWell(
-            key: const ValueKey('lap_modal_info_banner_close_btn'),
-            onTap: _draft.clearInfoBanner,
-            child: const Icon(
-              Icons.close,
-              size: 15,
-              color: LabTheme.textSecondary,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

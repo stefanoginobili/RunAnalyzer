@@ -2,7 +2,7 @@
   "metadata": {
     "fileName": "24915433799_ACTIVITY.fit",
     "fileSizeBytes": 429930,
-    "parsedAt": "2026-12-19T15:08:33.554929Z",
+    "parsedAt": "2026-12-19T21:15:12.314010Z",
     "totalRecords": 9068,
     "activeSamplesCount": 9012,
     "steadyCardioSamplesCount": 8413,
@@ -3743,7 +3743,7 @@
       "metadata": {
         "fileName": "25271317917_ACTIVITY.fit",
         "fileSizeBytes": 176030,
-        "parsedAt": "2026-12-19T15:08:34.383345Z",
+        "parsedAt": "2026-12-19T21:15:13.254181Z",
         "totalRecords": 3547,
         "activeSamplesCount": 1702,
         "steadyCardioSamplesCount": 1702,
@@ -4963,7 +4963,7 @@
       "metadata": {
         "fileName": "25271317917_ACTIVITY.fit",
         "fileSizeBytes": 176030,
-        "parsedAt": "2026-12-19T15:08:34.383345Z",
+        "parsedAt": "2026-12-19T21:15:13.254181Z",
         "totalRecords": 3547,
         "activeSamplesCount": 2243,
         "steadyCardioSamplesCount": 1702,
@@ -6454,7 +6454,7 @@
       "metadata": {
         "fileName": "25271317917_ACTIVITY.fit",
         "fileSizeBytes": 176030,
-        "parsedAt": "2026-12-19T15:08:34.383345Z",
+        "parsedAt": "2026-12-19T21:15:13.254181Z",
         "totalRecords": 3547,
         "activeSamplesCount": 3542,
         "steadyCardioSamplesCount": 1702,
@@ -8346,7 +8346,7 @@
       "metadata": {
         "fileName": "24915433799_ACTIVITY.fit",
         "fileSizeBytes": 429930,
-        "parsedAt": "2026-12-19T15:08:34.881240Z",
+        "parsedAt": "2026-12-19T21:15:13.819392Z",
         "totalRecords": 9068,
         "activeSamplesCount": 9012,
         "steadyCardioSamplesCount": 8413,
@@ -12087,7 +12087,7 @@
       "metadata": {
         "fileName": "24915433799_ACTIVITY.fit",
         "fileSizeBytes": 429930,
-        "parsedAt": "2026-12-19T15:08:34.881240Z",
+        "parsedAt": "2026-12-19T21:15:13.819392Z",
         "totalRecords": 9068,
         "activeSamplesCount": 8473,
         "steadyCardioSamplesCount": 8473,
@@ -15723,7 +15723,7 @@
       "metadata": {
         "fileName": "25271317917_ACTIVITY.fit",
         "fileSizeBytes": 176030,
-        "parsedAt": "2026-12-19T15:08:34.383345Z",
+        "parsedAt": "2026-12-19T21:15:13.254181Z",
         "totalRecords": 3547,
         "activeSamplesCount": 1272,
         "steadyCardioSamplesCount": 1272,
@@ -16785,7 +16785,7 @@
       "metadata": {
         "fileName": "25136401457_ACTIVITY.tcx",
         "fileSizeBytes": 71631,
-        "parsedAt": "2026-12-19T15:08:35.444284Z",
+        "parsedAt": "2026-12-19T21:15:14.491593Z",
         "totalRecords": 3162,
         "activeSamplesCount": 3138,
         "steadyCardioSamplesCount": 2668,
@@ -21969,14 +21969,14 @@
       },
       "24915433799_splitByGrade": {
         "status": "created",
-        "lapCount": 23,
-        "climbCount": 6,
-        "flatCount": 12,
-        "descentCount": 5,
+        "lapCount": 13,
+        "climbCount": 4,
+        "flatCount": 3,
+        "descentCount": 6,
         "rawElevationRangeM": 65.8,
         "totalDistanceM": 28900.38,
         "conservationErrorM": 0.0,
-        "minLapDistanceM": 320.0
+        "minLapDistanceM": 380.0
       },
       "25271317917_flatGuardStatus": "flatCourseNoTransitions",
       "25136401457_flatGuardStatus": "flatCourseNoTransitions",
@@ -22018,6 +22018,351 @@
       "steepSlopeStiffnessWeight": 0.0805,
       "llmZeroDerivedPropulsionLeaks": [],
       "llmZeroDerivedPropulsionPassed": true
+    }
+  },
+  "sprint16TpPlaTopographicAutoLapping": {
+    "triFixtureInvariance": {
+      "24915433799_zip": {
+        "overall": 84,
+        "pillars": [
+          81,
+          85,
+          84,
+          86
+        ],
+        "prescriptionCount": 0,
+        "sessionHipPct": 62.43
+      },
+      "25271317917_zip_activeOnly": {
+        "overall": 71,
+        "sessionHipPct": 31.37
+      },
+      "25136401457_zip_tcx": {
+        "overall": 83,
+        "availablePillarCount": 2,
+        "propulsionSummaryIsNull": true
+      },
+      "llmZeroLeakPassed": true,
+      "llmLeaks": []
+    },
+    "longRun24915433799TpPla": {
+      "monotonicCountPassed": true,
+      "macro": {
+        "status": "created",
+        "granularity": "macro",
+        "lapCount": 6,
+        "steepClimbCount": 0,
+        "gentleClimbCount": 3,
+        "flatCount": 0,
+        "gentleDescentCount": 3,
+        "steepDescentCount": 0,
+        "rawElevationRangeM": 65.8,
+        "smoothElevationRangeM": 64.98,
+        "conservationErrorM": 0.0,
+        "minLapDistanceM": 1640.0
+      },
+      "balanced": {
+        "status": "created",
+        "granularity": "balanced",
+        "lapCount": 13,
+        "steepClimbCount": 1,
+        "gentleClimbCount": 3,
+        "flatCount": 3,
+        "gentleDescentCount": 2,
+        "steepDescentCount": 4,
+        "rawElevationRangeM": 65.8,
+        "smoothElevationRangeM": 64.98,
+        "conservationErrorM": 0.0,
+        "minLapDistanceM": 380.0,
+        "laps": [
+          {
+            "lapIndex": 1,
+            "startKm": 0.0,
+            "endKm": 1.11,
+            "distanceM": 1110.0,
+            "netElevationM": -8.2,
+            "avgGradePercent": -0.74,
+            "terrainCategory": "flat"
+          },
+          {
+            "lapIndex": 2,
+            "startKm": 1.11,
+            "endKm": 1.64,
+            "distanceM": 530.0,
+            "netElevationM": -19.4,
+            "avgGradePercent": -3.66,
+            "terrainCategory": "steepDescent"
+          },
+          {
+            "lapIndex": 3,
+            "startKm": 1.64,
+            "endKm": 7.97,
+            "distanceM": 6330.0,
+            "netElevationM": 64.19,
+            "avgGradePercent": 1.01,
+            "terrainCategory": "gentleClimb"
+          },
+          {
+            "lapIndex": 4,
+            "startKm": 7.97,
+            "endKm": 8.36,
+            "distanceM": 390.0,
+            "netElevationM": -15.99,
+            "avgGradePercent": -4.1,
+            "terrainCategory": "steepDescent"
+          },
+          {
+            "lapIndex": 5,
+            "startKm": 8.36,
+            "endKm": 10.34,
+            "distanceM": 1980.0,
+            "netElevationM": -17.4,
+            "avgGradePercent": -0.88,
+            "terrainCategory": "gentleDescent"
+          },
+          {
+            "lapIndex": 6,
+            "startKm": 10.34,
+            "endKm": 13.49,
+            "distanceM": 3150.0,
+            "netElevationM": -11.72,
+            "avgGradePercent": -0.37,
+            "terrainCategory": "flat"
+          },
+          {
+            "lapIndex": 7,
+            "startKm": 13.49,
+            "endKm": 14.06,
+            "distanceM": 570.0,
+            "netElevationM": -19.88,
+            "avgGradePercent": -3.49,
+            "terrainCategory": "steepDescent"
+          },
+          {
+            "lapIndex": 8,
+            "startKm": 14.06,
+            "endKm": 19.52,
+            "distanceM": 5460.0,
+            "netElevationM": 45.0,
+            "avgGradePercent": 0.82,
+            "terrainCategory": "gentleClimb"
+          },
+          {
+            "lapIndex": 9,
+            "startKm": 19.52,
+            "endKm": 20.41,
+            "distanceM": 890.0,
+            "netElevationM": 20.8,
+            "avgGradePercent": 2.34,
+            "terrainCategory": "gentleClimb"
+          },
+          {
+            "lapIndex": 10,
+            "startKm": 20.41,
+            "endKm": 20.79,
+            "distanceM": 380.0,
+            "netElevationM": -15.8,
+            "avgGradePercent": -4.16,
+            "terrainCategory": "steepDescent"
+          },
+          {
+            "lapIndex": 11,
+            "startKm": 20.79,
+            "endKm": 27.22,
+            "distanceM": 6430.0,
+            "netElevationM": -49.8,
+            "avgGradePercent": -0.77,
+            "terrainCategory": "gentleDescent"
+          },
+          {
+            "lapIndex": 12,
+            "startKm": 27.22,
+            "endKm": 27.74,
+            "distanceM": 520.0,
+            "netElevationM": 20.2,
+            "avgGradePercent": 3.88,
+            "terrainCategory": "steepClimb"
+          },
+          {
+            "lapIndex": 13,
+            "startKm": 27.74,
+            "endKm": 28.9,
+            "distanceM": 1160.4,
+            "netElevationM": 9.8,
+            "avgGradePercent": 0.84,
+            "terrainCategory": "flat"
+          }
+        ]
+      },
+      "detailed": {
+        "status": "created",
+        "granularity": "detailed",
+        "lapCount": 28,
+        "steepClimbCount": 2,
+        "gentleClimbCount": 4,
+        "flatCount": 12,
+        "gentleDescentCount": 6,
+        "steepDescentCount": 4,
+        "rawElevationRangeM": 65.8,
+        "smoothElevationRangeM": 64.98,
+        "conservationErrorM": 0.0,
+        "minLapDistanceM": 200.0
+      }
+    },
+    "invernalissima2026": {
+      "monotonicCountPassed": true,
+      "macro": {
+        "status": "created",
+        "granularity": "macro",
+        "lapCount": 2,
+        "steepClimbCount": 0,
+        "gentleClimbCount": 0,
+        "flatCount": 1,
+        "gentleDescentCount": 1,
+        "steepDescentCount": 0,
+        "rawElevationRangeM": 51.6,
+        "smoothElevationRangeM": 50.77,
+        "conservationErrorM": 0.0,
+        "minLapDistanceM": 6346.26
+      },
+      "balanced": {
+        "status": "created",
+        "granularity": "balanced",
+        "lapCount": 7,
+        "steepClimbCount": 0,
+        "gentleClimbCount": 2,
+        "flatCount": 3,
+        "gentleDescentCount": 2,
+        "steepDescentCount": 0,
+        "rawElevationRangeM": 51.6,
+        "smoothElevationRangeM": 50.77,
+        "conservationErrorM": 0.0,
+        "minLapDistanceM": 940.0,
+        "laps": [
+          {
+            "lapIndex": 1,
+            "startKm": 0.0,
+            "endKm": 6.51,
+            "distanceM": 6510.0,
+            "netElevationM": 28.08,
+            "avgGradePercent": 0.43,
+            "terrainCategory": "flat"
+          },
+          {
+            "lapIndex": 2,
+            "startKm": 6.51,
+            "endKm": 9.35,
+            "distanceM": 2840.0,
+            "netElevationM": -11.28,
+            "avgGradePercent": -0.4,
+            "terrainCategory": "flat"
+          },
+          {
+            "lapIndex": 3,
+            "startKm": 9.35,
+            "endKm": 10.81,
+            "distanceM": 1460.0,
+            "netElevationM": 22.4,
+            "avgGradePercent": 1.53,
+            "terrainCategory": "gentleClimb"
+          },
+          {
+            "lapIndex": 4,
+            "startKm": 10.81,
+            "endKm": 12.44,
+            "distanceM": 1630.0,
+            "netElevationM": 5.48,
+            "avgGradePercent": 0.34,
+            "terrainCategory": "flat"
+          },
+          {
+            "lapIndex": 5,
+            "startKm": 12.44,
+            "endKm": 13.38,
+            "distanceM": 940.0,
+            "netElevationM": -10.68,
+            "avgGradePercent": -1.14,
+            "terrainCategory": "gentleDescent"
+          },
+          {
+            "lapIndex": 6,
+            "startKm": 13.38,
+            "endKm": 14.93,
+            "distanceM": 1550.0,
+            "netElevationM": 16.8,
+            "avgGradePercent": 1.08,
+            "terrainCategory": "gentleClimb"
+          },
+          {
+            "lapIndex": 7,
+            "startKm": 14.93,
+            "endKm": 21.276,
+            "distanceM": 6346.3,
+            "netElevationM": -49.6,
+            "avgGradePercent": -0.78,
+            "terrainCategory": "gentleDescent"
+          }
+        ]
+      },
+      "detailed": {
+        "status": "created",
+        "granularity": "detailed",
+        "lapCount": 9,
+        "steepClimbCount": 0,
+        "gentleClimbCount": 3,
+        "flatCount": 4,
+        "gentleDescentCount": 2,
+        "steepDescentCount": 0,
+        "rawElevationRangeM": 51.6,
+        "smoothElevationRangeM": 50.77,
+        "conservationErrorM": 0.0,
+        "minLapDistanceM": 430.0
+      }
+    },
+    "realFlatCourseGuards": {
+      "25271317917_zip": {
+        "macro": "flatCourseNoTransitions",
+        "balanced": "flatCourseNoTransitions",
+        "detailed": "flatCourseNoTransitions"
+      },
+      "25136401457_zip": {
+        "macro": "flatCourseNoTransitions",
+        "balanced": "flatCourseNoTransitions",
+        "detailed": "flatCourseNoTransitions"
+      }
+    },
+    "syntheticCounterTests": {
+      "indoorGuardStatus": "noElevationStream",
+      "barometricDrift15km12m": {
+        "status": "flatCourseNoTransitions",
+        "rawElevationRangeM": 12.0,
+        "passed": true
+      },
+      "screenshotMorphology18km": {
+        "status": "created",
+        "lapCount": 6,
+        "gentleClimbCount": 3,
+        "gentleDescentCount": 3,
+        "maxPinErrorM": 10.0,
+        "passed": true
+      },
+      "sameSignKneeGentleToSteep": {
+        "status": "created",
+        "lapCount": 2,
+        "steepClimbCount": 1,
+        "gentleClimbCount": 1,
+        "pinErrorM": 10.0,
+        "passed": true
+      },
+      "terrainBoundaryMatrix": {
+        "steepClimb_3pct_150m_4_5m": "steepClimb",
+        "gentleClimb_1_5pct_300m_4_5m": "gentleClimb",
+        "gentleClimb_0_5pct_2000m_10m": "gentleClimb",
+        "shortGlitch_4pct_80m_3_2m": "flat",
+        "gentleDescent_neg0_5pct_2000m_neg10m": "gentleDescent",
+        "steepDescent_neg3pct_150m_neg4_5m": "steepDescent",
+        "indoorNoElevation": null
+      }
     }
   }
 }
