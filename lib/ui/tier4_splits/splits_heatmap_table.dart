@@ -19,6 +19,7 @@ import '../../state/app_controller.dart';
 import '../common/metric_tooltip.dart';
 import '../common/responsive.dart';
 import '../common/section_card.dart';
+import '../common/terrain_slope_badge.dart';
 import '../theme/lab_theme.dart';
 
 sealed class _SplitTableEntry {
@@ -49,7 +50,7 @@ mixin _SplitsHeatmapTableMixin<T extends StatefulWidget> on State<T> {
     64.0, // 2. DIST
     70.0, // 3. PACE
     68.0, // 4. GAP
-    76.0, // 5. GRADE
+    84.0, // 5. GRADE
     66.0, // 6. HR
     76.0, // 7. POWER
     82.0, // 8. RE_GAP
@@ -66,7 +67,7 @@ mixin _SplitsHeatmapTableMixin<T extends StatefulWidget> on State<T> {
     98.0, // 19. HIP/LEG
   ];
 
-  static const double kTotalMetricsWidth = 1376.0;
+  static const double kTotalMetricsWidth = 1384.0;
 
   static List<double> metricColWidths(bool showRunTypeCol) {
     final widths = showRunTypeCol
@@ -657,10 +658,7 @@ mixin _SplitsHeatmapTableMixin<T extends StatefulWidget> on State<T> {
               style: const TextStyle(color: LabTheme.textMuted, fontSize: 10.5),
             )
           : _tintedCell(_formatPace(sp.avgGapPaceSecPerKm), gapZone),
-      Text(
-        '${sp.avgGradePercent >= 0 ? '+' : ''}${sp.avgGradePercent.toStringAsFixed(1)}%',
-        style: _cellStyle,
-      ),
+      _buildGradeCell(sp, s, lapIdx),
       sp.avgHeartRateBpm != null
           ? _tintedCell(
               '${sp.avgHeartRateBpm!.toStringAsFixed(0)} bpm',
@@ -795,6 +793,60 @@ mixin _SplitsHeatmapTableMixin<T extends StatefulWidget> on State<T> {
                 ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGradeCell(SplitSummary sp, AppStrings s, int lapIdx) {
+    final gradeText =
+        '${sp.avgGradePercent >= 0 ? '+' : ''}${sp.avgGradePercent.toStringAsFixed(1)}%';
+    final terrain = sp.terrainCategory;
+    if (terrain == null) {
+      return Text(gradeText, style: _cellStyle);
+    }
+
+    final color = TerrainSlopeBadge.colorFor(terrain);
+    final bg = terrain == LapTerrainCategory.flat
+        ? Colors.transparent
+        : color.withOpacity(0.12);
+    final textColor = terrain == LapTerrainCategory.flat
+        ? LabTheme.textSecondary
+        : color;
+
+    return Tooltip(
+      message: '${s.terrainTagLabel(terrain)} ($gradeText)',
+      child: Container(
+        key: ValueKey('tier4_grade_cell_$lapIdx'),
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              TerrainSlopeBadge.iconFor(terrain),
+              key: ValueKey('tier4_terrain_icon_$lapIdx'),
+              size: 13.0,
+              color: color,
+            ),
+            const SizedBox(width: 3.5),
+            Flexible(
+              child: Text(
+                gradeText,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: textColor,
+                  fontSize: 11.0,
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

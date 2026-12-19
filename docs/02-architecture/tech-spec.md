@@ -3440,3 +3440,16 @@ Implement 100% of PRD §19.4 / Domain Guidelines §18.4.2 keys in `EN` and `IT`,
    - `70-sprint15-chart1-hip-drive-track-and-tier4-col-desktop.png` (`1440×900`)
    - `71-sprint15-italian-tcx-guards-and-flat-notice-desktop.png` (`1440×900`)
    - `72-sprint15-mobile-portrait-lap-editor-and-chart8.png` (`390×844`)
+
+---
+
+### 19.6 Post-Sprint 15 UI Invariants & Tier 4 `GRADE` Terrain Icon
+
+1. **Zero-Flicker Hover & Layout-Invariance Architecture (All Interactive Charts)**:
+   - Every interactive chart widget must guarantee `tester.getRect(plotCanvas)` invariance across idle, hovered (including near the top edge of the canvas), and exited pointer states.
+   - Above-canvas readout strips (`ChartHoverReadoutBar`, `LapElevationOverlayChart` scrub bar) must retain fixed desktop height between idle and active states.
+   - In `HipVsLegPropulsionChart` (`TIER 3 • CHART 8`), `_buildHoverDetailsStrip` is permanently mounted **below** `ChartZoomViewportBar` inside `chart8_drivers_slot` (`minHeight: 36.0`) with a muted idle placeholder (`${s.propulsionDriversHeading}: —`) and active `chart8_drivers_strip` content on hover/tap.
+   - Enforced by automated desktop mouse-hover regression assertions in `test/widget/tier3_hover_and_kpi_chips_test.dart`.
+2. **Tier 4 `GRADE` Column Terrain Slope Icon (`lib/ui/tier4_splits/splits_heatmap_table.dart`)**:
+   - Widen `GRADE` column (`kMetricColWidths[3]`) from `76.0` to `84.0` (`kTotalMetricsWidth: 1384.0`) to accommodate the icon + signed percentage without truncation across all viewports.
+   - Render `_buildGradeCell(sp, s, lapIdx)` reusing `TerrainSlopeBadge.iconFor(terrain)` (`Icons.trending_up` / `Icons.trending_flat` / `Icons.trending_down`) and `TerrainSlopeBadge.colorFor(terrain)` (Amber for climb, Slate for flat, Cyan for descent) with subtle `0.12` non-punitive pill tint on climb/descent, tabular figures, localized `Tooltip`, and plain grade text fallback when `sp.terrainCategory == null` (indoor/no-elevation runs).

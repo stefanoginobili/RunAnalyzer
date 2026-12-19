@@ -19,6 +19,7 @@ import 'package:run_analyzer/ui/tier3_correlations/aerobic_decoupling_chart.dart
 import 'package:run_analyzer/ui/tier3_correlations/fatigue_drift_radar_chart.dart';
 import 'package:run_analyzer/ui/tier3_correlations/gait_duty_ribbon_chart.dart';
 import 'package:run_analyzer/ui/tier3_correlations/gct_asymmetry_chart.dart';
+import 'package:run_analyzer/ui/tier3_correlations/hip_vs_leg_propulsion_chart.dart';
 import 'package:run_analyzer/ui/tier3_correlations/pace_bucket_profile_chart.dart';
 import 'package:run_analyzer/ui/tier3_correlations/stiffness_scatter_chart.dart';
 import 'package:run_analyzer/ui/tier4_splits/lap_inspector/lap_elevation_overlay_chart.dart';
@@ -143,7 +144,7 @@ void main() {
 
   group('Tier 3 Interactive Hover & Touch Readouts', () {
     testWidgets(
-      'All 6 Tier 3 charts update live readout on desktop mouse hover and clear on mouse exit',
+      'All 7 Tier 3 charts update live readout on desktop mouse hover and clear on mouse exit without vertical shift',
       (tester) async {
         final ctrl = await loadActivity(
           bytes: fullRdZipBytes,
@@ -159,6 +160,7 @@ void main() {
           ('chart5', AerobicDecouplingChart(activity: act, locale: AppLocale.en)),
           ('chart6', PaceBucketProfileChart(activity: act, locale: AppLocale.en)),
           ('chart7a', FatigueDriftRadarChart(activity: act, locale: AppLocale.en)),
+          ('chart8', HipVsLegPropulsionChart(activity: act, locale: AppLocale.en)),
         ];
 
         final gesture = await tester.createGesture(
@@ -196,6 +198,11 @@ void main() {
             equals(idleHeight),
             reason: '$id readout bar height must stay constant on hover (no flicker)',
           );
+          expect(
+            tester.getRect(area),
+            equals(rect),
+            reason: '$id plot canvas must not shift vertically on hover (no flicker)',
+          );
 
           await gesture.moveTo(const Offset(1, 1));
           await tester.pump();
@@ -209,7 +216,84 @@ void main() {
     );
 
     testWidgets(
-      'All 6 Tier 3 charts update live readout on mobile touch tap (IT locale) with zero overflow',
+      'Chart 8 hovering near top edge of bars never shifts plot canvas or flickers (EN & IT)',
+      (tester) async {
+        final gesture = await tester.createGesture(
+          kind: PointerDeviceKind.mouse,
+        );
+        await gesture.addPointer(location: Offset.zero);
+        addTearDown(gesture.removePointer);
+
+        for (final locale in [AppLocale.en, AppLocale.it]) {
+          final ctrl = await loadActivity(
+            bytes: fullRdZipBytes,
+            fileName: '24915433799.zip',
+            locale: locale,
+          );
+          final errors = await pumpSurface(
+            tester,
+            viewport: const Size(1280, 900),
+            child: HipVsLegPropulsionChart(
+              activity: ctrl.analyzedActivity!,
+              locale: locale,
+            ),
+          );
+          expect(errors, isEmpty, reason: 'Overflow on chart8 (${locale.code})');
+
+          final area = find.byKey(const ValueKey('chart8_touch_scrub_area'));
+          final readout = find.byKey(const ValueKey('chart8_hover_readout'));
+          final driversSlot = find.byKey(const ValueKey('chart8_drivers_slot'));
+          expect(area, findsOneWidget);
+          expect(readout, findsOneWidget);
+          expect(driversSlot, findsOneWidget);
+          expect(find.byKey(const ValueKey('chart8_drivers_strip')), findsNothing);
+
+          final idleCanvasRect = tester.getRect(area);
+          final idleReadoutHeight = tester.getSize(readout).height;
+          final idleDriversTop = tester.getRect(driversSlot).top;
+
+          // Drivers slot must be placed below the plot canvas, never above it
+          expect(
+            idleDriversTop,
+            greaterThanOrEqualTo(idleCanvasRect.bottom),
+            reason: 'Drivers strip must stay below Chart 8 canvas (${locale.code})',
+          );
+
+          // Hover right near the top edge of a bar (where a top-inserted strip used to cause exit/re-enter flicker)
+          final topEdgePoint = Offset(
+            idleCanvasRect.left + idleCanvasRect.width * 0.45,
+            idleCanvasRect.top + 4.0,
+          );
+          await gesture.moveTo(topEdgePoint);
+          await tester.pump();
+
+          expect(find.byKey(const ValueKey('chart8_readout_primary')), findsOneWidget);
+          expect(find.byKey(const ValueKey('chart8_drivers_strip')), findsOneWidget);
+          expect(tester.getRect(area), equals(idleCanvasRect));
+          expect(tester.getSize(readout).height, equals(idleReadoutHeight));
+          expect(tester.getRect(driversSlot).top, equals(idleDriversTop));
+
+          // Move slightly horizontally along the top edge -> remains hovered with zero shift
+          await gesture.moveTo(
+            Offset(idleCanvasRect.left + idleCanvasRect.width * 0.65, idleCanvasRect.top + 4.0),
+          );
+          await tester.pump();
+          expect(find.byKey(const ValueKey('chart8_readout_primary')), findsOneWidget);
+          expect(find.byKey(const ValueKey('chart8_drivers_strip')), findsOneWidget);
+          expect(tester.getRect(area), equals(idleCanvasRect));
+
+          // Exit clears hover without shifting canvas
+          await gesture.moveTo(const Offset(1, 1));
+          await tester.pump();
+          expect(find.byKey(const ValueKey('chart8_readout_primary')), findsNothing);
+          expect(find.byKey(const ValueKey('chart8_drivers_strip')), findsNothing);
+          expect(tester.getRect(area), equals(idleCanvasRect));
+        }
+      },
+    );
+
+    testWidgets(
+      'All 7 Tier 3 charts update live readout on mobile touch tap (IT locale) with zero overflow',
       (tester) async {
         final ctrl = await loadActivity(
           bytes: fullRdZipBytes,
@@ -225,6 +309,7 @@ void main() {
           ('chart5', AerobicDecouplingChart(activity: act, locale: AppLocale.it)),
           ('chart6', PaceBucketProfileChart(activity: act, locale: AppLocale.it)),
           ('chart7a', FatigueDriftRadarChart(activity: act, locale: AppLocale.it)),
+          ('chart8', HipVsLegPropulsionChart(activity: act, locale: AppLocale.it)),
         ];
 
         for (final (id, chartWidget) in charts) {

@@ -2283,3 +2283,14 @@ Implements 100% of the canonical localization keys defined in [`docs/01-product/
 | `explorer_track_hip_drive` | `Hip Drive %` | `Spinta Anca %` |
 | `tier4_col_hip_leg` | `HIP/LEG` | `ANCA/GAMBA` |
 | `propulsion_no_rd_msg` | `Requires Running Dynamics Sensor (GCT & Vertical Oscillation)` | `Richiede Sensore Running Dynamics (TCS e Oscillazione Verticale)` |
+
+---
+
+### 19.5 Post-Sprint 15 UX Invariants & Tier 4 Refinements
+
+1. **Zero-Flicker Chart Interaction Standard (Global UX Invariant)**:
+   - Interactive hover, scrub, and tap readouts across **all** charts (Tier 2, Tier 3, and Lap Inspector) **must never** cause vertical layout shifts of the plot canvas or pointer enter/exit flickering.
+   - Above-canvas readout bars must maintain a constant height between idle and hovered states.
+   - Secondary detail strips that may contain multiple badges/chips (such as Chart 8's terrain tag and Top 2–3 biomechanical drivers) must be rendered **below** the plot canvas inside a reserved-height slot (`minHeight`) rather than conditionally appearing above the chart.
+2. **Tier 4 Splits & Lap Heatmap Table — Terrain Slope Icon in `GRADE` Column**:
+   - Each lap row in the bottom Splits & Lap Heatmap Table (`TIER 4 • CHART 7B`) displays the canonical climb / flat / descent Material icon (`TerrainSlopeBadge.iconFor` / `TerrainSlopeBadge.colorFor`) alongside the average grade percentage in the `GRADE` column whenever `terrainCategory != null` (with localized tooltip `Climb`/`Flat`/`Descent` or `Salita`/`Piano`/`Discesa`, and plain text fallback when elevation/terrain is unavailable on indoor runs).

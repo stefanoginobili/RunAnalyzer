@@ -16,3 +16,8 @@ These guidelines are mandatory for the **Developer** when writing Dart/Flutter c
    - Tests in `test/` are written to guarantee that **any future regression immediately turns at least one test red**.
    - Include **counter-tests** (negative assertions, boundary/mutation checks, malformed input tests) to prevent false-positive green tests.
 6. **Zero Dead Code & Zero Analyzer Warnings**: Do not leave commented-out code, unused imports, or orphan `TODO` comments without a reference to a backlog task. `dart analyze` (run inside Docker) must report zero issues.
+7. **Zero-Flicker Hover & Layout-Invariance Rule (Interactive Charts & Widgets)**:
+   - Hovering, tapping, or scrubbing any interactive chart, bar, point, or table row **must never shift the plot canvas vertically or cause pointer enter/exit flickering**.
+   - Any readout bar positioned **above** a plot canvas (e.g., `ChartHoverReadoutBar` or scrub strips) must preserve an identical height between idle and hovered states across desktop viewports.
+   - Variable-height or multi-chip secondary detail strips (such as Chart 8's biomechanical drivers strip) **must never** be conditionally inserted above a plot canvas; place them **below** the plot canvas inside a consistent `minHeight` slot so neither the chart canvas nor surrounding content jumps on hover/exit.
+   - Every interactive chart must be covered by a widget regression test verifying exact plot canvas `Rect` invariance on desktop mouse hover (including near the top edge of the plot) and mouse exit.

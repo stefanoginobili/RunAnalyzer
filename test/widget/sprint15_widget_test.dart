@@ -12,6 +12,7 @@ import 'package:run_analyzer/domain/services/activity_analyzer.dart';
 import 'package:run_analyzer/l10n/app_strings.dart';
 import 'package:run_analyzer/platform/storage_adapter_stub.dart';
 import 'package:run_analyzer/state/app_controller.dart';
+import 'package:run_analyzer/ui/common/terrain_slope_badge.dart';
 import 'package:run_analyzer/ui/dashboard_screen.dart';
 import 'package:run_analyzer/ui/header/lap_editor/lap_editor_draft_controller.dart';
 import 'package:run_analyzer/ui/header/lap_editor/lap_phase_map_editor_modal.dart';
@@ -416,6 +417,58 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tcxCtrl.activeLapOverlays, equals(tcxOverlaysBefore));
+    });
+
+    testWidgets('Tier 4 GRADE column shows climb/flat/descent terrain icon on outdoor laps and omits it indoors', (tester) async {
+      final longCtrl = AppController(storage: InMemoryStorageAdapter());
+      await longCtrl.initialize();
+      longCtrl.ingestAndAnalyzeBytes(
+        longBytes,
+        '24915433799.zip',
+        sampleFixture: SampleFixtureId.longRun24915433799,
+      );
+      final act = longCtrl.analyzedActivity!;
+
+      await pumpViewport(
+        tester,
+        const Size(1440, 900),
+        SingleChildScrollView(
+          child: SplitsHeatmapTable(activity: act, controller: longCtrl),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+
+      final seenIcons = <IconData>{};
+      for (final sp in act.includedLapSummaries) {
+        final lapIdx = sp.originalLapIndex ?? sp.splitIndex;
+        final iconFinder = find.byKey(ValueKey('tier4_terrain_icon_$lapIdx'));
+        expect(iconFinder, findsOneWidget);
+        final iconWidget = tester.widget<Icon>(iconFinder);
+        expect(iconWidget.icon, equals(TerrainSlopeBadge.iconFor(sp.terrainCategory!)));
+        seenIcons.add(iconWidget.icon!);
+      }
+      // 24915433799.zip includes climb, flat, and descent laps
+      expect(
+        seenIcons,
+        containsAll([Icons.trending_up, Icons.trending_flat, Icons.trending_down]),
+      );
+
+      // Counter-test: indoor run with null elevation omits terrain icon cleanly
+      const analyzer = ActivityAnalyzer();
+      final indoorPrep = analyzer.prepare(_buildSyntheticIndoorFit());
+      final indoorAct = analyzer.analyzePrepared(
+        indoorPrep,
+        RunnerProfile.defaultReferenceProfile(),
+      );
+      await pumpViewport(
+        tester,
+        const Size(1440, 900),
+        SingleChildScrollView(
+          child: SplitsHeatmapTable(activity: indoorAct, controller: longCtrl),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const ValueKey('tier4_terrain_icon_1')), findsNothing);
     });
   });
 }

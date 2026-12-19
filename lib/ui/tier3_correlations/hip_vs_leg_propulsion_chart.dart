@@ -331,8 +331,6 @@ class _HipVsLegPropulsionChartState extends State<HipVsLegPropulsionChart> {
                     tokens: readoutTokens,
                     isCompact: isMobile,
                   ),
-                  if (hoveredSplit != null)
-                    _buildHoverDetailsStrip(hoveredSplit, s),
                   const SizedBox(height: 8),
                   if (useHorizontalScroll)
                     Padding(
@@ -392,6 +390,7 @@ class _HipVsLegPropulsionChartState extends State<HipVsLegPropulsionChart> {
                     startFraction: _viewport.clampedViewStart,
                     widthFraction: _viewport.visibleSpan,
                   ),
+                  _buildHoverDetailsStrip(hoveredSplit, s),
                 ],
               );
             },
@@ -633,83 +632,106 @@ class _HipVsLegPropulsionChartState extends State<HipVsLegPropulsionChart> {
     );
   }
 
-  Widget _buildHoverDetailsStrip(SplitSummary split, AppStrings s) {
-    final p = split.propulsion;
-    final hasTerrain = split.terrainCategory != null;
-    if (p == null && !hasTerrain) {
-      return const SizedBox.shrink();
-    }
+  Widget _buildHoverDetailsStrip(SplitSummary? split, AppStrings s) {
+    final p = split?.propulsion;
+    final hasTerrain = split?.terrainCategory != null;
+    final hasDetails = split != null && (p != null || hasTerrain);
 
     return Padding(
       padding: const EdgeInsets.only(top: 6),
       child: Container(
-        key: const ValueKey('chart8_drivers_strip'),
+        key: const ValueKey('chart8_drivers_slot'),
+        alignment: Alignment.centerLeft,
+        constraints: const BoxConstraints(minHeight: 36.0),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
           color: LabTheme.background.withOpacity(0.75),
           borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: LabTheme.border),
+          border: Border.all(
+            color: hasDetails ? _kHipTeal.withOpacity(0.40) : LabTheme.border,
+          ),
         ),
-        child: Wrap(
-          spacing: 6,
-          runSpacing: 5,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            if (hasTerrain)
-              TerrainSlopeBadge(
-                key: const ValueKey('chart8_readout_terrain_badge'),
-                category: split.terrainCategory!,
-                locale: widget.locale,
-                avgGradePercent: split.avgGradePercent,
-                compact: true,
-              ),
-            if (p != null && p.topDrivers.isNotEmpty) ...[
-              Text(
-                '${s.propulsionDriversHeading}:',
-                style: const TextStyle(
-                  color: LabTheme.textMuted,
-                  fontSize: 10.0,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              for (final driver in p.topDrivers) _buildDriverChip(driver, s),
-            ],
-            if (p != null && p.isSteepSlopeContext)
-              Container(
-                key: const ValueKey('chart8_steep_slope_pill'),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 6.5, vertical: 2),
-                decoration: BoxDecoration(
-                  color: _kLegAmber.withOpacity(0.14),
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: _kLegAmber.withOpacity(0.55)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.terrain_outlined,
-                      size: 11.5,
-                      color: _kLegAmberText,
+        child: hasDetails
+            ? Wrap(
+                key: const ValueKey('chart8_drivers_strip'),
+                spacing: 6,
+                runSpacing: 5,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (hasTerrain)
+                    TerrainSlopeBadge(
+                      key: const ValueKey('chart8_readout_terrain_badge'),
+                      category: split.terrainCategory!,
+                      locale: widget.locale,
+                      avgGradePercent: split.avgGradePercent,
+                      compact: true,
                     ),
-                    const SizedBox(width: 3),
-                    Flexible(
-                      child: Text(
-                        s.propulsionSteepSlopeNote,
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 1,
-                        style: const TextStyle(
-                          color: _kLegAmberText,
-                          fontSize: 9.8,
-                          fontWeight: FontWeight.w700,
-                        ),
+                  if (p != null && p.topDrivers.isNotEmpty) ...[
+                    Text(
+                      '${s.propulsionDriversHeading}:',
+                      style: const TextStyle(
+                        color: LabTheme.textMuted,
+                        fontSize: 10.0,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
+                    for (final driver in p.topDrivers)
+                      _buildDriverChip(driver, s),
                   ],
-                ),
+                  if (p != null && p.isSteepSlopeContext)
+                    Container(
+                      key: const ValueKey('chart8_steep_slope_pill'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6.5,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _kLegAmber.withOpacity(0.14),
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(color: _kLegAmber.withOpacity(0.55)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.terrain_outlined,
+                            size: 11.5,
+                            color: _kLegAmberText,
+                          ),
+                          const SizedBox(width: 3),
+                          Flexible(
+                            child: Text(
+                              s.propulsionSteepSlopeNote,
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: 1,
+                              style: const TextStyle(
+                                color: _kLegAmberText,
+                                fontSize: 9.8,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              )
+            : Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      '${s.propulsionDriversHeading}: —',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: LabTheme.textMuted,
+                        fontSize: 10.0,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-          ],
-        ),
       ),
     );
   }
