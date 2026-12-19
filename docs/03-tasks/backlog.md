@@ -1508,3 +1508,117 @@ Allowed task statuses: `TODO` | `IN_PROGRESS` | `IN_REVIEW` | `CHANGES_REQUESTED
   - [x] `./scripts/analyze.sh` passes inside Docker with `0` errors and `0` warnings.
   - [x] `./scripts/test.sh` passes `100%` of existing and new Sprint 14 unit, counter, and 4-viewport widget tests inside Docker with zero external network calls.
   - [x] `./scripts/generate-reports.sh` updates `diagnostic-report.json` / `diagnostic-report.md` (confirming exact Sprint 1–13 invariance `84/100`, `71/100`, `83/100` + Sprint 14 tri-fixture prompt & leak audits) and emits all `67/67` Golden PNGs (`01`–`67`, including Sprint 14 `64`–`67`) cleanly inside Docker.
+
+
+---
+
+## Sprint 15 — Smart Lap Division (`Single Lap` & `Split by Grade`), Universal Terrain Slope Tags & Hip-Driven vs. Leg-Driven Propulsion Analysis (`US-80` – `US-84`)
+
+| Task ID | Title | Linked Stories | Status |
+| :--- | :--- | :---: | :---: |
+| `TASK-78` | Pure-Dart Smart Lap Division (`Single Lap` + `Split by Grade` Macro-Slope FSM) & Universal `LapTerrainCategory` + Unit/Counter-Tests | `US-80` | `DONE` |
+| `TASK-79` | Pure-Dart Hip-Driven vs. Leg-Driven Propulsion Engine (`PropulsionEngine`, 30s Rolling Track, `SplitSummary`/`AnalyzedActivity` Wiring, `ExplorerMetric.hipDrivePercent`) + Unit/Counter-Tests | `US-82` | `DONE` |
+| `TASK-80` | Lap Editor Modal 2-Row Toolbar Upgrade (`Single Lap`, `Split by Grade`, Draft Info Banner, Elevation Sync & Font-Safe Terrain Slope Tags) + Bilingual Localization (`EN`/`IT`) | `US-81`, `US-84` | `DONE` |
+| `TASK-81` | Multi-Tier Propulsion UI — Tier 3 Chart 8 (`HipVsLegPropulsionChart`), Tier 2 Chart 1 Track #15 (`Hip Drive %`), & Tier 4 Sticky `HIP/LEG` Column + Reading Guides & Tooltips | `US-83` | `DONE` |
+| `TASK-82` | Sprint 15 Diagnostic Audit (`diagnostic-report.{json,md}`), 4-Viewport Docker Widget & Invariance Tests (`EN`/`IT`), & Golden Visual Evidence Suite (`68`–`72`) | `US-84` | `DONE` |
+
+---
+
+### `TASK-78` — Pure-Dart Smart Lap Division (`Single Lap` + `Split by Grade` Macro-Slope FSM) & Universal `LapTerrainCategory` + Unit/Counter-Tests
+- **Linked Requirements**: `US-80`, `Domain Guidelines §18.1–§18.2`, `Tech-Spec §19.2`
+- **Technical Goal**: Add `LapTerrainCategory` (`climb`, `flat`, `descent`) with `fromAvgGradePercent(...)` to `lib/domain/models/editable_lap.dart`; implement `GradeAutoSplitStatus`, `GradeAutoSplitResult`, `LapEditorService.collapseToSingleLap(...)`, and `LapEditorService.autoSplitByTerrainGrade(...)` in `lib/domain/services/lap_editor_service.dart` obeying the exact §18.2.1–§18.2.4 distance-domain `10 m` resampling grid, `100 m` centered macro-slope, 3-state Schmitt-trigger hysteresis FSM (`±2.0%` enter / `±1.0%` exit, direct crest/valley transitions), exact 4-pass post-processing pipeline (`< 150 m` bench bridge, `< 250 m` OR `< 6 m` bump absorption, second bench bridge, `< 150 m` boundary sliver merge & `50 m` interior floor), and indoor/flat-course non-destructive guards; and wire `terrainCategory` into `SplitSummary` and `LapTerrainSummary` (`LapInspectorService`).
+- **Involved Files / Modules**:
+  - `lib/domain/models/editable_lap.dart` (add `LapTerrainCategory`)
+  - `lib/domain/services/lap_editor_service.dart` (add `GradeAutoSplitStatus`, `GradeAutoSplitResult`, `collapseToSingleLap`, `autoSplitByTerrainGrade`)
+  - `lib/domain/models/split_summary.dart` (add `terrainCategory`)
+  - `lib/domain/models/lap_inspector_data.dart` & `lib/domain/services/lap_inspector_service.dart` (add `LapTerrainSummary.terrainCategory`)
+  - `test/unit/sprint15_smart_lap_division_test.dart` (new)
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Keep a single `Balanced` default sensitivity (`±2% / ±1% / 250 m / 6 m`) with zero preset menus or threshold sliders; reuse `LapPhase.unknown` (`PhaseFilterGroup.unstructured`) instead of polluting `LapPhase` with terrain labels.
+  - *Strategic Foresight*: Return a typed `GradeAutoSplitResult` carrying `status` and climb/flat/descent counts so controllers, banners, and diagnostic audits never guess why a split succeeded or preserved existing laps.
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] Zero Flutter imports in `lib/domain/`; `pubspec.yaml` unchanged.
+  - [x] `collapseToSingleLap` emits 1 `EditableLap` spanning `[0.0, rawTotalDistanceM]` (`±0.01 m`), `LapPhase.unknown`, `manualRunType == null`, and is idempotent.
+  - [x] `autoSplitByTerrainGrade` produces meaningful multi-lap climbs/flats/descents on `24915433799.zip` (every lap `>= 50 m`, conservation `<= 0.01 m`, all climb/descent laps `>= 250 m` & `>= 6 m` net vertical prominence) and triggers non-destructive `flatCourseNoTransitions` on `25271317917.zip` & `25136401457.zip`.
+  - [x] Synthetic counter-tests verify indoor `noElevationStream`, sawtooth `< 150 m` brief-bench bridging (Passes 1 & 3), `< 250 m` / `< 6 m` micro-bump absorption (Pass 2), `< 150 m` tail sliver merge & `50 m` floor (Pass 4), and dynamic `LapTerrainCategory` (`>= +1.5%`, `<= -1.5%`, `null` indoors).
+
+---
+
+### `TASK-79` — Pure-Dart Hip-Driven vs. Leg-Driven Propulsion Engine (`PropulsionEngine`, 30s Rolling Track, `SplitSummary`/`AnalyzedActivity` Wiring, `ExplorerMetric.hipDrivePercent`) + Unit/Counter-Tests
+- **Linked Requirements**: `US-82`, `Domain Guidelines §18.3`, `Tech-Spec §19.3`
+- **Technical Goal**: Create `lib/domain/models/propulsion_analysis.dart` (`PropulsionConfidence`, `PropulsionPatternBias`, `PropulsionFactor`, `PropulsionDirection`, `PropulsionDriver`, `PropulsionEstimate`, `SessionPropulsionSummary`) and `lib/domain/services/propulsion_engine.dart` implementing the exact §18.3 5-factor grade-/speed-/anthropometry-compensated logistic model (`[5%, 95%]`), uphill grade credit $g_+$, steep-slope dampening (`|g| > 8%` $\implies w'_3 = 0.07$), 4-factor no-power renormalization, per-lap evaluation (`activeRdSampleCount >= 5`), active-time-weighted session summary, Top 2–3 deterministic driver attribution, and 30-second block-clamped rolling `smoothedHipDrivePercent` (`|t_q - t_i| <= 15.0 s`, `>= 5` valid active RD samples, zero cross-`segmentId` bleed); wire into `SamplePoint`, `SplitSummary` (`activeRdSampleCount`, `propulsion`), `SplitCalculator`, `AnalyzedActivity` (`propulsionSummary`), `ActivityAnalyzer`, `ExplorerMetric.hipDrivePercent` (#15), and `ExplorerTrackService` (fixed `[0, 100%]`, `showSymmetryRef50: true`, TCX disabled); update existing 14-track unit test counts to 15; and verify zero Tier 1 / Virtual Coach / `LlmPromptExporter` regressions.
+- **Involved Files / Modules**:
+  - `lib/domain/models/propulsion_analysis.dart` (new — 0 Flutter imports)
+  - `lib/domain/services/propulsion_engine.dart` (new — 0 Flutter imports)
+  - `lib/domain/models/sample_point.dart` (add `rawHipDrivePercent`, `smoothedHipDrivePercent`, preserve in `copyWith`)
+  - `lib/domain/models/split_summary.dart` & `lib/domain/services/split_calculator.dart` (add `activeRdSampleCount`, `propulsion`)
+  - `lib/domain/models/analyzed_activity.dart` & `lib/domain/services/activity_analyzer.dart` (add `propulsionSummary` & wire propulsion pass)
+  - `lib/domain/models/explorer_metric.dart` & `lib/domain/services/explorer_track_service.dart` (add 15th track `hipDrivePercent`)
+  - `test/unit/sprint15_propulsion_engine_test.dart` (new)
+  - Existing `ExplorerTrackService` unit test(s) updated from `14` to `15` tracks
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Keep `PropulsionEngine` completely decoupled from `ThresholdEvaluator` and `VirtualCoach` so Tier 1 health scores and coach prescriptions remain 100% invariant by construction.
+  - *Strategic Foresight*: Store structured `PropulsionDriver` objects (`factor`, `direction`, `signedContribution`, `observedValue`) and `effectiveWeights` on `PropulsionEstimate` so UI localization, Chart 8 tooltips, Tier 4 cell tooltips, and diagnostic audits stay clean and deterministic without recomputing equations in UI widgets.
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] Zero Flutter imports in `lib/domain/`; `ThresholdEvaluator`, `VirtualCoach`, and `LlmPromptExporter` untouched.
+  - [x] Tri-fixture calibration verified: `24915433799.zip` (`~60–68%` session mean, cold-start L1–2 `< 50%`, settled L16–24 `~68–76%`, non-penalized uphill L8 `~58–65%`); `25271317917.zip` `Active`-Only (L4/L6 overstriding dip + L8 recovery); `25136401457.zip` TCX (`propulsionSummary == null`, all lap `propulsion == null`, Track #15 disabled).
+  - [x] Synthetic counter-tests pass: Grade Confounder (`0%` vs `+4.0%` uphill `|ΔP_hip| <= 5 pp`), No-Power 4-factor renormalization (`sum == 1.0`), Steep-Slope Guard (`+10%` $\implies w'_3 = 0.07$ pre-norm & `isSteepSlopeContext == true`), Tier 4 Wrist-Only RD (`estimatedWrist`), 30 s block-clamped rolling `segmentId` isolation & `>= 5` sample guard, deterministic Top 2–3 driver ranking, `ExplorerTrackService` Track #15 (`[0, 100]`, `showSymmetryRef50 == true`, TCX disabled), and `LlmPromptExporter` zero-derived-leak verification.
+
+---
+
+### `TASK-80` — Lap Editor Modal 2-Row Toolbar Upgrade (`Single Lap`, `Split by Grade`, Draft Info Banner, Elevation Sync & Font-Safe Terrain Slope Tags) + Bilingual Localization (`EN`/`IT`)
+- **Linked Requirements**: `US-81`, `US-84`, `Domain Guidelines §18.2.5 & §18.4.2`, `PRD §19.4`, `Tech-Spec §19.4.1 & §19.4.5`
+- **Technical Goal**: Add all Sprint 15 bilingual (`EN`/`IT`) copy keys and propulsion/terrain formatters to `lib/l10n/app_strings.dart`; create the shared font-safe `TerrainSlopeBadge` widget (`lib/ui/common/terrain_slope_badge.dart` using strictly Material `Icon`s: `Icons.trending_up`, `Icons.trending_flat`, `Icons.trending_down`); extend `LapEditorDraftController` with `clearToSingleLap()`, `autoSplitByTerrainGrade()`, `hasValidElevationStream`, `isAlreadySingleUnstructuredLap`, dismissible/auto-clearing `infoBannerMessage`, `elevationEnsureRevision`, and live draft lap `terrainCategoryFor(lapIndex)`; add `ensureElevationRevision` sync to `LapEditorTrack`; upgrade `LapPhaseMapEditorModal` to the 2-row desktop toolbar (Row 1 Phase Chips, Row 2 `Laps:` generators `FIT/TCX` / `Auto 1 km` / `Single Lap` / `Split by Grade` + conditional quick filters) with non-blocking `lap_modal_info_banner`; and mount `TerrainSlopeBadge` in `LapActionBottomSheet` and `LapInspectorHeader`.
+- **Involved Files / Modules**:
+  - `lib/l10n/app_strings.dart` (all PRD §19.4 & §18.3.4 `EN`/`IT` keys & formatters)
+  - `lib/ui/common/terrain_slope_badge.dart` (new — Material Icon font-safe badge)
+  - `lib/ui/header/lap_editor/lap_editor_draft_controller.dart`
+  - `lib/ui/header/lap_editor/lap_phase_map_editor_modal.dart`
+  - `lib/ui/header/lap_editor_track.dart`
+  - `lib/ui/header/lap_editor/lap_action_bottom_sheet.dart`
+  - `lib/ui/tier4_splits/lap_inspector/lap_inspector_header.dart`
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Trigger `LapEditorTrack` elevation visibility via a single integer `ensureElevationRevision` prop rather than lifting all three trace toggles into the draft controller.
+  - *Strategic Foresight*: Centralize terrain slope icons/colors in `TerrainSlopeBadge` so Lap Editor, Lap Inspector, and Chart 8 share one guaranteed font-safe visual language with zero missing-glyph `▯` risk.
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] Zero Unicode arrow characters (`↗`, `↘`, `→`) anywhere in UI or `CustomPainter` code; Material `Icon` widgets used exclusively for terrain badges.
+  - [x] Desktop sticky header separates Row 1 (Phase Chips) and Row 2 (`Laps:` generators + quick filters) cleanly with zero crowding at `1024–1180 px` and clean wrapping at `375 px` in both `EN` and `IT`.
+  - [x] `Single Lap` disables when already 1 unstructured full-run lap; `Split by Grade` disables (`opacity: 0.42`) indoors, shows non-blocking `lap_modal_info_banner` without overwriting laps on flat courses, and auto-enables `Elevation` trace + shows count banner on hills; both remain 100% draft-isolated & reversible via `Cancel`.
+  - [x] `TerrainSlopeBadge` updates dynamically in `LapActionBottomSheet` and renders truthfully in `LapInspectorHeader` (hidden when `terrainCategory == null`).
+
+---
+
+### `TASK-81` — Multi-Tier Propulsion UI — Tier 3 Chart 8 (`HipVsLegPropulsionChart`), Tier 2 Chart 1 Track #15 (`Hip Drive %`), & Tier 4 Sticky `HIP/LEG` Column + Reading Guides & Tooltips
+- **Linked Requirements**: `US-83`, `Domain Guidelines §18.3.5–§18.3.6`, `Tech-Spec §19.3.3 & §19.4.2–§19.4.4`
+- **Technical Goal**: Build `lib/ui/tier3_correlations/hip_vs_leg_propulsion_chart.dart` (`TIER 3 • CHART 8`) featuring the top run-wide Teal/Amber 100% split bar + pattern bias pill + `PropulsionConfidence` badge, per-lap 100% stacked columns (`0–100%` Y-axis, `50%` dashed midline, `║` discontinuity seams, standing `N/A` slot, unified `1.0×–10.0×` `ChartZoomToolbar` + pan/pinch), interactive hover readout (`ChartHoverReadoutBar` + font-safe `TerrainSlopeBadge` + Top 2–3 driver chips + steep-slope pill), transparent kinematic-proxy disclaimer footer, and TCX `TelemetryUnavailableCard` fallback; mount Chart 8 in `DashboardScreen` right after `GctAsymmetryChart`; wire Track #15 (`Hip Drive %` Teal `#14B8A6`, `[0, 100%]`, `50.0%` dashed midline, localized `Hip X% / Leg Y%` scrub readout, TCX disabled chip) into `SynchronizedExplorerChart`; add the `98.0 px` `HIP/LEG` (`ANCA/GAMBA`) column right after `ORI` in `SplitsHeatmapTable` & `SliverSplitsHeatmapTable` (`kTotalMetricsWidth = 1376.0`, lock-step sticky header sync, non-punitive Teal/Neutral/Amber tinting, cell driver tooltip, muted `—` on no-RD/standing laps); and extend `SplitTooltipBuilder` (19th column) & `ChartReadingGuideBuilder` (`chart8_propulsion` + updated `chart1_explorer` & `chart7b_splits_table`).
+- **Involved Files / Modules**:
+  - `lib/ui/tier3_correlations/hip_vs_leg_propulsion_chart.dart` (new)
+  - `lib/ui/dashboard_screen.dart` (mount `HipVsLegPropulsionChart` in Tier 3 right after `GctAsymmetryChart`)
+  - `lib/ui/tier2_timeseries/synchronized_explorer_chart.dart` (Track #15 color `#14B8A6` & localized `Hip X% / Leg Y%` scrub readout)
+  - `lib/ui/tier4_splits/splits_heatmap_table.dart` (`98.0 px` `HIP/LEG` column + non-punitive tinting + sticky header sync)
+  - `lib/domain/services/split_tooltip_builder.dart` (19th column tooltip `HIP/LEG` / `ANCA/GAMBA`)
+  - `lib/domain/services/chart_reading_guide_builder.dart` (`chart8_propulsion` + updates to `chart1_explorer` & `chart7b_splits_table`)
+  - Any existing `SplitTooltipBuilder` / `SplitsHeatmapTable` unit tests updated from `18` to `19` columns
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Reuse `ChartZoomToolbar`, `ZoomedBarProjection`, `AdaptiveLapLabels`, `DiscontinuityPainter`, `ChartHoverReadoutBar`, `TelemetryUnavailableCard`, and `ExplorerAxisBounds.showSymmetryRef50` directly — zero custom zoom or tooltip boilerplate.
+  - *Strategic Foresight*: Keep Chart 8 self-contained on `(activity, locale)` with zero `AppController` coupling, matching `GctAsymmetryChart` and `GaitDutyRibbonChart`.
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [x] `DashboardScreen` Tier 1 (`HealthScorePanel`, `KpiCardsGrid`, `VirtualCoachPanel`) and existing Chart 1–7B badges are 100% untouched; Chart 8 is badged `TIER 3 • CHART 8`.
+  - [x] Chart 8 renders stacked Teal/Amber columns, `50%` midline, `║` seams on `25271317917.zip` `Active`-Only, interactive hover Top 2–3 drivers + terrain tag + disclaimer, and `TelemetryUnavailableCard` on TCX `25136401457.zip`.
+  - [x] Chart 1 exposes 15 pure chips (`Hip Drive %` / `Spinta Anca %`), pairs cleanly with `Grade`/`HR`/`GAP`, shows dashed `50.0%` line & `Hip X% / Leg Y%` scrub readout, and disables cleanly on TCX.
+  - [x] Tier 4 `HIP/LEG` (`ANCA/GAMBA`) stays in `0.0 px` horizontal lock-step with sticky header in both `singleSession` (`1384 px`) and `perLap` (`1450 px`) modes, applies non-punitive Teal/Neutral/Amber tinting (never red), renders `—` on TCX/standing laps, and exposes its 3-section `ⓘ` tooltip.
+
+---
+
+### `TASK-82` — Sprint 15 Diagnostic Audit (`diagnostic-report.{json,md}`), 4-Viewport Docker Widget & Invariance Tests (`EN`/`IT`), & Golden Visual Evidence Suite (`68`–`72`)
+- **Linked Requirements**: `US-84`, `Domain Guidelines §18.4`, `PRD §19.3`, `AGENTS.md §1.6`, `Tech-Spec §19.5`
+- **Technical Goal**: Extend `DiagnosticExporter` (`lib/domain/services/diagnostic_exporter.dart`) and `test/reports/diagnostic_report_generator_test.dart` with the `sprint15SmartLapsAndPropulsion` audit block (updating Sprint 12 track-count assertions from `14` to `15` + `'hipDrivePercent'` on TCX, confirming exact Sprint 1–14 tri-fixture Tier 1 & Coach invariance `84/100`, `71/100`, `83/100`, auditing Feature 1 `Single Lap` / `Split by Grade` / Flat-Course Guard & Feature 2 tri-fixture calibration + synthetic counter-tests); author the 4-viewport (`375×812`, `812×375`, `768×1024`, `1440×900`, `EN` & `IT`) Docker widget & invariance regression suite (`test/widget/sprint15_widget_test.dart`); and append Sprint 15 Golden PNGs `68`–`72` to `test/goldens/dashboard_screenshots_test.dart` — verified 100% inside Docker.
+- **Involved Files / Modules**:
+  - `lib/domain/services/diagnostic_exporter.dart` (add `sprint15SmartLapsAndPropulsion` JSON + Section `## 16.` Markdown)
+  - `test/reports/diagnostic_report_generator_test.dart` (update Sprint 12 track count `14 -> 15` & add Sprint 15 assertions)
+  - `test/widget/sprint15_widget_test.dart` (new — 4-viewport `EN`/`IT` widget & invariance tests)
+  - `test/goldens/dashboard_screenshots_test.dart` (append Golden PNGs `68`–`72`)
+- **Docker Verification Commands & DoD**:
+  - [x] `./scripts/analyze.sh` passes inside Docker with `0` errors and `0` warnings.
+  - [x] `./scripts/test.sh` passes `100%` of existing and new Sprint 15 unit, counter, invariance, and 4-viewport widget tests inside Docker with zero external network calls and zero `RenderFlex` overflows.
+  - [x] `./scripts/generate-reports.sh` updates `docs/04-reviews/screenshots/diagnostic-report.{json,md}` (confirming exact Sprint 1–14 invariance `84/100`, `71/100`, `83/100` + complete Sprint 15 Feature 1 & Feature 2 audits) and emits all `72/72` Golden PNGs (`01`–`72`, including Sprint 15 `68`–`72`) with zero missing-glyph `▯` boxes cleanly inside Docker.

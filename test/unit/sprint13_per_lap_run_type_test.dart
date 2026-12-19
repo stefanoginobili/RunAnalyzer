@@ -621,7 +621,7 @@ void main() {
         runTypeMode: standAct.runTypeMode,
         distinctActiveRunTypes: standAct.distinctActiveLapRunTypes,
       );
-      expect(ttPerLap.length, equals(18));
+      expect(ttPerLap.length, equals(19));
       expect(
         ttPerLap.firstWhere((t) => t.shortHeaderLabel == 'GAP').optimalRange,
         contains('Evaluated per lap'),

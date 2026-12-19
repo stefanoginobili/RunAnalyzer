@@ -4,7 +4,7 @@ import '../models/analyzed_activity.dart';
 import '../models/explorer_metric.dart';
 import '../models/sample_point.dart';
 
-/// Stateless pure-Dart service powering Tier 2 Chart 1's 14 free individual
+/// Stateless pure-Dart service powering Tier 2 Chart 1's 15 free individual
 /// telemetry tracks, sensor-availability guards, Max-2 FIFO queue,
 /// block-clamped rolling smoother, smart dual/unified Y-axis framing, and formatters.
 class ExplorerTrackService {
@@ -59,7 +59,7 @@ class ExplorerTrackService {
     return activity.detectedHardware.streams.hasAltitude;
   }
 
-  /// Resolves availability across all 14 [ExplorerMetric] tracks for [activity].
+  /// Resolves availability across all 15 [ExplorerMetric] tracks for [activity].
   Map<ExplorerMetric, ExplorerTrackAvailability> resolveAvailability(
     AnalyzedActivity activity,
   ) {
@@ -74,6 +74,23 @@ class ExplorerTrackService {
           isAvailable: false,
           missingElevation: true,
           validSampleCount: 0,
+        );
+        continue;
+      }
+
+      if (metric == ExplorerMetric.hipDrivePercent) {
+        int validCount = 0;
+        if (activity.propulsionSummary != null) {
+          for (final s in active) {
+            final v = s.smoothedHipDrivePercent;
+            if (v != null && v.isFinite) validCount++;
+          }
+        }
+        result[metric] = ExplorerTrackAvailability(
+          metric: metric,
+          isAvailable: activity.propulsionSummary != null && validCount >= 2,
+          missingElevation: false,
+          validSampleCount: validCount,
         );
         continue;
       }
@@ -220,6 +237,17 @@ class ExplorerTrackService {
     ExplorerMetric metric,
     List<double?> values,
   ) {
+    if (metric == ExplorerMetric.hipDrivePercent) {
+      return const ExplorerAxisBounds(
+        min: 0.0,
+        max: 100.0,
+        range: 100.0,
+        isInverted: false,
+        showSymmetryRef50: true,
+        showZeroRef: false,
+      );
+    }
+
     double dMin = double.infinity;
     double dMax = double.negativeInfinity;
     int count = 0;
@@ -539,6 +567,9 @@ class ExplorerTrackService {
         return '${value.toStringAsFixed(1)} cm';
       case ExplorerMetric.gctBalance:
         return '${value.toStringAsFixed(1)}% L';
+      case ExplorerMetric.hipDrivePercent:
+        final hip = value.round().clamp(0, 100);
+        return 'Hip $hip% / Leg ${100 - hip}%';
     }
   }
 
@@ -567,6 +598,8 @@ class ExplorerTrackService {
         return value.toStringAsFixed(1);
       case ExplorerMetric.gctBalance:
         return '${value.toStringAsFixed(1)}%';
+      case ExplorerMetric.hipDrivePercent:
+        return '${value.round()}%';
     }
   }
 
@@ -587,6 +620,7 @@ class ExplorerTrackService {
       case ExplorerMetric.gct:
       case ExplorerMetric.legStiffness:
       case ExplorerMetric.verticalOscillation:
+      case ExplorerMetric.hipDrivePercent:
         return false;
     }
   }
@@ -631,6 +665,8 @@ class ExplorerTrackService {
         return _pickPositiveFinite(s.verticalOscillationCm);
       case ExplorerMetric.gctBalance:
         return _pickPositiveFinite(s.stanceTimeBalancePercent);
+      case ExplorerMetric.hipDrivePercent:
+        return _pickPositiveFinite(s.rawHipDrivePercent);
     }
   }
 
@@ -670,6 +706,8 @@ class ExplorerTrackService {
         return smVo != null
             ? smVo / 10.0
             : _pickPositiveFinite(s.verticalOscillationCm);
+      case ExplorerMetric.hipDrivePercent:
+        return _pickPositiveFinite(s.smoothedHipDrivePercent);
       case ExplorerMetric.gap:
       case ExplorerMetric.reGap:
       case ExplorerMetric.stepLength:

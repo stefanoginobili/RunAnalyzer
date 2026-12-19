@@ -1,4 +1,4 @@
-/// Canonical 14 individual telemetry tracks selectable in Tier 2 Chart 1
+/// Canonical 15 individual telemetry tracks selectable in Tier 2 Chart 1
 /// (`SynchronizedExplorerChart`), ordered in 3 domain groups:
 /// Speed & Terrain -> Cardio & Power -> Biomechanics & Spring-Mass.
 enum ExplorerMetric {
@@ -15,7 +15,8 @@ enum ExplorerMetric {
   flightTime,
   legStiffness,
   verticalOscillation,
-  gctBalance;
+  gctBalance,
+  hipDrivePercent;
 
   /// Pace and GAP plot faster (lower sec/km) toward the top of the Y-axis.
   bool get isInvertedAxis =>
@@ -53,6 +54,8 @@ enum ExplorerMetric {
         return 'cm';
       case ExplorerMetric.gctBalance:
         return '% L';
+      case ExplorerMetric.hipDrivePercent:
+        return '%';
     }
   }
 
@@ -83,6 +86,8 @@ enum ExplorerMetric {
       case ExplorerMetric.verticalOscillation:
       case ExplorerMetric.gctBalance:
         return 1.0;
+      case ExplorerMetric.hipDrivePercent:
+        return 100.0;
     }
   }
 }

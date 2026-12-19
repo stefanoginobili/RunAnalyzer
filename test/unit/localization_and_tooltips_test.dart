@@ -297,8 +297,8 @@ void main() {
           locale: locale,
         );
 
-        // All 18 columns must be generated
-        expect(specs.length, equals(18));
+        // All 19 columns must be generated
+        expect(specs.length, equals(19));
 
         for (final spec in specs) {
           expect(spec.shortHeaderLabel, isNotEmpty);
@@ -498,6 +498,16 @@ void main() {
         expect(spec.actionNeededRange, isNotEmpty);
         expect(spec.calibrationDrivers, isNotEmpty);
       }
+
+      final itSpecs = builder.buildAllTooltips(
+        activity: analyzed,
+        profile: profile,
+        runType: SessionRunType.longRun,
+        locale: AppLocale.it,
+      );
+      final itHipLeg = itSpecs.last;
+      expect(itHipLeg.calibrationDrivers, contains('protezione pendenza >8%'));
+      expect(itHipLeg.calibrationDrivers, isNot(contains('guarda pendenza')));
     });
   });
 }

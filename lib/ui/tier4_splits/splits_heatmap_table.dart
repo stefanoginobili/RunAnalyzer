@@ -6,6 +6,7 @@ import '../../domain/models/app_locale.dart';
 import '../../domain/models/coaching_insight.dart';
 import '../../domain/models/editable_lap.dart';
 import '../../domain/models/lap_filter_state.dart';
+import '../../domain/models/propulsion_analysis.dart';
 import '../../domain/models/raw_fit_activity.dart';
 import '../../domain/models/runner_profile.dart';
 import '../../domain/models/session_run_type.dart';
@@ -62,9 +63,10 @@ mixin _SplitsHeatmapTableMixin<T extends StatefulWidget> on State<T> {
     92.0, // 16. L / R BAL
     74.0, // 17. k_leg
     64.0, // 18. ORI
+    98.0, // 19. HIP/LEG
   ];
 
-  static const double kTotalMetricsWidth = 1278.0;
+  static const double kTotalMetricsWidth = 1376.0;
 
   static List<double> metricColWidths(bool showRunTypeCol) {
     final widths = showRunTypeCol
@@ -737,6 +739,7 @@ mixin _SplitsHeatmapTableMixin<T extends StatefulWidget> on State<T> {
               oriZone,
             )
           : _mutedDashCell(),
+      _buildPropulsionCell(sp, s),
     ];
 
     final Color rowBg;
@@ -791,6 +794,58 @@ mixin _SplitsHeatmapTableMixin<T extends StatefulWidget> on State<T> {
                   ),
                 ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPropulsionCell(SplitSummary sp, AppStrings s) {
+    final p = sp.propulsion;
+    if (p == null) {
+      return _mutedDashCell();
+    }
+    final hip = p.hipDrivePercent.round().clamp(0, 100);
+    final leg = 100 - hip;
+    final compactText = hip >= 50
+        ? '$hip% ${s.propulsionHipShort}'
+        : '$leg% ${s.propulsionLegShort}';
+
+    final Color bg;
+    final Color fg;
+    switch (p.patternBias) {
+      case PropulsionPatternBias.hipDriven:
+        bg = const Color(0xFF14B8A6).withOpacity(0.12);
+        fg = const Color(0xFF2DD4BF);
+      case PropulsionPatternBias.balanced:
+        bg = Colors.transparent;
+        fg = LabTheme.textSecondary;
+      case PropulsionPatternBias.legDriven:
+        bg = const Color(0xFFF59E0B).withOpacity(0.12);
+        fg = const Color(0xFFFBBF24);
+    }
+
+    final driversText =
+        p.topDrivers.map((d) => s.propulsionDriverTag(d)).join(' • ');
+    final tooltipMsg = driversText.isNotEmpty
+        ? '${s.propulsionScrubReadout(p.hipDrivePercent)} (${s.propulsionBiasLabel(p.patternBias)})\n$driversText'
+        : '${s.propulsionScrubReadout(p.hipDrivePercent)} (${s.propulsionBiasLabel(p.patternBias)})';
+
+    return Tooltip(
+      message: tooltipMsg,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: Text(
+          compactText,
+          style: TextStyle(
+            color: fg,
+            fontSize: 11.0,
+            fontWeight: FontWeight.w700,
+            fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
       ),
@@ -1015,7 +1070,7 @@ mixin _SplitsHeatmapTableMixin<T extends StatefulWidget> on State<T> {
   }
 }
 
-/// Sliver-based Tier 4 heatmap table mounting a pinned 18-column sticky header
+/// Sliver-based Tier 4 heatmap table mounting a pinned 19-column sticky header
 /// (`tier4_sticky_header_row`) synchronized bidirectionally with zero horizontal
 /// drift against the scrolling body (`tier4_metrics_scroll_view`).
 class SliverSplitsHeatmapTable extends StatefulWidget {
@@ -1216,7 +1271,7 @@ class _SliverSplitsHeatmapTableState extends State<SliverSplitsHeatmapTable>
           ),
         ),
 
-        // 2. Sticky 18-Column Header (Frozen SPLIT + Synced Columns 2–18)
+        // 2. Sticky 19-Column Header (Frozen SPLIT + Synced Columns 2–19)
         SliverPersistentHeader(
           pinned: true,
           delegate: _StickySplitsHeaderDelegate(

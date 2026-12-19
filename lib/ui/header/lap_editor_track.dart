@@ -35,6 +35,7 @@ class LapEditorTrack extends StatefulWidget {
   final Map<int, SessionRunType> lapEffectiveRunTypes;
   final Set<int> manualRunTypeLapIndices;
   final bool showPerLapCodes;
+  final int ensureElevationRevision;
   final void Function(int markerIndex, double newDistanceM) onMoveLapBoundary;
   final void Function(double distanceM, int? hitMarkerIndex) onTimelineTap;
 
@@ -50,6 +51,7 @@ class LapEditorTrack extends StatefulWidget {
     this.lapEffectiveRunTypes = const {},
     this.manualRunTypeLapIndices = const {},
     this.showPerLapCodes = false,
+    this.ensureElevationRevision = 0,
     required this.onMoveLapBoundary,
     required this.onTimelineTap,
   });
@@ -118,10 +120,17 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
       _viewport = ChartZoomViewport1D.identity;
       _clearGestureModes();
       _initTelemetryCache();
-    } else if (_draggingMarkerIndex != null &&
-        _draggingMarkerIndex! >= widget.laps.length - 1) {
-      _draggingMarkerIndex = null;
-      _draggingMarkerDistanceM = null;
+    } else {
+      if (_draggingMarkerIndex != null &&
+          _draggingMarkerIndex! >= widget.laps.length - 1) {
+        _draggingMarkerIndex = null;
+        _draggingMarkerDistanceM = null;
+      }
+      if (widget.ensureElevationRevision != oldWidget.ensureElevationRevision &&
+          _availability.hasValidElevationStream &&
+          !_toggles.showElevation) {
+        _toggles = _toggles.copyWith(showElevation: true);
+      }
     }
   }
 

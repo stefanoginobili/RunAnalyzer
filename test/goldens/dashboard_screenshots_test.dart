@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:run_analyzer/data/fit/activity_ingestor.dart';
 import 'package:run_analyzer/domain/models/app_locale.dart';
+import 'package:run_analyzer/domain/models/editable_lap.dart';
 import 'package:run_analyzer/domain/models/explorer_metric.dart';
 import 'package:run_analyzer/domain/models/lap_inspector_data.dart';
 import 'package:run_analyzer/domain/models/llm_prompt_export.dart';
@@ -22,6 +23,7 @@ import 'package:run_analyzer/l10n/app_strings.dart';
 import 'package:run_analyzer/platform/storage_adapter_stub.dart';
 import 'package:run_analyzer/state/app_controller.dart';
 import 'package:run_analyzer/ui/common/metric_tooltip.dart';
+import 'package:run_analyzer/ui/common/terrain_slope_badge.dart';
 import 'package:run_analyzer/ui/dashboard_screen.dart';
 import 'package:run_analyzer/ui/footer/llm_prompt_export_card.dart';
 import 'package:run_analyzer/ui/footer/llm_prompt_preview_dialog.dart';
@@ -41,6 +43,7 @@ import 'package:run_analyzer/ui/tier3_correlations/aerobic_decoupling_chart.dart
 import 'package:run_analyzer/ui/tier3_correlations/fatigue_drift_radar_chart.dart';
 import 'package:run_analyzer/ui/tier3_correlations/gait_duty_ribbon_chart.dart';
 import 'package:run_analyzer/ui/tier3_correlations/gct_asymmetry_chart.dart';
+import 'package:run_analyzer/ui/tier3_correlations/hip_vs_leg_propulsion_chart.dart';
 import 'package:run_analyzer/ui/tier3_correlations/pace_bucket_profile_chart.dart';
 import 'package:run_analyzer/ui/tier3_correlations/stiffness_scatter_chart.dart';
 import 'package:run_analyzer/ui/tier4_splits/lap_inspector/lap_inspector_content.dart';
@@ -3082,6 +3085,343 @@ void main() {
             ).first,
           );
           scrollState.position.jumpTo(scrollState.position.maxScrollExtent);
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    // =========================================================================
+    // Sprint 15 (v1.14) — Smart Lap Division, Terrain Slope Tags & Propulsion (68–72)
+    // =========================================================================
+
+    testWidgets('68: Sprint 15 Lap Editor Split by Grade & Single Lap + Terrain Badges (1440x900)', (tester) async {
+      final longCtrl = AppController(storage: InMemoryStorageAdapter());
+      await longCtrl.initialize();
+      longCtrl.ingestAndAnalyzeBytes(
+        File('test/fixtures/24915433799.zip').readAsBytesSync(),
+        '24915433799.zip',
+        sampleFixture: SampleFixtureId.longRun24915433799,
+      );
+
+      await captureWidget(
+        tester: tester,
+        widget: Container(
+          color: LabTheme.background,
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: LapPhaseMapEditorModal(controller: longCtrl),
+              ),
+              const SizedBox(height: 10),
+              const Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    'Universal Terrain Slope Badges (Font-Safe Material Icons):  ',
+                    style: TextStyle(
+                      color: LabTheme.textMuted,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  TerrainSlopeBadge(
+                    category: LapTerrainCategory.climb,
+                    locale: AppLocale.en,
+                    avgGradePercent: 2.8,
+                  ),
+                  SizedBox(width: 8),
+                  TerrainSlopeBadge(
+                    category: LapTerrainCategory.flat,
+                    locale: AppLocale.en,
+                    avgGradePercent: 0.2,
+                  ),
+                  SizedBox(width: 8),
+                  TerrainSlopeBadge(
+                    category: LapTerrainCategory.descent,
+                    locale: AppLocale.en,
+                    avgGradePercent: -3.1,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/68-sprint15-lap-editor-auto-grade-and-single-lap-desktop.png',
+        size: const Size(1440, 900),
+        beforeCapture: () async {
+          await tester.tap(find.byKey(const ValueKey('lap_modal_auto_grade_btn')));
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('69: Sprint 15 Tier 3 Chart 8 Hip-vs-Leg & Top Drivers (1440x900)', (tester) async {
+      final longCtrl = AppController(storage: InMemoryStorageAdapter());
+      await longCtrl.initialize();
+      longCtrl.ingestAndAnalyzeBytes(
+        File('test/fixtures/24915433799.zip').readAsBytesSync(),
+        '24915433799.zip',
+        sampleFixture: SampleFixtureId.longRun24915433799,
+      );
+      final threshCtrl = AppController(storage: InMemoryStorageAdapter());
+      await threshCtrl.initialize();
+      threshCtrl.ingestAndAnalyzeBytes(
+        File('test/fixtures/25271317917.zip').readAsBytesSync(),
+        '25271317917.zip',
+        sampleFixture: SampleFixtureId.threshold4x1600m25271317917,
+      );
+
+      await captureWidget(
+        tester: tester,
+        widget: Container(
+          color: LabTheme.background,
+          padding: const EdgeInsets.all(10),
+          child: FittedBox(
+            fit: BoxFit.contain,
+            alignment: Alignment.topCenter,
+            child: SizedBox(
+              width: 1420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  HipVsLegPropulsionChart(
+                    key: const ValueKey('golden_chart8_long'),
+                    activity: longCtrl.analyzedActivity!,
+                    locale: AppLocale.en,
+                  ),
+                  const SizedBox(height: 10),
+                  HipVsLegPropulsionChart(
+                    key: const ValueKey('golden_chart8_thresh'),
+                    activity: threshCtrl.analyzedActivity!,
+                    locale: AppLocale.en,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/69-sprint15-tier3-chart8-hip-vs-leg-and-drivers-desktop.png',
+        size: const Size(1440, 900),
+        beforeCapture: () async {
+          final longCanvas = tester.getRect(
+            find.descendant(
+              of: find.byKey(const ValueKey('golden_chart8_long')),
+              matching: find.byKey(const ValueKey('chart8_touch_scrub_area')),
+            ),
+          );
+          await tester.tapAt(
+            Offset(longCanvas.left + longCanvas.width * 0.25, longCanvas.center.dy),
+          );
+          final threshCanvas = tester.getRect(
+            find.descendant(
+              of: find.byKey(const ValueKey('golden_chart8_thresh')),
+              matching: find.byKey(const ValueKey('chart8_touch_scrub_area')),
+            ),
+          );
+          await tester.tapAt(
+            Offset(threshCanvas.left + threshCanvas.width * 0.40, threshCanvas.center.dy),
+          );
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('70: Sprint 15 Chart 1 Hip Drive % Track & Tier 4 HIP/LEG Column (1440x900)', (tester) async {
+      final longCtrl = AppController(storage: InMemoryStorageAdapter());
+      await longCtrl.initialize();
+      longCtrl.ingestAndAnalyzeBytes(
+        File('test/fixtures/24915433799.zip').readAsBytesSync(),
+        '24915433799.zip',
+        sampleFixture: SampleFixtureId.longRun24915433799,
+      );
+
+      await captureWidget(
+        tester: tester,
+        widget: Container(
+          color: LabTheme.background,
+          padding: const EdgeInsets.all(14),
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SynchronizedExplorerChart(
+                  activity: longCtrl.analyzedActivity!,
+                  controller: longCtrl,
+                  initialTracks: const [
+                    ExplorerMetric.hipDrivePercent,
+                    ExplorerMetric.grade,
+                  ],
+                ),
+                const SizedBox(height: 12),
+                SplitsHeatmapTable(
+                  activity: longCtrl.analyzedActivity!,
+                  controller: longCtrl,
+                ),
+              ],
+            ),
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/70-sprint15-chart1-hip-drive-track-and-tier4-col-desktop.png',
+        size: const Size(1440, 900),
+        beforeCapture: () async {
+          final hScrollables = find.descendant(
+            of: find.byType(SplitsHeatmapTable),
+            matching: find.byType(Scrollable),
+          );
+          for (final elem in hScrollables.evaluate()) {
+            final st = (elem as StatefulElement).state;
+            if (st is ScrollableState &&
+                st.position.axis == Axis.horizontal &&
+                st.position.maxScrollExtent > 50) {
+              st.position.jumpTo(st.position.maxScrollExtent);
+            }
+          }
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('71: Sprint 15 Italian TCX Guards & Flat-Course Notice (1440x1208)', (tester) async {
+      final tcxCtrl = AppController(storage: InMemoryStorageAdapter());
+      await tcxCtrl.initialize(systemLanguageCode: 'it');
+      tcxCtrl.ingestAndAnalyzeBytes(
+        File('test/fixtures/25136401457.zip').readAsBytesSync(),
+        '25136401457.zip',
+        sampleFixture: SampleFixtureId.tcxTrackRun25136401457,
+      );
+      await tcxCtrl.setLocale(AppLocale.it);
+
+      await captureWidget(
+        tester: tester,
+        widget: Container(
+          color: LabTheme.background,
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      flex: 5,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          HipVsLegPropulsionChart(
+                            activity: tcxCtrl.analyzedActivity!,
+                            locale: AppLocale.it,
+                          ),
+                          const SizedBox(height: 10),
+                          Expanded(
+                            child: SingleChildScrollView(
+                              physics: const NeverScrollableScrollPhysics(),
+                              child: SynchronizedExplorerChart(
+                                activity: tcxCtrl.analyzedActivity!,
+                                controller: tcxCtrl,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 5,
+                      child: LapPhaseMapEditorModal(controller: tcxCtrl),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 276,
+                child: ClipRect(
+                  child: SingleChildScrollView(
+                    physics: const NeverScrollableScrollPhysics(),
+                    child: SplitsHeatmapTable(
+                      activity: tcxCtrl.analyzedActivity!,
+                      controller: tcxCtrl,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/71-sprint15-italian-tcx-guards-and-flat-notice-desktop.png',
+        size: const Size(1440, 1208),
+        beforeCapture: () async {
+          await tester.tap(find.byKey(const ValueKey('lap_modal_auto_grade_btn')));
+          final hScrollables = find.descendant(
+            of: find.byType(SplitsHeatmapTable),
+            matching: find.byType(Scrollable),
+          );
+          for (final elem in hScrollables.evaluate()) {
+            final st = (elem as StatefulElement).state;
+            if (st is ScrollableState &&
+                st.position.axis == Axis.horizontal &&
+                st.position.maxScrollExtent > 50) {
+              st.position.jumpTo(st.position.maxScrollExtent);
+            }
+          }
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('72: Sprint 15 Mobile Portrait (390x844) Lap Editor & Chart 8', (tester) async {
+      final longCtrl = AppController(storage: InMemoryStorageAdapter());
+      await longCtrl.initialize();
+      longCtrl.ingestAndAnalyzeBytes(
+        File('test/fixtures/24915433799.zip').readAsBytesSync(),
+        '24915433799.zip',
+        sampleFixture: SampleFixtureId.longRun24915433799,
+      );
+
+      await captureWidget(
+        tester: tester,
+        widget: Container(
+          color: LabTheme.background,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  height: 360,
+                  child: LapPhaseMapEditorModal(controller: longCtrl),
+                ),
+                const SizedBox(height: 10),
+                HipVsLegPropulsionChart(
+                  key: const ValueKey('golden_chart8_mobile'),
+                  activity: longCtrl.analyzedActivity!,
+                  locale: AppLocale.en,
+                ),
+              ],
+            ),
+          ),
+        ),
+        outputPath:
+            'docs/04-reviews/screenshots/72-sprint15-mobile-portrait-lap-editor-and-chart8.png',
+        size: const Size(390, 844),
+        beforeCapture: () async {
+          final mobileCanvas = tester.getRect(
+            find.descendant(
+              of: find.byKey(const ValueKey('golden_chart8_mobile')),
+              matching: find.byKey(const ValueKey('chart8_touch_scrub_area')),
+            ),
+          );
+          await tester.tapAt(
+            Offset(mobileCanvas.left + mobileCanvas.width * 0.55, mobileCanvas.center.dy),
+          );
           await tester.pumpAndSettle();
         },
       );

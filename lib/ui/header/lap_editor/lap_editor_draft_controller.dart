@@ -7,6 +7,7 @@ import '../../../domain/models/heuristic_phase_detection.dart';
 import '../../../domain/models/lap_editor_map_data.dart';
 import '../../../domain/models/lap_filter_state.dart';
 import '../../../domain/models/lap_inspector_data.dart';
+import '../../../domain/models/lap_track_telemetry.dart';
 import '../../../domain/models/raw_fit_activity.dart';
 import '../../../domain/models/runner_profile.dart';
 import '../../../domain/models/session_run_type.dart';
@@ -14,6 +15,7 @@ import '../../../domain/services/activity_analyzer.dart';
 import '../../../domain/services/lap_editor_map_service.dart';
 import '../../../domain/services/lap_editor_service.dart';
 import '../../../domain/services/run_type_detector.dart';
+import '../../../l10n/app_strings.dart';
 import '../../../state/app_controller.dart';
 
 /// Isolated in-memory draft controller for `LapPhaseMapEditorModal` (§14.5.2).
@@ -36,11 +38,17 @@ class LapEditorDraftController extends ChangeNotifier {
   int? _selectedLapIndex;
   MapTileStyle _mapTileStyle;
   FilterGuardrailReason? _guardrailReason;
+  String? _infoBannerMessage;
+  int _elevationEnsureRevision = 0;
   int _draftRevision = 0;
   bool _lapRunTypeTouched = false;
 
+  late final bool hasValidElevationStream =
+      LapTrackStreamAvailability.fromPrepared(prepared).hasValidElevationStream;
+
   List<PhaseGroupSummary> _phaseSummaries = const [];
   Map<int, LapQuickDetection> _lapDetections = const {};
+  Map<int, double> _draftLapAvgGrades = const {};
   LapEditorMapSnapshot _mapSnapshot = const LapEditorMapSnapshot.empty();
 
   /// Lightweight 60 FPS pointer/drag distance notifier driving map beacon & telemetry strip.
@@ -99,11 +107,29 @@ class LapEditorDraftController extends ChangeNotifier {
   int? get selectedLapIndex => _selectedLapIndex;
   MapTileStyle get mapTileStyle => _mapTileStyle;
   FilterGuardrailReason? get guardrailReason => _guardrailReason;
+  String? get infoBannerMessage => _infoBannerMessage;
+  int get elevationEnsureRevision => _elevationEnsureRevision;
   List<PhaseGroupSummary> get phaseSummaries => _phaseSummaries;
   LapEditorMapSnapshot get mapSnapshot => _mapSnapshot;
   int get draftRevision => _draftRevision;
   double get rawTotalDistanceM => prepared.rawTotalDistanceM;
   ActivitySourceFormat get sourceFormat => prepared.rawActivity.sourceFormat;
+
+  double? avgGradePercentFor(int lapIndex) => _draftLapAvgGrades[lapIndex];
+
+  LapTerrainCategory? terrainCategoryFor(int lapIndex) =>
+      LapTerrainCategory.fromAvgGradePercent(
+        _draftLapAvgGrades[lapIndex],
+        hasValidElevationStream: hasValidElevationStream,
+      );
+
+  bool get isAlreadySingleUnstructuredLap =>
+      _draftLaps.length == 1 &&
+      _draftLaps.first.startDistanceM <= 1e-6 &&
+      (_draftLaps.first.endDistanceM - rawTotalDistanceM).abs() <= 0.05 &&
+      PhaseFilterGroup.fromLapPhase(_draftLaps.first.phase) ==
+          PhaseFilterGroup.unstructured &&
+      !isFiltered;
 
   bool get hasFitLaps =>
       prepared.resolvedRawLaps.any((l) => l.rawDistanceM > 1e-6);
@@ -260,7 +286,14 @@ class LapEditorDraftController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void clearInfoBanner() {
+    if (_infoBannerMessage == null) return;
+    _infoBannerMessage = null;
+    notifyListeners();
+  }
+
   bool togglePhaseFilter(PhaseFilterGroup group) {
+    _infoBannerMessage = null;
     final res = activityAnalyzer.phaseFilter.togglePhaseGroup(
       current: _draftFilterState,
       group: group,
@@ -279,6 +312,7 @@ class LapEditorDraftController extends ChangeNotifier {
   }
 
   bool toggleLapInclusion(int lapIndex, {bool? forceInclude}) {
+    _infoBannerMessage = null;
     final res = activityAnalyzer.phaseFilter.toggleLapOverride(
       current: _draftFilterState,
       lapIndex: lapIndex,
@@ -298,6 +332,7 @@ class LapEditorDraftController extends ChangeNotifier {
   }
 
   void selectAllLaps() {
+    _infoBannerMessage = null;
     final allGroups = {
       for (final lap in _draftLaps) PhaseFilterGroup.fromLapPhase(lap.phase),
     };
@@ -307,6 +342,7 @@ class LapEditorDraftController extends ChangeNotifier {
   }
 
   bool selectActiveOnly() {
+    _infoBannerMessage = null;
     const candidate = LapFilterState(
       selectedPhases: {PhaseFilterGroup.active},
     );
@@ -327,6 +363,7 @@ class LapEditorDraftController extends ChangeNotifier {
   }
 
   void resetToFitLaps() {
+    _infoBannerMessage = null;
     _draftLaps = List<EditableLap>.unmodifiable(
       activityAnalyzer.lapEditor.fromFitLaps(
         resolvedRawLaps: prepared.resolvedRawLaps,
@@ -345,6 +382,7 @@ class LapEditorDraftController extends ChangeNotifier {
   }
 
   void resetToAuto1Km() {
+    _infoBannerMessage = null;
     _draftLaps = List<EditableLap>.unmodifiable(
       activityAnalyzer.lapEditor.fromAuto1Km(
         rawTotalDistanceM: prepared.rawTotalDistanceM,
@@ -360,7 +398,61 @@ class LapEditorDraftController extends ChangeNotifier {
     _commitDraftMutation();
   }
 
+  /// Collapses the draft partition into 1 full-run unstructured blank-canvas lap (§18.1).
+  void clearToSingleLap() {
+    if (isAlreadySingleUnstructuredLap) return;
+    final single = activityAnalyzer.lapEditor.collapseToSingleLap(
+      rawTotalDistanceM: prepared.rawTotalDistanceM,
+    );
+    if (single.isEmpty) return;
+    _draftLaps = List<EditableLap>.unmodifiable(single);
+    _draftSource = LapSource.custom;
+    _draftFilterState = const LapFilterState(
+      selectedPhases: {PhaseFilterGroup.unstructured},
+    );
+    _lapRunTypeTouched = false;
+    _guardrailReason = null;
+    _infoBannerMessage = null;
+    _selectedLapIndex = 1;
+    _commitDraftMutation();
+  }
+
+  /// Runs macro-slope auto-lapping in distance domain (§18.2). Non-destructive
+  /// on flat outdoor courses and indoor/altitude-less activities.
+  GradeAutoSplitResult autoSplitByTerrainGrade() {
+    final result = activityAnalyzer.lapEditor.autoSplitByTerrainGrade(
+      fullCleaned: prepared.fullCleanedRecords,
+      rawTotalDistanceM: prepared.rawTotalDistanceM,
+      hasValidElevationStream: hasValidElevationStream,
+    );
+    switch (result.status) {
+      case GradeAutoSplitStatus.noElevationStream:
+        return result;
+      case GradeAutoSplitStatus.flatCourseNoTransitions:
+        _guardrailReason = null;
+        _infoBannerMessage =
+            AppStrings.of(locale).lapEditorAutoGradeFlatNotice;
+        notifyListeners();
+        return result;
+      case GradeAutoSplitStatus.created:
+        _draftLaps = List<EditableLap>.unmodifiable(result.laps);
+        _draftSource = LapSource.custom;
+        _draftFilterState = const LapFilterState(
+          selectedPhases: {PhaseFilterGroup.unstructured},
+        );
+        _lapRunTypeTouched = false;
+        _guardrailReason = null;
+        _selectedLapIndex = 1;
+        _elevationEnsureRevision++;
+        _infoBannerMessage =
+            AppStrings.of(locale).lapEditorAutoGradeApplied(result.laps.length);
+        _commitDraftMutation();
+        return result;
+    }
+  }
+
   void splitLapAt(double distanceM) {
+    _infoBannerMessage = null;
     int? targetLapIdx;
     for (final lap in _draftLaps) {
       if (distanceM >= lap.startDistanceM + LapEditorService.minLapDistanceM - 1e-6 &&
@@ -386,6 +478,7 @@ class LapEditorDraftController extends ChangeNotifier {
   }
 
   void updateLapRunType(int lapIndex, SessionRunType selected) {
+    _infoBannerMessage = null;
     final autoRt = autoDetectedRunTypeFor(lapIndex);
     final SessionRunType? manual = (selected == autoRt) ? null : selected;
     final updated = activityAnalyzer.lapEditor.setLapRunType(
@@ -401,6 +494,7 @@ class LapEditorDraftController extends ChangeNotifier {
   }
 
   void resetAllLapRunTypesToAuto() {
+    _infoBannerMessage = null;
     final updated =
         activityAnalyzer.lapEditor.clearAllManualRunTypes(_draftLaps);
     _draftLaps = List<EditableLap>.unmodifiable(updated);
@@ -410,6 +504,7 @@ class LapEditorDraftController extends ChangeNotifier {
   }
 
   void moveLapBoundary(int markerIndex, double newDistanceM) {
+    _infoBannerMessage = null;
     final updated = activityAnalyzer.lapEditor.moveMarkerTo(
       _draftLaps,
       markerIndex,
@@ -433,6 +528,7 @@ class LapEditorDraftController extends ChangeNotifier {
   }
 
   void removeLapBoundary(int markerIndex) {
+    _infoBannerMessage = null;
     final updated =
         activityAnalyzer.lapEditor.removeMarkerAt(_draftLaps, markerIndex);
     if (identical(updated, _draftLaps)) return;
@@ -454,6 +550,7 @@ class LapEditorDraftController extends ChangeNotifier {
   }
 
   void updateLapPhase(int lapIndex, LapPhase phase) {
+    _infoBannerMessage = null;
     EditableLap? beforeLap;
     for (final lap in _draftLaps) {
       if (lap.lapIndex == lapIndex) {
@@ -510,6 +607,7 @@ class LapEditorDraftController extends ChangeNotifier {
     List<EditableLap> updated,
     int editedLapIndex,
   ) {
+    _infoBannerMessage = null;
     if (identical(updated, _draftLaps)) {
       _draftRevision++;
       notifyListeners();
@@ -597,11 +695,49 @@ class LapEditorDraftController extends ChangeNotifier {
       profile: profile,
       precomputedOwners: owners,
     );
+    _draftLapAvgGrades = _computeDraftLapAvgGrades(owners);
     _mapSnapshot = _mapService.buildFullRunSnapshot(
       prepared: prepared,
       draftLaps: _draftLaps,
       draftFilterState: _draftFilterState,
     );
+  }
+
+  Map<int, double> _computeDraftLapAvgGrades(List<int> owners) {
+    if (!hasValidElevationStream) return const {};
+    final records = prepared.fullCleanedRecords;
+    final activeSum = <int, double>{};
+    final activeCount = <int, int>{};
+    final allSum = <int, double>{};
+    final allCount = <int, int>{};
+
+    for (int i = 0; i < records.length; i++) {
+      final owner = owners[i];
+      if (owner <= 0) continue;
+      final g = records[i].gradePercent;
+      if (!g.isFinite) continue;
+      allSum[owner] = (allSum[owner] ?? 0.0) + g;
+      allCount[owner] = (allCount[owner] ?? 0) + 1;
+      if (records[i].isRunningActive) {
+        activeSum[owner] = (activeSum[owner] ?? 0.0) + g;
+        activeCount[owner] = (activeCount[owner] ?? 0) + 1;
+      }
+    }
+
+    final result = <int, double>{};
+    for (final lap in _draftLaps) {
+      final idx = lap.lapIndex;
+      final ac = activeCount[idx] ?? 0;
+      if (ac > 0) {
+        result[idx] = activeSum[idx]! / ac;
+      } else {
+        final tc = allCount[idx] ?? 0;
+        if (tc > 0) {
+          result[idx] = allSum[idx]! / tc;
+        }
+      }
+    }
+    return Map<int, double>.unmodifiable(result);
   }
 
   static int? _pickDefaultSelectedLap(

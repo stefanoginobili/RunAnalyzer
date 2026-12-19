@@ -306,6 +306,10 @@ class _LapPhaseMapEditorModalState extends State<LapPhaseMapEditorModal> {
               const SizedBox(height: 8),
               _buildGuardrailBanner(s, _draft.guardrailReason!),
             ],
+            if (_draft.infoBannerMessage != null) ...[
+              const SizedBox(height: 8),
+              _buildInfoBanner(_draft.infoBannerMessage!),
+            ],
           ],
         ],
       ),
@@ -348,6 +352,10 @@ class _LapPhaseMapEditorModalState extends State<LapPhaseMapEditorModal> {
             const SizedBox(height: 8),
             _buildGuardrailBanner(s, _draft.guardrailReason!),
           ],
+          if (_draft.infoBannerMessage != null) ...[
+            const SizedBox(height: 8),
+            _buildInfoBanner(_draft.infoBannerMessage!),
+          ],
           const SizedBox(height: 10),
           SizedBox(
             height: mapHeight,
@@ -375,6 +383,7 @@ class _LapPhaseMapEditorModalState extends State<LapPhaseMapEditorModal> {
       lapEffectiveRunTypes: _draft.effectiveLapRunTypes,
       manualRunTypeLapIndices: _draft.manualRunTypeLapIndices,
       showPerLapCodes: _draft.showPerLapLabelsOnRibbon,
+      ensureElevationRevision: _draft.elevationEnsureRevision,
       onMoveLapBoundary: _draft.moveLapBoundary,
       onTimelineTap: _handleTimelineTap,
     );
@@ -448,13 +457,17 @@ class _LapPhaseMapEditorModalState extends State<LapPhaseMapEditorModal> {
       ],
     );
 
-    final resets = Wrap(
+    final isSingleUnstructured = _draft.isAlreadySingleUnstructuredLap;
+    final hasElev = _draft.hasValidElevationStream;
+
+    final lapGenerators = Wrap(
+      key: const ValueKey('lap_modal_generators_bar'),
       spacing: 6,
       runSpacing: 6,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         Text(
-          '${s.lapModalResetSectionLabel}:',
+          '${s.lapModalLapsSectionLabel}:',
           style: const TextStyle(
             color: LabTheme.textMuted,
             fontSize: 10.5,
@@ -473,6 +486,63 @@ class _LapPhaseMapEditorModalState extends State<LapPhaseMapEditorModal> {
           label: s.lapSourceAuto1KmBtn,
           isSelected: _draft.draftSource == LapSource.auto1Km,
           onPressed: _draft.resetToAuto1Km,
+        ),
+        Tooltip(
+          message: isSingleUnstructured
+              ? s.lapEditorAlreadySingleLapTooltip
+              : s.lapEditorClearAllTooltip,
+          child: OutlinedButton.icon(
+            key: const ValueKey('lap_modal_clear_all_btn'),
+            onPressed: isSingleUnstructured ? null : _draft.clearToSingleLap,
+            icon: const Icon(Icons.layers_clear_outlined, size: 13),
+            label: Text(
+              s.lapEditorClearAllBtn,
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+            ),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: LabTheme.textSecondary,
+              disabledForegroundColor: LabTheme.textMuted.withOpacity(0.45),
+              side: BorderSide(
+                color: isSingleUnstructured
+                    ? LabTheme.border
+                    : LabTheme.borderLight,
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+              minimumSize: const Size(0, 32),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+          ),
+        ),
+        Opacity(
+          opacity: hasElev ? 1.0 : 0.42,
+          child: Tooltip(
+            message: hasElev
+                ? s.lapEditorAutoGradeTooltip
+                : s.lapEditorAutoGradeNoElevationTooltip,
+            child: OutlinedButton.icon(
+              key: const ValueKey('lap_modal_auto_grade_btn'),
+              onPressed: hasElev ? _draft.autoSplitByTerrainGrade : null,
+              icon: const Icon(Icons.terrain_outlined, size: 13),
+              label: Text(
+                s.lapEditorAutoGradeBtn,
+                style:
+                    const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+              ),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFFF59E0B),
+                disabledForegroundColor: LabTheme.textMuted,
+                side: BorderSide(
+                  color: hasElev
+                      ? const Color(0xFFF59E0B).withOpacity(0.65)
+                      : LabTheme.border,
+                ),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                minimumSize: const Size(0, 32),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+          ),
         ),
         if (_draft.canSelectActiveOnly)
           OutlinedButton.icon(
@@ -528,23 +598,12 @@ class _LapPhaseMapEditorModalState extends State<LapPhaseMapEditorModal> {
       ],
     );
 
-    if (isDesktopWorkspace) {
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Expanded(child: chips),
-          const SizedBox(width: 12),
-          resets,
-        ],
-      );
-    }
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         chips,
-        const SizedBox(height: 8),
-        resets,
+        SizedBox(height: isDesktopWorkspace ? 6 : 8),
+        lapGenerators,
       ],
     );
   }
@@ -688,6 +747,47 @@ class _LapPhaseMapEditorModalState extends State<LapPhaseMapEditorModal> {
           ),
           InkWell(
             onTap: _draft.clearGuardrail,
+            child: const Icon(
+              Icons.close,
+              size: 15,
+              color: LabTheme.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInfoBanner(String message) {
+    return Container(
+      key: const ValueKey('lap_modal_info_banner'),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: LabTheme.primaryCyan.withOpacity(0.14),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: LabTheme.primaryCyan.withOpacity(0.55)),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.info_outline,
+            size: 15,
+            color: LabTheme.primaryCyan,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(
+                color: LabTheme.textPrimary,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          InkWell(
+            key: const ValueKey('lap_modal_info_banner_close_btn'),
+            onTap: _draft.clearInfoBanner,
             child: const Icon(
               Icons.close,
               size: 15,

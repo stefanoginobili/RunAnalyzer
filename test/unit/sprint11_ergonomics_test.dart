@@ -246,7 +246,7 @@ void main() {
 
     group('3. Separated Pace & GAP Independent Overlays in LapInspectorService', () {
       test('Unified Pace+GAP axis union, climb GAP < Pace fidelity, FIFO & indoor [pace] fallback', () {
-        expect(LapOverlayMetric.values.length, equals(9));
+        expect(LapOverlayMetric.values.length, equals(10));
         expect(LapOverlayMetric.pace.isInvertedAxis, isTrue);
         expect(LapOverlayMetric.gap.isInvertedAxis, isTrue);
 

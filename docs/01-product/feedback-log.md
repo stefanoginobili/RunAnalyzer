@@ -603,3 +603,65 @@ This document tracks all alignment, discovery, and milestone validation sessions
 2. **Dual-Mode Export, Granularity Picker & Live Token Estimate (`64`, `65`)**: Validated `Auto` / `10s` / `30s` / `Laps Only` granularity switching with instant live token/row feedback (`~9,766 tokens • 462 rows`, `~1,877 tokens • 10 laps`), primary `Copy Compact Prompt`, and companion `Download Full 1 Hz (.txt)` (`9,068 rows, ~496 KB`) with Code Interpreter hint.
 3. **All Laps, `[WORKOUT_PLAN]`, `[SENSOR_CAVEATS]` & Dynamic TCX Column Omission (`65`, `66`)**: Confirmed all `10` laps exported on `25271317917.zip` (including warmup/rest/cooldown with `ui_inc` and Sprint 13 `run_type` provenance), accurate Garmin Native power / default-profile caveats, and clean omission of unavailable Power/RD columns on `25136401457.zip` TCX.
 4. **Natural Italian Localization & Clipboard-Blocked Fallback (`66`)**: Confirmed authentic Italian UI & caveats, compact English CSV headers, and clear amber manual-copy fallback banner inside `Anteprima Prompt LLM`. Zero changes requested; Sprint 14 (`RunAnalyzer v1.13`) officially signed off.
+
+
+---
+
+### 2026-12-19 — Sprint 15 (`RunAnalyzer v1.14`) Requirements Discovery & Confirmed Scope (`CONFIRMED_FOR_SPRINT_15`)
+
+- **Participants**: `user` (Client / Physical Human) ↔ `analyst`, with upfront scientific & architectural consultation from `domain-expert` and `tech-lead`
+- **Client Feature Requests**:
+  1. **Smart Lap Division Buttons in the Lap Editor**: Add a **Clear All Laps (`Single Lap`)** button to collapse an activity into a 1-lap blank canvas for building custom laps from scratch, and an **Auto-Split by Terrain Grade (`Split by Grade`)** button to automatically place lap boundaries where climbs and descents start and end.
+  2. **Hip-Driven vs. Leg-Driven Running Analysis ("Corsa d'Anca" vs. "Corsa di Gamba")**: Estimate the percentage breakdown (`Hip % / Leg %`) per lap (visualized via a per-lap bar/column chart) and expose a companion time-series axis in Chart 1.
+- **Confirmed Specification Decisions (`A1`–`A4` Approved by Physical Human)**:
+  1. **`A1` — 1-Click Smart Default (`Balanced`) for `Split by Grade` + `Single Lap` Blank Canvas**:
+     - `Single Lap` collapses any partition into 1 full-run `EditableLap` (`[0.0, D_raw_total]`, `LapPhase.unknown`/`unstructured`, `manualRunType = null`, `LapSource.custom`), 100% draft-isolated and reversible via `Cancel` / `FIT Laps` / `Auto 1 km`.
+     - `Split by Grade` operates as a single zero-friction 1-click smart default (`Balanced`: distance-domain `W = 100 m` centered macro-slope, `±2.0%` enter / `±1.0%` exit Schmitt-trigger hysteresis, `D_min = 250 m`, `|\Delta z_net| >= 6.0 m`, `< 150 m` brief-bench bridging & tail-sliver merge, `50 m` floor).
+     - Indoor/no-elevation runs disable `Split by Grade` with tooltip; flat outdoor courses (`\Delta z_raw < 8.0 m` or `0` transitions) preserve existing draft laps non-destructively with an inline info notice.
+  2. **`A2` — Multi-Tier Hip-Driven vs. Leg-Driven Surface Map (Tiers 2, 3 & 4 Only — Zero Tier 1 Churn)**:
+     - **TIER 3 • CHART 8 (`HipVsLegPropulsionChart`)**: Primary visual home immediately adjacent to per-lap Charts 3 & 4 — top run-wide Teal/Amber horizontal split bar + `PropulsionConfidence` chip, per-lap 100% stacked columns (`0–100%`, `50%` midline, `║` discontinuity seams, `1.0×–10.0×` 1D zoom), interactive hover/tap Top 2–3 biomechanical driver readout, kinematic-proxy disclaimer, and `TelemetryUnavailableCard` on TCX/no-RD runs.
+     - **TIER 2 • CHART 1 Track #15 (`Hip Drive %` / `Spinta Anca %`)**: Single complementary 30-second block-clamped rolling track chip (`[0%, 100%]` Y-axis with `50%` dashed midline, full Max-2 FIFO & Dual-Axis compatibility, scrub readout `Hip X% / Leg Y%`, disabled on TCX/no-RD runs). *(Confirmed "grafico del tire uno" referred to Tier 2 — Chart 1.)*
+     - **TIER 4 (`SplitsHeatmapTable` / `SliverSplitsHeatmapTable`)**: Compact `HIP/LEG` (`ANCA/GAMBA`) column directly after `ORI` in lock-step sticky-header sync with non-punitive Teal/Neutral/Amber informational tinting, 3-section `ⓘ` header tooltip, and muted `—` on standing/no-RD laps.
+     - **Strict Tier 1 Invariance**: **NO** Tier 1 KPI card or executive bar; **100% Sprint 1–14 Health Pillar & Overall Score invariance** (`84/100`, `71/100`, `83/100`).
+  3. **`A3` — Strict Virtual Running Coach Invariance**:
+     - **NO** Virtual Running Coach rules, strengths, or prescriptions are added or modified (100% Sprint 1–14 Coach invariance).
+  4. **`A4` — Universal Font-Safe Terrain Slope Tags**:
+     - Dynamic `LapTerrainCategory` (`Climb` / `Flat` / `Descent` — IT: `Salita` / `Piano` / `Discesa`) rendered via native Material `Icon` widgets (`Icons.trending_up`, `Icons.trending_flat`, `Icons.trending_down`) in Flutter UI and pure ASCII in `CustomPainter` canvases (guaranteeing zero missing-glyph `▯` boxes).
+- **Status**: `CONFIRMED_FOR_SPRINT_15` (Formalized in [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md) §18 and [`docs/01-product/prd.md`](./prd.md) §19 (`US-80` – `US-84`); ready for `tech-lead` Phase 2 Technical Architecture & Task Breakdown).
+
+
+---
+
+## Sprint 15 (`RunAnalyzer v1.14`) Client Demo & Validation — Smart Lap Division (`Single Lap` & `Split by Grade`), Universal Terrain Slope Tags & Hip-Driven vs. Leg-Driven Propulsion Analysis (`US-80` – `US-84`)
+
+- **Date**: 2026-12-19
+- **Participants**: `analyst` ↔ `user` (following `CREV-16: APPROVED` & `DREV-15: APPROVED_FOR_DEMO`)
+- **Reviewed Evidence**: Golden PNGs [`68-sprint15-lap-editor-auto-grade-and-single-lap-desktop.png`](../04-reviews/screenshots/68-sprint15-lap-editor-auto-grade-and-single-lap-desktop.png), [`69-sprint15-tier3-chart8-hip-vs-leg-and-drivers-desktop.png`](../04-reviews/screenshots/69-sprint15-tier3-chart8-hip-vs-leg-and-drivers-desktop.png), [`70-sprint15-chart1-hip-drive-track-and-tier4-col-desktop.png`](../04-reviews/screenshots/70-sprint15-chart1-hip-drive-track-and-tier4-col-desktop.png), [`71-sprint15-italian-tcx-guards-and-flat-notice-desktop.png`](../04-reviews/screenshots/71-sprint15-italian-tcx-guards-and-flat-notice-desktop.png), and [`72-sprint15-mobile-portrait-lap-editor-and-chart8.png`](../04-reviews/screenshots/72-sprint15-mobile-portrait-lap-editor-and-chart8.png)
+- **Status**: **`SPRINT_15_VALIDATED`**
+
+### Client Feedback Summary
+1. **Smart Lap Division & Terrain Slope Tags (`68`, `71`, `72`)**: Validated intuitive placement of `Single Lap` (`Lap Unico`) and 1-click `Split by Grade` (`Lap per Pendenza`) in the 2-row Lap Editor toolbar, accurate `23`-lap topographic segmentation on `24915433799.zip` (`6` climbs, `12` flats, `5` descents) aligned with the elevation trace, non-destructive flat-course preservation on TCX (`27/27` laps kept with clear Italian notice), and crisp Material-icon `Climb`/`Flat`/`Descent` badges with zero missing glyphs.
+2. **Hip-Driven vs. Leg-Driven Propulsion Across Tiers 2, 3 & 4 (`69`, `70`, `71`, `72`)**:
+   - Validated **Tier 3 • Chart 8** (`62% Hip / 38% Leg` run-wide bar, cold-start vs. settled groove progression, non-penalized uphill `L8 +2.2%` at `59% Hip`, `4x1600m` `║` discontinuity seams, Top 3 biomechanical driver pills, and transparent kinematic-proxy disclaimer).
+   - Validated **Tier 2 • Chart 1 Track #15** (`Hip Drive %` / `Spinta Anca %` paired via Dual-Axis with `Grade`, `0–100%` + dashed `50%` midline) and **Tier 4 `HIP/LEG` (`ANCA/GAMBA`)** sticky column with soft non-punitive Teal/Neutral/Amber tinting and muted `—` on no-RD TCX runs.
+   - Validated authentic Italian (`IT`) localization, graceful TCX degradation, zero-overflow `390×844` mobile portrait layout, and 100% Tier 1 / Virtual Coach invariance. Zero changes requested; Sprint 15 (`RunAnalyzer v1.14`) officially signed off.
+
+
+---
+
+### 2026-12-19 — Post-Sprint 15 Quick Refinement (`v1.14.1`): Remove Sample Activities from Homepage Empty State
+
+- **Initiated By**: `user` (Physical Human)
+- **Change**: Removed the 3 bundled sample activity links (`empty_state_sample_long_run`, `empty_state_sample_threshold`, `empty_state_sample_tcx_track`) and sample divider from the homepage empty state in [`lib/ui/dashboard_screen.dart`](../../lib/ui/dashboard_screen.dart) so the landing screen presents exclusively the primary `.fit`/`.zip`/`.tcx` Upload CTA and the local-processing Privacy Notice. (`AppController.loadSampleActivity` and `SampleFixtureId` remain intact for automated Docker tests and diagnostic fixtures.)
+- **Status**: `APPLIED_AND_VERIFIED`
+
+
+---
+
+### 2026-12-19 — Post-Sprint 15 Quick Enhancement (`v1.14.2`): Add `Hip Drive %` (`Spinta Anca %`) Track & Header Badge to Lap Detail Inspector Modal
+
+- **Initiated By**: `user` (Physical Human)
+- **Change**: Extended the On-Demand Lap Detail Inspector (`LapInspectorData`, `LapInspectorService`, `LapElevationOverlayChart`, `LapInspectorHeader`) with:
+  1. **`LapOverlayMetric.hipDrivePercent` (10th overlay chip)**: Reuses the exact 30-second block-clamped rolling `smoothedHipDrivePercent` from `PropulsionEngine` (`[0%, 100%]` fixed Y-axis with dashed `50%` equilibrium midline, Max-2 FIFO compatible, localized `Hip Drive %` / `Spinta Anca %` chip and `Hip X% / Leg Y%` / `Anca X% / Gamba Y%` scrub readout, disabled with `Requires Running Dynamics Sensor` tooltip on TCX/no-RD laps).
+  2. **Header Propulsion Badge (`lap_inspector_propulsion_badge`)**: Displays the inspected lap's compact non-punitive Teal/Slate/Amber propulsion split (`H X% / L Y%` | `A X% / G Y%`) beside `TerrainSlopeBadge` whenever Running Dynamics telemetry is available.
+- **Status**: `APPLIED_AND_VERIFIED`

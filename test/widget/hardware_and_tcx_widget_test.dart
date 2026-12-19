@@ -345,7 +345,7 @@ void main() {
         expect(inspCtrl.activeLapOverlays, contains(LapOverlayMetric.cadence));
 
         final overlaysBefore = List<LapOverlayMetric>.from(inspCtrl.activeLapOverlays);
-        for (final disabledMetric in ['power', 'gct', 'gctBalance', 'kLeg']) {
+        for (final disabledMetric in ['power', 'gct', 'gctBalance', 'kLeg', 'hipDrivePercent']) {
           await tester.tap(
             find.byKey(ValueKey('lap_inspector_overlay_chip_$disabledMetric')),
           );
@@ -356,7 +356,7 @@ void main() {
     );
 
     testWidgets(
-      'Tapping 3rd Empty State sample button loads bundled TCX asset 25136401457.zip',
+      'Empty state hides sample buttons while bundled TCX asset 25136401457.zip loads cleanly via controller',
       (tester) async {
         final ctrl = await createController();
         await pumpWithCapturedErrors(
@@ -364,9 +364,9 @@ void main() {
           viewport: const Size(1440, 900),
           child: DashboardScreen(controller: ctrl),
         );
-        final tcxBtn = find.byKey(const ValueKey('empty_state_sample_tcx_track'));
-        expect(tcxBtn, findsOneWidget);
-        await tester.tap(tcxBtn);
+        expect(find.byKey(const ValueKey('empty_state_sample_tcx_track')), findsNothing);
+
+        await ctrl.loadSampleActivity(SampleFixtureId.tcxTrackRun25136401457);
         await tester.pumpAndSettle();
 
         expect(ctrl.analyzedActivity, isNotNull);

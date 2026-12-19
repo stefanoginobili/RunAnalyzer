@@ -42,7 +42,7 @@ void main() {
       expect(controller.activeProfile.lthr, equals(expectedDefault.lthr));
     });
 
-    testWidgets('Empty state renders primary Upload CTA, both samples, and bilingual privacy notice', (tester) async {
+    testWidgets('Empty state renders primary Upload CTA and bilingual privacy notice without sample activity links', (tester) async {
       tester.view.physicalSize = const Size(1440, 960);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -64,9 +64,10 @@ void main() {
       expect(find.text(en.noActivityTitle), findsOneWidget);
       expect(find.byKey(const ValueKey('empty_state_upload_button')), findsOneWidget);
       expect(find.text(en.emptyStateUploadCta), findsOneWidget);
-      expect(find.byKey(const ValueKey('empty_state_sample_long_run')), findsOneWidget);
-      expect(find.byKey(const ValueKey('empty_state_sample_threshold')), findsOneWidget);
-      expect(find.byKey(const ValueKey('empty_state_sample_tcx_track')), findsOneWidget);
+      expect(find.byKey(const ValueKey('empty_state_sample_long_run')), findsNothing);
+      expect(find.byKey(const ValueKey('empty_state_sample_threshold')), findsNothing);
+      expect(find.byKey(const ValueKey('empty_state_sample_tcx_track')), findsNothing);
+      expect(find.text(en.emptyStateSamplesDivider), findsNothing);
       expect(find.byKey(const ValueKey('empty_state_privacy_notice')), findsOneWidget);
       expect(find.text(en.emptyStatePrivacyNotice), findsOneWidget);
 
@@ -77,7 +78,7 @@ void main() {
       final it = AppStrings.of(AppLocale.it);
       expect(find.text(it.noActivityTitle), findsOneWidget);
       expect(find.text(it.emptyStateUploadCta), findsOneWidget);
-      expect(find.text(it.emptyStateSamplesDivider), findsOneWidget);
+      expect(find.text(it.emptyStateSamplesDivider), findsNothing);
       expect(find.text(it.emptyStatePrivacyNotice), findsOneWidget);
     });
 
@@ -113,7 +114,7 @@ void main() {
       expect(find.text('TIER 1'), findsOneWidget);
     });
 
-    testWidgets('Selecting a sample button from the empty state loads the sample activity', (tester) async {
+    testWidgets('Programmatic loadSampleActivity still loads bundled fixtures for testing while homepage stays sample-free', (tester) async {
       tester.view.physicalSize = const Size(1600, 1000);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -130,7 +131,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('empty_state_sample_threshold')));
+      expect(find.byKey(const ValueKey('empty_state_sample_threshold')), findsNothing);
+      await controller.loadSampleActivity(
+        SampleFixtureId.threshold4x1600m25271317917,
+      );
       await tester.pumpAndSettle();
 
       expect(controller.analyzedActivity, isNotNull);

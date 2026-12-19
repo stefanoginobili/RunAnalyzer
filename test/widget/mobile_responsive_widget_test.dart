@@ -108,18 +108,20 @@ void main() {
             expect(tester.takeException(), isNull);
 
             if (size.width < 600) {
-              for (final keyStr in [
-                'empty_state_upload_button',
+              final rect = tester.getRect(
+                find.byKey(const ValueKey('empty_state_upload_button')),
+              );
+              expect(
+                rect.height,
+                greaterThanOrEqualTo(44.0),
+                reason: 'empty_state_upload_button must meet >=44px mobile touch height',
+              );
+              for (final removedKey in [
                 'empty_state_sample_long_run',
                 'empty_state_sample_threshold',
                 'empty_state_sample_tcx_track',
               ]) {
-                final rect = tester.getRect(find.byKey(ValueKey(keyStr)));
-                expect(
-                  rect.height,
-                  greaterThanOrEqualTo(44.0),
-                  reason: '$keyStr must meet >=44px mobile touch height',
-                );
+                expect(find.byKey(ValueKey(removedKey)), findsNothing);
               }
             }
           }

@@ -8,7 +8,7 @@ void main() {
   const explorerService = ExplorerTrackService();
 
   group('TASK-30 / TASK-31 / TASK-67: Responsive Chart Math & Y-Axis Invariants', () {
-    test('Chart 1 Y-axis puts faster pace on top for inverted tracks (pace, gap) and max-on-top for all 12 non-inverted tracks', () {
+    test('Chart 1 Y-axis puts faster pace on top for inverted tracks (pace, gap) and max-on-top for all 13 non-inverted tracks', () {
       // Inverted pace & gap: lower sec/km (faster) must be on top, higher sec/km (slower) on bottom
       for (final invertedTrack in [ExplorerMetric.pace, ExplorerMetric.gap]) {
         final top = explorerService.formatAxisTick(invertedTrack, 255.0);
@@ -18,10 +18,10 @@ void main() {
         expect(top, isNot(equals('5:15')));
       }
 
-      // All 12 non-inverted tracks must place max on top and min on bottom
+      // All 13 non-inverted tracks must place max on top and min on bottom
       final nonInvertedTracks =
           ExplorerMetric.values.where((m) => !m.isInvertedAxis).toList();
-      expect(nonInvertedTracks.length, equals(12));
+      expect(nonInvertedTracks.length, equals(13));
 
       for (final track in nonInvertedTracks) {
         final bounds = explorerService.computeAxisBounds(track, [120.4, 182.7]);

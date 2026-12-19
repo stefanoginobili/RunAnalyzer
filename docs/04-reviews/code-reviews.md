@@ -524,3 +524,57 @@
 
 ### Final Decision (`CREV-15`)
 **`APPROVED`** — Ready for **Phase 4 Pre-Demo Domain Review (`DREV-14`)** by `domain-expert`.
+
+
+---
+
+## `CREV-16` — Sprint 15 (`RunAnalyzer v1.14`): Smart Lap Division, Universal Terrain Slope Tags & Hip-Driven vs. Leg-Driven Propulsion Analysis (`TASK-78` – `TASK-82`)
+
+- **Reviewer**: `tech-lead`
+- **Date**: 2026-12-19
+- **Linked Tasks**: `TASK-78`, `TASK-79`, `TASK-80`, `TASK-81`, `TASK-82` (`US-80` – `US-84`)
+- **Review Rounds**: Round 1 (`CHANGES_REQUESTED`) → Round 2 (`APPROVED`)
+- **Verdict**: **`APPROVED`**
+
+### Summary of Positive Findings
+1. **Pure-Dart Domain Purity & Strict Invariance**:
+   - `0` Flutter / `dart:ui` imports across all new and modified files in `lib/domain/`.
+   - `pubspec.yaml`, `threshold_evaluator.dart`, `virtual_coach.dart`, `health_score_panel.dart`, `kpi_cards_grid.dart`, `virtual_coach_panel.dart`, `top_control_bar.dart`, `activity_banner.dart`, `app_controller.dart`, and `llm_prompt_exporter.dart` remain **100% untouched**.
+   - Exact Sprint 1–14 tri-fixture Tier 1 & Coach invariance confirmed (`24915433799.zip`: `84/100`, `0` prescriptions; `25271317917.zip` `Active`-Only: `71/100`; `25136401457.zip` TCX: `83/100`, `2/4` pillars), plus `LlmPromptExporter` zero-derived-propulsion-leak regression test passing.
+2. **Feature 1 — Smart Lap Division & Universal Terrain Slope Tags (`TASK-78`, `TASK-80`)**:
+   - `LapEditorService.collapseToSingleLap` and `autoSplitByTerrainGrade` implement §18.1–§18.2 verbatim: distance-domain `10 m` uniform grid, `100 m` centered macro-slope, 3-state Schmitt-trigger hysteresis FSM (`±2.0%` / `±1.0%`, direct crest/valley transitions), exact 4-pass post-processing pipeline (`< 150 m` bench bridge, `< 250 m` OR `< 6 m` bump absorption, second bench bridge, `< 150 m` boundary sliver merge & `50 m` floor), indoor `noElevationStream` guard, and non-destructive `flatCourseNoTransitions` guard (`24915433799.zip`: `23` terrain laps, `6` climbs / `12` flats / `5` descents, `minLap=320.0 m`, `0.0 m` error; `25271317917.zip` & `25136401457.zip`: flat-course guard triggered cleanly).
+   - `LapEditorDraftController` preserves atomic draft isolation, auto-clears `infoBannerMessage` on subsequent mutations, and bumps `elevationEnsureRevision` to ensure `Elevation` visibility on `LapEditorTrack`.
+   - `TerrainSlopeBadge` uses strictly Material `Icon` widgets (`Icons.trending_up`, `Icons.trending_flat`, `Icons.trending_down`) with zero raw Unicode arrows (`0` missing-glyph `▯` boxes across PNGs `68`–`72`).
+3. **Feature 2 — Hip-Driven vs. Leg-Driven Propulsion Engine & Multi-Tier UI (`TASK-79`, `TASK-81`)**:
+   - `PropulsionEngine` implements every §18.3 equation verbatim: uphill grade credit $g_+$, 5 standardized factor scores, steep-slope guard (`|g| > 8%` $\implies w'_3 = 0.07$ pre-norm, `wHat3 = 0.0805`), 4-factor no-power renormalization (`sum = 1.0`), calibrated sigmoid `[5%, 95%]`, Top 2–3 deterministic driver attribution, and 30 s `segmentId`-clamped rolling smoothing (`>= 5` active RD samples).
+   - Real-fixture calibration matches §18.4.1 expectations: `24915433799.zip` (`62.43% Hip / 37.57% Leg`, `L1–2 = 36.36%`, `L16–24 = 69.83%`, non-penalized uphill `L8 = 58.7%`, `9,012` rolling pts), `25271317917.zip` `Active`-Only (`31.37% Hip`, `L2: 34.38%`, `L4: 25.99%`, `L6: 25.28%`, `L8: 39.79%` recovery), `25136401457.zip` TCX (`null` across all surfaces).
+   - `HipVsLegPropulsionChart` (`TIER 3 • CHART 8`), `SynchronizedExplorerChart` Track #15 (`Hip Drive %`, fixed `[0, 100%]`, dashed `50.0%` Teal line, localized `Hip X% / Leg Y%` readout), and `SplitsHeatmapTable` `98.0 px` `HIP/LEG` (`ANCA/GAMBA`) column (`kTotalMetricsWidth = 1376.0`, lock-step sticky header, non-punitive Teal/Neutral/Amber tinting) pass all 4-viewport (`375×812`, `812×375`, `768×1024`, `1440×900`) `EN`/`IT` tests with zero overflows.
+
+### Blocking Issues Requiring Fixes Before Approval
+1. **Impossible `available=15/14` Denominator in `diagnostic-report.md`** (`lib/domain/services/diagnostic_exporter.dart:2338`, visible in `docs/04-reviews/screenshots/diagnostic-report.md:534-536`):
+   - `_appendSprint12MarkdownSection` hardcodes `/14` after `m['availableCount']`, emitting `available=15/14` on `24915433799_zip` and `25271317917_zip` and `available=7/14` on `25136401457_zip` now that `ExplorerMetric.values.length == 15`.
+   - **Action**: Replace `/14` with `/${ExplorerMetric.values.length}` in `_appendSprint12MarkdownSection` (line 2338) and refresh `diagnostic-report.{json,md}`.
+2. **Untranslated English Stream Chips in Italian Chart 8 Fallback & Italian Typo in `HIP/LEG` Tooltip** (`lib/ui/tier3_correlations/hip_vs_leg_propulsion_chart.dart:208` & `lib/domain/services/split_tooltip_builder.dart:514`, visible in PNG `71`):
+   - `HipVsLegPropulsionChart` passes hardcoded English `missingStreams: const ['GCT', 'Vertical Oscillation']` to `TelemetryUnavailableCard`, rendering English chips inside the Italian UI (`Telemetria Non Disponibile per Questo File`), violating `US-84` AC #1.
+   - `SplitTooltipBuilder` line 514 contains an Italian typo: `'... + guarda pendenza >8%'` instead of `'... + protezione pendenza >8%'` (or `'guardia pendenza >8%'`).
+   - **Action**: Localize `missingStreams` in `HipVsLegPropulsionChart` (`s.isIt ? const ['TCS', 'Oscillazione Verticale'] : const ['GCT', 'Vertical Oscillation']`) and fix the typo in `SplitTooltipBuilder:514`.
+3. **Incomplete Italian TCX Visual Evidence in Golden PNG `71`** (`test/goldens/dashboard_screenshots_test.dart`):
+   - `PRD §19.3 US-84 AC #4` specifies that `71-sprint15-italian-tcx-guards-and-flat-notice-desktop.png` must visually verify **all four** Italian TCX guards: Chart 8 `TelemetryUnavailableCard`, disabled `Spinta Anca %` chip in Chart 1, **muted `—` `ANCA/GAMBA` column in Tier 4**, and Lap Editor `Lap per Pendenza` flat-course inline notice. Currently PNG `71` omits the Tier 4 `ANCA/GAMBA` muted `—` slice.
+   - **Action**: Include a compact TCX `SplitsHeatmapTable` strip scrolled to the rightmost `ANCA/GAMBA` column (showing muted `—` cells) in Golden test `71`, then re-run `./scripts/analyze.sh`, `./scripts/test.sh`, and `./scripts/generate-reports.sh` inside Docker.
+
+### Decision
+**`CHANGES_REQUESTED`** — Return to `developer` for surgical Round 2 fixes, Docker verification re-run, and refreshed `diagnostic-report.md` + Golden PNG `71`.
+
+
+### Round 2 Re-Review & Approval (`2026-12-19`)
+- **Docker Verification (Round 2)**:
+  - `./scripts/analyze.sh`: **`0` errors, `0` warnings** (`No issues found!`)
+  - `./scripts/test.sh`: **`302 / 302` passing tests** (`0` failures, `0` skipped)
+  - `./scripts/generate-reports.sh`: Refreshed `diagnostic-report.{json,md}` (exact Sprint 1–14 invariance `84/100`, `71/100`, `83/100` + complete Sprint 15 Feature 1 & Feature 2 audits) and emitted all **`72 / 72` Golden PNGs** (`68`–`72` visually audited).
+- **Verified Fixes**:
+  1. `lib/domain/services/diagnostic_exporter.dart:2338` & `docs/04-reviews/screenshots/diagnostic-report.md:534-536`: Replaced hardcoded `/14` with `/${ExplorerMetric.values.length}` (`available=15/15` on `24915433799_zip` and `25271317917_zip`; `available=7/15` on `25136401457_zip`), guarded by a regression assertion in `test/reports/diagnostic_report_generator_test.dart`.
+  2. `lib/ui/tier3_correlations/hip_vs_leg_propulsion_chart.dart:208-210` & `lib/domain/services/split_tooltip_builder.dart:514`: Localized Chart 8 `TelemetryUnavailableCard` stream chips (`TCS`, `Oscillazione Verticale` in `IT`) and corrected the Italian `HIP/LEG` tooltip copy to `protezione pendenza >8%`, covered by unit & widget assertions.
+  3. `test/goldens/dashboard_screenshots_test.dart` & `docs/04-reviews/screenshots/71-sprint15-italian-tcx-guards-and-flat-notice-desktop.png`: Refreshed Italian TCX Golden PNG `71` visually confirms all four required Italian TCX guards (`TelemetryUnavailableCard` with localized `TCS` / `Oscillazione Verticale`, disabled `Spinta Anca %` chip in Chart 1, Tier 4 `ANCA/GAMBA ⓘ` column displaying muted `—` cells, and Lap Editor `Lap per Pendenza` non-destructive flat-course notice) with zero overflows and zero missing-glyph `▯` boxes.
+
+### Final Decision (`CREV-16`)
+**`APPROVED`** — Ready for **Phase 4 Pre-Demo Domain Review (`DREV-15`)** by `domain-expert`.

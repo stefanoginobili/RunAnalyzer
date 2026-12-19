@@ -333,7 +333,9 @@ class LapElevationOverlayChart extends StatelessWidget {
       return Tooltip(
         message: metric == LapOverlayMetric.gap
             ? s.lapInspectorOverlayGapNoElev
-            : s.lapInspectorSensorUnavailable,
+            : (metric == LapOverlayMetric.hipDrivePercent
+                ? s.propulsionNoRdMsg
+                : s.lapInspectorSensorUnavailable),
         child: Opacity(opacity: 0.38, child: chipBody),
       );
     }
@@ -462,6 +464,13 @@ class LapElevationOverlayChart extends StatelessWidget {
           v != null ? '${v.toStringAsFixed(2)} kN/m' : '—',
           color,
         );
+      case LapOverlayMetric.hipDrivePercent:
+        final v = sample.smoothed30sHipDrivePercent;
+        return _readoutToken(
+          '',
+          s.propulsionScrubReadout(v),
+          color,
+        );
     }
   }
 
@@ -513,6 +522,8 @@ class LapElevationOverlayChart extends StatelessWidget {
         return const Color(0xFF818CF8);
       case LapOverlayMetric.kLeg:
         return const Color(0xFF14B8A6);
+      case LapOverlayMetric.hipDrivePercent:
+        return const Color(0xFF2DD4BF);
     }
   }
 
@@ -538,6 +549,8 @@ class LapElevationOverlayChart extends StatelessWidget {
         return '${stats.dataMin.toStringAsFixed(1)}–${stats.dataMax.toStringAsFixed(1)}%';
       case LapOverlayMetric.kLeg:
         return '${stats.dataMin.toStringAsFixed(1)}–${stats.dataMax.toStringAsFixed(1)}';
+      case LapOverlayMetric.hipDrivePercent:
+        return '${stats.dataMin.round()}–${stats.dataMax.round()}%';
     }
   }
 
@@ -749,7 +762,8 @@ class _LapElevationOverlayPainter extends CustomPainter {
             isSoleGap: isSoleGap,
           );
           if (primary == LapOverlayMetric.grade ||
-              primary == LapOverlayMetric.gctBalance) {
+              primary == LapOverlayMetric.gctBalance ||
+              primary == LapOverlayMetric.hipDrivePercent) {
             final refVal = primary == LapOverlayMetric.grade ? 0.0 : 50.0;
             final refY = _yForOverlayValue(refVal, stats, plotTop, plotH);
             if (refY >= plotTop && refY <= plotBottom) {
@@ -1050,6 +1064,8 @@ class _LapElevationOverlayPainter extends CustomPainter {
         return '${value.toStringAsFixed(1)}%';
       case LapOverlayMetric.kLeg:
         return value.toStringAsFixed(1);
+      case LapOverlayMetric.hipDrivePercent:
+        return '${value.round()}%';
     }
   }
 

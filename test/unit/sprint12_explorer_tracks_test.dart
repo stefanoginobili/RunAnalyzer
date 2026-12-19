@@ -160,8 +160,8 @@ void main() {
       expect(chartSrc.contains('DropdownButton'), isFalse);
     });
 
-    test('Canonical 14-Track ExplorerMetric enum metadata, minAxisSpan & inversion flags', () {
-      expect(ExplorerMetric.values.length, equals(14));
+    test('Canonical 15-Track ExplorerMetric enum metadata, minAxisSpan & inversion flags', () {
+      expect(ExplorerMetric.values.length, equals(15));
       expect(
         ExplorerMetric.values.map((m) => m.name).toList(),
         equals([
@@ -179,6 +179,7 @@ void main() {
           'legStiffness',
           'verticalOscillation',
           'gctBalance',
+          'hipDrivePercent',
         ]),
       );
 
@@ -202,25 +203,26 @@ void main() {
       expect(ExplorerMetric.legStiffness.minAxisSpan, equals(1.0));
       expect(ExplorerMetric.verticalOscillation.minAxisSpan, equals(1.0));
       expect(ExplorerMetric.gctBalance.minAxisSpan, equals(1.0));
+      expect(ExplorerMetric.hipDrivePercent.minAxisSpan, equals(100.0));
     });
 
     test('Tri-fixture sensor-availability matrix & indoor zero-filled altitude counter-test', () {
-      // 1. Long Run 24915433799.zip: all 14 tracks available
+      // 1. Long Run 24915433799.zip: all 15 tracks available
       final longAvail = service.resolveAvailability(longRunAct);
       expect(
         longAvail.values.where((a) => a.isAvailable).length,
-        equals(14),
+        equals(15),
       );
       expect(
         service.defaultTracksFor(longAvail),
         equals([ExplorerMetric.pace, ExplorerMetric.gap]),
       );
 
-      // 2. Fenix 8 Active-Only 25271317917.zip: all 14 tracks available, 3 discontinuities
+      // 2. Fenix 8 Active-Only 25271317917.zip: all 15 tracks available, 3 discontinuities
       final threshAvail = service.resolveAvailability(threshActiveAct);
       expect(
         threshAvail.values.where((a) => a.isAvailable).length,
-        equals(14),
+        equals(15),
       );
       expect(threshActiveAct.discontinuities.length, equals(3));
 
@@ -245,6 +247,7 @@ void main() {
         ExplorerMetric.legStiffness,
         ExplorerMetric.verticalOscillation,
         ExplorerMetric.gctBalance,
+        ExplorerMetric.hipDrivePercent,
       ]) {
         expect(tcxAvail[m]?.isAvailable, isFalse, reason: '$m must be disabled on TCX');
         expect(tcxAvail[m]?.missingElevation, isFalse);

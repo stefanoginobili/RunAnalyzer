@@ -2,7 +2,7 @@
   "metadata": {
     "fileName": "24915433799_ACTIVITY.fit",
     "fileSizeBytes": 429930,
-    "parsedAt": "2026-12-18T20:38:30.462541Z",
+    "parsedAt": "2026-12-19T15:08:33.554929Z",
     "totalRecords": 9068,
     "activeSamplesCount": 9012,
     "steadyCardioSamplesCount": 8413,
@@ -3743,7 +3743,7 @@
       "metadata": {
         "fileName": "25271317917_ACTIVITY.fit",
         "fileSizeBytes": 176030,
-        "parsedAt": "2026-12-18T20:38:30.952963Z",
+        "parsedAt": "2026-12-19T15:08:34.383345Z",
         "totalRecords": 3547,
         "activeSamplesCount": 1702,
         "steadyCardioSamplesCount": 1702,
@@ -4963,7 +4963,7 @@
       "metadata": {
         "fileName": "25271317917_ACTIVITY.fit",
         "fileSizeBytes": 176030,
-        "parsedAt": "2026-12-18T20:38:30.952963Z",
+        "parsedAt": "2026-12-19T15:08:34.383345Z",
         "totalRecords": 3547,
         "activeSamplesCount": 2243,
         "steadyCardioSamplesCount": 1702,
@@ -6454,7 +6454,7 @@
       "metadata": {
         "fileName": "25271317917_ACTIVITY.fit",
         "fileSizeBytes": 176030,
-        "parsedAt": "2026-12-18T20:38:30.952963Z",
+        "parsedAt": "2026-12-19T15:08:34.383345Z",
         "totalRecords": 3547,
         "activeSamplesCount": 3542,
         "steadyCardioSamplesCount": 1702,
@@ -8346,7 +8346,7 @@
       "metadata": {
         "fileName": "24915433799_ACTIVITY.fit",
         "fileSizeBytes": 429930,
-        "parsedAt": "2026-12-18T20:38:31.326897Z",
+        "parsedAt": "2026-12-19T15:08:34.881240Z",
         "totalRecords": 9068,
         "activeSamplesCount": 9012,
         "steadyCardioSamplesCount": 8413,
@@ -12087,7 +12087,7 @@
       "metadata": {
         "fileName": "24915433799_ACTIVITY.fit",
         "fileSizeBytes": 429930,
-        "parsedAt": "2026-12-18T20:38:31.326897Z",
+        "parsedAt": "2026-12-19T15:08:34.881240Z",
         "totalRecords": 9068,
         "activeSamplesCount": 8473,
         "steadyCardioSamplesCount": 8473,
@@ -15723,7 +15723,7 @@
       "metadata": {
         "fileName": "25271317917_ACTIVITY.fit",
         "fileSizeBytes": 176030,
-        "parsedAt": "2026-12-18T20:38:30.952963Z",
+        "parsedAt": "2026-12-19T15:08:34.383345Z",
         "totalRecords": 3547,
         "activeSamplesCount": 1272,
         "steadyCardioSamplesCount": 1272,
@@ -16785,7 +16785,7 @@
       "metadata": {
         "fileName": "25136401457_ACTIVITY.tcx",
         "fileSizeBytes": 71631,
-        "parsedAt": "2026-12-18T20:38:31.679862Z",
+        "parsedAt": "2026-12-19T15:08:35.444284Z",
         "totalRecords": 3162,
         "activeSamplesCount": 3138,
         "steadyCardioSamplesCount": 2668,
@@ -21458,7 +21458,7 @@
     "fixtureTrackAvailability": {
       "24915433799_zip": {
         "hasValidElevation": true,
-        "availableCount": 14,
+        "availableCount": 15,
         "availableTracks": [
           "pace",
           "gap",
@@ -21473,7 +21473,8 @@
           "flightTime",
           "legStiffness",
           "verticalOscillation",
-          "gctBalance"
+          "gctBalance",
+          "hipDrivePercent"
         ],
         "unavailableTracks": [],
         "defaultTracks": [
@@ -21486,7 +21487,7 @@
       },
       "25271317917_zip": {
         "hasValidElevation": true,
-        "availableCount": 14,
+        "availableCount": 15,
         "availableTracks": [
           "pace",
           "gap",
@@ -21501,7 +21502,8 @@
           "flightTime",
           "legStiffness",
           "verticalOscillation",
-          "gctBalance"
+          "gctBalance",
+          "hipDrivePercent"
         ],
         "unavailableTracks": [],
         "defaultTracks": [
@@ -21531,7 +21533,8 @@
           "flightTime",
           "legStiffness",
           "verticalOscillation",
-          "gctBalance"
+          "gctBalance",
+          "hipDrivePercent"
         ],
         "defaultTracks": [
           "pace",
@@ -21930,6 +21933,91 @@
         "zeroPrivacyLeakPassed": true,
         "privacyLeaks": []
       }
+    }
+  },
+  "sprint15SmartLapsAndPropulsion": {
+    "triFixtureInvariance": {
+      "24915433799_zip": {
+        "overall": 84,
+        "spring": 81,
+        "economy": 85,
+        "symmetry": 84,
+        "durability": 86,
+        "distanceM": 28900.38,
+        "paHrPercent": 4.202614822515128,
+        "bfdi": 0.8807199365871522,
+        "prescriptionCount": 0
+      },
+      "25271317917_zip_activeOnly": {
+        "overall": 71,
+        "distanceM": 6384.9,
+        "paHrPercent": 0.798068562068701
+      },
+      "25136401457_zip_tcx": {
+        "overall": 83,
+        "availablePillarCount": 2,
+        "spring": null,
+        "symmetry": null
+      }
+    },
+    "feature1SmartLapDivision": {
+      "24915433799_singleLap": {
+        "lapCount": 1,
+        "conservationErrorM": 0.0,
+        "phase": "unknown",
+        "manualRunType": null
+      },
+      "24915433799_splitByGrade": {
+        "status": "created",
+        "lapCount": 23,
+        "climbCount": 6,
+        "flatCount": 12,
+        "descentCount": 5,
+        "rawElevationRangeM": 65.8,
+        "totalDistanceM": 28900.38,
+        "conservationErrorM": 0.0,
+        "minLapDistanceM": 320.0
+      },
+      "25271317917_flatGuardStatus": "flatCourseNoTransitions",
+      "25136401457_flatGuardStatus": "flatCourseNoTransitions",
+      "indoorGuardStatus": "noElevationStream"
+    },
+    "feature2PropulsionAnalysis": {
+      "24915433799_zip": {
+        "confidence": "high",
+        "sessionHipPct": 62.43,
+        "sessionLegPct": 37.57,
+        "patternBias": "hipDriven",
+        "coldStartL1_2HipPct": 36.36,
+        "settledL16_24HipPct": 69.83,
+        "uphillL8HipPct": 58.7,
+        "validRollingSampleCount": 9012,
+        "hasPowerFactor": true
+      },
+      "25271317917_zip_activeOnly": {
+        "confidence": "high",
+        "sessionHipPct": 31.37,
+        "activeLapHipPct": {
+          "L2": 34.38,
+          "L4": 25.99,
+          "L6": 25.28,
+          "L8": 39.79
+        }
+      },
+      "25136401457_zip_tcx": {
+        "propulsionSummaryIsNull": true,
+        "nonNullLapCount": 0
+      }
+    },
+    "syntheticCounterTests": {
+      "gradeConfounderDeltaPp": 1.69,
+      "gradeConfounderPassed": true,
+      "noPowerWeightSum": 1.0,
+      "noPowerHasPowerFactor": false,
+      "steepSlopeContextFlag": true,
+      "steepSlopeStiffnessWeight": 0.0805,
+      "llmZeroDerivedPropulsionLeaks": [],
+      "llmZeroDerivedPropulsionPassed": true
     }
   }
 }

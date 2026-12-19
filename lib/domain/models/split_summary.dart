@@ -1,3 +1,5 @@
+import 'editable_lap.dart';
+import 'propulsion_analysis.dart';
 import 'raw_fit_activity.dart';
 import 'session_run_type.dart';
 
@@ -48,6 +50,11 @@ class SplitSummary {
   final SessionRunType? effectiveRunType;
   final bool isRunTypeManualOverride;
 
+  // Sprint 15: Dynamic terrain slope tag & Hip-vs-Leg propulsion estimate
+  final int activeRdSampleCount;
+  final LapTerrainCategory? terrainCategory;
+  final PropulsionEstimate? propulsion;
+
   const SplitSummary({
     required this.splitIndex,
     required this.name,
@@ -92,6 +99,9 @@ class SplitSummary {
     this.autoDetectedRunType,
     this.effectiveRunType,
     this.isRunTypeManualOverride = false,
+    this.activeRdSampleCount = 0,
+    this.terrainCategory,
+    this.propulsion,
   })  : filteredStartDistanceM = filteredStartDistanceM ?? startDistanceM,
         filteredEndDistanceM = filteredEndDistanceM ?? endDistanceM;
 
@@ -153,6 +163,63 @@ class SplitSummary {
       effectiveRunType: effectiveRunType ?? this.effectiveRunType,
       isRunTypeManualOverride:
           isRunTypeManualOverride ?? this.isRunTypeManualOverride,
+      activeRdSampleCount: activeRdSampleCount,
+      terrainCategory: terrainCategory,
+      propulsion: propulsion,
+    );
+  }
+
+  SplitSummary copyWithAnalysis({
+    LapTerrainCategory? terrainCategory,
+    PropulsionEstimate? propulsion,
+  }) {
+    return SplitSummary(
+      splitIndex: splitIndex,
+      name: name,
+      isGarminLap: isGarminLap,
+      originalLapIndex: originalLapIndex,
+      segmentId: segmentId,
+      startDistanceM: startDistanceM,
+      endDistanceM: endDistanceM,
+      filteredStartDistanceM: filteredStartDistanceM,
+      filteredEndDistanceM: filteredEndDistanceM,
+      distanceM: distanceM,
+      lapPhase: lapPhase,
+      durationSec: durationSec,
+      avgSpeedMs: avgSpeedMs,
+      avgPaceSecPerKm: avgPaceSecPerKm,
+      avgGapSpeedMs: avgGapSpeedMs,
+      avgGapPaceSecPerKm: avgGapPaceSecPerKm,
+      avgGradePercent: avgGradePercent,
+      avgHeartRateBpm: avgHeartRateBpm,
+      avgPowerWatts: avgPowerWatts,
+      avgRunningEffectiveness: avgRunningEffectiveness,
+      avgCadenceSpm: avgCadenceSpm,
+      avgStepLengthM: avgStepLengthM,
+      avgStanceTimeMs: avgStanceTimeMs,
+      avgFlightTimeMs: avgFlightTimeMs,
+      avgStepDutyFactorPercent: avgStepDutyFactorPercent,
+      avgVerticalOscillationCm: avgVerticalOscillationCm,
+      avgVerticalRatioPercent: avgVerticalRatioPercent,
+      avgStanceTimeBalancePercent: avgStanceTimeBalancePercent,
+      avgLegStiffnessKNm: avgLegStiffnessKNm,
+      avgOverstridingRiskIndex: avgOverstridingRiskIndex,
+      elevationGainM: elevationGainM,
+      elevationLossM: elevationLossM,
+      activeRunningSec: activeRunningSec,
+      activeSampleCount: activeSampleCount,
+      avgVerticalStiffnessKNm: avgVerticalStiffnessKNm,
+      avgMassNormalizedLegStiffness: avgMassNormalizedLegStiffness,
+      avgMassNormalizedVerticalStiffness: avgMassNormalizedVerticalStiffness,
+      avgPeakForceBw: avgPeakForceBw,
+      avgStanceElasticFractionPercent: avgStanceElasticFractionPercent,
+      avgSpecificMechanicalCostJPerKgPerM: avgSpecificMechanicalCostJPerKgPerM,
+      autoDetectedRunType: autoDetectedRunType,
+      effectiveRunType: effectiveRunType,
+      isRunTypeManualOverride: isRunTypeManualOverride,
+      activeRdSampleCount: activeRdSampleCount,
+      terrainCategory: terrainCategory ?? this.terrainCategory,
+      propulsion: propulsion ?? this.propulsion,
     );
   }
 }

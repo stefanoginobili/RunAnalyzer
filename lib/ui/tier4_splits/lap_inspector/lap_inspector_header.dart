@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../../../domain/models/lap_inspector_data.dart';
+import '../../../domain/models/propulsion_analysis.dart';
 import '../../../domain/models/raw_fit_activity.dart';
 import '../../../domain/models/session_run_type.dart';
 import '../../../l10n/app_strings.dart';
 import '../../../state/app_controller.dart';
+import '../../common/terrain_slope_badge.dart';
 import '../../theme/lab_theme.dart';
 
 /// Compact Inspector header displaying Lap identity, phase pill, raw distance span,
@@ -111,6 +113,55 @@ class LapInspectorHeader extends StatelessWidget {
                                 ),
                                 child: Text(
                                   '${s.lapInspectorPerLapBadge}: ${rt.shortLabel(controller.locale)} ($modeTag)',
+                                  style: TextStyle(
+                                    color: badgeColor,
+                                    fontSize: 10.0,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        if (terrain.terrainCategory != null)
+                          TerrainSlopeBadge(
+                            key: const ValueKey('lap_inspector_terrain_badge'),
+                            category: terrain.terrainCategory!,
+                            locale: controller.locale,
+                            avgGradePercent: terrain.avgGradePercent,
+                            compact: true,
+                          ),
+                        if (terrain.propulsion != null)
+                          Builder(
+                            builder: (_) {
+                              final p = terrain.propulsion!;
+                              final hipPct = p.hipDrivePercent.round();
+                              final legPct = 100 - hipPct;
+                              final Color badgeColor;
+                              switch (p.patternBias) {
+                                case PropulsionPatternBias.hipDriven:
+                                  badgeColor = const Color(0xFF2DD4BF);
+                                case PropulsionPatternBias.legDriven:
+                                  badgeColor = LabTheme.monitorAmber;
+                                case PropulsionPatternBias.balanced:
+                                  badgeColor = LabTheme.textSecondary;
+                              }
+                              return Container(
+                                key: const ValueKey(
+                                  'lap_inspector_propulsion_badge',
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: badgeColor.withOpacity(0.14),
+                                  borderRadius: BorderRadius.circular(5),
+                                  border: Border.all(
+                                    color: badgeColor.withOpacity(0.55),
+                                  ),
+                                ),
+                                child: Text(
+                                  '${s.propulsionHipShort} $hipPct% / ${s.propulsionLegShort} $legPct%',
                                   style: TextStyle(
                                     color: badgeColor,
                                     fontSize: 10.0,

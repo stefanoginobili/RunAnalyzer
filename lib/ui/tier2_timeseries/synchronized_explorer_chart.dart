@@ -20,7 +20,7 @@ import '../common/responsive.dart';
 import '../common/section_card.dart';
 import '../theme/lab_theme.dart';
 
-/// Canonical dark-lab accent color for each of the 14 [ExplorerMetric] tracks (§16.3).
+/// Canonical dark-lab accent color for each of the 15 [ExplorerMetric] tracks (§16.3 & §18.3.5).
 Color explorerMetricColor(
   ExplorerMetric metric, {
   bool isSoleGap = false,
@@ -54,6 +54,8 @@ Color explorerMetricColor(
       return const Color(0xFF34D399);
     case ExplorerMetric.gctBalance:
       return const Color(0xFF2DD4BF);
+    case ExplorerMetric.hipDrivePercent:
+      return const Color(0xFF14B8A6);
   }
 }
 
@@ -668,7 +670,9 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
       return Tooltip(
         message: missingElev
             ? s.explorerRequiresElevationTooltip
-            : s.explorerSensorUnavailable,
+            : (metric == ExplorerMetric.hipDrivePercent
+                ? s.propulsionNoRdMsg
+                : s.explorerSensorUnavailable),
         child: Opacity(opacity: 0.38, child: chipBody),
       );
     }
@@ -816,12 +820,18 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
           if (plan.leftSeries != null)
             _readoutMetricToken(
               label: s.explorerTrackLabel(plan.leftSeries!.metric),
-              value: _service.formatValue(
-                plan.leftSeries!.metric,
-                sampleIdx < plan.leftSeries!.values.length
-                    ? plan.leftSeries!.values[sampleIdx]
-                    : null,
-              ),
+              value: plan.leftSeries!.metric == ExplorerMetric.hipDrivePercent
+                  ? s.propulsionScrubReadout(
+                      sampleIdx < plan.leftSeries!.values.length
+                          ? plan.leftSeries!.values[sampleIdx]
+                          : null,
+                    )
+                  : _service.formatValue(
+                      plan.leftSeries!.metric,
+                      sampleIdx < plan.leftSeries!.values.length
+                          ? plan.leftSeries!.values[sampleIdx]
+                          : null,
+                    ),
               color: explorerMetricColor(
                 plan.leftSeries!.metric,
                 isSoleGap: isSoleGap,
@@ -830,12 +840,18 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
           if (plan.rightSeries != null)
             _readoutMetricToken(
               label: s.explorerTrackLabel(plan.rightSeries!.metric),
-              value: _service.formatValue(
-                plan.rightSeries!.metric,
-                sampleIdx < plan.rightSeries!.values.length
-                    ? plan.rightSeries!.values[sampleIdx]
-                    : null,
-              ),
+              value: plan.rightSeries!.metric == ExplorerMetric.hipDrivePercent
+                  ? s.propulsionScrubReadout(
+                      sampleIdx < plan.rightSeries!.values.length
+                          ? plan.rightSeries!.values[sampleIdx]
+                          : null,
+                    )
+                  : _service.formatValue(
+                      plan.rightSeries!.metric,
+                      sampleIdx < plan.rightSeries!.values.length
+                          ? plan.rightSeries!.values[sampleIdx]
+                          : null,
+                    ),
               color: explorerMetricColor(plan.rightSeries!.metric),
             ),
         ],

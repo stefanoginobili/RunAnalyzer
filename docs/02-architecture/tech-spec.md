@@ -3020,3 +3020,423 @@ Extend `AppController` with minimal, zero-jank export state:
    - `65-sprint14-preview-modal-and-laps-only-desktop.png` (`1440×900` — `Preview` modal open on `25271317917.zip` in `Laps Only` showing `[INSTRUCTIONS]`, `[CONTEXT]`, `[SENSOR_CAVEATS]`, `[WORKOUT_PLAN]`, `[LAPS]` with all `10` laps)
    - `66-sprint14-italian-tcx-footer-and-preview.png` (`1440×900` — Full Italian (`IT`) localization on `25136401457.zip` TCX footer + preview confirming Italian prose & dynamic English CSV omission of RD/power)
    - `67-sprint14-mobile-portrait-llm-export-card.png` (`390×844` — Smartphone Portrait verifying zero-overflow stacked footer card below Tier 4)
+
+
+---
+
+## 19. Sprint 15 Architecture (`RunAnalyzer v1.14` — Smart Lap Division, Universal Terrain Slope Tags & Hip-Driven vs. Leg-Driven Propulsion Analysis)
+
+Sprint 15 (`v1.14`) delivers two cohesive domain + UI capabilities grounded in [`docs/01-product/domain-guidelines.md`](../01-product/domain-guidelines.md) §18 and [`docs/01-product/prd.md`](../01-product/prd.md) §19 (`US-80`–`US-84`):
+1. **Smart Lap Division (`Single Lap` Blank Canvas & 1-Click `Split by Grade` Macro-Slope FSM)** inside the Lap, Phase & Map Editor Modal, paired with dynamic, font-safe **Universal Terrain Slope Tags** (`LapTerrainCategory`: `Climb` / `Flat` / `Descent`).
+2. **Hip-Driven vs. Leg-Driven Running Propulsion Analysis ("Corsa d'Anca" vs. "Corsa di Gamba")**: a transparent, grade-, speed-, and anthropometry-compensated 5-factor kinematic likelihood model (`Hip % / Leg %`) rendered across **Tier 3 (`CHART 8`)**, **Tier 2 (`CHART 1` Track #15)**, and **Tier 4 (`HIP/LEG` sticky column)**.
+
+---
+
+### 19.1 Architectural Invariants & Zero-Pollution Guardrails
+
+1. **Zero New Dependencies**: `pubspec.yaml` remains **100% unchanged** (pure `dart:math` + Flutter SDK primitives only).
+2. **Strict Pure-Dart Domain Isolation**: **0 Flutter imports** across `lib/domain/`. Every slope-segmentation FSM, terrain classifier, propulsion logistic model, rolling smoother, driver attributor, tooltip spec, reading guide, and diagnostic auditor lives in `lib/domain/`.
+3. **Strict Tier 1, Virtual Coach, Header & `AppController` Invariance**:
+   - **Zero** modifications to `lib/domain/services/threshold_evaluator.dart`, `lib/domain/services/virtual_coach.dart`, `lib/ui/tier1_executive/health_score_panel.dart`, `lib/ui/tier1_executive/kpi_cards_grid.dart`, `lib/ui/tier1_executive/virtual_coach_panel.dart`, `lib/ui/header/top_control_bar.dart`, `lib/ui/header/activity_banner.dart`, or `lib/state/app_controller.dart`.
+   - Exact Sprint 1–14 tri-fixture Tier 1 Health Scores (`84/100`, `71/100`, `83/100`) and Virtual Running Coach prescriptions remain bit-for-bit identical.
+4. **Strict `LlmPromptExporter` Zero-Derived-Data Invariance**:
+   - `lib/domain/services/llm_prompt_exporter.dart` MUST remain untouched and MUST NOT emit any Sprint 15 derived fields (`propulsion`, `hipDrivePercent`, `legDrivePercent`, `terrainCategory`, `Hip-Driven`, `Leg-Driven`, `Corsa d'Anca`, `Corsa di Gamba`). Enforced by automated zero-derived-leak assertions in `test/`.
+5. **Font-Safety Contract (Zero Missing-Glyph `▯` Boxes)**:
+   - Flutter widget surfaces (`LapActionBottomSheet`, `LapInspectorHeader`, Chart 8 hover readout) render terrain slope icons strictly using Material `Icon` widgets (`Icons.trending_up`, `Icons.trending_flat`, `Icons.trending_down`) — never raw Unicode directional arrows (`↗`, `↘`, `→`).
+   - `CustomPainter` / `TextPainter` canvases use strictly verified ASCII characters (`+`/`=`/`-`) or localized words (`Climb`/`Flat`/`Descent`, `Salita`/`Piano`/`Discesa`).
+
+---
+
+### 19.2 Feature 1 Pure-Dart Domain Design (`US-80`)
+
+#### 19.2.1 Universal Terrain Slope Classifier (`LapTerrainCategory`)
+Define `enum LapTerrainCategory { climb, flat, descent }` in `lib/domain/models/editable_lap.dart` (co-located with `LapSource` and `EditableLap`, zero extra model file bloat) with a single canonical static classifier matching §18.2.5:
+
+```dart
+enum LapTerrainCategory {
+  climb,
+  flat,
+  descent;
+
+  static const double climbThresholdPercent = 1.5;
+  static const double descentThresholdPercent = -1.5;
+
+  /// Dynamically classifies a lap from its mean grade (%) when a valid
+  /// elevation stream exists; returns `null` on indoor/altitude-less runs.
+  static LapTerrainCategory? fromAvgGradePercent(
+    double? avgGradePercent, {
+    required bool hasValidElevationStream,
+  }) {
+    if (!hasValidElevationStream ||
+        avgGradePercent == null ||
+        !avgGradePercent.isFinite) {
+      return null;
+    }
+    if (avgGradePercent >= climbThresholdPercent) {
+      return LapTerrainCategory.climb;
+    }
+    if (avgGradePercent <= descentThresholdPercent) {
+      return LapTerrainCategory.descent;
+    }
+    return LapTerrainCategory.flat;
+  }
+}
+```
+
+#### 19.2.2 Smart Lap Division APIs (`lib/domain/services/lap_editor_service.dart`)
+
+Add typed result models and two deterministic methods to `LapEditorService`:
+
+```dart
+enum GradeAutoSplitStatus {
+  created,
+  flatCourseNoTransitions,
+  noElevationStream,
+}
+
+class GradeAutoSplitResult {
+  final GradeAutoSplitStatus status;
+  final List<EditableLap> laps;
+  final int climbCount;
+  final int flatCount;
+  final int descentCount;
+  final double rawElevationRangeM;
+
+  const GradeAutoSplitResult({
+    required this.status,
+    required this.laps,
+    this.climbCount = 0,
+    this.flatCount = 0,
+    this.descentCount = 0,
+    this.rawElevationRangeM = 0.0,
+  });
+
+  bool get didCreateLaps => status == GradeAutoSplitStatus.created;
+}
+```
+
+1. **`collapseToSingleLap({required double rawTotalDistanceM}) -> List<EditableLap>` (§18.1)**:
+   - If `!rawTotalDistanceM.isFinite || rawTotalDistanceM <= 0.0`, return `const []`.
+   - Otherwise emit exactly 1 `EditableLap`:
+     - `lapIndex: 1`, `startDistanceM: 0.0`, `endDistanceM: rawTotalDistanceM`, `phase: LapPhase.unknown` (maps cleanly to `PhaseFilterGroup.unstructured`), `isPhaseManuallyEdited: false`, `manualRunType: null`.
+   - Distance conservation: `endDistanceM - startDistanceM == rawTotalDistanceM` (`±0.01 m`).
+2. **`autoSplitByTerrainGrade(...) -> GradeAutoSplitResult` (§18.2.1–§18.2.4)**:
+   - Signature:
+     ```dart
+     GradeAutoSplitResult autoSplitByTerrainGrade({
+       required List<CleanedRecordData> fullCleaned,
+       required double rawTotalDistanceM,
+       required bool hasValidElevationStream,
+     })
+     ```
+   - **Indoor / No-Elevation Guard**: If `!hasValidElevationStream || fullCleaned.length < 2 || rawTotalDistanceM < minLapDistanceM`, return `GradeAutoSplitResult(status: GradeAutoSplitStatus.noElevationStream, laps: const [])`. *(Note: `CleanedRecordData.altitudeM` is non-nullable because `SignalCleaner` fills missing altitude with `0.0`; callers pass `hasValidElevationStream` resolved canonically via `LapTrackStreamAvailability.fromPrepared(prepared).hasValidElevationStream`.)*
+   - **Step 1 — Clean Elevation-Distance Profile $\mathcal{E}$**:
+     - Filter `r in fullCleaned` with `r.altitudeM.isFinite && r.distanceM.isFinite`.
+     - Collapse consecutive records with `(r.distanceM - prevDist).abs() < 1e-6` using the arithmetic mean of their `altitudeM` values, producing strictly increasing `(d_m, z_m)` pairs; track `rawElevationRangeM = maxZ - minZ`.
+     - **Early Flat-Course Guard**: If `pairs.length < 2 || rawElevationRangeM < 8.0`, return `GradeAutoSplitResult(status: GradeAutoSplitStatus.flatCourseNoTransitions, laps: const [], rawElevationRangeM: rawElevationRangeM)`.
+   - **Step 2 — Uniform `10.0 m` Resampling Grid & `W = 100.0 m` Centered Macro-Slope**:
+     - Construct uniform nodes $d_j = \min(j \cdot 10.0, D_{\text{total}})$ for $j = 0 \dots \lceil D_{\text{total}} / 10.0 \rceil$ (ensuring final node equals $D_{\text{total}}$ without duplicate trailing node).
+     - Piecewise-linear altitude interpolator $\hat{z}(d)$ with flat endpoint clamping (`z_0` for $d \le d_0$, `z_{M-1}` for $d \ge d_{M-1}$) via $O(\log M)$ binary search (or linear advancing cursor in $O(M + J)$).
+     - At each node $d_j$, compute $d_L = \max(0.0, d_j - 50.0)$, $d_R = \min(D_{\text{total}}, d_j + 50.0)$; if $(d_R - d_L) \ge 20.0$, $g_{\text{macro}}(d_j) = \text{clamp}((\hat{z}(d_R) - \hat{z}(d_L)) / (d_R - d_L) \times 100.0, -30.0, +30.0)$, else `0.0`.
+   - **Step 3 — 3-State Schmitt-Trigger Hysteresis FSM (`_SlopeState { climb, flat, descent }`)**:
+     - Initial ($j = 0$): `>= +2.0` $\rightarrow$ `climb`; `<= -2.0` $\rightarrow$ `descent`; else `flat`.
+     - Transitions ($j = 1 \dots J$):
+       - From `flat`: `>= +2.0` $\rightarrow$ `climb`; `<= -2.0` $\rightarrow$ `descent`.
+       - From `climb`: `<= -2.0` $\rightarrow$ `descent` *(direct crest)*; else if `<= +1.0` $\rightarrow$ `flat`.
+       - From `descent`: `>= +2.0` $\rightarrow$ `climb` *(direct valley)*; else if `>= -1.0` $\rightarrow$ `flat`.
+     - Convert state runs into contiguous segments `[startM_r, endM_r]` placing boundaries at exact transition nodes $d_j$ and closing final segment at $D_{\text{total}}$.
+   - **Step 4 — Exact Deterministic 4-Pass Post-Processing Pipeline** *(merge consecutive identical states after every pass)*:
+     - **Pass 1 (`_bridgeBriefBenches`)**: Loop until stable: if interior segment $S_i$ ($0 < i < n - 1$) is `flat`, `D_i < 150.0`, and `state[i-1] == state[i+1]`, merge `S[i-1..i+1]` into `state[i-1]`.
+     - **Pass 2 (Bump Absorption)**: For every `climb`/`descent` segment $S_i$, compute $D_i = \text{endM}_i - \text{startM}_i$ and $|\Delta z_{\text{net},i}| = |\hat{z}(\text{endM}_i) - \hat{z}(\text{startM}_i)|$. If $D_i < 250.0$ **OR** $|\Delta z_{\text{net},i}| < 6.0$, relabel to `flat`. Merge consecutive identical states.
+     - **Pass 3 (Second Bench Bridge)**: Re-run `_bridgeBriefBenches` and merge consecutive identical states.
+     - **Pass 4 (Boundary Tail Sliver Merge & Hard `50.0 m` Floor)**:
+       - While `n >= 2` and `D_0 < 150.0`: absorb `S_0` into `S_1` (`startM_1 = 0.0`, keep `state_1`).
+       - While `n >= 2` and `D_{n-1} < 150.0`: absorb `S_{n-1}` into `S_{n-2}` (`endM_{n-2} = D_total`, keep `state_{n-2}`).
+       - While `n >= 2` and any interior `S_i` has `D_i < 50.0`: absorb `S_i` into the longer neighbor (`S_{i-1}` on tie) and merge consecutive identical states.
+   - **Post-Pipeline Flat-Course Guard**: If resulting segment count `n <= 1`, return `GradeAutoSplitResult(status: GradeAutoSplitStatus.flatCourseNoTransitions, laps: const [], rawElevationRangeM: rawElevationRangeM)` (non-destructive!).
+   - **Output**: Emit $n$ contiguous `EditableLap` instances (`lapIndex: 1..n`, `phase: LapPhase.unknown`, `isPhaseManuallyEdited: false`, `manualRunType: null`) + counts of climb/flat/descent segments.
+
+---
+
+### 19.3 Feature 2 Pure-Dart Propulsion Architecture (`US-82`)
+
+#### 19.3.1 Immutable Domain Models (`lib/domain/models/propulsion_analysis.dart`)
+Strictly **0 Flutter imports**:
+
+```dart
+enum PropulsionConfidence {
+  high,
+  estimatedWrist,
+  unavailable,
+}
+
+enum PropulsionPatternBias {
+  hipDriven,
+  balanced,
+  legDriven;
+
+  static PropulsionPatternBias fromHipPercent(double hipDrivePercent) {
+    if (hipDrivePercent >= 58.0) return PropulsionPatternBias.hipDriven;
+    if (hipDrivePercent <= 42.0) return PropulsionPatternBias.legDriven;
+    return PropulsionPatternBias.balanced;
+  }
+}
+
+enum PropulsionFactor {
+  brakingCompactness,      // j = 1 (ORI)
+  horizontalProjection,    // j = 2 (VR + VO/L0)
+  legStiffness,            // j = 3 (k_leg / m)
+  stanceCrispness,         // j = 4 (GCT + DF_step)
+  propulsionEffectiveness, // j = 5 (RE_GAP, optional)
+}
+
+enum PropulsionDirection {
+  hip,
+  leg,
+}
+
+class PropulsionDriver {
+  final PropulsionFactor factor;
+  final PropulsionDirection direction;
+  final double signedContribution; // c_j = wHat_j * s_j
+  final double observedValue;      // physical lap metric for localized tag
+
+  const PropulsionDriver({
+    required this.factor,
+    required this.direction,
+    required this.signedContribution,
+    required this.observedValue,
+  });
+
+  double get magnitude => signedContribution.abs();
+}
+
+class PropulsionEstimate {
+  final double hipDrivePercent;            // clamped [5.0, 95.0]
+  final double legDrivePercent;            // 100.0 - hipDrivePercent
+  final double logOddsZ;                   // z_hip in [-2.0, +2.0]
+  final PropulsionPatternBias patternBias;
+  final PropulsionConfidence confidence;
+  final bool hasPowerFactor;
+  final bool isSteepSlopeContext;          // |gradePercent| > 8.0
+  final List<PropulsionDriver> topDrivers; // 2..3 deterministic contributors
+  final Map<PropulsionFactor, double> effectiveWeights; // renormalized wHat_j
+
+  const PropulsionEstimate({
+    required this.hipDrivePercent,
+    required this.legDrivePercent,
+    required this.logOddsZ,
+    required this.patternBias,
+    required this.confidence,
+    required this.hasPowerFactor,
+    required this.isSteepSlopeContext,
+    this.topDrivers = const [],
+    this.effectiveWeights = const {},
+  });
+}
+
+class SessionPropulsionSummary {
+  final double hipDrivePercent;
+  final double legDrivePercent;
+  final PropulsionPatternBias patternBias;
+  final PropulsionConfidence confidence;
+  final int evaluatedLapCount;
+  final int totalIncludedLapCount;
+  final bool hasPowerFactor;
+  final int validRollingSampleCount;
+
+  const SessionPropulsionSummary({
+    required this.hipDrivePercent,
+    required this.legDrivePercent,
+    required this.patternBias,
+    required this.confidence,
+    required this.evaluatedLapCount,
+    required this.totalIncludedLapCount,
+    required this.hasPowerFactor,
+    this.validRollingSampleCount = 0,
+  });
+}
+```
+
+#### 19.3.2 Pure-Dart Propulsion Engine (`lib/domain/services/propulsion_engine.dart`)
+Stateless service (`const PropulsionEngine()`, **0 Flutter imports**) implementing §18.3 verbatim:
+
+1. **Sensor Eligibility & Confidence (`resolveConfidence`)**:
+   - Inspects `DetectedHardwareProfile` and actual active running samples (`s.stanceTimeMs != null && s.verticalOscillationMm != null && s.cadenceSpm != null && s.speedMs >= 1.80`).
+   - If zero valid RD samples exist (or `!hardware.streams.hasStanceTime || !hardware.streams.hasVerticalOscillation` when stream flags are populated without actual RD samples): returns `PropulsionConfidence.unavailable` (**never** infers from Cadence alone).
+   - If `hardware.placementConfidence == DetectedPlacementConfidence.assumedUnknownFallback` OR `hardware.inferredPlacementTier == SensorPlacementTier.tier4WristOnly` OR `hardware.inferredPlacementTier == null`: returns `PropulsionConfidence.estimatedWrist`.
+   - Otherwise (`tier1PelvicCoM`, `tier2ThoracicStrap`, `tier3Footpod`): returns `PropulsionConfidence.high`.
+2. **Core 5-Factor Evaluator (`evaluateUnit(...) -> PropulsionEstimate?`)**:
+   - Exact §18.3.2–§18.3.3 equations:
+     - Uphill grade credit: $g_+ = \max(0.0, \min(g, 10.0) - 1.5)$.
+     - $s_1$ (`w1 = 0.30`): $\text{ORI}_{\text{eff}} = \max(0.0, \text{ORI} - 1.5 g_+)$, $s_1 = \text{clamp}((25.0 - \text{ORI}_{\text{eff}}) / 15.0, -2.0, 2.0)$.
+     - $s_2$ (`w2 = 0.25`): $\text{VR}_{\text{neutral}} = \text{clamp}(10.4 - 0.85 v - 0.12 g_+, 5.8, 9.5)$, $s_{\text{vr}} = (\text{VR}_{\text{neutral}} - \text{VR}) / 1.2$, $s_{\text{vo}} = (10.0 - (\Delta y_{\text{cm}} / L_0)) / 1.8$, $s_2 = \text{clamp}(0.70 s_{\text{vr}} + 0.30 s_{\text{vo}}, -2.0, 2.0)$.
+     - $s_3$ (`w3 = |g| > 8.0 ? 0.07 : 0.20`): $\tilde{k}_{\text{neutral}} = \text{clamp}(0.085 + 0.010 v, 0.105, 0.145) - 0.0025 g_+$, $s_3 = \text{clamp}((\tilde{k}_{\text{leg}} - \tilde{k}_{\text{neutral}}) / 0.022, -2.0, 2.0)$.
+     - $s_4$ (`w4 = 0.15`): $t_{c,\text{neutral}} = (325.0 - 24.0 v)\sqrt{L_0 / 0.85} + 12.0 + 3.0 g_+$, $DF_{\text{neutral}} = \text{clamp}(85.5 - 3.0 v, 68.0, 79.0) + 0.70 g_+$, $s_4 = \text{clamp}(0.60(t_{c,\text{neutral}} - t_c)/16.0 + 0.40(DF_{\text{neutral}} - DF_{\text{step}})/4.5, -2.0, 2.0)$.
+     - $s_5$ (`w5 = 0.10` iff $RE_{\text{GAP}} \ne \text{null}$ && finite && $> 0.1$, else `0.0`): $RE_{\text{neutral}} = \texttt{isStrydPower} ? 0.94 : 0.73$, $s_5 = \text{clamp}((RE_{\text{GAP}} - RE_{\text{neutral}}) / 0.06, -2.0, 2.0)$.
+     - Exact renormalization $\hat{w}_j = w'_j / \sum w'_k$, log-odds $z_{\text{hip}} = \sum \hat{w}_j s_j$, logistic $P_{\text{hip}} = \text{clamp}(100.0 / (1.0 + e^{-1.40 z_{\text{hip}}}), 5.0, 95.0)$, $P_{\text{leg}} = 100.0 - P_{\text{hip}}$.
+     - Driver Attribution (`includeDrivers: true` for laps, `false` for fast 1 Hz sample loop): sort available factors descending by $|c_j| = |\hat{w}_j s_j|$ (tie-break ascending by `factor.index`), filter $|c_j| \ge 0.04$ (ensuring at least 2 drivers, capped at 3), store physical observed values (`ori`, `vrPct`, `legStiffnessKNm`, `gctMs`, `reGap`).
+3. **Per-Lap Evaluator (`evaluateSplitSummary`)**:
+   - Returns `null` if `confidence == PropulsionConfidence.unavailable`, `!split.isRunningActiveLap`, or `split.activeRdSampleCount < 5`.
+   - Calls `evaluateUnit(...)` directly on `SplitSummary` active aggregates (`gradePercent: hasValidElevationStream ? split.avgGradePercent : 0.0`).
+4. **Session Summary Aggregator (`summarizeSession`)**:
+   - Active-time-weighted mean across included laps having non-null `propulsion` (`weight = lap.activeRunningSec > 0 ? lap.activeRunningSec : lap.durationSec`).
+   - Returns `null` when `confidence == PropulsionConfidence.unavailable` or `0` evaluated laps exist.
+5. **30-Second Block-Clamped Rolling Track (`computeSamplePropulsionTracks`)**:
+   - Computes raw per-sample `rawHipDrivePercent` on active running samples (`isRunningActive && speedMs >= 1.80` with complete RD fields; `gradePercent: hasValidElevationStream ? s.gradePercent : 0.0`).
+   - Computes centered 30-second rolling mean `smoothedHipDrivePercent` strictly clamped to `segmentId` contiguous blocks (`|t_q - t_i| <= 15.0 s` over `elapsedSec`), emitting `sum / count` **iff `count >= 5` valid active RD samples** fall inside the window; otherwise `null`.
+
+#### 19.3.3 Pipeline Wiring Across Existing Domain Models & Services
+
+1. **`lib/domain/models/sample_point.dart`**:
+   - Add `final double? rawHipDrivePercent;` and `final double? smoothedHipDrivePercent;`.
+   - Preserve both fields inside `SamplePoint.copyWith(...)` (used by Work-Bout BFDI).
+2. **`lib/domain/models/split_summary.dart`**:
+   - Add `final int activeRdSampleCount;` (default `0`), `final LapTerrainCategory? terrainCategory;`, and `final PropulsionEstimate? propulsion;`.
+   - Preserve all 3 fields inside `copyWithRunType(...)` and add lightweight `copyWithAnalysis({LapTerrainCategory? terrainCategory, PropulsionEstimate? propulsion})`.
+3. **`lib/domain/models/analyzed_activity.dart`**:
+   - Add `final SessionPropulsionSummary? propulsionSummary;` (`null` on TCX/no-RD runs).
+4. **`lib/domain/models/lap_inspector_data.dart` & `lib/domain/services/lap_inspector_service.dart`**:
+   - Add `final LapTerrainCategory? terrainCategory;` to `LapTerrainSummary`, populated via `LapTerrainCategory.fromAvgGradePercent(avgGradePercent, hasValidElevationStream: hasValidElevationStream)` so `LapInspectorHeader` renders universal font-safe terrain badges without duplicating elevation checks.
+5. **`lib/domain/services/split_calculator.dart`**:
+   - In `_aggregateChunk(...)`, count `activeRdSampleCount` (active samples with `speedMs >= 1.80` and finite non-null `stanceTimeMs`, `verticalOscillationMm`, `cadenceSpm`, `legStiffnessKNm`, `verticalRatioPercent`, `overstridingRiskIndex`). Standing laps emit `activeRdSampleCount: 0`.
+6. **`lib/domain/services/activity_analyzer.dart`**:
+   - Inject `PropulsionEngine _propulsionEngine = const PropulsionEngine()`.
+   - Resolve `hasValidElevationStream` once from `prepared` (same canonical check as `LapTrackStreamAvailability.fromPrepared(prepared).hasValidElevationStream`).
+   - After `_applyRollingAverages(initialSamples)`, run `_propulsionEngine.resolveConfidence(...)` and `_propulsionEngine.annotateSamplePropulsion(...)` (attaching `rawHipDrivePercent` and 30 s block-clamped `smoothedHipDrivePercent` to `samples` in a single $O(N)$ pass, zero impact on any existing field).
+   - Annotate `includedLapSummaries` (and `autoSplits`) with dynamic `terrainCategory` and `propulsion` (`activeRdSampleCount >= 5`), then compute `propulsionSummary = _propulsionEngine.summarizeSession(...)` and attach to `AnalyzedActivity`.
+   - **Zero** changes to `healthScores`, `kpiStatusZones`, `coachingStrengths`, or `coachingPrescriptions`.
+7. **`lib/domain/models/explorer_metric.dart` & `lib/domain/services/explorer_track_service.dart`**:
+   - Append `hipDrivePercent` as the 15th enum value in `ExplorerMetric` (at the end of Biomechanics & Spring-Mass; `unit: '%'`, `minAxisSpan: 100.0`, `isInvertedAxis: false`, `requiresElevation: false`).
+   - In `resolveAvailability`: for `hipDrivePercent`, require `activity.propulsionSummary != null` AND count of active samples with finite `s.smoothedHipDrivePercent != null` is `>= 2`; otherwise mark `isAvailable: false, missingElevation: false`.
+   - In `resolveSeriesValues`: for `hipDrivePercent`, emit `s.smoothedHipDrivePercent` when `useSmoothed == true` and `s.rawHipDrivePercent` when `useSmoothed == false` (no extra on-the-fly 15s smoothing).
+   - In `computeAxisBounds`: for `hipDrivePercent`, always return fixed global bounds `ExplorerAxisBounds(min: 0.0, max: 100.0, range: 100.0, isInverted: false, showSymmetryRef50: true, showZeroRef: false)`.
+   - In `formatAxisTick`: return `'${value.round()}%'`. In `formatValue`: return `'Hip ${hip}% / Leg ${100 - hip}%'`.
+8. **`lib/domain/services/split_tooltip_builder.dart` & `lib/domain/services/chart_reading_guide_builder.dart`**:
+   - Append column `#19` (`columnIndex: 18`, `shortHeaderLabel: isIt ? 'ANCA/GAMBA' : 'HIP/LEG'`) to `SplitTooltipBuilder.buildAllTooltips(...)` with the 3 mandatory §5.6 / §18.3.6 scientific sections (What It Is, Running Impact, Target/Interpretation noting informational proxy & zero Health Score effect). Falls through `default:` in `_decoratePerLapTooltip` (intensity-invariant).
+   - Add `case 'chart8_propulsion':` (`TIER 3 • CHART 8`) to `ChartReadingGuideBuilder.buildGuide(...)` with full bilingual explanation, `Hip`/`Leg` mechanics, `50%` midline, `║` discontinuity seams, confidence tiers, and explicit non-EMG disclaimer. Update `chart1_explorer` (mention `Hip Drive %` / `Spinta Anca %` 15th track) and `chart7b_splits_table` (`19`/`20` columns + `HIP/LEG` / `ANCA/GAMBA`).
+
+---
+
+### 19.4 UI Component Architecture (`US-81` & `US-83`)
+
+#### 19.4.1 Upgraded Lap Editor Modal & Draft Controller (`US-81`)
+
+1. **`lib/ui/header/lap_editor/lap_editor_draft_controller.dart`**:
+   - Add fields & getters:
+     - `late final bool hasValidElevationStream = LapTrackStreamAvailability.fromPrepared(prepared).hasValidElevationStream;`
+     - `String? _infoBannerMessage;` + `String? get infoBannerMessage => _infoBannerMessage;` + `void clearInfoBanner()`.
+     - `int _elevationEnsureRevision = 0;` + `int get elevationEnsureRevision => _elevationEnsureRevision;`.
+     - `Map<int, double> _draftLapAvgGrades = const {};` (computed in `_recomputeMemoized()` from `prepared.fullCleanedRecords` using `owners`).
+     - `double? avgGradePercentFor(int lapIndex) => _draftLapAvgGrades[lapIndex];`
+     - `LapTerrainCategory? terrainCategoryFor(int lapIndex) => LapTerrainCategory.fromAvgGradePercent(_draftLapAvgGrades[lapIndex], hasValidElevationStream: hasValidElevationStream);`
+     - `bool get isAlreadySingleUnstructuredLap => _draftLaps.length == 1 && _draftLaps.first.startDistanceM <= 1e-6 && (_draftLaps.first.endDistanceM - rawTotalDistanceM).abs() <= 0.05 && PhaseFilterGroup.fromLapPhase(_draftLaps.first.phase) == PhaseFilterGroup.unstructured && !isFiltered;`
+   - **Auto-Dismiss Discipline**: Clear `_infoBannerMessage = null` at the start of every subsequent draft mutation (`togglePhaseFilter`, `toggleLapInclusion`, `selectAllLaps`, `selectActiveOnly`, `resetToFitLaps`, `resetToAuto1Km`, `splitLapAt`, `moveLapBoundary`, `removeLapBoundary`, `updateLapPhase`, `updateLapRunType`, `resetAllLapRunTypesToAuto`, `setSelectedLapDistanceM`, `setSelectedLapDurationSec`).
+   - **`clearToSingleLap()`**:
+     - No-op if `isAlreadySingleUnstructuredLap`.
+     - Calls `activityAnalyzer.lapEditor.collapseToSingleLap(rawTotalDistanceM: prepared.rawTotalDistanceM)`.
+     - Sets `_draftSource = LapSource.custom`, `_draftFilterState = const LapFilterState(selectedPhases: {PhaseFilterGroup.unstructured})`, `_lapRunTypeTouched = false`, `_guardrailReason = null`, `_infoBannerMessage = null`, `_selectedLapIndex = 1`, and `_commitDraftMutation()`.
+   - **`autoSplitByTerrainGrade()` -> `GradeAutoSplitResult`**:
+     - Calls `activityAnalyzer.lapEditor.autoSplitByTerrainGrade(fullCleaned: prepared.fullCleanedRecords, rawTotalDistanceM: prepared.rawTotalDistanceM, hasValidElevationStream: hasValidElevationStream)`.
+     - On `noElevationStream`: no-op (button is disabled in UI).
+     - On `flatCourseNoTransitions`: **DO NOT mutate `_draftLaps`, `_draftSource`, or `_draftFilterState`!** Set `_guardrailReason = null`, `_infoBannerMessage = AppStrings.of(locale).lapEditorAutoGradeFlatNotice`, call `notifyListeners()`, and return result.
+     - On `created`: set `_draftLaps = List.unmodifiable(result.laps)`, `_draftSource = LapSource.custom`, `_draftFilterState = const LapFilterState(selectedPhases: {PhaseFilterGroup.unstructured})`, `_lapRunTypeTouched = false`, `_guardrailReason = null`, `_selectedLapIndex = 1`, `_elevationEnsureRevision++`, `_infoBannerMessage = AppStrings.of(locale).lapEditorAutoGradeApplied(result.laps.length)`, and `_commitDraftMutation()`.
+
+2. **`lib/ui/header/lap_editor_track.dart`**:
+   - Add optional `final int ensureElevationRevision;` (default `0`).
+   - In `didUpdateWidget`, when `widget.ensureElevationRevision != oldWidget.ensureElevationRevision && _availability.hasValidElevationStream && !_toggles.showElevation`, set `_toggles = _toggles.copyWith(showElevation: true)` so the Elevation trace is immediately visible after `Split by Grade`.
+
+3. **`lib/ui/header/lap_editor/lap_phase_map_editor_modal.dart`**:
+   - **2-Row Desktop Sticky Header** (`_buildToolbarAndPhaseChips`):
+     - **Row 1**: `phase_filter_chips_bar` (`Wrap` of all phase chips — full width, zero crowding at `1024–1180 px`).
+     - **Row 2** (`SizedBox(height: 6)` below Row 1): Compact `Wrap` starting with `${s.lapModalLapsSectionLabel}:` (`Laps:` / `Lap:`), followed by:
+       1. `lap_modal_fit_btn` (`FIT Laps` / `TCX Laps`, conditional on `_draft.hasFitLaps`)
+       2. `lap_modal_auto1km_btn` (`Auto 1 km`)
+       3. `lap_modal_clear_all_btn` (`Single Lap` / `Lap Unico`, `Icons.layers_clear_outlined`, disabled with tooltip `s.lapEditorAlreadySingleLapTooltip` when `_draft.isAlreadySingleUnstructuredLap`)
+       4. `lap_modal_auto_grade_btn` (`Split by Grade` / `Lap per Pendenza`, `Icons.terrain_outlined`, disabled at `opacity: 0.42` with tooltip `s.lapEditorAutoGradeNoElevationTooltip` when `!_draft.hasValidElevationStream`)
+       5. Existing conditional quick-filter buttons (`lap_modal_active_only_btn`, `lap_modal_all_laps_btn`, `lap_modal_reset_run_types_btn`).
+     - **Mobile / Compact Body**: Identical 2-section vertical stack inside `_buildCompactBody` with wrap-safe `minHeight: 32` buttons and zero overflow at `375×812` / `390×844` in `EN` and `IT`.
+   - **Non-Blocking Inline Info Banner (`lap_modal_info_banner`)**:
+     - Rendered in both desktop sticky header and compact body whenever `_draft.infoBannerMessage != null`, styled with subtle cyan/amber info surface (`LabTheme.primaryCyan.withOpacity(0.14)` border `0.55`, `Icons.info_outline`), message text, and close button (`lap_modal_info_banner_close_btn`) calling `_draft.clearInfoBanner`.
+
+4. **Shared Font-Safe Terrain Slope Badge (`lib/ui/common/terrain_slope_badge.dart`)**:
+   - Small reusable widget accepting `LapTerrainCategory category`, `AppLocale locale`, `double? avgGradePercent`, and `bool compact = false`.
+   - Renders strictly Material `Icon` + localized label (+ optional signed avg grade):
+     - `climb` $\rightarrow$ `Icons.trending_up`, `#F59E0B` (Amber), `Climb` / `Salita`
+     - `flat` $\rightarrow$ `Icons.trending_flat`, `#94A3B8` (Slate), `Flat` / `Piano`
+     - `descent` $\rightarrow$ `Icons.trending_down`, `#38BDF8` (Sky), `Descent` / `Discesa`
+   - Mounted in:
+     - `LapActionBottomSheet` header identity `Wrap` (`ValueKey('lap_sheet_terrain_badge')`)
+     - `LapInspectorHeader` identity `Wrap` (`ValueKey('lap_inspector_terrain_badge')`)
+     - `HipVsLegPropulsionChart` hover readout strip (`ValueKey('chart8_readout_terrain_badge')`).
+
+#### 19.4.2 Tier 3 — Chart 8 (`lib/ui/tier3_correlations/hip_vs_leg_propulsion_chart.dart`)
+
+- **Placement in `lib/ui/dashboard_screen.dart`**: Inserted inside Tier 3 immediately after `GctAsymmetryChart` (preserving exact Chart 1–7B numbering; badged **`TIER 3 • CHART 8`**).
+- **No-RD Graceful Fallback**: When `activity.propulsionSummary == null` (e.g., TCX `25136401457.zip`), renders `SectionCard(..., tierBadge: 'TIER 3 • CHART 8', readingGuide: guide)` wrapping `TelemetryUnavailableCard(chartId: 'chart8_propulsion', locale: locale, missingStreams: const ['GCT', 'Vertical Oscillation'])`.
+- **Top Run-Wide Summary Split Bar (`ValueKey('chart8_summary_bar')`)**:
+  - Header row (responsive `Wrap` on mobile) displaying:
+    - `Hip-Driven {X}%` (`#14B8A6` Teal, bold) vs. `Leg-Driven {Y}%` (`#F59E0B` Amber, bold) where `X = summary.hipDrivePercent.round()`, `Y = 100 - X`.
+    - Dominant pattern bias pill (`ValueKey('chart8_pattern_bias_pill')`: `Hip-Driven` / `Balanced / Hybrid` / `Leg-Driven`).
+    - Confidence chip (`ValueKey('chart8_confidence_badge')`: `High Confidence (CoM / RD Sensor)` in subtle emerald/teal or `Estimated (Wrist RD)` in subtle amber).
+  - Smooth horizontal 100% split bar (`height: 12`, rounded corners) with Teal left fill (`hipDrivePercent / 100`) and Amber right fill (`legDrivePercent / 100`) plus a crisp white `50%` center tick mark.
+- **Per-Lap 100% Stacked Column Canvas (`_HipLegBarPainter`)**:
+  - Mirrors `GctAsymmetryChart`'s exact gesture & zoom architecture: `ChartZoomToolbar(keyPrefix: 'chart8', ...)` + `ChartZoomViewport1D` (`1.0×–10.0×`) + `ZoomedBarProjection` + `AdaptiveLapLabels` + `DiscontinuityPainter` (`║` seams where `curIdx > prevIdx + 1`) + `ChartZoomViewportBar`.
+  - Fixed Y-axis `0%–100%` (`0%`, `50%`, `100%` ASCII ticks) with a crisp horizontal dashed **`50%` equilibrium midline**.
+  - Each included lap column renders bottom **Hip-Driven %** (`#14B8A6` Teal) + top **Leg-Driven %** (`#F59E0B` Amber), highlighted border on hovered column. Standing/zero-RD laps (`split.propulsion == null`) render a slim muted dashed placeholder bar with ASCII `N/A` label (never crashing).
+- **Interactive Hover / Tap Readout (`ValueKey('chart8_hover_readout')`)**:
+  - Uses `ChartHoverReadoutBar` for the primary metric tokens (`Lap L{k}`, `Hip {X}%`, `Leg {Y}%`, dominant pattern label, optional `Avg Grade`), augmented seamlessly with a compact secondary `Wrap` (visible when hovering an evaluated lap) displaying:
+    - Font-safe `TerrainSlopeBadge` (Material `Icon`) when `split.terrainCategory != null`;
+    - **Top 2–3 Biomechanical Drivers** (`s.propulsionDriversHeading`) rendered as compact Teal (`hip`) / Amber (`leg`) chips formatted via `AppStrings.propulsionDriverTag(driver)`;
+    - Conditional Amber steep-slope pill (`s.propulsionSteepSlopeNote`) when `propulsion.isSteepSlopeContext == true`.
+- **Transparent Disclaimer Footer (`ValueKey('chart8_disclaimer_footer')`)**:
+  - Subtle muted `Icons.info_outline` + `s.propulsionDisclaimer` (`"Biomechanical likelihood estimated from Running Dynamics kinematics (not direct EMG or 3D joint angles)."`).
+
+#### 19.4.3 Tier 2 — Chart 1 Track #15 (`lib/ui/tier2_timeseries/synchronized_explorer_chart.dart`)
+
+- Add `ExplorerMetric.hipDrivePercent => const Color(0xFF14B8A6)` to `explorerMetricColor(...)`.
+- Because `SynchronizedExplorerChart` iterates `ExplorerMetric.values`, the 15th chip (`ValueKey('chart1_track_chip_hipDrivePercent')`, label `Hip Drive %` / `Spinta Anca %`) automatically appends to the end of `chart1_track_chips_wrap` (single-track economy; no mirror `Leg Drive %` chip) and disables automatically (`opacity: 0.38`, tooltip `s.propulsionNoRdMsg`) on TCX/no-RD files.
+- Fixed `[0, 100%]` Y-axis with `showSymmetryRef50: true` automatically draws the dashed `50.0%` reference line and `50.0%` pill in `#14B8A6` Teal on whichever Y-axis side (`left` or `right`) holds `hipDrivePercent`.
+- In `_buildScrubReadoutStrip`, format `ExplorerMetric.hipDrivePercent` via `s.propulsionScrubReadout(val)` (`Hip 71% / Leg 29%` in `EN`, `Anca 71% / Gamba 29%` in `IT`).
+
+#### 19.4.4 Tier 4 — Compact Sticky `HIP/LEG` Column (`lib/ui/tier4_splits/splits_heatmap_table.dart`)
+
+- Append `98.0` (`// 19. HIP/LEG`) to `kMetricColWidths` directly after `ORI` (`64.0`), updating `kTotalMetricsWidth = 1376.0` (`totalMetricsWidth(false) == 1384.0`, `totalMetricsWidth(true) == 1450.0`). Both `SliverSplitsHeatmapTable`'s `_StickySplitsHeaderDelegate` and `SplitsHeatmapTable` consume `metricColWidths` & `totalMetricsWidth` from `_SplitsHeatmapTableMixin`, guaranteeing `0.0 px` horizontal drift.
+- Cell renderer `_buildPropulsionCell(SplitSummary sp, AppStrings s, AppLocale locale)`:
+  - When `sp.propulsion == null` (standing rest lap or TCX/no-RD): renders `_mutedDashCell()` (`—`).
+  - When non-null: computes integer `hip = p.hipDrivePercent.round()`, `leg = 100 - hip`; displays dominant compact monospace value (`'$hip% ${s.propulsionHipShort}'` when `hip >= 50` else `'$leg% ${s.propulsionLegShort}'` — e.g. `68% H` / `66% L` in `EN`, `68% A` / `66% G` in `IT`).
+  - **Non-Punitive Informational Tinting**:
+    - `hipDrivePercent >= 58.0` (`hipDriven`): background `Color(0xFF14B8A6).withOpacity(0.12)`, text `Color(0xFF2DD4BF)`.
+    - `42.0 < hipDrivePercent < 58.0` (`balanced`): transparent background, text `LabTheme.textSecondary`.
+    - `hipDrivePercent <= 42.0` (`legDriven`): background `Color(0xFFF59E0B).withOpacity(0.12)`, text `Color(0xFFFBBF24)`.
+    - **Never** uses red `Action Needed` styling.
+  - Wrap cell in a lightweight Flutter `Tooltip` displaying full `Hip {X}% / Leg {Y}%` + pattern bias + comma-joined top drivers.
+
+#### 19.4.5 Bilingual Localization (`lib/l10n/app_strings.dart`)
+
+Implement 100% of PRD §19.4 / Domain Guidelines §18.4.2 keys in `EN` and `IT`, plus deterministic helpers:
+- `terrainTagLabel(LapTerrainCategory category)`
+- `propulsionBiasLabel(PropulsionPatternBias bias)`
+- `propulsionConfidenceLabel(PropulsionConfidence confidence)`
+- `propulsionDriverTag(PropulsionDriver driver)` (exact §18.3.4 `EN`/`IT` templates with observed values formatted: ORI 0 dec, VR 1 dec, `k_leg` 1 dec, GCT 0 dec, RE 2 dec)
+- `propulsionScrubReadout(double? hipPct)` (`Hip 71% / Leg 29%` / `Anca 71% / Gamba 29%`)
+- `explorerTrackLabel(ExplorerMetric.hipDrivePercent)` $\rightarrow$ `Hip Drive %` / `Spinta Anca %`.
+
+---
+
+### 19.5 Verification, Diagnostic Audit & Visual Evidence Architecture (`US-84`)
+
+1. **Pure-Dart Unit & Counter-Tests**:
+   - `test/unit/sprint15_smart_lap_division_test.dart`: `collapseToSingleLap` (29→1 conservation `<= 0.01 m`, `LapPhase.unknown`, `manualRunType == null`, idempotence); `autoSplitByTerrainGrade` on `24915433799.zip` (multi-lap climb/flat/descent partition, `>= 50 m` floor, `>= 250 m` & `>= 6 m` net gain on hills, exact distance conservation); non-destructive Flat-Course Guard on `25271317917.zip` & `25136401457.zip`; Indoor null-elevation guard (`noElevationStream`, `terrainCategory == null`); Synthetic sawtooth/brief-bench `< 150 m` bridging (Pass 1 & 3), `< 250 m` / `< 6 m` micro-bump absorption (Pass 2), `< 150 m` leading/trailing sliver absorption (Pass 4), `50 m` interior floor; dynamic `LapTerrainCategory` boundaries (`+1.5%`, `-1.5%`).
+   - `test/unit/sprint15_propulsion_engine_test.dart`: Exact §18.3 equations & bounds `[5%, 95%]`; tri-fixture real calibration (`24915433799.zip` session mean `60–68% Hip`, cold-start L1–2 `< 50%` vs. settled L16–24 `~68–76%`, non-penalized uphill L8 `~58–65%`; `25271317917.zip` `Active`-Only overstriding dip L4/L6 + L8 recovery; `25136401457.zip` TCX strict `null`); Grade Confounder Counter-Test (`0%` vs. `+4.0%` uphill with `+12 ms` GCT & `+2.8%` DF $\implies |\Delta P_{\text{hip}}| \le 5\text{ pp}$); No-Power 4-factor renormalization (`sum == 1.0`, zero NaNs); Steep-Slope Guard (`+10%` grade $\implies w'_3 = 0.07$ pre-norm, `isSteepSlopeContext == true`); Wrist-Only RD `estimatedWrist` tier; 30 s block-clamped rolling `segmentId` zero-bleed & `>= 5` sample guard; deterministic Top 2–3 driver ranking; `ExplorerTrackService` Track #15 (`[0, 100]`, `showSymmetryRef50 == true`, TCX disabled); **`LlmPromptExporter` Zero-Derived-Leak regression check** confirming zero Sprint 15 propulsion strings appear in exported prompts.
+2. **4-Viewport Docker Widget & Regression Suite (`test/widget/sprint15_widget_test.dart`)**:
+   - Viewports `375×812`, `812×375`, `768×1024`, `1440×900` in both `EN` and `IT` with zero `RenderFlex` overflows.
+   - Verifies 2-row Lap Editor toolbar, `Single Lap` disable/reversibility, `Split by Grade` elevation-trace auto-enable + applied banner + flat-course non-destructive banner + indoor disabled state, Material-icon terrain badges; Chart 8 stacked columns, `50%` line, `║` seams, zoom, hover drivers, and TCX `TelemetryUnavailableCard`; Chart 1 15-chip bar (`Hip Drive %` + `Grade`/`HR`, `50%` line, scrub readout, TCX disabled); Tier 4 sticky `HIP/LEG` column sync (`0.0 px` drift) & non-punitive tinting; strict Tier 1 invariance (`16` KPI cards, untouched scores/coach).
+3. **Expanded Diagnostic Report (`lib/domain/services/diagnostic_exporter.dart` & `test/reports/diagnostic_report_generator_test.dart`)**:
+   - Append `sprint15SmartLapsAndPropulsion` to `diagnostic-report.json` and Section `## 16.` to `diagnostic-report.md` auditing: Sprint 1–14 tri-fixture Tier 1 & Coach invariance (`84/100`, `71/100`, `83/100`), Feature 1 (`Single Lap` & `Split by Grade` on `24915433799.zip`, Flat-Course Guard on `25271317917.zip` & `25136401457.zip`, synthetic sawtooth/indoor guards), Feature 2 across all 3 fixtures + synthetic counter-tests (grade confounder, no-power, steep-slope, wrist-RD, `segmentId` isolation).
+4. **Sprint 15 Golden Visual Evidence Suite (`docs/04-reviews/screenshots/68`–`72`, `test/goldens/dashboard_screenshots_test.dart`)**:
+   - `68-sprint15-lap-editor-auto-grade-and-single-lap-desktop.png` (`1440×900`)
+   - `69-sprint15-tier3-chart8-hip-vs-leg-and-drivers-desktop.png` (`1440×900`)
+   - `70-sprint15-chart1-hip-drive-track-and-tier4-col-desktop.png` (`1440×900`)
+   - `71-sprint15-italian-tcx-guards-and-flat-notice-desktop.png` (`1440×900`)
+   - `72-sprint15-mobile-portrait-lap-editor-and-chart8.png` (`390×844`)

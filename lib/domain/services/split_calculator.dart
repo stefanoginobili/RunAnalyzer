@@ -8,6 +8,7 @@ import '../models/sample_point.dart';
 import '../models/session_run_type.dart';
 import '../models/split_summary.dart';
 import 'activity_phase_filter_service.dart';
+import 'propulsion_engine.dart';
 import 'run_type_detector.dart';
 import 'signal_cleaner.dart';
 
@@ -392,6 +393,8 @@ class SplitCalculator {
     final avgSef = _mean(chunk.map((s) => s.stanceElasticFractionPercent));
     final avgCMech =
         _mean(chunk.map((s) => s.specificMechanicalCostJPerKgPerM));
+    final activeRdSampleCount =
+        chunk.where(PropulsionEngine.isCompleteRdSample).length;
 
     double activeRunningSec = 0.0;
     for (int i = 0; i < chunk.length; i++) {
@@ -454,6 +457,7 @@ class SplitCalculator {
       avgPeakForceBw: avgPeakForceBw,
       avgStanceElasticFractionPercent: avgSef,
       avgSpecificMechanicalCostJPerKgPerM: avgCMech,
+      activeRdSampleCount: activeRdSampleCount,
     );
   }
 

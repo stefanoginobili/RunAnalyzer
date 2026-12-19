@@ -38,7 +38,7 @@ class ChartReadingGuideSpec {
   });
 }
 
-/// Pure-Dart builder generating structured educational guides for all 10 panels and charts.
+/// Pure-Dart builder generating structured educational guides for all 11 panels and charts.
 class ChartReadingGuideBuilder {
   final ThresholdEvaluator _evaluator;
 
@@ -249,6 +249,12 @@ class ChartReadingGuideBuilder {
               meaning: isIt
                   ? 'Bilanciamento percentuale del contatto Sinistro / Destro (%)'
                   : 'Left / Right Ground Contact Time Balance (%)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: isIt ? 'Spinta Anca %' : 'Hip Drive %',
+              meaning: isIt
+                  ? 'Stima mobile 30 s della propulsione Corsa d\'Anca % (scala fissa 0–100%, linea 50%)'
+                  : '30 s rolling estimated Hip-Driven propulsion likelihood (fixed 0–100% scale, 50% midline)',
             ),
             ChartSymbolLegendItem(
               symbol: '||',
@@ -579,7 +585,52 @@ class ChartReadingGuideBuilder {
           ],
         );
 
-      // 10. TIER 4 • CHART 7B: Splits Heatmap Table
+      // 10. TIER 3 • CHART 8: Hip-Driven vs. Leg-Driven Propulsion
+      case 'chart8_propulsion':
+        return ChartReadingGuideSpec(
+          chartId: chartId,
+          tierBadge: 'TIER 3 • CHART 8',
+          title: isIt
+              ? 'Corsa d\'Anca vs. Corsa di Gamba'
+              : 'Hip-Driven vs. Leg-Driven Propulsion',
+          whatItShows: isIt
+              ? 'Distribuzione percentuale stimata per lap tra propulsione Corsa d\'Anca (barra inferiore teal) e Corsa di Gamba (barra superiore ambra), compensata per velocità, statura/gamba e pendenza (modello a 5 fattori: ORI, VR/VO, k_leg, TCS/DF e RE_GAP opzionale). Stima cinematica — non EMG diretta né angoli articolari 3D.'
+              : 'Per-lap 100% stacked likelihood estimate contrasting Hip-Driven propulsion (bottom teal segment) against Leg-Driven propulsion (top amber segment), compensated for speed, anthropometry, and terrain grade (5-factor model: ORI, VR/VO, k_leg, GCT/DF, and optional RE_GAP). Kinematic likelihood estimate — not direct EMG or 3D joint capture.',
+          howToReadIt: isIt
+              ? 'Passa il cursore o tocca una barra per leggere % Anca / % Gamba, il tag terreno (Salita/Piano/Discesa), i 2–3 fattori biomeccanici principali e l\'eventuale avviso per pendenze >8%. La linea tratteggiata al 50% segna l\'equilibrio; i divisori doppi (║) marcano i lap esclusi. I lap fermi senza dati RD mostrano uno slot N/A.'
+              : 'Hover or tap any lap column to inspect exact Hip % / Leg %, the terrain slope tag (Climb/Flat/Descent), the Top 2–3 biomechanical drivers, and the steep-slope note (>8%). The dashed 50% midline marks equilibrium; paired double-line dividers (║) mark excluded laps. Standing laps with <5 RD samples show a muted N/A slot.',
+          targetAndInterpretation: isIt
+              ? 'Teal (>= 58% Anca): spinta posteriore compatta ed economica | Neutro (42%–58%): profilo Bilanciato / Misto | Ambra (<= 42% Gamba): maggiore frenata anteriore, rimbalzo verticale o cedimento in discesa/fatica. Metrica informativa: non modifica il Punteggio di Salute (0–100) né le prescrizioni del Coach.'
+              : 'Teal (>= 58% Hip): compact posterior-chain horizontal propulsion | Neutral (42%–58%): Balanced / Hybrid pattern | Amber (<= 42% Leg): anterior braking reach, vertical bounce, or yielding under fatigue/downhill load. Informational only: does not affect the 0–100 Health Score or Virtual Coach prescriptions.',
+          symbolsLegend: [
+            ChartSymbolLegendItem(
+              symbol: isIt ? 'Anca / Gamba' : 'Hip / Leg',
+              meaning: isIt
+                  ? 'Probabilità complementare (Anca% + Gamba% = 100%, limitata a 5–95%)'
+                  : 'Complementary pattern likelihood (Hip% + Leg% = 100%, clamped 5–95%)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: '50%',
+              meaning: isIt
+                  ? 'Linea tratteggiata di equilibrio neutro tra i due pattern'
+                  : 'Dashed neutral equilibrium midline between the two patterns',
+            ),
+            ChartSymbolLegendItem(
+              symbol: '║',
+              meaning: isIt
+                  ? 'Divisore di discontinuità tra lap non contigui (lap esclusi)'
+                  : 'Discontinuity divider between non-contiguous laps (skipped laps)',
+            ),
+            ChartSymbolLegendItem(
+              symbol: isIt ? 'RD Polso' : 'Wrist RD',
+              meaning: isIt
+                  ? 'Badge ambra che segnala stima basata su sensore al polso o non verificato'
+                  : 'Amber badge indicating reduced confidence from wrist-only or unverified RD',
+            ),
+          ],
+        );
+
+      // 11. TIER 4 • CHART 7B: Splits Heatmap Table
       case 'chart7b_splits_table':
       case 'chart7b_splits':
       default:
@@ -588,11 +639,11 @@ class ChartReadingGuideBuilder {
           tierBadge: 'TIER 4 • CHART 7B',
           title: isIt ? 'Tabella Heatmap Biomeccanica per Chilometro / Lap' : 'Per-Kilometer / Per-Lap Biomechanical Heatmap Table',
           whatItShows: isIt
-              ? 'Matrice diagnostica granulare a ${isPerLap ? '19' : '18'} colonne sincronizzata con Editor Lap e Filtro Fasi: mostra ${isPerLap ? 'la colonna dedicata TIPO (Auto verde / Manuale ambra) accanto a SPLIT, ' : ''}i lap inclusi con intervallo chilometrico grezzo originale (es. 1.91 – 3.51 km), righe separatrici compatte per i lap esclusi e accesso diretto su ogni riga all\'Ispettore Mappa GPS e Altimetria.'
-              : 'Granular ${isPerLap ? '19' : '18'}-column diagnostic matrix synchronized with the Lap & Phase Filter Editor: displays ${isPerLap ? 'the dedicated TYPE column (Green Auto / Amber Manual) beside SPLIT, ' : ''}included laps with their exact raw activity spans (e.g., 1.91 – 3.51 km), slim skipped-lap separator rows for excluded laps, and click-to-open access to the On-Demand Lap GPS Map & Elevation Inspector.',
+              ? 'Matrice diagnostica granulare a ${isPerLap ? '20' : '19'} colonne sincronizzata con Editor Lap e Filtro Fasi: mostra ${isPerLap ? 'la colonna dedicata TIPO (Auto verde / Manuale ambra) accanto a SPLIT, ' : ''}i lap inclusi con intervallo chilometrico grezzo originale (es. 1.91 – 3.51 km), la colonna informativa ANCA/GAMBA dopo ORI, righe separatrici compatte per i lap esclusi e accesso diretto su ogni riga all\'Ispettore Mappa GPS e Altimetria.'
+              : 'Granular ${isPerLap ? '20' : '19'}-column diagnostic matrix synchronized with the Lap & Phase Filter Editor: displays ${isPerLap ? 'the dedicated TYPE column (Green Auto / Amber Manual) beside SPLIT, ' : ''}included laps with their exact raw activity spans (e.g., 1.91 – 3.51 km), the informational HIP/LEG column after ORI, slim skipped-lap separator rows for excluded laps, and click-to-open access to the On-Demand Lap GPS Map & Elevation Inspector.',
           howToReadIt: isIt
-              ? 'La colonna sinistra SPLIT rimane fissa durante lo scorrimento orizzontale delle ${isPerLap ? '18 colonne (inclusa TIPO)' : '17 metriche'}. ${isPerLap ? 'Ogni riga è valutata rispetto al proprio Tipo Corsa effettivo. ' : ''}Clicca o tocca qualsiasi riga lap (o l\'icona mappa nella colonna SPLIT) per aprire la mappa GPS 3-layer e il profilo altimetrico con metriche sovrapposte; le righe grigie tratteggiate segnalano i lap esclusi e le intestazioni (ⓘ) mostrano le soglie dinamiche.'
-              : 'The frozen left SPLIT column stays locked as you scroll across the ${isPerLap ? '18 scrollable columns (including TYPE)' : '17 biomechanical columns'}. ${isPerLap ? 'Every row is graded against its own effective Run Type. ' : ''}Click or tap any lap row (or the map icon cue in the SPLIT column) to open the 3-layer GPS map and elevation/telemetry profile inspector; slim muted divider rows indicate excluded laps and column headers (ⓘ) detail dynamic 3-zone thresholds.',
+              ? 'La colonna sinistra SPLIT rimane fissa durante lo scorrimento orizzontale delle ${isPerLap ? '19 colonne (inclusa TIPO)' : '18 metriche'}. ${isPerLap ? 'Ogni riga è valutata rispetto al proprio Tipo Corsa effettivo. ' : ''}Clicca o tocca qualsiasi riga lap (o l\'icona mappa nella colonna SPLIT) per aprire la mappa GPS 3-layer e il profilo altimetrico con metriche sovrapposte; le righe grigie tratteggiate segnalano i lap esclusi e le intestazioni (ⓘ) mostrano le soglie dinamiche.'
+              : 'The frozen left SPLIT column stays locked as you scroll across the ${isPerLap ? '19 scrollable columns (including TYPE)' : '18 biomechanical columns'}. ${isPerLap ? 'Every row is graded against its own effective Run Type. ' : ''}Click or tap any lap row (or the map icon cue in the SPLIT column) to open the 3-layer GPS map and elevation/telemetry profile inspector; slim muted divider rows indicate excluded laps and column headers (ⓘ) detail dynamic 3-zone thresholds.',
           targetAndInterpretation: isIt
               ? '🟢 Ottimale: Righe prevalentemente verdi negli split regolari | 🟡 Monitorare: Celle ambra isolate su salite/discese ripide o negli ultimi chilometri | 🔴 Intervento: Sequenze di celle rosse su più split consecutivi (consulta i tooltip delle singole colonne per i parametri del profilo che determinano ciascuna soglia).'
               : '🟢 Optimal: Predominantly green rows across steady splits | 🟡 Monitor: Isolated amber cells on steep climbs/descents or final kilometers | 🔴 Action Needed: Clusters of red cells across consecutive splits (use the column header tooltips to see the exact profile and run-type parameters driving each threshold).',

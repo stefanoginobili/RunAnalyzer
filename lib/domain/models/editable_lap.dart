@@ -9,6 +9,36 @@ enum LapSource {
   custom,
 }
 
+/// Dynamic macro-terrain slope classification evaluated from mean lap grade (%).
+enum LapTerrainCategory {
+  climb,
+  flat,
+  descent;
+
+  static const double climbThresholdPercent = 1.5;
+  static const double descentThresholdPercent = -1.5;
+
+  /// Dynamically classifies a lap from its mean grade (%) when a valid
+  /// elevation stream exists; returns `null` on indoor/altitude-less runs.
+  static LapTerrainCategory? fromAvgGradePercent(
+    double? avgGradePercent, {
+    required bool hasValidElevationStream,
+  }) {
+    if (!hasValidElevationStream ||
+        avgGradePercent == null ||
+        !avgGradePercent.isFinite) {
+      return null;
+    }
+    if (avgGradePercent >= climbThresholdPercent) {
+      return LapTerrainCategory.climb;
+    }
+    if (avgGradePercent <= descentThresholdPercent) {
+      return LapTerrainCategory.descent;
+    }
+    return LapTerrainCategory.flat;
+  }
+}
+
 class EditableLap {
   final int lapIndex;
   final double startDistanceM;

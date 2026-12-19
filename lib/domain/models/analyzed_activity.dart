@@ -6,6 +6,7 @@ import 'editable_lap.dart';
 import 'heuristic_phase_detection.dart';
 import 'lap_filter_state.dart';
 import 'lap_inspector_data.dart';
+import 'propulsion_analysis.dart';
 import 'raw_fit_activity.dart';
 import 'runner_profile.dart';
 import 'sample_point.dart';
@@ -162,6 +163,9 @@ class AnalyzedActivity {
   final Map<String, MetricStatusZone> kpiStatusZones;
   final bool isWorkBoutBfdi;
 
+  // Sprint 15: Session Hip-Driven vs. Leg-Driven summary (null on no-RD/TCX)
+  final SessionPropulsionSummary? propulsionSummary;
+
   const AnalyzedActivity({
     required this.rawActivity,
     required this.profile,
@@ -262,6 +266,7 @@ class AnalyzedActivity {
     this.autoDetectedLapRunTypes = const {},
     this.kpiStatusZones = const {},
     this.isWorkBoutBfdi = false,
+    this.propulsionSummary,
   })  : includedLapSummaries = includedLapSummaries ?? garminLaps,
         rawTotalDistanceM = rawTotalDistanceM ?? totalDistanceM,
         rawTotalElapsedSec = rawTotalElapsedSec ?? totalElapsedSec,

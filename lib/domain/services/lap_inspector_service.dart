@@ -5,6 +5,7 @@ import '../models/editable_lap.dart';
 import '../models/heuristic_phase_detection.dart';
 import '../models/lap_filter_state.dart';
 import '../models/lap_inspector_data.dart';
+import '../models/lap_track_telemetry.dart';
 import '../models/raw_fit_activity.dart';
 import '../models/runner_profile.dart';
 import '../models/sample_point.dart';
@@ -12,6 +13,7 @@ import '../models/session_run_type.dart';
 import '../models/split_summary.dart';
 import 'activity_phase_filter_service.dart';
 import 'biomechanics_engine.dart';
+import 'propulsion_engine.dart';
 import 'signal_cleaner.dart';
 import 'web_mercator_projection.dart';
 
@@ -82,6 +84,9 @@ class LapInspectorService {
             (matchingSummary?.isRunTypeManualOverride ?? false));
 
     final selectedIndices = cleanedIndicesByLap[lapIndex] ?? const <int>[];
+    final hasValidElevationStream =
+        LapTrackStreamAvailability.fromPrepared(prepared)
+            .hasValidElevationStream;
     final selectedLapSamples = _resolveLapSamples(
       lapIndex: lapIndex,
       activity: activity,
@@ -89,12 +94,14 @@ class LapInspectorService {
       samplesByLap: samplesByLap,
       cleanedIndices: selectedIndices,
       fullCleaned: fullCleaned,
+      hasValidElevationStream: hasValidElevationStream,
     );
 
     final terrain = _buildTerrainSummary(
       selectedLap: selectedLap,
       allLapSamples: selectedLapSamples,
       matchingSummary: matchingSummary,
+      hasValidElevationStream: hasValidElevationStream,
     );
 
     final profileBundle = _buildProfileAndOverlayStats(
@@ -102,6 +109,7 @@ class LapInspectorService {
       allLapSamples: selectedLapSamples,
       rawRecords: prepared.rawActivity.records,
       cleanedIndices: selectedIndices,
+      hasPropulsionData: activity.propulsionSummary != null,
     );
 
     final polylinesBundle = _buildRoutePolylines(
@@ -515,6 +523,7 @@ class LapInspectorService {
     required Map<int, List<SamplePoint>> samplesByLap,
     required List<int> cleanedIndices,
     required List<CleanedRecordData> fullCleaned,
+    required bool hasValidElevationStream,
   }) {
     final existing = samplesByLap[lapIndex];
     if (existing != null && existing.isNotEmpty) {
@@ -539,6 +548,18 @@ class LapInspectorService {
       computed.add(s);
       prev = s;
     }
+    if (activity.propulsionSummary != null) {
+      const propulsionEngine = PropulsionEngine();
+      return propulsionEngine
+          .annotateSamplePropulsion(
+            samples: computed,
+            profile: activity.profile,
+            confidence: activity.propulsionSummary!.confidence,
+            isStrydPower: activity.detectedHardware.isStrydPower,
+            hasValidElevationStream: hasValidElevationStream,
+          )
+          .samples;
+    }
     return computed;
   }
 
@@ -546,6 +567,7 @@ class LapInspectorService {
     required EditableLap selectedLap,
     required List<SamplePoint> allLapSamples,
     required SplitSummary? matchingSummary,
+    required bool hasValidElevationStream,
   }) {
     final activeSamples =
         allLapSamples.where((s) => s.isRunningActive).toList();
@@ -612,6 +634,7 @@ class LapInspectorService {
       avgHr = _mean(metricSamples.map((s) => s.heartRateBpm));
     }
 
+    final resolvedAvgGrade = matchingSummary?.avgGradePercent ?? avgGrade;
     return LapTerrainSummary(
       lapIndex: selectedLap.lapIndex,
       lapPhase: selectedLap.phase,
@@ -625,7 +648,7 @@ class LapInspectorService {
       elevationGainM: gain,
       elevationLossM: loss,
       netElevationChangeM: gain - loss,
-      avgGradePercent: matchingSummary?.avgGradePercent ?? avgGrade,
+      avgGradePercent: resolvedAvgGrade,
       maxUphillGradePercent: maxUphill.clamp(-30.0, 30.0),
       maxDownhillGradePercent: maxDownhill.clamp(-30.0, 30.0),
       minAltitudeM: minAlt,
@@ -633,6 +656,11 @@ class LapInspectorService {
       elevationAxisMinM: elevAxisMin,
       elevationAxisMaxM: elevAxisMax,
       elevationPlotSpanM: elevAxisMax - elevAxisMin,
+      terrainCategory: LapTerrainCategory.fromAvgGradePercent(
+        resolvedAvgGrade,
+        hasValidElevationStream: hasValidElevationStream,
+      ),
+      propulsion: matchingSummary?.propulsion,
     );
   }
 
@@ -694,6 +722,7 @@ class LapInspectorService {
     required List<SamplePoint> allLapSamples,
     required List<RawRecord> rawRecords,
     required List<int> cleanedIndices,
+    required bool hasPropulsionData,
   }) {
     final n = allLapSamples.length;
     if (n == 0) {
@@ -733,6 +762,7 @@ class LapInspectorService {
     final gctVals = <double>[];
     final gctBalVals = <double>[];
     final kLegVals = <double>[];
+    final hipDriveVals = <double>[];
 
     for (int j = 0; j < n; j++) {
       final s = allLapSamples[j];
@@ -834,6 +864,11 @@ class LapInspectorService {
       if (smGct != null) gctVals.add(smGct);
       if (smGctBal != null) gctBalVals.add(smGctBal);
       if (smKLeg != null) kLegVals.add(smKLeg);
+      final double? smHipDrive =
+          hasPropulsionData ? s.smoothedHipDrivePercent : null;
+      if (smHipDrive != null && smHipDrive.isFinite) {
+        hipDriveVals.add(smHipDrive);
+      }
 
       profileSamples.add(LapProfileSample(
         indexInLap: j,
@@ -856,6 +891,7 @@ class LapInspectorService {
         smoothed5sStanceTimeMs: smGct,
         smoothed5sStanceTimeBalancePercent: smGctBal,
         smoothed5sLegStiffnessKNm: smKLeg,
+        smoothed30sHipDrivePercent: smHipDrive,
       ));
     }
 
@@ -931,6 +967,10 @@ class LapInspectorService {
         minSpan: 2.0,
         clampNonNegative: true,
       ),
+      LapOverlayMetric.hipDrivePercent: _buildHipDriveStats(
+        isAvailable: hasPropulsionData && hipDriveVals.length >= 2,
+        values: hipDriveVals,
+      ),
     };
 
     return (samples: profileSamples, stats: stats);
@@ -996,6 +1036,36 @@ class LapInspectorService {
       dataMax: dMax,
       axisMin: math.min(49.5, dMin - pad),
       axisMax: math.max(50.5, dMax + pad),
+    );
+  }
+
+  static LapOverlayStreamStats _buildHipDriveStats({
+    required bool isAvailable,
+    required List<double> values,
+  }) {
+    if (!isAvailable || values.isEmpty) {
+      return const LapOverlayStreamStats(
+        metric: LapOverlayMetric.hipDrivePercent,
+        isAvailable: false,
+        validCount: 0,
+        isInvertedAxis: false,
+        dataMin: 50.0,
+        dataMax: 50.0,
+        axisMin: 0.0,
+        axisMax: 100.0,
+      );
+    }
+    final dMin = values.reduce(math.min);
+    final dMax = values.reduce(math.max);
+    return LapOverlayStreamStats(
+      metric: LapOverlayMetric.hipDrivePercent,
+      isAvailable: true,
+      validCount: values.length,
+      isInvertedAxis: false,
+      dataMin: dMin,
+      dataMax: dMax,
+      axisMin: 0.0,
+      axisMax: 100.0,
     );
   }
 

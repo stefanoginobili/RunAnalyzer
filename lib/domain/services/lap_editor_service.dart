@@ -40,10 +40,78 @@ class LapLengthBounds {
   });
 }
 
+/// Outcome status of distance-domain macro-slope auto-lapping (§18.2).
+enum GradeAutoSplitStatus {
+  created,
+  flatCourseNoTransitions,
+  noElevationStream,
+}
+
+/// Typed result emitted by [LapEditorService.autoSplitByTerrainGrade].
+class GradeAutoSplitResult {
+  final GradeAutoSplitStatus status;
+  final List<EditableLap> laps;
+  final int climbCount;
+  final int flatCount;
+  final int descentCount;
+  final double rawElevationRangeM;
+
+  const GradeAutoSplitResult({
+    required this.status,
+    required this.laps,
+    this.climbCount = 0,
+    this.flatCount = 0,
+    this.descentCount = 0,
+    this.rawElevationRangeM = 0.0,
+  });
+
+  bool get didCreateLaps => status == GradeAutoSplitStatus.created;
+}
+
+enum _SlopeState {
+  climb,
+  flat,
+  descent,
+}
+
+class _SlopeSegment {
+  final _SlopeState state;
+  final double startM;
+  final double endM;
+
+  const _SlopeSegment({
+    required this.state,
+    required this.startM,
+    required this.endM,
+  });
+
+  double get distanceM => endM - startM;
+}
+
+class _ElevationNode {
+  final double distanceM;
+  final double altitudeM;
+
+  const _ElevationNode(this.distanceM, this.altitudeM);
+}
+
 class LapEditorService {
   static const double minLapDistanceM = 50.0;
   static const double heuristicSnapToleranceM = 120.0;
   static const double minHeuristicPhaseDistanceM = 500.0;
+
+  // Sprint 15: Distance-domain macro-slope auto-lapping defaults (§18.2)
+  static const double gradeGridStepM = 10.0;
+  static const double gradeWindowHalfM = 50.0;
+  static const double gradeMinWindowSpanM = 20.0;
+  static const double gradeClampPercent = 30.0;
+  static const double gradeEnterThresholdPercent = 2.0;
+  static const double gradeExitThresholdPercent = 1.0;
+  static const double benchBridgeMaxDistanceM = 150.0;
+  static const double minHillDistanceM = 250.0;
+  static const double minHillNetElevationM = 6.0;
+  static const double boundarySliverMaxDistanceM = 150.0;
+  static const double flatCourseMinElevationRangeM = 8.0;
 
   const LapEditorService();
 
@@ -400,6 +468,114 @@ class LapEditorService {
     return out;
   }
 
+  /// Collapses any partition into 1 full-run unstructured blank-canvas lap (§18.1).
+  List<EditableLap> collapseToSingleLap({required double rawTotalDistanceM}) {
+    if (!rawTotalDistanceM.isFinite || rawTotalDistanceM <= 0.0) {
+      return const [];
+    }
+    return [
+      EditableLap(
+        lapIndex: 1,
+        startDistanceM: 0.0,
+        endDistanceM: rawTotalDistanceM,
+        phase: LapPhase.unknown,
+        isPhaseManuallyEdited: false,
+        manualRunType: null,
+      ),
+    ];
+  }
+
+  /// Segments [fullCleaned] strictly in the distance domain using a 100 m
+  /// centered macro-slope, 3-state Schmitt-trigger hysteresis FSM, and the
+  /// exact 4-pass post-processing pipeline (§18.2.1–§18.2.4).
+  GradeAutoSplitResult autoSplitByTerrainGrade({
+    required List<CleanedRecordData> fullCleaned,
+    required double rawTotalDistanceM,
+    required bool hasValidElevationStream,
+  }) {
+    if (!hasValidElevationStream ||
+        fullCleaned.length < 2 ||
+        !rawTotalDistanceM.isFinite ||
+        rawTotalDistanceM < minLapDistanceM) {
+      return const GradeAutoSplitResult(
+        status: GradeAutoSplitStatus.noElevationStream,
+        laps: [],
+      );
+    }
+
+    final profileBundle = _buildElevationProfile(fullCleaned);
+    final profile = profileBundle.nodes;
+    final rawRangeM = profileBundle.rawRangeM;
+    if (profile.length < 2 || rawRangeM < flatCourseMinElevationRangeM) {
+      return GradeAutoSplitResult(
+        status: GradeAutoSplitStatus.flatCourseNoTransitions,
+        laps: const [],
+        rawElevationRangeM: rawRangeM,
+      );
+    }
+
+    final grid = _buildUniformDistanceGrid(rawTotalDistanceM);
+    final macroGrades = _computeMacroGrades(
+      profile: profile,
+      grid: grid,
+      totalDistanceM: rawTotalDistanceM,
+    );
+    var segments = _classifySlopeHysteresis(
+      grid: grid,
+      macroGrades: macroGrades,
+      totalDistanceM: rawTotalDistanceM,
+    );
+
+    // Exact 4-pass post-processing pipeline (§18.2.3)
+    segments = _bridgeBriefBenches(segments); // Pass 1
+    segments = _absorbSubThresholdBumps(segments, profile); // Pass 2
+    segments = _bridgeBriefBenches(segments); // Pass 3
+    segments = _mergeBoundarySliversAndFloor(segments, rawTotalDistanceM); // Pass 4
+
+    if (segments.length <= 1) {
+      return GradeAutoSplitResult(
+        status: GradeAutoSplitStatus.flatCourseNoTransitions,
+        laps: const [],
+        rawElevationRangeM: rawRangeM,
+      );
+    }
+
+    int climbCount = 0;
+    int flatCount = 0;
+    int descentCount = 0;
+    final laps = <EditableLap>[];
+    for (int i = 0; i < segments.length; i++) {
+      final seg = segments[i];
+      switch (seg.state) {
+        case _SlopeState.climb:
+          climbCount++;
+        case _SlopeState.flat:
+          flatCount++;
+        case _SlopeState.descent:
+          descentCount++;
+      }
+      final startM = i == 0 ? 0.0 : laps.last.endDistanceM;
+      final endM = i == segments.length - 1 ? rawTotalDistanceM : seg.endM;
+      laps.add(EditableLap(
+        lapIndex: i + 1,
+        startDistanceM: startM,
+        endDistanceM: endM,
+        phase: LapPhase.unknown,
+        isPhaseManuallyEdited: false,
+        manualRunType: null,
+      ));
+    }
+
+    return GradeAutoSplitResult(
+      status: GradeAutoSplitStatus.created,
+      laps: List.unmodifiable(laps),
+      climbCount: climbCount,
+      flatCount: flatCount,
+      descentCount: descentCount,
+      rawElevationRangeM: rawRangeM,
+    );
+  }
+
   bool canAddMarkerAt(List<EditableLap> laps, double distanceM) {
     return _findSplitTargetIndex(laps, distanceM) != null;
   }
@@ -748,5 +924,303 @@ class LapEditorService {
     return [
       for (int i = 0; i < laps.length; i++) laps[i].copyWith(lapIndex: i + 1),
     ];
+  }
+
+  ({List<_ElevationNode> nodes, double rawRangeM}) _buildElevationProfile(
+    List<CleanedRecordData> fullCleaned,
+  ) {
+    final nodes = <_ElevationNode>[];
+    double minZ = double.infinity;
+    double maxZ = double.negativeInfinity;
+    double? groupDist;
+    double groupAltSum = 0.0;
+    int groupCount = 0;
+
+    void flushGroup() {
+      if (groupDist != null && groupCount > 0) {
+        final meanAlt = groupAltSum / groupCount;
+        nodes.add(_ElevationNode(groupDist, meanAlt));
+        if (meanAlt < minZ) minZ = meanAlt;
+        if (meanAlt > maxZ) maxZ = meanAlt;
+      }
+    }
+
+    for (final r in fullCleaned) {
+      if (!r.altitudeM.isFinite || !r.distanceM.isFinite) continue;
+      if (groupDist == null) {
+        groupDist = r.distanceM;
+        groupAltSum = r.altitudeM;
+        groupCount = 1;
+      } else if ((r.distanceM - groupDist).abs() < 1e-6) {
+        groupAltSum += r.altitudeM;
+        groupCount++;
+      } else if (r.distanceM > groupDist) {
+        flushGroup();
+        groupDist = r.distanceM;
+        groupAltSum = r.altitudeM;
+        groupCount = 1;
+      }
+    }
+    flushGroup();
+
+    final rawRangeM =
+        (minZ.isFinite && maxZ.isFinite) ? math.max(0.0, maxZ - minZ) : 0.0;
+    return (nodes: nodes, rawRangeM: rawRangeM);
+  }
+
+  List<double> _buildUniformDistanceGrid(double totalDistanceM) {
+    final jMax = (totalDistanceM / gradeGridStepM).ceil();
+    final grid = <double>[];
+    for (int j = 0; j <= jMax; j++) {
+      final d = math.min(j * gradeGridStepM, totalDistanceM);
+      if (grid.isEmpty || (d - grid.last) > 1e-9) {
+        grid.add(d);
+      }
+    }
+    if (grid.isEmpty) {
+      grid.add(0.0);
+    }
+    if (grid.last < totalDistanceM) {
+      grid[grid.length - 1] = totalDistanceM;
+    }
+    return grid;
+  }
+
+  List<double> _computeMacroGrades({
+    required List<_ElevationNode> profile,
+    required List<double> grid,
+    required double totalDistanceM,
+  }) {
+    final grades = List<double>.filled(grid.length, 0.0);
+    for (int j = 0; j < grid.length; j++) {
+      final d = grid[j];
+      final dL = math.max(0.0, d - gradeWindowHalfM);
+      final dR = math.min(totalDistanceM, d + gradeWindowHalfM);
+      final span = dR - dL;
+      if (span >= gradeMinWindowSpanM) {
+        final zL = _interpolateAltitude(profile, dL);
+        final zR = _interpolateAltitude(profile, dR);
+        grades[j] = (((zR - zL) / span) * 100.0)
+            .clamp(-gradeClampPercent, gradeClampPercent)
+            .toDouble();
+      }
+    }
+    return grades;
+  }
+
+  double _interpolateAltitude(List<_ElevationNode> profile, double distanceM) {
+    if (distanceM <= profile.first.distanceM) return profile.first.altitudeM;
+    if (distanceM >= profile.last.distanceM) return profile.last.altitudeM;
+
+    int lo = 0;
+    int hi = profile.length - 1;
+    while (lo + 1 < hi) {
+      final mid = (lo + hi) >> 1;
+      if (profile[mid].distanceM <= distanceM) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    final a = profile[lo];
+    final b = profile[hi];
+    final span = b.distanceM - a.distanceM;
+    if (span <= 1e-9) return a.altitudeM;
+    final frac = ((distanceM - a.distanceM) / span).clamp(0.0, 1.0);
+    return a.altitudeM + frac * (b.altitudeM - a.altitudeM);
+  }
+
+  List<_SlopeSegment> _classifySlopeHysteresis({
+    required List<double> grid,
+    required List<double> macroGrades,
+    required double totalDistanceM,
+  }) {
+    _SlopeState current = _initialSlopeState(macroGrades.first);
+    double runStart = 0.0;
+    final segments = <_SlopeSegment>[];
+
+    for (int j = 1; j < grid.length; j++) {
+      final next = _nextSlopeState(current, macroGrades[j]);
+      if (next != current) {
+        final boundary = grid[j];
+        if (boundary > runStart) {
+          segments.add(_SlopeSegment(
+            state: current,
+            startM: runStart,
+            endM: boundary,
+          ));
+          runStart = boundary;
+        }
+        current = next;
+      }
+    }
+
+    if (totalDistanceM > runStart) {
+      segments.add(_SlopeSegment(
+        state: current,
+        startM: runStart,
+        endM: totalDistanceM,
+      ));
+    }
+    return _mergeAdjacentStates(segments);
+  }
+
+  _SlopeState _initialSlopeState(double gradePct) {
+    if (gradePct >= gradeEnterThresholdPercent) return _SlopeState.climb;
+    if (gradePct <= -gradeEnterThresholdPercent) return _SlopeState.descent;
+    return _SlopeState.flat;
+  }
+
+  _SlopeState _nextSlopeState(_SlopeState state, double gradePct) {
+    switch (state) {
+      case _SlopeState.flat:
+        if (gradePct >= gradeEnterThresholdPercent) return _SlopeState.climb;
+        if (gradePct <= -gradeEnterThresholdPercent) return _SlopeState.descent;
+        return _SlopeState.flat;
+      case _SlopeState.climb:
+        if (gradePct <= -gradeEnterThresholdPercent) return _SlopeState.descent;
+        if (gradePct <= gradeExitThresholdPercent) return _SlopeState.flat;
+        return _SlopeState.climb;
+      case _SlopeState.descent:
+        if (gradePct >= gradeEnterThresholdPercent) return _SlopeState.climb;
+        if (gradePct >= -gradeExitThresholdPercent) return _SlopeState.flat;
+        return _SlopeState.descent;
+    }
+  }
+
+  List<_SlopeSegment> _bridgeBriefBenches(List<_SlopeSegment> input) {
+    var segs = _mergeAdjacentStates(input);
+    bool changed = true;
+    while (changed) {
+      changed = false;
+      for (int i = 1; i < segs.length - 1; i++) {
+        final cur = segs[i];
+        final prev = segs[i - 1];
+        final next = segs[i + 1];
+        if (cur.state == _SlopeState.flat &&
+            cur.distanceM < benchBridgeMaxDistanceM &&
+            prev.state == next.state) {
+          final updated = <_SlopeSegment>[
+            ...segs.sublist(0, i - 1),
+            _SlopeSegment(
+              state: prev.state,
+              startM: prev.startM,
+              endM: next.endM,
+            ),
+            ...segs.sublist(i + 2),
+          ];
+          segs = _mergeAdjacentStates(updated);
+          changed = true;
+          break;
+        }
+      }
+    }
+    return segs;
+  }
+
+  List<_SlopeSegment> _absorbSubThresholdBumps(
+    List<_SlopeSegment> input,
+    List<_ElevationNode> profile,
+  ) {
+    final relabeled = <_SlopeSegment>[];
+    for (final seg in input) {
+      if (seg.state == _SlopeState.flat) {
+        relabeled.add(seg);
+        continue;
+      }
+      final netElev = (_interpolateAltitude(profile, seg.endM) -
+              _interpolateAltitude(profile, seg.startM))
+          .abs();
+      if (seg.distanceM < minHillDistanceM || netElev < minHillNetElevationM) {
+        relabeled.add(_SlopeSegment(
+          state: _SlopeState.flat,
+          startM: seg.startM,
+          endM: seg.endM,
+        ));
+      } else {
+        relabeled.add(seg);
+      }
+    }
+    return _mergeAdjacentStates(relabeled);
+  }
+
+  List<_SlopeSegment> _mergeBoundarySliversAndFloor(
+    List<_SlopeSegment> input,
+    double totalDistanceM,
+  ) {
+    var segs = _mergeAdjacentStates(input);
+
+    while (segs.length >= 2 && segs.first.distanceM < boundarySliverMaxDistanceM) {
+      final second = segs[1];
+      segs = _mergeAdjacentStates([
+        _SlopeSegment(state: second.state, startM: 0.0, endM: second.endM),
+        ...segs.sublist(2),
+      ]);
+    }
+
+    while (segs.length >= 2 && segs.last.distanceM < boundarySliverMaxDistanceM) {
+      final prev = segs[segs.length - 2];
+      segs = _mergeAdjacentStates([
+        ...segs.sublist(0, segs.length - 2),
+        _SlopeSegment(
+          state: prev.state,
+          startM: prev.startM,
+          endM: totalDistanceM,
+        ),
+      ]);
+    }
+
+    while (segs.length >= 2) {
+      int shortIdx = -1;
+      for (int i = 1; i < segs.length - 1; i++) {
+        if (segs[i].distanceM < minLapDistanceM) {
+          shortIdx = i;
+          break;
+        }
+      }
+      if (shortIdx == -1) break;
+
+      final left = segs[shortIdx - 1];
+      final cur = segs[shortIdx];
+      final right = segs[shortIdx + 1];
+      if (left.distanceM >= right.distanceM) {
+        segs = _mergeAdjacentStates([
+          ...segs.sublist(0, shortIdx - 1),
+          _SlopeSegment(state: left.state, startM: left.startM, endM: cur.endM),
+          ...segs.sublist(shortIdx + 1),
+        ]);
+      } else {
+        segs = _mergeAdjacentStates([
+          ...segs.sublist(0, shortIdx),
+          _SlopeSegment(
+            state: right.state,
+            startM: cur.startM,
+            endM: right.endM,
+          ),
+          ...segs.sublist(shortIdx + 2),
+        ]);
+      }
+    }
+
+    return segs;
+  }
+
+  List<_SlopeSegment> _mergeAdjacentStates(List<_SlopeSegment> input) {
+    if (input.isEmpty) return const [];
+    final out = <_SlopeSegment>[input.first];
+    for (int i = 1; i < input.length; i++) {
+      final prev = out.last;
+      final cur = input[i];
+      if (cur.state == prev.state) {
+        out[out.length - 1] = _SlopeSegment(
+          state: prev.state,
+          startM: prev.startM,
+          endM: cur.endM,
+        );
+      } else {
+        out.add(cur);
+      }
+    }
+    return out;
   }
 }

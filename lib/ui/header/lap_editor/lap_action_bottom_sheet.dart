@@ -9,6 +9,7 @@ import '../../../domain/models/session_run_type.dart';
 import '../../../domain/services/lap_editor_service.dart';
 import '../../../l10n/app_strings.dart';
 import '../../common/map_route_painting.dart';
+import '../../common/terrain_slope_badge.dart';
 import '../../theme/lab_theme.dart';
 import 'lap_editor_draft_controller.dart';
 
@@ -437,6 +438,14 @@ class _LapActionBottomSheetState extends State<LapActionBottomSheet> {
                       ),
                     ),
                   ),
+                  if (draft.terrainCategoryFor(lap.lapIndex) != null)
+                    TerrainSlopeBadge(
+                      key: const ValueKey('lap_sheet_terrain_badge'),
+                      category: draft.terrainCategoryFor(lap.lapIndex)!,
+                      locale: draft.locale,
+                      avgGradePercent: draft.avgGradePercentFor(lap.lapIndex),
+                      compact: true,
+                    ),
                   Container(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 7, vertical: 2),

@@ -2088,3 +2088,198 @@ Implements 100% of the canonical localization keys defined in [`docs/01-product/
 | `llm_export_preview_title` | `LLM Prompt Preview` | `Anteprima Prompt LLM` |
 | `llm_export_clipboard_fallback_hint` | `Automatic clipboard copy was blocked by the browser. Select and copy the prompt manually below.` | `La copia automatica negli appunti è stata bloccata dal browser. Seleziona e copia manualmente il prompt qui sotto.` |
 | `llm_export_close_btn` | `Close` | `Chiudi` |
+
+
+---
+
+## 19. Sprint 15 (`RunAnalyzer v1.14`) — Smart Lap Division (`Single Lap` & 1-Click `Split by Grade`), Universal Terrain Slope Tags & Hip-Driven vs. Leg-Driven Propulsion Analysis
+
+Following Client discovery (`docs/01-product/feedback-log.md`, `CONFIRMED_FOR_SPRINT_15`) and the Sports-Science & Mathematical Specification ([`docs/01-product/domain-guidelines.md`](./domain-guidelines.md) §18), **Sprint 15 (`v1.14`)** adds two major analytical and ergonomic capabilities:
+1. **Smart Lap Division inside the Lap, Phase & Map Editor Modal**: **`Single Lap`** (Blank Canvas collapse into 1 full-run lap) and **1-Click `Split by Grade`** (distance-domain macro-slope segmentation with Schmitt-trigger hysteresis and non-destructive indoor/flat-course guards), accompanied by universal font-safe **Terrain Slope Tags** (`Climb` / `Flat` / `Descent`).
+2. **Hip-Driven vs. Leg-Driven Running Propulsion Analysis ("Corsa d'Anca" vs. "Corsa di Gamba")**: a transparent, speed-, anthropometry-, and grade-compensated 5-factor biomechanical likelihood model (`Hip % / Leg %`, summing to `100%`) surfaced cohesively across **Tier 3 (New Chart 8)**, **Tier 2 Chart 1 (15th Track Chip — 30 s rolling)**, and **Tier 4 (`HIP/LEG` compact column)** — while strictly preserving **100% Sprint 1–14 Tier 1 Biomechanical Health Score (`84/100`, `71/100`, `83/100`) and Virtual Running Coach invariance**.
+
+---
+
+### 19.1 Functional & UX Vision (Sprint 15)
+
+1. **Upgraded Lap Editor Toolbar & Smart Lap Generators (`LapPhaseMapEditorModal`, `LapEditorDraftController`, `LapEditorService`)**:
+   - **2-Row Desktop Sticky Header (Zero Crowding at `1024–1180 px`) & Clean Mobile Wrap (`375 px`)**:
+     - **Row 1**: Phase Filter Chips (`Warm-Up`, `Active`, `Rest`, `Cool-Down`, `Unstructured`).
+     - **Row 2**: Compact **`Laps:`** (`Lap:`) lap-structure generator strip — **`FIT Laps` / `TCX Laps`**, **`Auto 1 km`**, **`Single Lap`** (`Lap Unico`, `Icons.layers_clear_outlined`), and **`Split by Grade`** (`Lap per Pendenza`, `Icons.terrain_outlined`) — followed by existing conditional quick-filter buttons (`Active Only`, `All Laps`, `Reset Lap Types (Auto)`).
+   - **1-Click Smart Default (`Balanced`) & Atomic Draft Safety**:
+     - Both new generators mutate **only** the modal's local draft immediately (setting `LapSource.custom`, `manualRunType = null`, all-included `PhaseFilterGroup.unstructured`, and marking `_draft.isDirty = true`), remaining 100% reversible via **`Cancel`**, **`FIT Laps`**, or **`Auto 1 km`** until **`Apply Changes`** is pressed.
+     - **`Single Lap`** disables cleanly (with tooltip `"Already a single full-run lap"`) when the draft already consists of 1 full-run unstructured lap with no exclusions.
+     - **`Split by Grade`** disables cleanly (`opacity: 0.42`) on indoor/altitude-less runs (`!hasValidElevationStream`), preserves existing draft laps untouched on flat outdoor courses (`Δz_raw < 8.0 m` or `0` qualifying slope transitions) while showing a non-blocking inline info banner, and on successful split auto-ensures the **Elevation** layer is visible on `LapEditorTrack` with a concise summary notice (`"Created N terrain-grade laps"`).
+   - **Universal Font-Safe Terrain Slope Tags (`LapTerrainCategory`)**:
+     - Dynamically classifies every lap from `avgGradePercent` (`>= +1.5%` Climb, `<= -1.5%` Descent, otherwise Flat; `null` when elevation is absent).
+     - Enforces a strict **Font-Safety Contract (zero missing-glyph `▯` boxes)**: Material `Icon` widgets (`Icons.trending_up` Amber `#F59E0B`, `Icons.trending_flat` Slate `#94A3B8`, `Icons.trending_down` Sky `#38BDF8`) in Flutter Widget UI (`LapActionBottomSheet`, `LapInspectorHeader`, Chart 8 hover readout), and pure ASCII (`+`/`=`/`-` or localized words `Climb`/`Flat`/`Descent`, `Salita`/`Piano`/`Discesa`) inside `CustomPainter` / `TextPainter` canvases.
+
+2. **Multi-Tier Hip-Driven vs. Leg-Driven Propulsion Suite (Zero Tier 1 / Coach Churn)**:
+   - **Primary Home — `TIER 3 • CHART 8` (`HipVsLegPropulsionChart`)**:
+     - Positioned inside Tier 3 immediately adjacent to per-lap biomechanical bar charts **Chart 3 (`GaitDutyRibbonChart`)** and **Chart 4 (`GctAsymmetryChart`)** (preserving all existing Chart 1–7B badges and numbering).
+     - **Top Run-Wide Summary Split Bar**: Horizontal 100% split bar showing active-time-weighted `Hip-Driven {X}%` (Teal `#14B8A6`) vs. `Leg-Driven {Y}%` (Amber `#F59E0B`), dominant pattern bias pill (`Hip-Driven` / `Balanced / Hybrid` / `Leg-Driven`), and `PropulsionConfidence` badge (`High Confidence` or `Estimated — Wrist RD`).
+     - **Per-Lap 100% Stacked Columns**: Fixed `0–100%` Y-axis with dashed `50%` equilibrium midline, full-run `L*` numbering, `║` discontinuity seams across excluded gaps, unified `1.0×–10.0×` 1D zoom & pan (`ChartZoomToolbar`), standing/zero-RD `N/A` slot, interactive `ChartHoverReadout` revealing `Lap`, `Terrain` icon/label, exact `Hip X% / Leg Y%`, **Top 2–3 Biomechanical Drivers** (§18.3.4), and steep-slope note (`|g| > 8%`), plus a transparent kinematic-proxy footer & `?` Reading Guide. Renders `TelemetryUnavailableCard` on TCX/no-RD activities.
+   - **Time-Series Explorer — `TIER 2 • CHART 1` Track #15 (`ExplorerMetric.hipDrivePercent`)**:
+     - Single complementary track chip **`Hip Drive %`** (`Spinta Anca %`, Teal `#14B8A6`) appended to the Biomechanics & Spring-Mass chip group — never adding a redundant mirror `Leg Drive %` chip.
+     - Plots the 30-second block-clamped rolling `smoothedHipDrivePercent` (`>= 5` valid active RD samples) on a fixed `[0%, 100%]` Y-axis with a dashed `50.0%` equilibrium line, seamlessly pairing via Sprint 12 Max-2 FIFO & Dual-Axis with `Grade`, `Pace`, `GAP`, `Heart Rate`, `Cadence`, or `Leg Stiffness`. Live scrub readout shows both sides (`Hip 71% / Leg 29%` — `Anca 71% / Gamba 29%`); disabled on TCX/no-RD files.
+   - **Lap Heatmap Table — `TIER 4` Compact `HIP/LEG` (`ANCA/GAMBA`) Column**:
+     - Placed directly after `ORI` (column #19 single-session / #20 per-lap mode) in lock-step sync with the Sprint 11 sticky header.
+     - Displays compact monospace `68% H` / `66% L` (`68% A` / `66% G`) with subtle non-punitive informational tinting (Teal `>= 58%`, Neutral `42–58%`, Amber `<= 42%` — never red `Action Needed`), muted `—` on standing/no-RD laps, cell tooltip showing full `Hip/Leg` breakdown + top drivers, and a complete 3-section `ⓘ` scientific header tooltip.
+   - **Strict Tier 1 & Virtual Coach Invariance**:
+     - **NO** Tier 1 KPI card, executive bar, Health Pillar weight change, or Virtual Running Coach rule addition.
+
+---
+
+### 19.2 Sprint 15 Prioritized Backlog Summary (`US-80` – `US-84`)
+
+| ID | User Story / Functional Requirement | Priority | Status |
+| :--- | :--- | :---: | :---: |
+| `US-80` | **Smart Lap Division Engine (`Single Lap` Blank Canvas & `Split by Grade` Macro-Slope FSM + Indoor/Flat-Course Guards) & Universal `LapTerrainCategory`** | `P0 - Critical` | `READY` |
+| `US-81` | **Lap Editor Modal Toolbar Upgrade (Row 1 Phase Chips + Row 2 Lap Generators `FIT/TCX` / `Auto 1 km` / `Single Lap` / `Split by Grade` + Quick Filters), Inline Feedback Banner & Font-Safe Terrain Slope Tags** | `P0 - Critical` | `READY` |
+| `US-82` | **Pure-Dart Hip-Driven vs. Leg-Driven Propulsion Engine (§18.3 5-Factor Grade-Compensated Logistic Model, Driver Attribution, 30s Rolling Track & Sensor Confidence Tiers)** | `P0 - Critical` | `READY` |
+| `US-83` | **Multi-Tier Visualization Suite — Tier 3 Chart 8 (`HipVsLegPropulsionChart`), Tier 2 Chart 1 Track #15 (`Hip Drive %`) & Tier 4 Compact `HIP/LEG` Column (Strict Tier 1 & Coach Invariance)** | `P0 - Critical` | `READY` |
+| `US-84` | **Sprint 15 Bilingual Localization (`EN`/`IT`), Tri-Fixture Invariance & Sprint 15 Diagnostic Audit, Automated 4-Viewport Docker Test Suite & Golden Visual Evidence (`68`–`72`)** | `P0 - Critical` | `READY` |
+
+---
+
+### 19.3 Detailed User Stories & Acceptance Criteria (`US-80` – `US-84`)
+
+#### `US-80` — Smart Lap Division Engine (`Single Lap` Blank Canvas & `Split by Grade` Macro-Slope FSM + Indoor/Flat-Course Guards) & Universal `LapTerrainCategory`
+- **As a** runner customizing laps on hilly or unstructured routes inside the Lap Editor,
+- **I want** deterministic pure-Dart operations to collapse all laps into a single full-run blank canvas (`Single Lap`), automatically segment the course into meaningful climbs, flats, and descents (`Split by Grade`) without fragmenting on tiny road ripples, and classify every lap's terrain slope dynamically,
+- **So that** I can either build custom splits from scratch or isolate every hill and downhill in one click without destroying flat-course or indoor workouts.
+- **Acceptance Criteria**:
+  1. **`Single Lap` ("Blank Canvas") Collapse (`LapEditorService`, §18.1)**:
+     - Emits exactly `1` `EditableLap` (`lapIndex: 1`, `startDistanceM: 0.0`, `endDistanceM: rawTotalDistanceM`, `phase: LapPhase.unknown` / `PhaseFilterGroup.unstructured`, `isPhaseManuallyEdited: false`, `manualRunType: null`).
+     - Preserves total distance conservation (`±0.01 m`), enforces `isIncluded == true` (all-included filter state), sets `LapSource.custom`, and acts idempotently when already a single full-run unstructured lap.
+  2. **Distance-Domain Macro-Slope Auto-Lapping (`Split by Grade`, §18.2.1–§18.2.3)**:
+     - Builds clean strictly-increasing elevation-distance profile $\mathcal{E}$ from `fullCleaned` finite altitude points (averaging duplicate-distance points), resamples onto a uniform `10.0 m` spatial grid, and computes centered macro-slope $g_{\text{macro}}(d_j)$ over window `W = 100.0 m` (`h = 50.0 m`, min span `>= 20.0 m`, clamped `[-30%, +30%]`).
+     - Runs the 3-state Schmitt-Trigger hysteresis FSM (`Balanced` default: enter `±2.0%`, exit `±1.0%`, allowing direct crest/valley transitions).
+     - Executes the exact 4-pass post-processing pipeline in order: **Pass 1** Brief-Bench Bridging (`< 150.0 m` flat between same-sign slopes), **Pass 2** Sub-Threshold Bump Absorption (`D < 250.0 m` OR `|\Delta z_net| < 6.0 m` relabeled `flat`), **Pass 3** Second Brief-Bench Bridging (`< 150.0 m`), and **Pass 4** Boundary Tail Sliver Merge (`< 150.0 m` leading/trailing slivers) + hard `50.0 m` minimum lap floor.
+     - Emits contiguous `EditableLap` segments with `phase: LapPhase.unknown` (`PhaseFilterGroup.unstructured`), `manualRunType: null`, `LapSource.custom`, exact total distance conservation (`±0.01 m`), and every lap `>= 50.0 m`.
+  3. **Indoor & Non-Destructive Flat-Course Guards (§18.2.4)**:
+     - Reuses `hasValidElevationStream` (`>= 2` finite non-null altitude samples); rejects indoor/altitude-less runs cleanly.
+     - Triggers non-destructive Flat-Course Guard whenever $\Delta z_{\text{raw}} < 8.0\text{ m}$ OR the 4-pass pipeline yields `<= 1` segment (`0` qualifying transitions), returning a typed status result (`flatCourseNoTransitions`) and leaving existing draft laps completely untouched.
+  4. **Universal Dynamic `LapTerrainCategory` (§18.2.5)**:
+     - Defines `enum LapTerrainCategory { climb, flat, descent }` evaluated dynamically from `avgGradePercent` on every lap (`>= +1.5%` → `climb`, `<= -1.5%` → `descent`, `(-1.5%, +1.5%)` → `flat`, `null` when elevation stream or grade is unavailable).
+  5. **Strict Pure-Dart Isolation**: `0` Flutter imports in `lib/domain/`.
+
+#### `US-81` — Lap Editor Modal Toolbar Upgrade (Row 1 Phase Chips + Row 2 Lap Generators `FIT/TCX` / `Auto 1 km` / `Single Lap` / `Split by Grade` + Quick Filters), Inline Feedback Banner & Font-Safe Terrain Slope Tags
+- **As a** runner editing laps on desktop (`1440 px`) or smartphone (`375 px`),
+- **I want** clean, accessible **`Single Lap`** and **`Split by Grade`** buttons right next to `FIT/TCX Laps` and `Auto 1 km`, clear inline non-blocking feedback when a flat course has no hills or after terrain laps are created, and crisp font-safe Terrain Slope Tags on every lap,
+- **So that** lap restructuring is fast, reversible, visually aligned with the elevation profile, and free of toolbar crowding or missing-glyph characters.
+- **Acceptance Criteria**:
+  1. **2-Row Responsive Toolbar Layout (`LapPhaseMapEditorModal`)**:
+     - On desktop (`isDesktopWorkspace`), separates **Row 1** (`phase_filter_chips_bar`) above **Row 2** (`Laps:` generator group: `FIT/TCX Laps`, `Auto 1 km`, `Single Lap`, `Split by Grade`, followed by conditional `Active Only`, `All Laps`, `Reset Lap Types (Auto)`) so adding the 2 new buttons never squeezes phase chips at `1024–1180 px`.
+     - On mobile/compact (`375×812` / `390×844`), stacks cleanly in `_buildCompactBody` with `>= 32–36 px` touch targets and zero text clipping or RenderFlex overflow in `EN` and `IT`.
+  2. **Button States, Draft Reversibility & Elevation-First Sync (`LapEditorDraftController` & `LapEditorTrack`)**:
+     - Both actions update only local modal draft state (activating the `Unsaved changes` amber badge, reverting cleanly on `Cancel`, and committing only on `Apply Changes`).
+     - `Single Lap` (`lap_modal_clear_all_btn`) is disabled with localized tooltip when the draft is already 1 unstructured full-run lap with no exclusions.
+     - `Split by Grade` (`lap_modal_auto_grade_btn`) is visually disabled (`opacity: 0.42`) with localized tooltip on indoor/no-elevation activities.
+     - Upon successful `Split by Grade`, automatically ensures the `Elevation` trace toggle on `LapEditorTrack` is enabled so the runner immediately sees lap boundaries aligned with climbs and descents.
+  3. **Non-Blocking Inline Info Feedback Banner**:
+     - Adds a dismissible informational banner slot inside `LapPhaseMapEditorModal` (distinct cyan/amber info styling alongside the existing red guardrail banner) displaying:
+       - Flat-course notice (`lap_editor_auto_grade_flat_notice`) when `Split by Grade` leaves draft laps unchanged on flat routes (`25271317917.zip`, `25136401457.zip`);
+       - Applied confirmation (`lap_editor_auto_grade_applied`, e.g., `"Created N terrain-grade laps"`) when terrain segmentation succeeds (`24915433799.zip`).
+  4. **Universal Font-Safe Terrain Slope Tags (§18.2.5)**:
+     - Displays `Climb` / `Flat` / `Descent` (`Salita` / `Piano` / `Discesa`) badges in `LapActionBottomSheet`, `LapInspectorHeader`, and Chart 8 hover readouts strictly using native Material `Icon` widgets (`Icons.trending_up` `#F59E0B`, `Icons.trending_flat` `#94A3B8`, `Icons.trending_down` `#38BDF8`) — never raw Unicode arrows (`↗`, `↘`, `→`).
+     - Any terrain cues rendered inside `CustomPainter` / `TextPainter` canvases use strictly verified ASCII characters or localized words (`0` missing-glyph `▯` boxes in headless Docker PNGs).
+
+#### `US-82` — Pure-Dart Hip-Driven vs. Leg-Driven Propulsion Engine (§18.3 5-Factor Grade-Compensated Logistic Model, Driver Attribution, 30s Rolling Track & Sensor Confidence Tiers)
+- **As a** runner analyzing whether my mechanics rely more on proximal posterior-chain hip propulsion or anterior leg-driven braking/bounce,
+- **I want** a rigorously calibrated, grade- and speed-compensated pure-Dart propulsion engine that computes per-lap and 30-second rolling `Hip % / Leg %` probabilities, identifies the top 2–3 contributing biomechanical factors per lap, and strictly honors Running Dynamics sensor availability and confidence tiers,
+- **So that** uphill runs are never unfairly penalized as leg-driven, TCX files never fabricate fake probabilities, and every percentage is transparently explained.
+- **Acceptance Criteria**:
+  1. **Sensor Eligibility & `PropulsionConfidence` Tiers (§18.3.1)**:
+     - Defines `enum PropulsionConfidence { high, estimatedWrist, unavailable }` and `enum PropulsionPatternBias { hipDriven, balanced, legDriven }`.
+     - Tier 1 (Pelvic RD Pod), Tier 2 (Thoracic HRM-Pro/Run/Fit), and Tier 3 (Stryd Footpod) with valid GCT + VO + Cadence + Speed $\implies$ `PropulsionConfidence.high`.
+     - Tier 4 (Wrist-Only RD) or `assumedUnknownFallback` with valid GCT + VO + Cadence + Speed $\implies$ `PropulsionConfidence.estimatedWrist`.
+     - Missing `stanceTimeMs` OR missing `verticalOscillationMm` (e.g., `25136401457.zip` TCX) $\implies$ `PropulsionConfidence.unavailable` returning `null` everywhere (never inferred from Cadence alone).
+  2. **Exact 5-Factor Standardized Logistic Equations (§18.3.2–§18.3.3)**:
+     - Implements uphill grade credit $g_+ = \max(0.0, \min(g, 10.0) - 1.5)$ and all 5 signed factor scores $s_1 \dots s_5 \in [-2.0, +2.0]$ (`s_1` ORI braking compactness `w=0.30`; `s_2` VR/VO horizontal projection `w=0.25`; `s_3` mass-normalized leg stiffness `w=0.20`; `s_4` GCT/DF stance crispness `w=0.15`; optional `s_5` `RE_GAP` propulsion effectiveness `w=0.10` with Stryd `0.94` vs. Garmin `0.73` neutral).
+     - Applies 4-factor renormalization when Power/`RE_GAP` is absent (`[0.3333, 0.2778, 0.2222, 0.1667, 0.0000]`), Steep-Slope Guard (`|g| > 8.0%` $\implies w'_3 = 0.07$ pre-normalization and `isSteepSlopeContext = true`), calibrated logistic curve $P_{\text{hip}} = \text{clamp}(100 / (1 + e^{-1.40 \cdot z_{\text{hip}}}), 5.0, 95.0)$, $P_{\text{leg}} = 100.0 - P_{\text{hip}}$, and pattern thresholds (`>= 58.0%` `hipDriven`, `<= 42.0%` `legDriven`, `42.0–58.0%` `balanced`).
+  3. **Per-Lap Evaluation, Active-Time-Weighted Session Aggregate & Top 2–3 Driver Attribution (§18.3.3–§18.3.4)**:
+     - Evaluates each included lap directly from its active `SplitSummary` aggregates when `activeRdSampleCount >= 5` (otherwise `null`), and computes active-time-weighted session $\overline{P}_{\text{hip}} / \overline{P}_{\text{leg}}$ across evaluated included laps.
+     - Computes signed weighted contributions $c_j = \hat{w}_j \cdot s_j$, sorts descending by $|c_j|$ (tie-break by factor index `1..5`), selects factors with $|c_j| \ge 0.04$ (ensuring min `2`, max `3` drivers), and outputs structured driver models (`factor`, `direction`, `observedValue`, `contribution`) ready for `EN`/`IT` diagnostic tags.
+  4. **30-Second Block-Clamped Rolling `smoothedHipDrivePercent` (§18.3.5)**:
+     - Computes raw sample $P_{\text{hip},i}$ on active running samples with complete RD inputs and applies a centered 30-second rolling mean (`|t_q - t_i| <= 15.0 s`) strictly clamped within `segmentId` boundaries (`0` cross-gap bleed), emitting `null` whenever `< 5` valid active RD samples fall in the window.
+  5. **Strict Pure-Dart Isolation & Zero Tier 1/Coach Side Effects**: `0` Flutter imports in `lib/domain/`; `HealthPillarScores` and `VirtualRunningCoach` remain 100% untouched.
+
+#### `US-83` — Multi-Tier Visualization Suite — Tier 3 Chart 8 (`HipVsLegPropulsionChart`), Tier 2 Chart 1 Track #15 (`Hip Drive %`) & Tier 4 Compact `HIP/LEG` Column (Strict Tier 1 & Coach Invariance)
+- **As a** runner inspecting my propulsion mechanics across the whole run, second-by-second against terrain/fatigue, and lap-by-lap in the splits table,
+- **I want** a dedicated per-lap 100% stacked column chart in Tier 3 (`Chart 8`), a 15th `Hip Drive %` track chip in Tier 2 (`Chart 1`), and a compact `HIP/LEG` column in Tier 4 (`SplitsHeatmapTable`) — without cluttering Tier 1 or altering my Health Score or Virtual Coach,
+- **So that** I can seamlessly cross-reference my hip-vs-leg running style across every analytical lens.
+- **Acceptance Criteria**:
+  1. **`TIER 3 • CHART 8` (`HipVsLegPropulsionChart`, §18.3.6)**:
+     - Placed inside Tier 3 (`DashboardScreen`) immediately adjacent to per-lap Charts 3 (`GaitDutyRibbonChart`) and 4 (`GctAsymmetryChart`), badged **`TIER 3 • CHART 8`** (preserving Chart 1–7B numbering intact).
+     - Renders the top run-wide 100% horizontal split bar (`Hip-Driven {X}%` Teal `#14B8A6` vs. `Leg-Driven {Y}%` Amber `#F59E0B`), pattern bias pill, and `PropulsionConfidence` badge (`High Confidence` / `Estimated — Wrist RD`).
+     - Renders per-lap 100% stacked vertical columns (`0–100%` Y-axis, dashed `50%` equilibrium midline, Teal bottom = Hip %, Amber top = Leg %), full-run `L*` labels, `║` discontinuity seams across excluded laps, unified `1.0×–10.0×` 1D zoom/pan (`ChartZoomToolbar`, `Ctrl/⌘ + Scroll`, pinch, drag-pan), and muted `N/A` slot for standing/zero-RD laps.
+     - Interactive hover/tap `ChartHoverReadout` displays `Lap {k}`, font-safe `Terrain` icon/label + avg grade (when available), `Hip {X}% / Leg {Y}%`, pattern bias, **Top 2–3 Biomechanical Drivers** with physical values, and steep-slope note when `|g| > 8%`.
+     - Displays the transparent kinematic-proxy disclaimer footer and complete bilingual `?` Reading Guide (`ChartReadingGuideBuilder`).
+     - On TCX / no-RD activities (`25136401457.zip`), renders `TelemetryUnavailableCard` (`propulsion_no_rd_msg`).
+  2. **`TIER 2 • CHART 1` Track #15 (`ExplorerMetric.hipDrivePercent`, §18.3.5)**:
+     - Adds **`Hip Drive %`** (`Spinta Anca %`, Teal `#14B8A6`) as the 15th individual toggleable chip at the end of the Biomechanics & Spring-Mass group (single-track economy; no mirror `Leg Drive %` chip).
+     - Uses fixed `[0.0%, 100.0%]` Y-axis bounds with a dashed `50.0%` equilibrium reference line in `#14B8A6` (`showSymmetryRef50`), working seamlessly with Sprint 12 Max-2 FIFO and Smart Dual-Axis alongside any other track (e.g., `Hip Drive % + Grade`, `Hip Drive % + Heart Rate`).
+     - Live scrub readout strip formats both sides cleanly: `Hip {X}% / Leg {Y}%` (`Anca {X}% / Gamba {Y}%`).
+     - Disabled (`opacity: 0.38`) with unavailable sensor tooltip on TCX / no-RD activities.
+  3. **`TIER 4` (`SplitsHeatmapTable` & `SliverSplitsHeatmapTable`) Compact `HIP/LEG` Column (§18.3.6)**:
+     - Added directly after `ORI` (column #19 single-session / #20 per-lap mode) in lock-step synchronization with the Sprint 11 sticky header and horizontal scroll.
+     - Renders compact monospace `{X}% H` / `{Y}% L` (`{X}% A` / `{Y}% G`) with non-punitive informational tinting (Teal `~12%` alpha `>= 58%`, neutral transparent `42–58%`, Amber `~12%` alpha `<= 42%` — never red), muted `—` on standing rest or no-RD laps, cell hover tooltip showing full `Hip X% / Leg Y%` + top drivers, and complete 3-section `ⓘ` sticky header tooltip.
+  4. **Strict Tier 1 & Virtual Coach Invariance**:
+     - `HealthScorePanel`, `KpiCardsGrid` (exact 4×4 = 16 cards), and `VirtualCoachPanel` render with **zero** additions or behavioral changes.
+
+#### `US-84` — Sprint 15 Bilingual Localization (`EN`/`IT`), Tri-Fixture Invariance & Sprint 15 Diagnostic Audit, Automated 4-Viewport Docker Test Suite & Golden Visual Evidence (`68`–`72`)
+- **As a** sports scientist (`domain-expert`) and runner (`user`) validating Sprint 15,
+- **I want** 100% `EN`/`IT` localization, verified Sprint 1–14 tri-fixture score & coach invariance, an expanded Sprint 15 diagnostic audit, comprehensive pure-Dart synthetic counter-tests and 4-viewport Docker widget tests, and 5 Golden PNG screenshots (`68`–`72`),
+- **So that** every algorithm guard, propulsion formula, chart interaction, and responsive layout is verified with zero missing glyphs or regressions before sign-off.
+- **Acceptance Criteria**:
+  1. **100% Bilingual Coverage (`EN` / `IT`)**: Implements all canonical keys from [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md) §18.4.2 and §19.4 below with zero hardcoded untranslated strings.
+  2. **Expanded Diagnostic Report (`diagnostic-report.{json,md}`)**:
+     - Confirms exact Sprint 1–14 tri-fixture Tier 1 & Coach invariance: `24915433799.zip` (**`84/100`**, `0` prescriptions), `25271317917.zip` `Active`-Only (**`71/100`**), `25136401457.zip` (**`83/100`**, `2/4` pillars).
+     - Audits Feature 1 (`Single Lap` collapse & `Split by Grade` terrain lap count, conservation error, terrain tags on `24915433799.zip`, plus non-destructive Flat-Course Guard on `25271317917.zip` & `25136401457.zip`).
+     - Audits Feature 2 across all 3 fixtures: `24915433799.zip` (session mean `~60–68% Hip`, cold-start L1–2 vs. settled L16–24 vs. non-penalized uphill L8, Track #15 valid 30 s points), `25271317917.zip` `Active`-Only (`L2, L4, L6, L8` overstriding shift in L4/L6 + L8 recovery), and `25136401457.zip` TCX (`null` / `unavailable` across all surfaces).
+  3. **Automated Docker Test Suite (`0` `dart analyze` warnings, 100% passing)**:
+     - **Pure-Dart Unit & Counter-Tests (§18.4.1)**: `Single Lap` collapse & idempotence; `Split by Grade` synthetic sawtooth/brief-bench `< 150 m` bridging, `< 250 m` / `< 6 m` bump absorption, `< 150 m` tail sliver merge, `50 m` floor, indoor null-elevation guard, flat-course non-destructive guard; dynamic `LapTerrainCategory`; Grade Confounder counter-test (`0%` vs `+4.0%` uphill `|ΔP_hip| <= 5 pp`); No-Power 4-factor renormalization; Steep-Slope `> 8%` guard (`w'_3 = 0.07`, `isSteepSlopeContext = true`); Wrist-Only RD `estimatedWrist` tier; TCX no-RD strict `null`; 30 s block-clamped rolling `segmentId` isolation & `>= 5` sample guard; deterministic Top 2–3 driver ranking.
+     - **Widget & 4-Viewport Regression Tests (`375×812`, `812×375`, `768×1024`, `1440×900` in `EN` & `IT`)**: Zero RenderFlex overflows; verifies 2-row Lap Editor toolbar, `Single Lap` & `Split by Grade` draft mutation + `Cancel` reversibility + flat-course info banner + indoor disabled state; Chart 8 stacked columns, `50%` midline, `║` discontinuity seams, zoom, hover drivers, and TCX `TelemetryUnavailableCard`; Chart 1 15-chip bar (`Hip Drive %` pairing with `Grade`/`HR`, `50%` line, scrub readout, TCX disabled chip); Tier 4 sticky `HIP/LEG` column sync & non-punitive tinting; strict Tier 1 invariance.
+  4. **Sprint 15 Golden Visual Evidence Suite (`docs/04-reviews/screenshots/68`–`72`)**:
+     - `68-sprint15-lap-editor-auto-grade-and-single-lap-desktop.png` (`1440×900` — `LapPhaseMapEditorModal` on `24915433799.zip` after 1-click `Split by Grade`, showing 2-row sticky toolbar with `Single Lap` & `Split by Grade`, inline confirmation banner, elevation-aligned terrain lap pins, and font-safe `Climb`/`Flat`/`Descent` Material icon badges).
+     - `69-sprint15-tier3-chart8-hip-vs-leg-and-drivers-desktop.png` (`1440×900` — `TIER 3 • CHART 8` (`HipVsLegPropulsionChart`) on `24915433799.zip` and/or `25271317917.zip` `Active`-Only showing top run-wide Teal/Amber summary bar + confidence chip, per-lap 100% stacked columns with `50%` midline & `║` discontinuity seams, interactive hover readout with Top 2–3 drivers & terrain tag, and kinematic-proxy disclaimer).
+     - `70-sprint15-chart1-hip-drive-track-and-tier4-col-desktop.png` (`1440×900` — Tier 2 Chart 1 with 15th track chip `Hip Drive %` paired via Dual-Axis against `Grade` showing `0–100%` axis, dashed `50%` line, and `Hip X% / Leg Y%` scrub readout, plus Tier 4 `SplitsHeatmapTable` scrolled to show sticky `HIP/LEG` column directly after `ORI` with non-punitive Teal/Neutral/Amber tinting & `ⓘ` tooltip).
+     - `71-sprint15-italian-tcx-guards-and-flat-notice-desktop.png` (`1440×900` — Full Italian (`IT`) localization on `25136401457.zip` TCX verifying Chart 8 `TelemetryUnavailableCard`, disabled `Spinta Anca %` chip in Chart 1, muted `—` `ANCA/GAMBA` column in Tier 4, and Lap Editor `Lap per Pendenza` non-destructive flat-course inline notice — zero missing-glyph `▯` boxes).
+     - `72-sprint15-mobile-portrait-lap-editor-and-chart8.png` (`390×844` — Smartphone Portrait verifying zero-overflow stacked Lap Editor smart buttons + terrain tags, responsive Chart 8 stacked bars + wrap-safe driver readout, and 15-chip Chart 1 bar).
+
+---
+
+### 19.4 Sprint 15 Bilingual Copy Keys (`en` / `it`)
+
+Implements 100% of the canonical localization keys defined in [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md) §18.4.2 (`lap_editor_clear_all_btn` through `propulsion_no_rd_msg`), plus the following supplementary UI & Chart 8 / Tier 4 keys:
+
+| Key | English (`en`) | Italian (`it`) |
+| :--- | :--- | :--- |
+| `lap_modal_laps_section_label` | `Laps` | `Lap` |
+| `lap_editor_clear_all_btn` | `Single Lap` | `Lap Unico` |
+| `lap_editor_clear_all_tooltip` | `Collapse all laps into 1 full-run lap (blank canvas)` | `Unisci tutti i lap in 1 lap unico (tela bianca)` |
+| `lap_editor_already_single_lap_tooltip` | `Already a single full-run lap` | `Già un singolo lap sull'intera corsa` |
+| `lap_editor_auto_grade_btn` | `Split by Grade` | `Lap per Pendenza` |
+| `lap_editor_auto_grade_tooltip` | `Auto-split laps on significant climbs, flats & descents (±2% / 250m / 6m)` | `Dividi automaticamente su salite, tratti piani e discese significative (±2% / 250m / 6m)` |
+| `lap_editor_auto_grade_no_elevation_tooltip` | `No Elevation Data (Indoor / Treadmill)` | `Nessun Dato Altimetrico (Indoor / Tapis Roulant)` |
+| `lap_editor_auto_grade_flat_notice` | `No significant terrain grade variations detected (Flat course)` | `Nessuna variazione significativa di pendenza rilevata (Percorso pianeggiante)` |
+| `lap_editor_auto_grade_applied` | `Created {Count} terrain-grade laps` | `Creati {Count} lap in base alla pendenza` |
+| `terrain_tag_climb` | `Climb` | `Salita` |
+| `terrain_tag_flat` | `Flat` | `Piano` |
+| `terrain_tag_descent` | `Descent` | `Discesa` |
+| `propulsion_chart_title` | `Hip-Driven vs. Leg-Driven Propulsion` | `Corsa d'Anca vs. Corsa di Gamba` |
+| `propulsion_chart_subtitle` | `Per-lap grade-compensated biomechanical propulsion pattern likelihood (Hip % vs. Leg %)` | `Stima per lap del pattern di propulsione compensata per pendenza (% Anca vs. % Gamba)` |
+| `propulsion_hip_label` | `Hip-Driven` | `Corsa d'Anca` |
+| `propulsion_leg_label` | `Leg-Driven` | `Corsa di Gamba` |
+| `propulsion_balanced_label` | `Balanced / Hybrid` | `Bilanciata / Mista` |
+| `propulsion_hip_short` | `H` | `A` |
+| `propulsion_leg_short` | `L` | `G` |
+| `propulsion_confidence_high` | `High Confidence (CoM / RD Sensor)` | `Alta Affidabilità (Sensore RD)` |
+| `propulsion_confidence_wrist` | `Estimated (Wrist RD)` | `Stimato (RD da Polso)` |
+| `propulsion_disclaimer` | `Biomechanical likelihood estimated from Running Dynamics kinematics (not direct EMG or 3D joint angles).` | `Stima biomeccanica basata sulla cinematica Running Dynamics (non EMG diretta o analisi 3D).` |
+| `propulsion_steep_slope_note` | `Steep slope (>8%): terrain mechanics dominate` | `Pendenza elevata (>8%): prevale la meccanica del terreno` |
+| `propulsion_drivers_heading` | `Key Biomechanical Drivers` | `Fattori Biomeccanici Principali` |
+| `explorer_track_hip_drive` | `Hip Drive %` | `Spinta Anca %` |
+| `tier4_col_hip_leg` | `HIP/LEG` | `ANCA/GAMBA` |
+| `propulsion_no_rd_msg` | `Requires Running Dynamics Sensor (GCT & Vertical Oscillation)` | `Richiede Sensore Running Dynamics (TCS e Oscillazione Verticale)` |

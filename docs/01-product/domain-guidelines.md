@@ -3431,3 +3431,316 @@ Before `APPROVED_FOR_DEMO`, `DREV-14` will audit:
 | `llm_export_download_1hz_hint` | `Best for attaching to ChatGPT / Claude / Gemini Code Interpreter` | `Ideale da allegare a ChatGPT / Claude / Gemini con Code Interpreter` |
 | `llm_export_privacy_badge` | `Privacy-Safe (No GPS coords, IDs, or name)` | `Privacy-Safe (Senza coordinate GPS, ID o nome)` |
 | `llm_export_zero_derived_badge` | `Zero Derived Metrics` | `Zero Dati Derivati` |
+
+
+---
+
+## 18. Sprint 15 (v1.14) — Smart Lap Division (Single-Lap Blank Canvas & Macro-Slope Auto-Lapping), Universal Terrain Slope Tags & Hip-Driven vs. Leg-Driven Running Propulsion Analysis
+
+Sprint 15 introduces two high-value analytical capabilities requested for deep topographic and mechanical inspection:
+1. **Smart Lap Division Buttons** inside the Lap, Phase & Map Editor Modal: **Clear All Laps (Single Lap / Blank Canvas)** and **1-Click Auto-Split by Terrain Grade** (distance-domain macro-slope segmentation with hysteresis), paired with universal font-safe **Terrain Slope Tags** (`Climb` / `Flat` / `Descent`).
+2. **Hip-Driven vs. Leg-Driven Running Propulsion Analysis ("Corsa d'Anca" vs. "Corsa di Gamba")**: a transparent, speed-, anthropometry-, and grade-compensated biomechanical likelihood model (`Hip % / Leg %`, summing to `100%`) surfaced across **Tier 3 (New Chart 8)**, **Tier 2 Chart 1 (15th Track Chip — 30 s rolling)**, and **Tier 4 (`HIP/LEG` column)**, while enforcing **100% Sprint 1–14 Tier 1 Biomechanical Health Score and Virtual Running Coach invariance**.
+
+---
+
+### 18.1 Feature 1A — Single Lap ("Blank Canvas") Collapse Specification
+
+Inside the Lap, Phase & Map Editor Modal (`LapEditorService`), the **"Clear All Laps" / "Single Lap"** action collapses any existing lap partition $\mathcal{L} = \{E_1, \dots, E_N\}$ into a single full-run lap so the athlete can build a custom partition from scratch using splits and pin drags.
+
+1. **Deterministic Output**:
+   - Emit exactly `1` `EditableLap` spanning:
+     $$d_{\text{start},1} = 0.0\text{ m}, \qquad d_{\text{end},1} = D_{\text{raw,total}}$$
+   - **Metadata**:
+     - `lapIndex = 1`
+     - `phase = LapPhase.unstructured`
+     - `isIncluded = true` (strictly enforces §10.8.1 non-empty active selection invariant)
+     - `manualRunType = null` (`Auto` — triggers clean run-type auto-detection)
+     - `lapSource = LapSource.custom`
+2. **Invariants & Draft Safety**:
+   - **Total Distance Conservation**: $D_1 = d_{\text{end},1} - d_{\text{start},1} \equiv D_{\text{raw,total}}$ (`±0.01 m`).
+   - **Atomic Draft Isolation (§13.2.3)**: Mutates **only** the local modal draft; reversible via **Cancel** or **FIT Laps** / **Auto 1 km** with zero dashboard recalculation until **Apply Changes**.
+   - **Idempotence**: If the draft already has `N == 1` lap spanning `[0.0, D_raw_total]` with `LapPhase.unstructured`, clicking the button is a clean no-op (or remains disabled with subtle tooltip `"Already a single lap"`).
+
+---
+
+### 18.2 Feature 1B — Distance-Domain Macro-Slope Auto-Lapping Algorithm & Universal Terrain Slope Classification
+
+#### 18.2.1 Distance-Domain Macro-Grade Extraction ($g_{\text{macro}}(d)$)
+
+Naive slope splitting on Stage 3 `gradePercent` (`30 m` window) fragments rolling road courses on minor curb ramps, highway overpasses, and barometric quantization blips. Execute macro-slope segmentation strictly in the **distance domain** over `fullCleaned`:
+
+1. **Clean Elevation-Distance Profile ($\mathcal{E}$)**:
+   - Extract all records $r_i \in \texttt{fullCleaned}$ where `r_i.altitudeM != null && r_i.altitudeM!.isFinite && r_i.distanceM.isFinite`.
+   - Collapse consecutive records sharing identical `distanceM` (`|d_m - d_{m-1}| < 1e-6`) by retaining the arithmetic mean of their `altitudeM`, yielding a strictly increasing distance sequence $\mathcal{E} = \{(d_0, z_0), (d_1, z_1), \dots, (d_{M-1}, z_{M-1})\}$.
+   - Define the piecewise-linear altitude interpolator $\hat{z}(d)$ on $\mathcal{E}$, clamped flat at the endpoints ($\hat{z}(d) = z_0$ for $d \le d_0$; $\hat{z}(d) = z_{M-1}$ for $d \ge d_{M-1}$).
+2. **Uniform Spatial Resampling Grid (`10.0 m` Step) & `W = 100.0 m` Centered Window**:
+   - Let $D_{\text{total}} = D_{\text{raw,total}}$. Construct uniform spatial sample nodes $d_j = \min(j \cdot 10.0,\; D_{\text{total}})$ for $j = 0, 1, \dots, J = \lceil D_{\text{total}} / 10.0 \rceil$ (sampling in distance makes the filter 100% invariant to pace slowdowns, stops, or variable GPS recording intervals).
+   - At each node $d_j$, compute the centered spatial macro-slope with half-window $h = W / 2 = 50.0\text{ m}$:
+     $$d_L = \max(0.0,\; d_j - 50.0), \qquad d_R = \min(D_{\text{total}},\; d_j + 50.0)$$
+     $$g_{\text{macro}}(d_j) = \begin{cases} \text{clamp}\!\left(\dfrac{\hat{z}(d_R) - \hat{z}(d_L)}{d_R - d_L} \times 100.0,\; -30.0,\; +30.0\right) & \text{if } (d_R - d_L) \ge 20.0\text{ m} \\ 0.0 & \text{otherwise} \end{cases}$$
+
+#### 18.2.2 3-State Schmitt-Trigger Hysteresis FSM (`Balanced` Single Smart Default)
+
+Define `enum _SlopeState { climb, flat, descent }`. Anchored to §11.3.2 Minetti physiological bands (`Flat = [-1.5%, +1.5%]`), classify the grid sequentially with hysteresis deadband (`±2.0%` entry, `±1.0%` exit):
+
+1. **Initial State ($j = 0$)**:
+   - `climb` if $g_{\text{macro}}(d_0) \ge +2.0\%$
+   - `descent` if $g_{\text{macro}}(d_0) \le -2.0\%$
+   - `flat` otherwise.
+2. **State Transition Rules ($j = 1 \dots J$)**:
+   - From **`flat`**:
+     - $g_{\text{macro}}(d_j) \ge +2.0\% \implies \texttt{climb}$
+     - $g_{\text{macro}}(d_j) \le -2.0\% \implies \texttt{descent}$
+     - Otherwise remain `flat`.
+   - From **`climb`**:
+     - $g_{\text{macro}}(d_j) \le -2.0\% \implies \texttt{descent}$ *(direct crest transition)*
+     - Else if $g_{\text{macro}}(d_j) \le +1.0\% \implies \texttt{flat}$
+     - Otherwise remain `climb`.
+   - From **`descent`**:
+     - $g_{\text{macro}}(d_j) \ge +2.0\% \implies \texttt{climb}$ *(direct valley transition)*
+     - Else if $g_{\text{macro}}(d_j) \ge -1.0\% \implies \texttt{flat}$
+     - Otherwise remain `descent`.
+3. **Run-Length Segment Construction**:
+   - Convert consecutive identical state runs into contiguous half-open distance segments $S_r = (\text{state}_r,\; \text{startM}_r,\; \text{endM}_r)$ spanning `[0.0, D_total]` (placing each transition boundary at the exact node $d_j$ where the state changed; final segment ends at `D_total`).
+
+#### 18.2.3 Deterministic 4-Pass Post-Processing Pipeline (Exact Execution Order)
+
+Execute the following 4 passes strictly in order (merging adjacent identical states after each pass):
+
+- **Pass 1 — Brief-Bench Bridging (`< 150.0 m`)**:
+  - Repeat until no merge occurs: if an interior segment $S_i$ ($0 < i < n - 1$) satisfies $\text{state}_i == \texttt{flat}$, $(\text{endM}_i - \text{startM}_i) < 150.0\text{ m}$, **AND** $\text{state}_{i-1} == \text{state}_{i+1}$ (both `climb` or both `descent`), merge $S_{i-1}, S_i, S_{i+1}$ into a single segment of $\text{state}_{i-1}$.
+- **Pass 2 — Sub-Threshold Bump Absorption (`D < 250.0 m` OR `|\Delta z_net| < 6.0 m`)**:
+  - For every segment $S_i$ with $\text{state}_i \in \{\texttt{climb}, \texttt{descent}\}$, compute horizontal length $D_i = \text{endM}_i - \text{startM}_i$ and net vertical prominence $|\Delta z_{\text{net},i}| = |\hat{z}(\text{endM}_i) - \hat{z}(\text{startM}_i)|$.
+  - If $D_i < 250.0\text{ m}$ **OR** $|\Delta z_{\text{net},i}| < 6.0\text{ m}$, relabel $\text{state}_i \leftarrow \texttt{flat}$.
+  - Merge all consecutive identical-state segments.
+- **Pass 3 — Second Brief-Bench Bridging (`< 150.0 m`)**:
+  - Re-run Pass 1 once (bridges any `< 150.0 m` flat gap created when Pass 2 pruned a tiny opposite-sign dip inside a sustained hill) and merge adjacent identical states.
+- **Pass 4 — Boundary Tail Sliver Merge (`< 150.0 m`) & Hard `50.0 m` `EditableLap` Floor**:
+  - While segment count $n \ge 2$ and the first segment has $D_0 < 150.0\text{ m}$: absorb $S_0$ into $S_1$ (keeping $\text{state}_1$ and setting $\text{startM}_1 = 0.0$).
+  - While segment count $n \ge 2$ and the last segment has $D_{n-1} < 150.0\text{ m}$: absorb $S_{n-1}$ into $S_{n-2}$ (keeping $\text{state}_{n-2}$ and setting $\text{endM}_{n-2} = D_{\text{total}}$).
+  - While segment count $n \ge 2$ and any interior segment $S_i$ has $D_i < 50.0\text{ m}$: absorb $S_i$ into the longer of its two neighbors ($S_{i-1}$ on tie) and merge adjacent identical states.
+
+#### 18.2.4 Indoor & Flat-Course Non-Destructive Guards + Lap Phase / Run-Type Rules
+
+1. **Indoor / No-Elevation Guard**:
+   - Reuse §14.1.3 `hasValidElevationStream` (`>= 2` finite non-null `altitudeM` samples).
+   - When `false`: disable the **"Auto-Split by Grade"** button with bilingual tooltip `"No Elevation Data (Indoor / Treadmill)"` / `"Nessun Dato Altimetrico (Indoor / Tapis Roulant)"`.
+2. **Flat-Course Guard (Non-Destructive)**:
+   - Compute raw elevation range $\Delta z_{\text{raw}} = \max(\mathcal{E}_z) - \min(\mathcal{E}_z)$.
+   - If $\Delta z_{\text{raw}} < 8.0\text{ m}$ **OR** the 4-pass pipeline produces $n \le 1$ segment (`0` qualifying transitions):
+     - **DO NOT overwrite or collapse the current draft laps.** Preserve existing draft laps unchanged and display a clean bilingual feedback notice (`"No significant terrain grade variations detected (Flat course)"` / `"Nessuna variazione significativa di pendenza rilevata (Percorso pianeggiante)"`).
+     - *(Guarantees `25271317917.zip` and `25136401457.zip` trigger the Flat-Course Guard cleanly without destroying workout or track laps.)*
+3. **Output `EditableLap` Properties**:
+   - Emit $n$ contiguous `EditableLap` objects spanning `[startM_r, endM_r]` with:
+     - `phase = LapPhase.unstructured` (never overload `LapPhase` with terrain labels — `LapPhase` strictly governs structured workout phase filtering and work-bout durability isolation);
+     - `isIncluded = true`;
+     - `manualRunType = null` (`Auto`, matching §16.1.4 Split/Merge Reset Rule so Sprint 13 `detectLapRunType` classifies every terrain lap via Minetti **GAP**);
+     - `lapSource = LapSource.custom`.
+   - **Conservation Invariant**: $\sum_{r=1}^n (\text{endM}_r - \text{startM}_r) \equiv D_{\text{raw,total}}$ (`±0.01 m`) and every lap satisfies $D_r \ge 50.0\text{ m}$.
+
+#### 18.2.5 Universal Lap Terrain Slope Classification (`LapTerrainCategory`) & Font-Safety Contract
+
+Define `enum LapTerrainCategory { climb, flat, descent }` evaluated dynamically on **every** lap (whether FIT Original, Auto 1 km, Manual Custom, or Grade-Split) from `SplitSummary.avgGradePercent`:
+
+$$\text{terrainCategory}(k) = \begin{cases} \texttt{null} & \text{if } \neg\texttt{hasValidElevationStream} \;\lor\; \bar{g}_k == \texttt{null} \\ \texttt{LapTerrainCategory.climb} & \text{if } \bar{g}_k \ge +1.5\% \\ \texttt{LapTerrainCategory.descent} & \text{if } \bar{g}_k \le -1.5\% \\ \texttt{LapTerrainCategory.flat} & \text{if } -1.5\% < \bar{g}_k < +1.5\% \end{cases}$$
+
+*(Evaluating dynamically from $\bar{g}_k$ ensures terrain tags remain 100% truthful even after manual pin drags, splits, or merges.)*
+
+- **Visual Palette & Mandatory Font-Safety Rule (Zero Missing-Glyph `▯` Boxes)**:
+  - In **Flutter Widget UI** (Lap Editor rows/cards, Lap Inspector badges, tooltips), ALWAYS use native Material `Icon` widgets — **never** rare Unicode directional arrow characters (`↗`, `↘`, `→`):
+    - `climb`: `Icons.trending_up`, Vivid Amber (`#F59E0B`), `Climb` / `Salita`
+    - `flat`: `Icons.trending_flat`, Muted Slate (`#94A3B8`), `Flat` / `Piano`
+    - `descent`: `Icons.trending_down`, Sky/Cyan (`#38BDF8`), `Descent` / `Discesa`
+  - Inside **`CustomPainter` / `TextPainter` canvases** (where Material icon fonts are not embedded in headless Docker text fallback), use strictly verified **ASCII strings** (`+` / `=` / `-`, or localized words `Climb`/`Flat`/`Descent`, `Salita`/`Piano`/`Discesa`) — never raw Unicode arrows.
+
+---
+
+### 18.3 Feature 2 — Hip-Driven vs. Leg-Driven Running Propulsion Model ("Corsa d'Anca" vs. "Corsa di Gamba")
+
+#### 18.3.1 Scientific Framing, Sensor Eligibility & Confidence Tiers
+
+Standard `.fit` Running Dynamics sensors do **not** measure 3D hip/knee joint angles, inverse-dynamics joint moments, or surface EMG. Instead, they capture the repeatable **Center-of-Mass (CoM) & stance-phase kinematic signature** distinguishing **Hip-Driven (proximal posterior-chain horizontal propulsion)** from **Leg-Driven (anterior quadriceps/knee-extensor braking & distal vertical bounce)** running patterns.
+
+Every chart, readout, and tooltip MUST frame the metric transparently as an **Estimated Biomechanical Propulsion Pattern Likelihood (`Hip % / Leg %`, $P_{\text{hip}} + P_{\text{leg}} = 100\%$)**, never as direct muscle EMG.
+
+| Hardware / Telemetry Tier | Eligibility | Confidence Tier (`PropulsionConfidence`) | Behavior |
+| :--- | :---: | :--- | :--- |
+| **Tier 1 (Pelvic CoM RD Pod)**, **Tier 2 (Thoracic HRM-Pro/Run/Fit)**, **Tier 3 (Stryd Footpod)** with valid GCT + VO + Cadence + Speed | **Eligible** | `high` (`High Confidence`) | Full 5-factor model (4-factor renormalized if Running Power absent). |
+| **Tier 4 (Wrist-Only RD)** or `assumedUnknownFallback` with valid GCT + VO + Cadence + Speed | **Eligible** | `estimatedWrist` (`Estimated — Wrist RD`) | Full model computed with explicit reduced-confidence badge/caveat. |
+| **No Running Dynamics** (missing `stanceTimeMs` OR missing `verticalOscillationMm`, e.g., `25136401457.zip` TCX) | **Ineligible** | `unavailable` (`null`) | **NEVER** infer from Cadence alone. Return `null` across all surfaces (`TelemetryUnavailableCard` in Chart 8, disabled 15th chip in Chart 1, muted `—` in Tier 4). |
+
+#### 18.3.2 Exact 5-Factor Standardized Biomechanical Equations (Grade-, Speed- & Anthropometry-Compensated)
+
+For any evaluation unit (either an active running sample $i$ or a lap $k$'s active running aggregate `SplitSummary` with `activeRdSampleCount >= 5`), require non-null finite values for:
+- Horizontal speed $v \ge 1.80\text{ m/s}$, standing leg length $L_0$ ($\text{m}$, from active `RunnerProfile.effectiveLegLengthM`), body mass $m$ ($\text{kg}$),
+- Overstriding Risk Index $\text{ORI} \in [0, 100]$,
+- Vertical Ratio $\text{VR}$ ($\%$) and Vertical Oscillation $\Delta y_{\text{cm}} = \Delta y_{\text{mm}} / 10.0$ ($\text{cm}$),
+- Mass-normalized Leg Spring Stiffness $\tilde{k}_{\text{leg}} = k_{\text{leg}} / m$ ($\text{kN/m/kg}$),
+- Ground Contact Time $t_c$ ($\text{ms}$) and Step Duty Factor $DF_{\text{step}}$ ($\%$),
+- Optional: Grade-Adjusted Running Effectiveness $RE_{\text{GAP}}$ ($\text{kg/N}$) and `isStrydPower` flag,
+- Terrain slope $g$ ($\%$; `0.0` when elevation unavailable).
+
+Define the **uphill grade credit** $g_+ = \max\!\big(0.0,\; \min(g, 10.0) - 1.5\big)$ (zero on flats and downhills; activates strictly above $+1.5\%$ uphill where gravity naturally lengthens stance duration and increases glute/hip-extensor demand per Vernillo et al., 2017; clamped at $+10.0\%$).
+
+Compute the **5 standardized signed factor scores** $s_j \in [-2.0, +2.0]$ (`+` = Hip-Driven pull, `-` = Leg-Driven pull, `0.0` = neutral):
+
+1. **Factor 1 — Anterior Braking & Stride Compactness ($s_1$, base weight $w_1 = 0.30$)**:
+   $$\text{ORI}_{\text{eff}} = \max\!\big(0.0,\; \text{ORI} - 1.5 \cdot g_+\big)$$
+   $$s_1 = \text{clamp}\!\left(\frac{25.0 - \text{ORI}_{\text{eff}}}{15.0},\; -2.0,\; +2.0\right)$$
+   *(Foot landing cleanly beneath the pelvis [`ORI < 25`] drives positive Hip-Driven pull; anterior reaching/braking [`ORI > 25`, e.g., downhill or fatigued overstriding] drives negative Leg-Driven pull.)*
+
+2. **Factor 2 — Horizontal-vs-Vertical Projection Economy ($s_2$, base weight $w_2 = 0.25$)**:
+   $$\text{VR}_{\text{neutral}}(v, g) = \text{clamp}\!\big(10.4 - 0.85 \cdot v - 0.12 \cdot g_+,\; 5.8,\; 9.5\big)$$
+   $$s_{\text{vr}} = \frac{\text{VR}_{\text{neutral}}(v, g) - \text{VR}}{1.2}, \qquad s_{\text{vo}} = \frac{10.0 - (\Delta y_{\text{cm}} / L_0)}{1.8}$$
+   $$s_2 = \text{clamp}\!\big(0.70 \cdot s_{\text{vr}} + 0.30 \cdot s_{\text{vo}},\; -2.0,\; +2.0\big)$$
+   *(Low vertical ratio and compact leg-normalized vertical oscillation signal posterior-chain horizontal glide; high vertical bounce signals quad/calf vertical bounding.)*
+
+3. **Factor 3 — Leg Spring Stiffness Elasticity ($s_3$, base weight $w_3 = 0.20$)**:
+   $$\tilde{k}_{\text{neutral}}(v, g) = \text{clamp}\!\big(0.085 + 0.010 \cdot v,\; 0.105,\; 0.145\big) - 0.0025 \cdot g_+$$
+   $$s_3 = \text{clamp}\!\left(\frac{\tilde{k}_{\text{leg}} - \tilde{k}_{\text{neutral}}(v, g)}{0.022},\; -2.0,\; +2.0\right)$$
+   *(Stiff mid-stance spring reflects strong proximal pelvic/hip control and Achilles recoil; compliant yielding reflects knee-flexion collapse under load.)*
+
+4. **Factor 4 — Stance Crispness & Duty Factor ($s_4$, base weight $w_4 = 0.15$)**:
+   $$t_{c,\text{neutral}}(v, L_0, g) = \big(325.0 - 24.0 \cdot v\big) \cdot \sqrt{\frac{L_0}{0.85}} + 12.0 + 3.0 \cdot g_+$$
+   $$DF_{\text{neutral}}(v, g) = \text{clamp}\!\big(85.5 - 3.0 \cdot v,\; 68.0,\; 79.0\big) + 0.70 \cdot g_+$$
+   $$s_4 = \text{clamp}\!\left(0.60 \cdot \frac{t_{c,\text{neutral}}(v, L_0, g) - t_c}{16.0} + 0.40 \cdot \frac{DF_{\text{neutral}}(v, g) - DF_{\text{step}}}{4.5},\; -2.0,\; +2.0\right)$$
+   *(Uphill grade credit $+3.0\text{ ms}/\%$ and $+0.70\%/\%$ prevents uphill stance physics from falsely penalizing climbs as Leg-Driven.)*
+
+5. **Factor 5 — Mechanical Propulsion Effectiveness ($s_5$, base weight $w_5 = 0.10$, optional)**:
+   - Computed iff $RE_{\text{GAP}} \ne \text{null}$ and finite ($RE_{\text{GAP}} > 0.1$):
+     $$RE_{\text{neutral}} = \begin{cases} 0.94 & \text{if } \texttt{isStrydPower} \\ 0.73 & \text{otherwise (Garmin Native / other)} \end{cases}$$
+     $$s_5 = \text{clamp}\!\left(\frac{RE_{\text{GAP}} - RE_{\text{neutral}}}{0.06},\; -2.0,\; +2.0\right)$$
+   - If Running Power is absent ($RE_{\text{GAP}} == \text{null}$), set raw weight $w'_5 = 0.0$ and renormalize across Factors 1–4.
+
+#### 18.3.3 Steep-Slope Dampening, Weight Renormalization, Logistic Probability & Pattern Classification
+
+1. **Dynamic Weight Vector & Steep-Slope Guard (`|g| > 8.0%`)**:
+   - Start from raw weights: $w'_1 = 0.30,\; w'_2 = 0.25,\; w'_3 = 0.20,\; w'_4 = 0.15,\; w'_5 = (s_5 \ne \text{null} \;?\; 0.10 : 0.00)$.
+   - **Steep-Slope Guard**: Whenever $|g| > 8.0\%$, Morin's level-ground spring-mass assumptions lose precision; dampen stiffness weight to $w'_3 \leftarrow 0.35 \times 0.20 = 0.07$ and set `isSteepSlopeContext = true` (surfaced as a subtle tooltip note `"Steep slope (>8%): terrain mechanics dominate"`).
+   - **Exact Renormalization**: Let $W_{\text{sum}} = \sum_{j=1}^{5} w'_j > 0$ and $\hat{w}_j = w'_j / W_{\text{sum}}$.
+     - *(Standard with Power, $|g| \le 8\%$)*: `[0.30, 0.25, 0.20, 0.15, 0.10]`.
+     - *(Without Power, $|g| \le 8\%$)*: `[0.3333, 0.2778, 0.2222, 0.1667, 0.0000]`.
+2. **Weighted Log-Odds & Calibrated Logistic Probability**:
+   $$z_{\text{hip}} = \sum_{j=1}^{5} \hat{w}_j \cdot s_j \in [-2.0,\; +2.0]$$
+   $$P_{\text{hip}} = \text{clamp}\!\left(\frac{100.0}{1.0 + e^{-1.40 \cdot z_{\text{hip}}}},\; 5.0,\; 95.0\right), \qquad P_{\text{leg}} = 100.0 - P_{\text{hip}}$$
+   *(Clamping to `[5.0%, 95.0%]` prevents an indirect kinematic proxy from ever claiming absolute `0%` or `100%` biomechanical certainty.)*
+3. **Pattern Label Thresholds (`PropulsionPatternBias`)**:
+   - $P_{\text{hip}} \ge 58.0\%$: **`hipDriven`** (`Hip-Driven` / `Corsa d'Anca`)
+   - $P_{\text{hip}} \le 42.0\%$: **`legDriven`** (`Leg-Driven` / `Corsa di Gamba`)
+   - $42.0\% < P_{\text{hip}} < 58.0\%$: **`balanced`** (`Balanced / Hybrid` / `Bilanciata / Mista`)
+4. **Per-Lap Evaluation & Active-Time-Weighted Session Aggregate**:
+   - Evaluate each included lap $k$ directly from its active running `SplitSummary` aggregates (`activeRdSampleCount >= 5`; otherwise `null`). This guarantees exact mathematical coherence between Tier 4 visible metrics, Chart 8 bars, and driver attributions.
+   - Compute the **run-wide summary split** (for Chart 8's top summary bar only — never Tier 1) as the active-time-weighted mean across included laps $\mathcal{R}_{\text{RD}}$ that have non-null $P_{\text{hip},k}$:
+     $$\overline{P}_{\text{hip}} = \frac{\sum_{k \in \mathcal{R}_{\text{RD}}} t_k \cdot P_{\text{hip},k}}{\sum_{k \in \mathcal{R}_{\text{RD}}} t_k}, \qquad \overline{P}_{\text{leg}} = 100.0 - \overline{P}_{\text{hip}}$$
+
+#### 18.3.4 Deterministic Per-Lap Driver Attribution Algorithm (Top 2–3 Contributors)
+
+For every evaluated lap $k$, compute each available factor's signed weighted contribution $c_j = \hat{w}_j \cdot s_j$ ($j \in \{1..5\}$):
+1. Sort available factors descending by magnitude $|c_j|$ (tie-break by factor index $j = 1 \dots 5$).
+2. Keep factors with $|c_j| \ge 0.04$ (if fewer than `2` qualify, keep the top `2` by $|c_j|$); cap to at most **`3`** drivers.
+3. For each selected factor $j$, assign direction `hip` if $c_j > 0$ else `leg`, and map to a concise localized diagnostic tag including the lap's observed physical value:
+   - `j = 1` (`brakingCompactness`): `hip` $\rightarrow$ `"Compact stride (ORI {val})"` / `"Falcata compatta (ORI {val})"`; `leg` $\rightarrow$ `"Anterior braking (ORI {val})"` / `"Frenata anteriore (ORI {val})"`.
+   - `j = 2` (`horizontalProjection`): `hip` $\rightarrow$ `"Horizontal glide (VR {val}%)"` / `"Spinta orizzontale (VR {val}%)"`; `leg` $\rightarrow$ `"Vertical bounce (VR {val}%)"` / `"Rimbalzo verticale (VR {val}%)"`.
+   - `j = 3` (`legStiffness`): `hip` $\rightarrow$ `"Elastic spring ({val} kN/m)"` / `"Molla elastica ({val} kN/m)"`; `leg` $\rightarrow$ `"Yielding spring ({val} kN/m)"` / `"Molla cedevole ({val} kN/m)"`.
+   - `j = 4` (`stanceCrispness`): `hip` $\rightarrow$ `"Crisp contact (GCT {val} ms)"` / `"Appoggio reattivo (TCS {val} ms)"`; `leg` $\rightarrow$ `"Prolonged contact (GCT {val} ms)"` / `"Appoggio prolungato (TCS {val} ms)"`.
+   - `j = 5` (`propulsionEffectiveness`): `hip` $\rightarrow$ `"High effectiveness (RE {val})"` / `"Alta efficacia (RE {val})"`; `leg` $\rightarrow$ `"Low effectiveness (RE {val})"` / `"Bassa efficacia (RE {val})"`.
+
+#### 18.3.5 30-Second Block-Clamped Rolling `Hip-Driven %` Track (Tier 2 — Chart 1, Track #15)
+
+Extend §15.1's `ExplorerMetric` catalog from 14 tracks to **15 tracks** by adding `hipDrivePercent` at the end of the Biomechanics & Spring-Mass group:
+
+1. **Sample Computation**: On every `isRunningActive == true` sample $i$ having all required RD inputs (`stanceTimeMs`, `verticalOscillationMm`, `cadenceSpm`, `legStiffnessKNm`, `verticalRatioPercent`, `overstridingRiskIndex`), compute raw sample $P_{\text{hip},i}$ via §18.3.2–§18.3.3 (using sample's active `sampleRunType` ORI and Stage 3 `gradePercent`).
+2. **30-Second Block-Clamped Rolling Window (`smoothedHipDrivePercent`)**:
+   - Strictly obeying §10.4.2 (zero smoothing across `segmentId` discontinuity boundaries), for each sample $i$ average all non-null $P_{\text{hip},q}$ in the centered 30-second window $|t_q - t_i| \le 15.0\text{ s}$ within the same `segmentId`.
+   - **Minimum Sample Guard**: Emit the rolling value iff the window contains **`>= 5` valid active RD samples**; otherwise emit `null` (breaks line cleanly across pauses/dropouts).
+3. **Chart 1 Visual & Axis Contract (§15.3 Compliant)**:
+   - **Chip Label**: `Hip Drive %` (`EN`) / `Spinta Anca %` (`IT`).
+   - **Single-Track Economy**: Expose **only ONE track** (`Hip Drive %`); never add a redundant mirror `Leg Drive %` chip.
+   - **Y-Axis Framing**: Fixed **`[0.0%, 100.0%]`** scale (non-inverted: higher = more Hip-Driven, lower = more Leg-Driven) with a horizontal dashed **`50.0%` equilibrium reference line** in the track's exact accent color (`#14B8A6` Teal, `~50%` opacity) anchored to `hipDrivePercent`'s Y-axis side — identical in discipline to `gctBalance`'s `50.0%` line (§15.3.4).
+   - **Max-2 FIFO & Live Scrub Readout**: Fully compatible with any second track (e.g., `Hip Drive % + Grade`, `Hip Drive % + Heart Rate`, `Hip Drive % + GAP`). Live scrub readout displays both complementary percentages: `Hip 71% / Leg 29%` (`Anca 71% / Gamba 29%`).
+   - **Sensor-Availability Guard**: Disabled with tooltip `"Requires Running Dynamics Sensor"` when `< 2` valid smoothed points exist (e.g., TCX `25136401457.zip`).
+
+#### 18.3.6 Tier 3 — Chart 8 (`HipVsLegPropulsionChart`) & Tier 4 `HIP/LEG` Column Visual Specifications
+
+1. **TIER 3 • CHART 8 (`HipVsLegPropulsionChart` — Primary Home)**:
+   - **Placement**: Inside the Tier 3 Biomechanics Deep-Dive Grid, immediately adjacent to per-lap Charts 3 (`GaitDutyRibbonChart`) and 4 (`GctAsymmetryChart`).
+   - **Top Run-Wide Summary Split Bar**: Compact horizontal 100% split bar displaying session active-time-weighted `Hip-Driven {X}%` (Teal `#14B8A6`) vs. `Leg-Driven {Y}%` (Amber `#F59E0B`), pattern bias pill (`Hip-Driven` / `Balanced` / `Leg-Driven`), and confidence chip (`High Confidence` or `Estimated — Wrist RD`).
+   - **Per-Lap 100% Stacked Column Chart**:
+     - X-axis: Included laps $\mathcal{L}_{\text{inc}}$ preserving full-run `L*` numbering (`L2`, `L4`, `L6`, `L8`), vertical double-line discontinuity seams (`║`) across excluded gaps (§10.7.2), and unified **`1.0×–10.0×` 1D X-axis zoom & pan** (§14.3, `Ctrl/⌘ + Scroll`, `-`/`+`/`Reset`).
+     - Y-axis: Fixed `0%–100%` global framing with a crisp horizontal dashed **`50%` equilibrium midline**.
+     - Columns: Bottom segment = **`Hip-Driven %`** (`#14B8A6` Teal); Top segment = **`Leg-Driven %`** (`#F59E0B` Amber). Standing/zero-RD laps inside an RD activity render a slim muted `N/A` placeholder slot without crashing.
+     - **Interactive Hover / Tap Tooltip**: Displays `Lap {k} ({Phase})` (+ `Terrain` icon/label & avg grade if available), exact `Hip {X}% / Leg {Y}%`, pattern bias label, **Top 2–3 Biomechanical Drivers** (§18.3.4), and steep-slope note if `|g| > 8%`.
+     - **Transparency Footer / Reading Guide**: Explains Hip-Driven vs. Leg-Driven mechanics clearly in `EN` / `IT` and explicitly states *"Kinematic likelihood estimate from Running Dynamics — not direct EMG or 3D joint capture."*
+     - **Graceful No-RD Fallback**: On TCX / no-RD activities (`25136401457.zip`), render the standard `TelemetryUnavailableCard` (`"Requires Running Dynamics Sensor (GCT & Vertical Oscillation)"`).
+
+2. **TIER 4 (`SplitsHeatmapTable` & `SliverSplitsHeatmapTable`) — Compact `HIP/LEG` Column**:
+   - **Position**: Placed directly after `ORI` (column #19 in single-session mode / #20 when Per-Lap `TYPE` column is visible), synchronized 100% with the Sprint 11 sticky header and horizontal scroll.
+   - **Cell Format & Informational Non-Punitive Tinting**:
+     - Compact monospace value showing dominant pattern or compact split: e.g., **`68% H`** (when $P_{\text{hip}} \ge 50\%$) / **`66% L`** (when $P_{\text{leg}} > 50\%$) — in Italian **`68% A`** (`Anca`) / **`66% G`** (`Gamba`) — with cell tooltip displaying full `Hip 68% / Leg 32%` + top drivers.
+     - **Non-Punitive Informational Styling**: Because Hip/Leg ratio is a *mechanical recruitment pattern* rather than a pass/fail medical threshold, tint cells subtly in neutral informational tones: subtle Teal tint (`#14B8A6` at `~12%` alpha) for Hip-Driven (`>= 58%`), neutral transparent/slate for Balanced (`42–58%`), and subtle Amber tint (`#F59E0B` at `~12%` alpha) for Leg-Driven (`<= 42%`) — **never** harsh red `Action Needed` cells.
+     - Render muted **`—`** on standing rest laps or no-RD/TCX activities (`25136401457.zip`).
+   - **Sticky Header `ⓘ` Scientific Tooltip** (3 mandatory §5.6 sections, `EN` / `IT`):
+     - *What It Is*: Estimated Hip-Driven ("Corsa d'Anca") vs. Leg-Driven ("Corsa di Gamba") propulsion likelihood from CoM Running Dynamics (`ORI`, `VR`, `k_leg`, `GCT`, `RE_GAP`), grade-compensated.
+     - *Running Impact*: Higher Hip % reflects compact posterior-chain horizontal propulsion; shifts toward Leg % indicate anterior braking reach, vertical bounce, or knee-dominant yielding under fatigue or downhill load.
+     - *Target / Interpretation*: `>= 58%` Hip-Driven Bias • `42–58%` Balanced/Hybrid • `<= 42%` Leg-Driven Bias *(Informational kinematic proxy — not EMG; does not affect the 0–100 Health Score)*.
+
+3. **Strict Tier 1 Health Score & Virtual Running Coach Invariance**:
+   - **NO** Tier 1 KPI card or summary badge is added.
+   - **ZERO** changes to the 4 Health Pillars (`S_spring`, `S_economy`, `S_symmetry`, `S_durability`), Overall Biomechanical Health Score (`S_overall`), or Virtual Running Coach Rules 1–5.
+
+---
+
+### 18.4 Tri-Fixture Invariance, Synthetic Counter-Tests (`DREV-15`) & Bilingual Glossary
+
+#### 18.4.1 Mandatory Pre-Demo Validation Matrix (`DREV-15`)
+
+Before signing off `APPROVED_FOR_DEMO`, `DREV-15` will audit:
+
+1. **100% Sprint 1–14 Tri-Fixture Score & Coach Invariance**:
+   - `test/fixtures/24915433799.zip` (`29/29`): **`84 / 100`** (`81/85/84/86`), `28.90 km`, `Pa:Hr 4.20%`, `BFDI 0.9 / 100`, `0` corrective coach prescriptions.
+   - `test/fixtures/25271317917.zip` (`Active`-Only `L2, L4, L6, L8`): **`71 / 100`**, `6.38 km`, `Avg Pace/GAP 4:26 /km`, `Work-Bout Pa:Hr 0.80%`.
+   - `test/fixtures/25136401457.zip` (TCX `27/27`): **`83 / 100`** (`Partial Telemetry 2/4 Pillars`, `Spring = N/A`, `Symmetry = N/A`).
+2. **Real-Fixture Feature 1 (Lap Division) Verification**:
+   - **Single Lap ("Blank Canvas")** on `24915433799.zip`: collapses `29` laps $\rightarrow$ `1` lap (`0.00–28.90 km`, `LapPhase.unstructured`, `manualRunType = null`, conservation error `<= 0.01 m`).
+   - **Auto-Split by Terrain Grade** on `24915433799.zip` (`+297 m / -295 m`): generates meaningful multi-lap climb/flat/descent partition (every lap `>= 50 m`, all climbs/descents `>= 250 m` & `>= 6 m` net elevation change, total distance conserved `28.90 km`, `LapPhase.unstructured`, `manualRunType = null`, terrain tags `Climb`/`Flat`/`Descent` matching `avgGradePercent`).
+   - **Flat-Course Guard** on `25271317917.zip` & `25136401457.zip`: triggers non-destructive guard (`0` transitions / $\Delta z_{\text{raw}} < 8.0\text{ m}$), keeping existing `10` / `27` laps intact.
+3. **Real-Fixture Feature 2 (Hip vs. Leg) Calibration Audit**:
+   - **`24915433799.zip`**: Session mean `~60–68% Hip` (`Hip-Driven` bias); cold-start Laps 1–2 visibly lower (`~32–45% Hip` / Leg-Driven bias) transitioning to settled groove Laps 16–24 (`~68–76% Hip`); uphill Lap 8 (`+2.2%`) remains non-penalized (`~58–65% Hip`); Chart 1 Track #15 (`Hip Drive %`) renders smooth 30 s curve with `50%` line.
+   - **`25271317917.zip` (`Active`-Only `L2, L4, L6, L8`)**: Detects mid-workout overstriding shift toward Leg-Driven in Lap 4 & Lap 6 (`ORI 48–52`, `~24–35% Hip`) with partial Hip-Driven recovery in Lap 8 (`ORI 37`, `VR 6.3%`, `+10–16 pp` higher Hip % than L6); Chart 8 renders `║` discontinuity seams cleanly.
+   - **`25136401457.zip` (TCX, No RD)**: Chart 8 renders `TelemetryUnavailableCard`; Chart 1 Track #15 (`Hip Drive %`) is disabled with sensor tooltip; Tier 4 `HIP/LEG` cells render muted `—` (zero fabricated probabilities).
+4. **Mandatory Synthetic Counter-Tests**:
+   - **Indoor / Null-Elevation Treadmill**: `Auto-Split by Grade` disabled (`hasValidElevationStream == false`); `LapTerrainCategory == null`.
+   - **Synthetic Sawtooth / Brief-Bench Hill**: `600 m +4% climb` + `100 m 0% bench` + `500 m +4% climb` $\implies$ bridged into **1 single `1,200 m` climb lap** (Pass 1); `120 m +3% micro-bump` (`3.6 m` gain) $\implies$ absorbed into `flat` (Pass 2); `80 m` leading sliver $\implies$ absorbed into neighbor (Pass 4).
+   - **Grade Confounder Counter-Test**: Two identical biomechanical runs, one flat (`0%`) and one `+4.0%` uphill (with expected `+12 ms` GCT & `+2.8%` DF uphill shift), produce nearly identical $P_{\text{hip}}$ (`|ΔP_hip| <= 5 pp`), proving uphill mechanics are not falsely penalized.
+   - **No-Power Weight Renormalization Counter-Test**: Stripping Power from an RD activity cleanly renormalizes Factors 1–4 weights to `1.00` without NaNs or extreme probability jumps.
+   - **Steep-Slope Guard Counter-Test (`+10%` grade)**: Sets `isSteepSlopeContext == true` and dampens $k_{\text{leg}}$ weight to `0.07` pre-normalization.
+   - **Tier 4 Wrist-Only RD Counter-Test**: Computes valid $P_{\text{hip}} / P_{\text{leg}}$ with `PropulsionConfidence.estimatedWrist` badge.
+   - **Font-Safety & Responsive Visual Audit (`1440 px` Desktop & `375 px` Mobile)**: Zero missing-glyph `▯` boxes in Golden PNGs (Material `Icon` widgets in UI, pure ASCII in `CustomPainter`), zero overflow in Chart 8, Chart 1 15-chip bar, Tier 4 sticky `HIP/LEG` column, and Lap Editor buttons.
+
+#### 18.4.2 Canonical Bilingual (`en` / `it`) Sprint 15 UI Glossary
+
+| Localization Key | English (`en`) | Italian (`it`) |
+| :--- | :--- | :--- |
+| `lap_editor_clear_all_btn` | `Single Lap` | `Lap Unico` |
+| `lap_editor_clear_all_tooltip` | `Collapse all laps into 1 full-run lap (blank canvas)` | `Unisci tutti i lap in 1 lap unico (tela bianca)` |
+| `lap_editor_auto_grade_btn` | `Split by Grade` | `Lap per Pendenza` |
+| `lap_editor_auto_grade_tooltip` | `Auto-split laps on significant climbs, flats & descents (±2% / 250m / 6m)` | `Dividi automaticamente su salite, tratti piani e discese significative (±2% / 250m / 6m)` |
+| `lap_editor_auto_grade_flat_notice` | `No significant terrain grade variations detected (Flat course)` | `Nessuna variazione significativa di pendenza rilevata (Percorso pianeggiante)` |
+| `lap_editor_auto_grade_applied` | `Created {Count} terrain-grade laps` | `Creati {Count} lap in base alla pendenza` |
+| `terrain_tag_climb` | `Climb` | `Salita` |
+| `terrain_tag_flat` | `Flat` | `Piano` |
+| `terrain_tag_descent` | `Descent` | `Discesa` |
+| `propulsion_chart_title` | `Hip-Driven vs. Leg-Driven Propulsion` | `Corsa d'Anca vs. Corsa di Gamba` |
+| `propulsion_hip_label` | `Hip-Driven` | `Corsa d'Anca` |
+| `propulsion_leg_label` | `Leg-Driven` | `Corsa di Gamba` |
+| `propulsion_balanced_label` | `Balanced / Hybrid` | `Bilanciata / Mista` |
+| `propulsion_hip_short` | `H` | `A` |
+| `propulsion_leg_short` | `L` | `G` |
+| `propulsion_confidence_high` | `High Confidence (CoM / RD Sensor)` | `Alta Affidabilità (Sensore RD)` |
+| `propulsion_confidence_wrist` | `Estimated (Wrist RD)` | `Stimato (RD da Polso)` |
+| `propulsion_disclaimer` | `Biomechanical likelihood estimated from Running Dynamics kinematics (not direct EMG or 3D joint angles).` | `Stima biomeccanica basata sulla cinematica Running Dynamics (non EMG diretta o analisi 3D).` |
+| `propulsion_steep_slope_note` | `Steep slope (>8%): terrain mechanics dominate` | `Pendenza elevata (>8%): prevale la meccanica del terreno` |
+| `propulsion_drivers_heading` | `Key Biomechanical Drivers` | `Fattori Biomeccanici Principali` |
+| `explorer_track_hip_drive` | `Hip Drive %` | `Spinta Anca %` |
+| `tier4_col_hip_leg` | `HIP/LEG` | `ANCA/GAMBA` |
+| `propulsion_no_rd_msg` | `Requires Running Dynamics Sensor (GCT & Vertical Oscillation)` | `Richiede Sensore Running Dynamics (TCS e Oscillazione Verticale)` |

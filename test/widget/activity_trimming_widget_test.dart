@@ -159,7 +159,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('US-30: Samples dropdown is removed from TopControlBar while empty state loads 25271317917.zip with Active filter', (tester) async {
+    testWidgets('US-30 / v1.14.1: Sample links are absent from TopControlBar and homepage while controller loads 25271317917.zip with Active filter', (tester) async {
       tester.view.physicalSize = const Size(1600, 1200);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -177,13 +177,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('samples_menu_button')), findsNothing);
+      expect(find.text('Long Run — 28.9 km'), findsNothing);
+      expect(find.text('4x1600m Threshold — 12.1 km'), findsNothing);
 
-      final longRunItem = find.text('Long Run — 28.9 km');
-      final thresholdItem = find.text('4x1600m Threshold — 12.1 km');
-      expect(longRunItem, findsOneWidget);
-      expect(thresholdItem, findsOneWidget);
-
-      await tester.tap(thresholdItem);
+      await controller.loadSampleActivity(
+        SampleFixtureId.threshold4x1600m25271317917,
+      );
       await tester.pumpAndSettle();
 
       expect(controller.rawActivity!.fileName, contains('25271317917'));

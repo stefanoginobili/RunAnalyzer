@@ -487,6 +487,33 @@ class SplitTooltipBuilder {
             ? 'Lunghezza Gamba L0=$l0Cm cm, Cadenza Rif ($cadRefStr spm), Duty Factor Max ($dfOptMax%)'
             : 'Leg Length L0=$l0Cm cm, Cadence Ref ($cadRefStr spm), Duty Factor Max ($dfOptMax%)',
       ),
+
+      // 19. HIP/LEG (Informational — intensity-invariant, zero Health Score effect)
+      SplitColumnTooltipSpec(
+        columnIndex: 18,
+        shortHeaderLabel: isIt ? 'ANCA/GAMBA' : 'HIP/LEG',
+        fullTitle: isIt
+            ? 'Corsa d\'Anca vs. Corsa di Gamba (%)'
+            : 'Hip-Driven vs. Leg-Driven Propulsion (%)',
+        whatItIs: isIt
+            ? 'Stima della probabilità di propulsione Corsa d\'Anca vs. Corsa di Gamba ricavata dalla cinematica Running Dynamics del centro di massa (ORI, VR, k_leg, TCS, RE_GAP), compensata per velocità, antropometria e pendenza.'
+            : 'Estimated Hip-Driven ("Corsa d\'Anca") vs. Leg-Driven ("Corsa di Gamba") propulsion pattern likelihood derived from CoM Running Dynamics kinematics (ORI, VR, k_leg, GCT, RE_GAP), compensated for speed, anthropometry, and grade.',
+        runningImpact: isIt
+            ? 'Una quota più alta d\'Anca riflette spinta posteriore compatta ed orizzontale; uno spostamento verso Gamba segnala frenata anteriore, rimbalzo verticale o cedimento in discesa/fatica.'
+            : 'Higher Hip % reflects compact posterior-chain horizontal propulsion; shifts toward Leg % indicate anterior braking reach, vertical bounce, or knee-dominant yielding under fatigue or downhill load.',
+        optimalRange: isIt
+            ? '>= 58% Corsa d\'Anca (Teal informativo)'
+            : '>= 58% Hip-Driven Bias (Informational Teal)',
+        monitorRange: isIt
+            ? '42% – 58% Bilanciata / Mista (Neutro)'
+            : '42% – 58% Balanced / Hybrid (Neutral)',
+        actionNeededRange: isIt
+            ? '<= 42% Corsa di Gamba (Ambra informativo — proxy cinematico, non EMG)'
+            : '<= 42% Leg-Driven Bias (Informational Amber — kinematic proxy, not EMG)',
+        calibrationDrivers: isIt
+            ? 'Informativo (non influisce sul Punteggio di Salute 0–100 o sul Coach) • Compensazione pendenza + protezione pendenza >8%'
+            : 'Informational only (does not affect the 0–100 Health Score or Coach) • Grade-compensated + >8% steep-slope guard',
+      ),
     ];
 
     if (!isMultiPerLap) {

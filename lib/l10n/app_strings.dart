@@ -5,6 +5,7 @@ import '../domain/models/explorer_metric.dart';
 import '../domain/models/heuristic_phase_detection.dart';
 import '../domain/models/lap_filter_state.dart';
 import '../domain/models/lap_inspector_data.dart';
+import '../domain/models/propulsion_analysis.dart';
 import '../domain/models/raw_fit_activity.dart';
 import '../domain/models/runner_profile.dart';
 import '../domain/models/session_run_type.dart';
@@ -74,8 +75,8 @@ class AppStrings {
       ? 'Matrice Biomeccanica Granulare per Chilometro e Lap (Tabella 7B)'
       : 'Granular Per-Kilometer & Per-Lap Biomechanical Matrix (Chart 7B)';
   String get tier4HeaderSubtitle => isIt
-      ? 'Heatmap a 18 colonne per chilometro con valutazione dinamica dei target'
-      : '18-column multi-metric split heatmap and dynamic target evaluation';
+      ? 'Heatmap a 19 colonne per chilometro con valutazione dinamica dei target'
+      : '19-column multi-metric split heatmap and dynamic target evaluation';
 
   // Health Scores & Pillars
   String get tier1Title => isIt
@@ -180,8 +181,8 @@ class AppStrings {
       ? 'Tabella Heatmap Biomeccanica per Chilometro / Lap'
       : 'Per-Kilometer / Per-Lap Biomechanical Heatmap Table';
   String get chart7bSubtitle => isIt
-      ? 'Tabella a 18 colonne con colorazione dinamica delle celle e tooltip scientifici a 3 sezioni'
-      : '18-column biomechanical & physiological table with dynamic cell tinting and 3-part tooltips';
+      ? 'Tabella a 19 colonne con colorazione dinamica delle celle e tooltip scientifici a 3 sezioni'
+      : '19-column biomechanical & physiological table with dynamic cell tinting and 3-part tooltips';
 
   // Splits Table Controls
   String get autoKmSplitsBtn =>
@@ -241,8 +242,8 @@ class AppStrings {
   String get noActivityTitle =>
       isIt ? 'NESSUNA ATTIVITÀ CARICATA' : 'NO ACTIVITY LOADED';
   String get noActivitySubtitle => isIt
-      ? 'Carica un tuo file attività .FIT, .TCX o .ZIP per avviare l\'analisi biomeccanica, oppure scegli uno degli allenamenti di esempio.'
-      : 'Upload your .FIT, .TCX, or .ZIP activity file to start biomechanical analysis, or choose one of the built-in sample workouts.';
+      ? 'Carica un tuo file attività .FIT, .TCX o .ZIP per avviare l\'analisi biomeccanica.'
+      : 'Upload your .FIT, .TCX, or .ZIP activity file to start biomechanical analysis.';
   String get emptyStateUploadCta =>
       isIt ? 'Carica file .FIT / .TCX / .ZIP' : 'Upload .FIT / .TCX / .ZIP File';
   String get emptyStateSamplesDivider => isIt
@@ -852,6 +853,8 @@ class AppStrings {
         return lapInspectorOverlayGctBalance;
       case LapOverlayMetric.kLeg:
         return lapInspectorOverlayKleg;
+      case LapOverlayMetric.hipDrivePercent:
+        return explorerTrackHipDrive;
     }
   }
 
@@ -1368,6 +1371,8 @@ class AppStrings {
         return explorerTrackVo;
       case ExplorerMetric.gctBalance:
         return explorerTrackGctBalance;
+      case ExplorerMetric.hipDrivePercent:
+        return explorerTrackHipDrive;
     }
   }
 
@@ -1558,4 +1563,185 @@ class AppStrings {
       : 'Automatic clipboard copy was blocked by the browser. Select and copy the prompt manually below.';
 
   String get llmExportCloseBtn => isIt ? 'Chiudi' : 'Close';
+
+  // Sprint 15 v1.14: Smart Lap Division, Terrain Slope Tags & Propulsion Analysis
+  String get lapModalLapsSectionLabel => isIt ? 'Lap' : 'Laps';
+
+  String get lapEditorClearAllBtn => isIt ? 'Lap Unico' : 'Single Lap';
+
+  String get lapEditorClearAllTooltip => isIt
+      ? 'Unisci tutti i lap in 1 lap unico (tela bianca)'
+      : 'Collapse all laps into 1 full-run lap (blank canvas)';
+
+  String get lapEditorAlreadySingleLapTooltip => isIt
+      ? 'Già un singolo lap sull\'intera corsa'
+      : 'Already a single full-run lap';
+
+  String get lapEditorAutoGradeBtn =>
+      isIt ? 'Lap per Pendenza' : 'Split by Grade';
+
+  String get lapEditorAutoGradeTooltip => isIt
+      ? 'Dividi automaticamente su salite, tratti piani e discese significative (±2% / 250m / 6m)'
+      : 'Auto-split laps on significant climbs, flats & descents (±2% / 250m / 6m)';
+
+  String get lapEditorAutoGradeNoElevationTooltip => isIt
+      ? 'Nessun Dato Altimetrico (Indoor / Tapis Roulant)'
+      : 'No Elevation Data (Indoor / Treadmill)';
+
+  String get lapEditorAutoGradeFlatNotice => isIt
+      ? 'Nessuna variazione significativa di pendenza rilevata (Percorso pianeggiante)'
+      : 'No significant terrain grade variations detected (Flat course)';
+
+  String lapEditorAutoGradeApplied(int count) => isIt
+      ? 'Creati $count lap in base alla pendenza'
+      : 'Created $count terrain-grade laps';
+
+  String get terrainTagClimb => isIt ? 'Salita' : 'Climb';
+  String get terrainTagFlat => isIt ? 'Piano' : 'Flat';
+  String get terrainTagDescent => isIt ? 'Discesa' : 'Descent';
+
+  String terrainTagLabel(LapTerrainCategory category) {
+    switch (category) {
+      case LapTerrainCategory.climb:
+        return terrainTagClimb;
+      case LapTerrainCategory.flat:
+        return terrainTagFlat;
+      case LapTerrainCategory.descent:
+        return terrainTagDescent;
+    }
+  }
+
+  String get propulsionChartTitle => isIt
+      ? 'Corsa d\'Anca vs. Corsa di Gamba'
+      : 'Hip-Driven vs. Leg-Driven Propulsion';
+
+  String get propulsionChartSubtitle => isIt
+      ? 'Stima per lap del pattern di propulsione compensata per pendenza (% Anca vs. % Gamba)'
+      : 'Per-lap grade-compensated biomechanical propulsion pattern likelihood (Hip % vs. Leg %)';
+
+  String get propulsionHipLabel => isIt ? 'Corsa d\'Anca' : 'Hip-Driven';
+  String get propulsionLegLabel => isIt ? 'Corsa di Gamba' : 'Leg-Driven';
+  String get propulsionBalancedLabel =>
+      isIt ? 'Bilanciata / Mista' : 'Balanced / Hybrid';
+
+  String get propulsionHipShort => isIt ? 'A' : 'H';
+  String get propulsionLegShort => isIt ? 'G' : 'L';
+
+  String get propulsionConfidenceHigh => isIt
+      ? 'Alta Affidabilità (Sensore RD)'
+      : 'High Confidence (CoM / RD Sensor)';
+
+  String get propulsionConfidenceWrist =>
+      isIt ? 'Stimato (RD da Polso)' : 'Estimated (Wrist RD)';
+
+  String get propulsionDisclaimer => isIt
+      ? 'Stima biomeccanica basata sulla cinematica Running Dynamics (non EMG diretta o analisi 3D).'
+      : 'Biomechanical likelihood estimated from Running Dynamics kinematics (not direct EMG or 3D joint angles).';
+
+  String get propulsionSteepSlopeNote => isIt
+      ? 'Pendenza elevata (>8%): prevale la meccanica del terreno'
+      : 'Steep slope (>8%): terrain mechanics dominate';
+
+  String get propulsionDriversHeading => isIt
+      ? 'Fattori Biomeccanici Principali'
+      : 'Key Biomechanical Drivers';
+
+  String get explorerTrackHipDrive =>
+      isIt ? 'Spinta Anca %' : 'Hip Drive %';
+
+  String get tier4ColHipLeg => isIt ? 'ANCA/GAMBA' : 'HIP/LEG';
+
+  String get propulsionNoRdMsg => isIt
+      ? 'Richiede Sensore Running Dynamics (TCS e Oscillazione Verticale)'
+      : 'Requires Running Dynamics Sensor (GCT & Vertical Oscillation)';
+
+  String get propulsionAvgGradeLabel => isIt ? 'Pend. Media' : 'Avg Grade';
+
+  String get propulsionMeanLabel =>
+      isIt ? 'Media Sessione' : 'Session Mean';
+
+  String propulsionBiasLabel(PropulsionPatternBias bias) {
+    switch (bias) {
+      case PropulsionPatternBias.hipDriven:
+        return propulsionHipLabel;
+      case PropulsionPatternBias.balanced:
+        return propulsionBalancedLabel;
+      case PropulsionPatternBias.legDriven:
+        return propulsionLegLabel;
+    }
+  }
+
+  String propulsionConfidenceLabel(PropulsionConfidence confidence) {
+    switch (confidence) {
+      case PropulsionConfidence.high:
+        return propulsionConfidenceHigh;
+      case PropulsionConfidence.estimatedWrist:
+        return propulsionConfidenceWrist;
+      case PropulsionConfidence.unavailable:
+        return propulsionNoRdMsg;
+    }
+  }
+
+  String propulsionDriverTag(PropulsionDriver driver) {
+    final isHip = driver.direction == PropulsionDirection.hip;
+    switch (driver.factor) {
+      case PropulsionFactor.brakingCompactness:
+        final val = driver.observedValue.toStringAsFixed(0);
+        if (isHip) {
+          return isIt
+              ? 'Falcata compatta (ORI $val)'
+              : 'Compact stride (ORI $val)';
+        }
+        return isIt
+            ? 'Frenata anteriore (ORI $val)'
+            : 'Anterior braking (ORI $val)';
+      case PropulsionFactor.horizontalProjection:
+        final val = driver.observedValue.toStringAsFixed(1);
+        if (isHip) {
+          return isIt
+              ? 'Spinta orizzontale (VR $val%)'
+              : 'Horizontal glide (VR $val%)';
+        }
+        return isIt
+            ? 'Rimbalzo verticale (VR $val%)'
+            : 'Vertical bounce (VR $val%)';
+      case PropulsionFactor.legStiffness:
+        final val = driver.observedValue.toStringAsFixed(1);
+        if (isHip) {
+          return isIt
+              ? 'Molla elastica ($val kN/m)'
+              : 'Elastic spring ($val kN/m)';
+        }
+        return isIt
+            ? 'Molla cedevole ($val kN/m)'
+            : 'Yielding spring ($val kN/m)';
+      case PropulsionFactor.stanceCrispness:
+        final val = driver.observedValue.toStringAsFixed(0);
+        if (isHip) {
+          return isIt
+              ? 'Appoggio reattivo (TCS $val ms)'
+              : 'Crisp contact (GCT $val ms)';
+        }
+        return isIt
+            ? 'Appoggio prolungato (TCS $val ms)'
+            : 'Prolonged contact (GCT $val ms)';
+      case PropulsionFactor.propulsionEffectiveness:
+        final val = driver.observedValue.toStringAsFixed(2);
+        if (isHip) {
+          return isIt
+              ? 'Alta efficacia (RE $val)'
+              : 'High effectiveness (RE $val)';
+        }
+        return isIt
+            ? 'Bassa efficacia (RE $val)'
+            : 'Low effectiveness (RE $val)';
+    }
+  }
+
+  String propulsionScrubReadout(double? hipPct) {
+    if (hipPct == null || !hipPct.isFinite) return '—';
+    final hip = hipPct.round().clamp(0, 100);
+    final leg = 100 - hip;
+    return isIt ? 'Anca $hip% / Gamba $leg%' : 'Hip $hip% / Leg $leg%';
+  }
 }

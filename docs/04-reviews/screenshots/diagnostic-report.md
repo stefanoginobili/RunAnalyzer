@@ -1,6 +1,6 @@
 # RunAnalyzer Biomechanical & Physiological Diagnostic Report
 
-> **Generated**: 2026-12-18T20:38:33.124222Z  
+> **Generated**: 2026-12-19T15:08:37.512762Z  
 > **Activity File**: `24915433799_ACTIVITY.fit` (419.9 KB)  
 > **Active Runner Profile**: `Default Runner` (mass=91.0 kg, height=172.0 cm, L0=0.80 m)  
 > **Session Run Type**: `Long Endurance Run (LL)` (Auto-detected: `Long Endurance Run (LL)`, Manual Override: false)  
@@ -531,9 +531,9 @@
 ## 13. Sprint 12 Tier 2 Chart 1 Free 14-Track Selection, Max-2 FIFO & Smart Dual-Axis Audit
 
 - **Tri-Fixture Scoring Invariance**: `24915433799.zip` = `84/100`, `25271317917.zip` = `71/100`, `25136401457.zip` = `83/100`
-- **`24915433799_zip` Chart 1 Tracks**: `available=14/14`, `defaults=[pace, gap]`, `unifiedPaceGap=true`, `elevFloorSpan=85.54 m`, `unavailable=[]`
-- **`25271317917_zip` Chart 1 Tracks**: `available=14/14`, `defaults=[pace, gap]`, `unifiedPaceGap=true`, `elevFloorSpan=12.00 m`, `unavailable=[]`
-- **`25136401457_zip` Chart 1 Tracks**: `available=7/14`, `defaults=[pace, gap]`, `unifiedPaceGap=true`, `elevFloorSpan=12.00 m`, `unavailable=[power, reGap, gct, flightTime, legStiffness, verticalOscillation, gctBalance]`
+- **`24915433799_zip` Chart 1 Tracks**: `available=15/15`, `defaults=[pace, gap]`, `unifiedPaceGap=true`, `elevFloorSpan=85.54 m`, `unavailable=[]`
+- **`25271317917_zip` Chart 1 Tracks**: `available=15/15`, `defaults=[pace, gap]`, `unifiedPaceGap=true`, `elevFloorSpan=12.00 m`, `unavailable=[]`
+- **`25136401457_zip` Chart 1 Tracks**: `available=7/15`, `defaults=[pace, gap]`, `unifiedPaceGap=true`, `elevFloorSpan=12.00 m`, `unavailable=[power, reGap, gct, flightTime, legStiffness, verticalOscillation, gctBalance, hipDrivePercent]`
 - **Max-2 FIFO & Cross-Domain Dual Axis**: `tapHr=[gap, heartRate]`, `tapCadence=[heartRate, cadence]`, `zeroCount=0`, `gapHrUnified=false`, `leftInverted=true`, `rightInverted=false`, `gradeZeroRef=true`, `gct50Ref=true`
 - **Indoor Fallback Counter-Test**: `hasElev=false`, `gapMissingElev=true`, `gradeMissingElev=true`, `defaults=[pace]`
 
@@ -570,4 +570,16 @@
 | `25271317917_zip_activeOnly` | `10s` | 355 | 7451 / 7618 | 3547 (189.7 KB) | 10 (4) | true | `CAVEAT_RD_TIER1_PELVIC, CAVEAT_POWER_GARMIN, CAVEAT_PROFILE_DEFAULT` | PASS / PASS |
 | `25271317917_zip_allLaps` | `10s` | 355 | 7450 / 7617 | 3547 (189.7 KB) | 10 (10) | true | `CAVEAT_RD_TIER1_PELVIC, CAVEAT_POWER_GARMIN, CAVEAT_PROFILE_DEFAULT` | PASS / PASS |
 | `25136401457_zip_tcx` | `10s` | 319 | 5317 / 5485 | 3162 (108.8 KB) | 27 (27) | false | `CAVEAT_HR_OPTICAL, CAVEAT_NO_RD, CAVEAT_ALT_GPS, CAVEAT_TCX_SPEED, CAVEAT_PROFILE_DEFAULT` | PASS / PASS |
+
+
+---
+## 16. Sprint 15 Smart Lap Division & Hip-vs-Leg Propulsion Audit
+
+- **Sprint 1–14 Tri-Fixture Analytical Invariance**: `24915433799.zip` = `84/100` (`rx=0`), `25271317917.zip` Active-Only = `71/100`, `25136401457.zip` TCX = `83/100` (`2/4` pillars)
+- **Feature 1 — Single Lap (`24915433799.zip`)**: `laps=1`, `err=0.0 m`, `phase=unknown`, `manualRunType=null`
+- **Feature 1 — Split by Grade (`24915433799.zip`)**: `status=created`, `laps=23` (`climb=6`, `flat=12`, `descent=5`), `minLap=320.0 m`, `err=0.0 m`; Flat guards: `25271317917=flatCourseNoTransitions`, `25136401457=flatCourseNoTransitions`; Indoor guard: `noElevationStream`
+- **Feature 2 — `24915433799.zip` Propulsion**: `62.43% Hip / 37.57% Leg` (`hipDriven`, `high`), `L1-2=36.36%`, `L16-24=69.83%`, `L8=58.7%`, `rollingPts=9012`
+- **Feature 2 — `25271317917.zip` Active-Only Propulsion**: `31.37% Hip` (`high`), per-lap={L2: 34.38, L4: 25.99, L6: 25.28, L8: 39.79}
+- **Feature 2 — `25136401457.zip` TCX Propulsion**: `propulsionSummaryIsNull=true`, `nonNullLapCount=0`
+- **Synthetic Counter-Tests**: `gradeConfounderΔ=1.69 pp` (`pass=true`), `noPowerWeightSum=1.0`, `steepSlopeFlag=true` (`wHat3=0.0805`), `llmZeroDerivedPropulsionPassed=true`
 

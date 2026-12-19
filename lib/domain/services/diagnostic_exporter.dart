@@ -13,6 +13,7 @@ import '../models/lap_filter_state.dart';
 import '../models/lap_inspector_data.dart';
 import '../models/lap_track_telemetry.dart';
 import '../models/llm_prompt_export.dart';
+import '../models/propulsion_analysis.dart';
 import '../models/raw_fit_activity.dart';
 import '../models/runner_profile.dart';
 import '../models/session_run_type.dart';
@@ -24,6 +25,7 @@ import 'lap_editor_map_service.dart';
 import 'lap_editor_service.dart';
 import 'lap_inspector_service.dart';
 import 'llm_prompt_exporter.dart';
+import 'propulsion_engine.dart';
 import 'run_type_detector.dart';
 import 'signal_cleaner.dart';
 import 'split_calculator.dart';
@@ -91,6 +93,11 @@ class DiagnosticExporter {
       scenarios: scenarios,
     );
     map['sprint14LlmPromptExport'] = _buildSprint14AuditJson(
+      baseline: baseline,
+      baselinePrepared: baselinePrepared,
+      scenarios: scenarios,
+    );
+    map['sprint15SmartLapsAndPropulsion'] = _buildSprint15AuditJson(
       baseline: baseline,
       baselinePrepared: baselinePrepared,
       scenarios: scenarios,
@@ -980,6 +987,13 @@ class DiagnosticExporter {
     );
 
     _appendSprint14MarkdownSection(
+      buf,
+      baseline: baseline,
+      baselinePrepared: baselinePrepared,
+      scenarios: scenarios,
+    );
+
+    _appendSprint15MarkdownSection(
       buf,
       baseline: baseline,
       baselinePrepared: baselinePrepared,
@@ -2321,7 +2335,7 @@ class DiagnosticExporter {
     for (final e in fixtures.entries) {
       final m = e.value as Map<String, dynamic>;
       buf.writeln(
-        '- **`${e.key}` Chart 1 Tracks**: `available=${m['availableCount']}/14`, `defaults=${m['defaultTracks']}`, `unifiedPaceGap=${m['defaultIsUnifiedPaceGap']}`, `elevFloorSpan=${(m['elevationFloorSpanM'] as double).toStringAsFixed(2)} m`, `unavailable=${m['unavailableTracks']}`',
+        '- **`${e.key}` Chart 1 Tracks**: `available=${m['availableCount']}/${ExplorerMetric.values.length}`, `defaults=${m['defaultTracks']}`, `unifiedPaceGap=${m['defaultIsUnifiedPaceGap']}`, `elevFloorSpan=${(m['elevationFloorSpanM'] as double).toStringAsFixed(2)} m`, `unavailable=${m['unavailableTracks']}`',
       );
     }
     buf.writeln(
@@ -2969,6 +2983,404 @@ class DiagnosticExporter {
         '| `${entry.key}` | `${f['autoBinWidthSec']}s` | ${f['compactRows']} | ${f['compactEstimatedTokens']} / ${f['compactItEstimatedTokens']} | ${f['full1HzRows']} (${f['full1HzApproxSizeKb']} KB) | ${f['lapCount']} (${f['uiIncludedLapCount']}) | ${f['hasWorkoutPlan']} | `$caveats` | $derivedOk / $privacyOk |',
       );
     }
+    buf.writeln();
+  }
+
+  Map<String, dynamic> _buildSprint15AuditJson({
+    required AnalyzedActivity baseline,
+    PreparedRawActivity? baselinePrepared,
+    required List<DiagnosticScenarioReport> scenarios,
+  }) {
+    const analyzer = ActivityAnalyzer();
+    const lapEditor = LapEditorService();
+    const propulsion = PropulsionEngine();
+    const llmExporter = LlmPromptExporter();
+
+    AnalyzedActivity? activeOnlyAct;
+    PreparedRawActivity? activeOnlyPrep;
+    AnalyzedActivity? tcxAct;
+    PreparedRawActivity? tcxPrep;
+    for (final s in scenarios) {
+      if (s.key == '25271317917_defaultActiveOnly') {
+        activeOnlyAct = s.activity;
+        activeOnlyPrep = s.prepared;
+      } else if (s.key == '25136401457_tcxTrackRun') {
+        tcxAct = s.activity;
+        tcxPrep = s.prepared;
+      }
+    }
+
+    final longPrep = baselinePrepared ?? analyzer.prepare(baseline.rawActivity);
+    final longHasElev =
+        LapTrackStreamAvailability.fromPrepared(longPrep).hasValidElevationStream;
+    final singleLap = lapEditor.collapseToSingleLap(
+      rawTotalDistanceM: longPrep.rawTotalDistanceM,
+    );
+    final singleLapConservationErrM = singleLap.isEmpty
+        ? -1.0
+        : (singleLap.first.distanceM - longPrep.rawTotalDistanceM).abs();
+    final longGradeSplit = lapEditor.autoSplitByTerrainGrade(
+      fullCleaned: longPrep.fullCleanedRecords,
+      rawTotalDistanceM: longPrep.rawTotalDistanceM,
+      hasValidElevationStream: longHasElev,
+    );
+    final longGradeSplitTotalDistM = longGradeSplit.laps
+        .fold<double>(0.0, (sum, l) => sum + l.distanceM);
+    final longGradeSplitMinLapM = longGradeSplit.laps.isEmpty
+        ? 0.0
+        : longGradeSplit.laps.map((l) => l.distanceM).reduce(math.min);
+
+    final activeGradeStatus = activeOnlyAct != null
+        ? () {
+            final prep = activeOnlyPrep ?? analyzer.prepare(activeOnlyAct!.rawActivity);
+            final hasElev = LapTrackStreamAvailability.fromPrepared(prep)
+                .hasValidElevationStream;
+            return lapEditor.autoSplitByTerrainGrade(
+              fullCleaned: prep.fullCleanedRecords,
+              rawTotalDistanceM: prep.rawTotalDistanceM,
+              hasValidElevationStream: hasElev,
+            );
+          }()
+        : null;
+
+    final tcxGradeStatus = tcxAct != null
+        ? () {
+            final prep = tcxPrep ?? analyzer.prepare(tcxAct!.rawActivity);
+            final hasElev = LapTrackStreamAvailability.fromPrepared(prep)
+                .hasValidElevationStream;
+            return lapEditor.autoSplitByTerrainGrade(
+              fullCleaned: prep.fullCleanedRecords,
+              rawTotalDistanceM: prep.rawTotalDistanceM,
+              hasValidElevationStream: hasElev,
+            );
+          }()
+        : null;
+
+    double? meanLapHip(AnalyzedActivity act, int startLap, int endLap) {
+      final vals = <double>[];
+      for (final l in act.includedLapSummaries) {
+        final idx = l.originalLapIndex ?? l.splitIndex;
+        if (idx >= startLap && idx <= endLap && l.propulsion != null) {
+          vals.add(l.propulsion!.hipDrivePercent);
+        }
+      }
+      if (vals.isEmpty) return null;
+      return vals.reduce((a, b) => a + b) / vals.length;
+    }
+
+    double? lapHip(AnalyzedActivity act, int lapNum) {
+      for (final l in act.includedLapSummaries) {
+        if ((l.originalLapIndex ?? l.splitIndex) == lapNum) {
+          return l.propulsion?.hipDrivePercent;
+        }
+      }
+      return null;
+    }
+
+    // Synthetic counter-tests for Sprint 15 invariants
+    final flatUnit = propulsion.evaluateUnit(
+      speedMs: 3.3,
+      legLengthM: 0.80,
+      bodyMassKg: 91.0,
+      overstridingRiskIndex: 25.0,
+      verticalRatioPercent: 7.6,
+      verticalOscillationCm: 8.0,
+      legStiffnessKNm: 11.2,
+      stanceTimeMs: 245.0,
+      stepDutyFactorPercent: 74.0,
+      gradePercent: 0.0,
+      gradeAdjustedRunningEffectiveness: 0.74,
+      isStrydPower: false,
+      confidence: PropulsionConfidence.high,
+    );
+    final uphillUnit = propulsion.evaluateUnit(
+      speedMs: 3.3,
+      legLengthM: 0.80,
+      bodyMassKg: 91.0,
+      overstridingRiskIndex: 25.0,
+      verticalRatioPercent: 7.6,
+      verticalOscillationCm: 8.0,
+      legStiffnessKNm: 11.2,
+      stanceTimeMs: 257.0, // +12 ms expected uphill shift
+      stepDutyFactorPercent: 76.8, // +2.8% expected uphill shift
+      gradePercent: 4.0,
+      gradeAdjustedRunningEffectiveness: 0.74,
+      isStrydPower: false,
+      confidence: PropulsionConfidence.high,
+    );
+    final gradeConfounderDeltaPp = (flatUnit != null && uphillUnit != null)
+        ? (uphillUnit.hipDrivePercent - flatUnit.hipDrivePercent).abs()
+        : 999.0;
+
+    final noPowerUnit = propulsion.evaluateUnit(
+      speedMs: 3.3,
+      legLengthM: 0.80,
+      bodyMassKg: 91.0,
+      overstridingRiskIndex: 22.0,
+      verticalRatioPercent: 7.2,
+      verticalOscillationCm: 7.8,
+      legStiffnessKNm: 11.5,
+      stanceTimeMs: 240.0,
+      stepDutyFactorPercent: 73.0,
+      gradePercent: 0.0,
+      gradeAdjustedRunningEffectiveness: null,
+      isStrydPower: false,
+      confidence: PropulsionConfidence.high,
+    );
+    final noPowerWeightSum = noPowerUnit == null
+        ? 0.0
+        : noPowerUnit.effectiveWeights.values.fold<double>(0.0, (a, b) => a + b);
+
+    final steepUnit = propulsion.evaluateUnit(
+      speedMs: 3.0,
+      legLengthM: 0.80,
+      bodyMassKg: 91.0,
+      overstridingRiskIndex: 25.0,
+      verticalRatioPercent: 7.6,
+      verticalOscillationCm: 8.0,
+      legStiffnessKNm: 11.0,
+      stanceTimeMs: 255.0,
+      stepDutyFactorPercent: 76.0,
+      gradePercent: 10.0,
+      gradeAdjustedRunningEffectiveness: 0.73,
+      isStrydPower: false,
+      confidence: PropulsionConfidence.high,
+    );
+
+    final indoorSplit = lapEditor.autoSplitByTerrainGrade(
+      fullCleaned: const [],
+      rawTotalDistanceM: 5000.0,
+      hasValidElevationStream: false,
+    );
+
+    final llmExportLong = llmExporter.export(
+      activity: baseline,
+      profile: baseline.profile,
+      locale: AppLocale.en,
+      granularity: LlmExportGranularity.auto,
+      fullCleanedRecords: longPrep.fullCleanedRecords,
+    );
+    const bannedPropulsionTerms = [
+      'hipDrivePercent',
+      'legDrivePercent',
+      'terrainCategory',
+      'Hip-Driven',
+      'Leg-Driven',
+      "Corsa d'Anca",
+      'Corsa di Gamba',
+    ];
+    final llmLeaks = [
+      for (final term in bannedPropulsionTerms)
+        if (llmExportLong.text.contains(term)) term,
+    ];
+
+    return {
+      'triFixtureInvariance': {
+        '24915433799_zip': {
+          'overall': baseline.healthScores.overallScore,
+          'spring': baseline.healthScores.springMassElasticity,
+          'economy': baseline.healthScores.gaitPropulsionEconomy,
+          'symmetry': baseline.healthScores.bilateralSymmetry,
+          'durability': baseline.healthScores.cardiovascularNeuromuscularDurability,
+          'distanceM': double.parse(baseline.totalDistanceM.toStringAsFixed(2)),
+          'paHrPercent': baseline.aerobicDecouplingPaHrPercent,
+          'bfdi': baseline.biomechanicalFatigueDriftIndex,
+          'prescriptionCount': baseline.coachingPrescriptions.length,
+        },
+        if (activeOnlyAct != null)
+          '25271317917_zip_activeOnly': {
+            'overall': activeOnlyAct.healthScores.overallScore,
+            'distanceM':
+                double.parse(activeOnlyAct.totalDistanceM.toStringAsFixed(2)),
+            'paHrPercent': activeOnlyAct.aerobicDecouplingPaHrPercent,
+          },
+        if (tcxAct != null)
+          '25136401457_zip_tcx': {
+            'overall': tcxAct.healthScores.overallScore,
+            'availablePillarCount': tcxAct.healthScores.availablePillarCount,
+            'spring': tcxAct.healthScores.springMassElasticity,
+            'symmetry': tcxAct.healthScores.bilateralSymmetry,
+          },
+      },
+      'feature1SmartLapDivision': {
+        '24915433799_singleLap': {
+          'lapCount': singleLap.length,
+          'conservationErrorM':
+              double.parse(singleLapConservationErrM.toStringAsFixed(4)),
+          'phase': singleLap.isEmpty ? null : singleLap.first.phase.name,
+          'manualRunType':
+              singleLap.isEmpty ? null : singleLap.first.manualRunType?.name,
+        },
+        '24915433799_splitByGrade': {
+          'status': longGradeSplit.status.name,
+          'lapCount': longGradeSplit.laps.length,
+          'climbCount': longGradeSplit.climbCount,
+          'flatCount': longGradeSplit.flatCount,
+          'descentCount': longGradeSplit.descentCount,
+          'rawElevationRangeM':
+              double.parse(longGradeSplit.rawElevationRangeM.toStringAsFixed(2)),
+          'totalDistanceM':
+              double.parse(longGradeSplitTotalDistM.toStringAsFixed(2)),
+          'conservationErrorM': double.parse(
+            (longGradeSplitTotalDistM - longPrep.rawTotalDistanceM)
+                .abs()
+                .toStringAsFixed(4),
+          ),
+          'minLapDistanceM':
+              double.parse(longGradeSplitMinLapM.toStringAsFixed(2)),
+        },
+        if (activeGradeStatus != null)
+          '25271317917_flatGuardStatus': activeGradeStatus.status.name,
+        if (tcxGradeStatus != null)
+          '25136401457_flatGuardStatus': tcxGradeStatus.status.name,
+        'indoorGuardStatus': indoorSplit.status.name,
+      },
+      'feature2PropulsionAnalysis': {
+        '24915433799_zip': {
+          'confidence': baseline.propulsionSummary?.confidence.name,
+          'sessionHipPct': baseline.propulsionSummary == null
+              ? null
+              : double.parse(
+                  baseline.propulsionSummary!.hipDrivePercent.toStringAsFixed(2)),
+          'sessionLegPct': baseline.propulsionSummary == null
+              ? null
+              : double.parse(
+                  baseline.propulsionSummary!.legDrivePercent.toStringAsFixed(2)),
+          'patternBias': baseline.propulsionSummary?.patternBias.name,
+          'coldStartL1_2HipPct': meanLapHip(baseline, 1, 2) == null
+              ? null
+              : double.parse(meanLapHip(baseline, 1, 2)!.toStringAsFixed(2)),
+          'settledL16_24HipPct': meanLapHip(baseline, 16, 24) == null
+              ? null
+              : double.parse(meanLapHip(baseline, 16, 24)!.toStringAsFixed(2)),
+          'uphillL8HipPct': lapHip(baseline, 8) == null
+              ? null
+              : double.parse(lapHip(baseline, 8)!.toStringAsFixed(2)),
+          'validRollingSampleCount':
+              baseline.propulsionSummary?.validRollingSampleCount ?? 0,
+          'hasPowerFactor': baseline.propulsionSummary?.hasPowerFactor ?? false,
+        },
+        if (activeOnlyAct != null)
+          '25271317917_zip_activeOnly': {
+            'confidence': activeOnlyAct.propulsionSummary?.confidence.name,
+            'sessionHipPct': activeOnlyAct.propulsionSummary == null
+                ? null
+                : double.parse(activeOnlyAct.propulsionSummary!.hipDrivePercent
+                    .toStringAsFixed(2)),
+            'activeLapHipPct': {
+              for (final l in activeOnlyAct.includedLapSummaries)
+                'L${l.originalLapIndex ?? l.splitIndex}': l.propulsion == null
+                    ? null
+                    : double.parse(
+                        l.propulsion!.hipDrivePercent.toStringAsFixed(2)),
+            },
+          },
+        if (tcxAct != null)
+          '25136401457_zip_tcx': {
+            'propulsionSummaryIsNull': tcxAct.propulsionSummary == null,
+            'nonNullLapCount': tcxAct.includedLapSummaries
+                .where((l) => l.propulsion != null)
+                .length,
+          },
+      },
+      'syntheticCounterTests': {
+        'gradeConfounderDeltaPp':
+            double.parse(gradeConfounderDeltaPp.toStringAsFixed(2)),
+        'gradeConfounderPassed': gradeConfounderDeltaPp <= 5.0,
+        'noPowerWeightSum': double.parse(noPowerWeightSum.toStringAsFixed(4)),
+        'noPowerHasPowerFactor': noPowerUnit?.hasPowerFactor ?? true,
+        'steepSlopeContextFlag': steepUnit?.isSteepSlopeContext ?? false,
+        'steepSlopeStiffnessWeight': steepUnit == null
+            ? null
+            : double.parse(
+                (steepUnit.effectiveWeights[PropulsionFactor.legStiffness] ?? 0.0)
+                    .toStringAsFixed(4),
+              ),
+        'llmZeroDerivedPropulsionLeaks': llmLeaks,
+        'llmZeroDerivedPropulsionPassed': llmLeaks.isEmpty,
+      },
+    };
+  }
+
+  void _appendSprint15MarkdownSection(
+    StringBuffer buf, {
+    required AnalyzedActivity baseline,
+    PreparedRawActivity? baselinePrepared,
+    required List<DiagnosticScenarioReport> scenarios,
+  }) {
+    final audit = _buildSprint15AuditJson(
+      baseline: baseline,
+      baselinePrepared: baselinePrepared,
+      scenarios: scenarios,
+    );
+    final inv = audit['triFixtureInvariance'] as Map<String, dynamic>;
+    final f1 = audit['feature1SmartLapDivision'] as Map<String, dynamic>;
+    final f2 = audit['feature2PropulsionAnalysis'] as Map<String, dynamic>;
+    final syn = audit['syntheticCounterTests'] as Map<String, dynamic>;
+    final longInv = inv['24915433799_zip'] as Map<String, dynamic>;
+    final activeInv = inv['25271317917_zip_activeOnly'] as Map<String, dynamic>?;
+    final tcxInv = inv['25136401457_zip_tcx'] as Map<String, dynamic>?;
+    final longSplit = f1['24915433799_splitByGrade'] as Map<String, dynamic>;
+    final longSingle = f1['24915433799_singleLap'] as Map<String, dynamic>;
+    final longF2 = f2['24915433799_zip'] as Map<String, dynamic>;
+    final activeF2 = f2['25271317917_zip_activeOnly'] as Map<String, dynamic>?;
+    final tcxF2 = f2['25136401457_zip_tcx'] as Map<String, dynamic>?;
+
+    buf.writeln();
+    buf.writeln('---');
+    buf.writeln(
+      '## 16. Sprint 15 Smart Lap Division & Hip-vs-Leg Propulsion Audit',
+    );
+    buf.writeln();
+    buf.writeln(
+      '- **Sprint 1–14 Tri-Fixture Analytical Invariance**: '
+      '`24915433799.zip` = `${longInv['overall']}/100` '
+      '(`rx=${longInv['prescriptionCount']}`), '
+      '`25271317917.zip` Active-Only = `${activeInv?['overall']}/100`, '
+      '`25136401457.zip` TCX = `${tcxInv?['overall']}/100` (`${tcxInv?['availablePillarCount']}/4` pillars)',
+    );
+    buf.writeln(
+      '- **Feature 1 — Single Lap (`24915433799.zip`)**: '
+      '`laps=${longSingle['lapCount']}`, `err=${longSingle['conservationErrorM']} m`, '
+      '`phase=${longSingle['phase']}`, `manualRunType=${longSingle['manualRunType']}`',
+    );
+    buf.writeln(
+      '- **Feature 1 — Split by Grade (`24915433799.zip`)**: '
+      '`status=${longSplit['status']}`, `laps=${longSplit['lapCount']}` '
+      '(`climb=${longSplit['climbCount']}`, `flat=${longSplit['flatCount']}`, `descent=${longSplit['descentCount']}`), '
+      '`minLap=${longSplit['minLapDistanceM']} m`, `err=${longSplit['conservationErrorM']} m`; '
+      'Flat guards: `25271317917=${f1['25271317917_flatGuardStatus']}`, '
+      '`25136401457=${f1['25136401457_flatGuardStatus']}`; '
+      'Indoor guard: `${f1['indoorGuardStatus']}`',
+    );
+    buf.writeln(
+      '- **Feature 2 — `24915433799.zip` Propulsion**: '
+      '`${longF2['sessionHipPct']}% Hip / ${longF2['sessionLegPct']}% Leg` '
+      '(`${longF2['patternBias']}`, `${longF2['confidence']}`), '
+      '`L1-2=${longF2['coldStartL1_2HipPct']}%`, `L16-24=${longF2['settledL16_24HipPct']}%`, '
+      '`L8=${longF2['uphillL8HipPct']}%`, `rollingPts=${longF2['validRollingSampleCount']}`',
+    );
+    if (activeF2 != null) {
+      buf.writeln(
+        '- **Feature 2 — `25271317917.zip` Active-Only Propulsion**: '
+        '`${activeF2['sessionHipPct']}% Hip` (`${activeF2['confidence']}`), '
+        'per-lap=${activeF2['activeLapHipPct']}',
+      );
+    }
+    if (tcxF2 != null) {
+      buf.writeln(
+        '- **Feature 2 — `25136401457.zip` TCX Propulsion**: '
+        '`propulsionSummaryIsNull=${tcxF2['propulsionSummaryIsNull']}`, '
+        '`nonNullLapCount=${tcxF2['nonNullLapCount']}`',
+      );
+    }
+    buf.writeln(
+      '- **Synthetic Counter-Tests**: '
+      '`gradeConfounderΔ=${syn['gradeConfounderDeltaPp']} pp` (`pass=${syn['gradeConfounderPassed']}`), '
+      '`noPowerWeightSum=${syn['noPowerWeightSum']}`, '
+      '`steepSlopeFlag=${syn['steepSlopeContextFlag']}` (`wHat3=${syn['steepSlopeStiffnessWeight']}`), '
+      '`llmZeroDerivedPropulsionPassed=${syn['llmZeroDerivedPropulsionPassed']}`',
+    );
     buf.writeln();
   }
 

@@ -1,3 +1,5 @@
+import 'editable_lap.dart';
+import 'propulsion_analysis.dart';
 import 'raw_fit_activity.dart';
 import 'session_run_type.dart';
 
@@ -106,7 +108,8 @@ enum LapOverlayMetric {
   cadence,
   gct,
   gctBalance,
-  kLeg;
+  kLeg,
+  hipDrivePercent;
 
   bool get isInvertedAxis =>
       this == LapOverlayMetric.pace || this == LapOverlayMetric.gap;
@@ -274,6 +277,8 @@ class LapTerrainSummary {
   final double elevationAxisMinM;
   final double elevationAxisMaxM;
   final double elevationPlotSpanM;
+  final LapTerrainCategory? terrainCategory;
+  final PropulsionEstimate? propulsion;
 
   const LapTerrainSummary({
     required this.lapIndex,
@@ -296,6 +301,8 @@ class LapTerrainSummary {
     required this.elevationAxisMinM,
     required this.elevationAxisMaxM,
     required this.elevationPlotSpanM,
+    this.terrainCategory,
+    this.propulsion,
   });
 }
 
@@ -321,6 +328,7 @@ class LapProfileSample {
   final double? smoothed5sStanceTimeMs;
   final double? smoothed5sStanceTimeBalancePercent; // % Left
   final double? smoothed5sLegStiffnessKNm;
+  final double? smoothed30sHipDrivePercent;
 
   const LapProfileSample({
     required this.indexInLap,
@@ -343,6 +351,7 @@ class LapProfileSample {
     this.smoothed5sStanceTimeMs,
     this.smoothed5sStanceTimeBalancePercent,
     this.smoothed5sLegStiffnessKNm,
+    this.smoothed30sHipDrivePercent,
   });
 
   double? valueForMetric(LapOverlayMetric metric) {
@@ -365,6 +374,8 @@ class LapProfileSample {
         return smoothed5sStanceTimeBalancePercent;
       case LapOverlayMetric.kLeg:
         return smoothed5sLegStiffnessKNm;
+      case LapOverlayMetric.hipDrivePercent:
+        return smoothed30sHipDrivePercent;
     }
   }
 }

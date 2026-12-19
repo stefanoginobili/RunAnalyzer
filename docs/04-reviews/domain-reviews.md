@@ -660,3 +660,64 @@ Audited `LlmPromptExporter` line-by-line and verified `diagnostic-report.md` §1
 
 ### 5. Sign-Off
 All Sprint 14 (§17) scientific, zero-derived-data, privacy-redaction, telemetry-hygiene, sensor-caveat, bilingual (`EN`/`IT`), and responsive criteria are satisfied with **100% Sprint 1–13 tri-fixture invariance**. Cleared for Client Demo (**`APPROVED_FOR_DEMO`**).
+
+
+---
+
+## DREV-15 — Sprint 15 (v1.14) Pre-Demo Domain Validation: Smart Lap Division (Single Lap & Macro-Slope Auto-Lapping), Universal Terrain Slope Tags & Hip-Driven vs. Leg-Driven Running Propulsion Analysis
+
+- **Date**: `2026-12-19`
+- **Reviewer**: Domain Expert (Running & Biomechanics Consultant)
+- **Reference Specification**: [`docs/01-product/domain-guidelines.md`](../01-product/domain-guidelines.md) (§18)
+- **Audited Artifacts**:
+  - [`docs/04-reviews/screenshots/diagnostic-report.md`](./screenshots/diagnostic-report.md) (§1–§16, specifically §16 `Sprint 15 Smart Lap Division & Hip-vs-Leg Propulsion Audit`)
+  - [`docs/04-reviews/screenshots/diagnostic-report.json`](./screenshots/diagnostic-report.json) (`sprint15SmartLapsAndPropulsion` payload)
+  - [`68-sprint15-lap-editor-auto-grade-and-single-lap-desktop.png`](./screenshots/68-sprint15-lap-editor-auto-grade-and-single-lap-desktop.png)
+  - [`69-sprint15-tier3-chart8-hip-vs-leg-and-drivers-desktop.png`](./screenshots/69-sprint15-tier3-chart8-hip-vs-leg-and-drivers-desktop.png)
+  - [`70-sprint15-chart1-hip-drive-track-and-tier4-col-desktop.png`](./screenshots/70-sprint15-chart1-hip-drive-track-and-tier4-col-desktop.png)
+  - [`71-sprint15-italian-tcx-guards-and-flat-notice-desktop.png`](./screenshots/71-sprint15-italian-tcx-guards-and-flat-notice-desktop.png)
+  - [`72-sprint15-mobile-portrait-lap-editor-and-chart8.png`](./screenshots/72-sprint15-mobile-portrait-lap-editor-and-chart8.png)
+- **Verdict**: **`APPROVED_FOR_DEMO`**
+
+### 1. Quantitative & Tri-Fixture Tier 1 / Virtual Coach Invariance Audit (§18.4.1)
+Verified **100% bit-for-bit Sprint 1–14 analytical, Tier 1 Health Pillar, and Virtual Coach invariance** (`302 / 302` passing Docker tests, `72 / 72` Golden PNGs, `0` analyzer warnings):
+- **`24915433799.zip` (`29/29` Unstructured Long Run, `28.90 km`)**: Overall **`84 / 100`** (`81 / 85 / 84 / 86`), `Distance = 28,900.38 m`, `Pa:Hr = 4.20%`, `BFDI = 0.88 (~0.9 / 100)`, `prescriptionCount = 0`. **PASS.**
+- **`25271317917.zip` (Default `Active`-Only `L2, L4, L6, L8`, `6.38 km`)**: Overall **`71 / 100`**, `Distance = 6,384.90 m`, `Work-Bout Pa:Hr = 0.80%`. **PASS.**
+- **`25136401457.zip` (TCX `27/27`, `10.08 km`, `No Running Dynamics`)**: Overall **`83 / 100`** (`2/4` Pillars: `Spring = null`, `Symmetry = null`). **PASS.**
+- **Zero Tier 1 / Virtual Coach Pollution**: No Tier 1 KPI card/bar added; Virtual Running Coach Rules 1–5 strictly unmodified. **PASS.**
+
+### 2. Feature 1 — Smart Lap Division (`Single Lap`, `Split by Grade`) & Terrain Slope Tags Audit (§18.1–§18.2)
+- **Single Lap ("Blank Canvas") (`24915433799.zip`)**: Collapses `29 -> 1` lap spanning `[0.0, 28900.38 m]`, `conservationErrorM = 0.0 m`, `phase = unknown` (`Unstructured`), `manualRunType = null`. **PASS.**
+- **Auto-Split by Terrain Grade (`24915433799.zip`, `rawElevationRangeM = 65.8 m`)**:
+  - `status = created`, produces **`23` contiguous terrain laps** (`6` climbs, `12` flats, `5` descents), `minLapDistanceM = 320.0 m` (strictly respecting `>= 50 m` floor and `>= 250 m / >= 6.0 m` hill prominence), `totalDistanceM = 28,900.38 m`, `conservationErrorM = 0.0 m`.
+  - Visually verified on PNG 68 that interior lap pins align accurately with topographic climb/descent inflections along the elevation profile. **PASS.**
+- **Non-Destructive Flat-Course & Indoor Guards**:
+  - `25271317917.zip` $\rightarrow$ `flatCourseNoTransitions` (existing `10` laps preserved). **PASS.**
+  - `25136401457.zip` (TCX) $\rightarrow$ `flatCourseNoTransitions` (existing `27` laps preserved; visually verified Italian banner in PNG 71). **PASS.**
+  - Synthetic indoor / null-elevation stream $\rightarrow$ `noElevationStream` (button disabled cleanly). **PASS.**
+
+### 3. Feature 2 — Hip-Driven vs. Leg-Driven Propulsion Model & Counter-Tests Audit (§18.3–§18.4)
+- **`24915433799.zip` (28.9 km Rolling Long Run — Tier 1 Pelvic RD Pod + Garmin Power)**:
+  - Session active-time-weighted mean: **`62.43% Hip / 37.57% Leg`** (`hipDriven`, `high` confidence, `hasPowerFactor = true`, `9,012` valid 30 s rolling samples) — tightly aligned with §18.3 calibration (`~63% Hip`).
+  - Intra-run biomechanical differentiation: Cold-start `L1–2` = **`36.36% Hip`** (Leg-Driven braking start) transitioning smoothly into settled groove `L16–24` = **`69.83% Hip`** (strong Hip-Driven horizontal glide).
+  - Uphill grade compensation verified on `L8` (`+2.2%` climb): **`58.7% Hip`** (`59% Hip / 41% Leg`, `Hip-Driven`), with drivers `Horizontal glide (VR 6.6%)`, `Compact stride (ORI 17)`, `Prolonged contact (GCT 267 ms)` — climb is **not** falsely penalized as Leg-Driven. **PASS.**
+- **`25271317917.zip` (`Active`-Only `4x1600m` Threshold Track)**:
+  - Session mean: **`31.37% Hip`** (`legDriven`, `high` confidence); per-lap progression: `L2: 34.38%` $\rightarrow$ `L4: 25.99%` $\rightarrow$ `L6: 25.28%` $\rightarrow$ `L8: 39.79%`.
+  - Accurately captures mid-workout overstriding (`ORI 48–52` in `L4/L6`) with drivers `Anterior braking (ORI 48)`, `Yielding spring (9.1 kN/m)`, `Low effectiveness (RE 0.70)`, followed by a **`+14.5 pp` Hip-Driven form recovery** in `L8`. **PASS.**
+- **`25136401457.zip` (TCX, No Running Dynamics)**:
+  - `propulsionSummaryIsNull = true`, `nonNullLapCount = 0`; zero fabricated probabilities from cadence alone; Chart 1 Track #15 (`hipDrivePercent`) cleanly disabled in `unavailableTracks`. **PASS.**
+- **Synthetic Scientific Counter-Tests**:
+  - **Grade Confounder (`0%` flat vs `+4.0%` uphill)**: `gradeConfounderDeltaPp = 1.69 pp` (`<= 5.0 pp`, `pass = true`). **PASS.**
+  - **No-Power Weight Renormalization**: `noPowerWeightSum = 1.0`, `noPowerHasPowerFactor = false`. **PASS.**
+  - **Steep-Slope Guard (`+10%`)**: `steepSlopeContextFlag = true`, `steepSlopeStiffnessWeight = 0.0805` (exact match to $0.07 / 0.87 = 0.08046$). **PASS.**
+  - **Sprint 14 LLM Export Zero-Derived-Data Invariance**: `llmZeroDerivedPropulsionLeaks = []`, `llmZeroDerivedPropulsionPassed = true` (confirms zero Hip/Leg leakage into Sprint 14 raw-telemetry prompt export). **PASS.**
+
+### 4. Visual, Font-Safety, Bilingual (`EN`/`IT`) & Responsive Golden PNG Audit (PNGs 68–72)
+- **PNG 68 (`lap-editor-auto-grade-and-single-lap-desktop`)**: Clean `Single Lap` & `Split by Grade` controls, `Created 23 terrain-grade laps` banner, `Unsaved Draft` pill, elevation-aligned boundary pins, and font-safe Material-icon Universal Terrain Slope Badges (`Climb (+2.8%)`, `Flat (+0.2%)`, `Descent (-3.1%)`). **PASS.**
+- **PNG 69 (`tier3-chart8-hip-vs-leg-and-drivers-desktop`)**: Top panel (`24915433799.zip`, `L8` focused) and bottom panel (`25271317917.zip` Active-Only, `L4` focused) render run-wide 100% split bar, confidence pill, `50%` dashed midline, `║` discontinuity seams on `4x1600m`, terrain badge, top 3 biomechanical driver pills, `1.0x` zoom bar, and transparent kinematic-estimate disclaimer footer. **PASS.**
+- **PNG 70 (`chart1-hip-drive-track-and-tier4-col-desktop`)**: Tier 2 Chart 1 displays all `15` track chips with `Hip Drive %` (Teal, solid, `0%–100%` + `50.0%` dashed reference) paired with `Grade` (Lime, dashed, `0%` reference) and dual readout `Hip 71% / Leg 29% | Grade +5.0%`; Tier 4 renders sticky `19`-column table with `HIP/LEG` immediately after `ORI` using soft non-punitive Amber/Neutral/Teal tinting (`61% L`, `66% L`, `53% L`, `53% H`, `55% H`). **PASS.**
+- **PNG 71 (`italian-tcx-guards-and-flat-notice-desktop`)**: Authentic Italian (`IT`) localization across Tier 3 Chart 8 (`CORSA D'ANCA VS. CORSA DI GAMBA` + `Telemetria Non Disponibile per Questo File` + `TCS` / `Oscillazione Verticale` chips), Tier 2 Chart 1 (disabled `Spinta Anca %` chip), Tier 4 (`ANCA/GAMBA` showing muted `—`), and Lap Editor (`Lap Unico`, `Lap per Pendenza`, non-destructive `Nessuna variazione significativa di pendenza rilevata (Percorso pianeggiante)` preserving `27/27` TCX laps). **PASS.**
+- **PNG 72 (`mobile-portrait-lap-editor-and-chart8`, `375 px`)**: Zero-overflow mobile layout wrapping `Single Lap` / `Split by Grade` cleanly and stacking Chart 8 zoom bar, summary split bar, `L16` readout, `Flat (+0.8%)` badge, 3 driver pills, and horizontal swipe cue cleanly; **zero missing-glyph `▯` boxes across all 5 PNGs**. **PASS.**
+
+### 5. Sign-Off
+All Sprint 15 (§18) mathematical, topographic, biomechanical, grade-compensation, graceful-degradation, font-safety, bilingual (`EN`/`IT`), and responsive criteria are fully satisfied with **100% Sprint 1–14 tri-fixture Tier 1 & Virtual Coach invariance**. Cleared for Client Demo (**`APPROVED_FOR_DEMO`**).

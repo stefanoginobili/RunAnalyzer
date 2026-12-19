@@ -74,6 +74,9 @@ class SamplePoint {
   final double? smoothedEfGap;
   final double? smoothedEfPower;
   final double? smoothedOri;
+  // Sprint 15: Hip-Driven vs. Leg-Driven propulsion likelihood track
+  final double? rawHipDrivePercent;
+  final double? smoothedHipDrivePercent;
 
   const SamplePoint({
     required this.index,
@@ -147,6 +150,8 @@ class SamplePoint {
     this.smoothedEfGap,
     this.smoothedEfPower,
     this.smoothedOri,
+    this.rawHipDrivePercent,
+    this.smoothedHipDrivePercent,
   })  : rawDistanceM = rawDistanceM ?? distanceM,
         rawElapsedSec = rawElapsedSec ?? elapsedSec;
 
@@ -155,7 +160,11 @@ class SamplePoint {
   double? get verticalOscillationCm => verticalOscillationMm != null ? verticalOscillationMm! / 10.0 : null;
   double? get stepLengthM => stepLengthMm != null ? stepLengthMm! / 1000.0 : null;
 
-  SamplePoint copyWith({double? distanceM}) {
+  SamplePoint copyWith({
+    double? distanceM,
+    double? rawHipDrivePercent,
+    double? smoothedHipDrivePercent,
+  }) {
     return SamplePoint(
       index: index,
       lapIndex: lapIndex,
@@ -228,6 +237,9 @@ class SamplePoint {
       smoothedEfGap: smoothedEfGap,
       smoothedEfPower: smoothedEfPower,
       smoothedOri: smoothedOri,
+      rawHipDrivePercent: rawHipDrivePercent ?? this.rawHipDrivePercent,
+      smoothedHipDrivePercent:
+          smoothedHipDrivePercent ?? this.smoothedHipDrivePercent,
     );
   }
 }

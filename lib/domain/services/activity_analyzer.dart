@@ -6,6 +6,7 @@ import '../models/coaching_insight.dart';
 import '../models/editable_lap.dart';
 import '../models/heuristic_phase_detection.dart';
 import '../models/lap_filter_state.dart';
+import '../models/lap_track_telemetry.dart';
 import '../models/raw_fit_activity.dart';
 import '../models/runner_profile.dart';
 import '../models/sample_point.dart';
@@ -17,6 +18,7 @@ import 'durability_engine.dart';
 import 'hardware_detection_service.dart';
 import 'heuristic_warmup_detector.dart';
 import 'lap_editor_service.dart';
+import 'propulsion_engine.dart';
 import 'run_type_detector.dart';
 import 'signal_cleaner.dart';
 import 'split_calculator.dart';
@@ -34,6 +36,7 @@ class ActivityAnalyzer {
   final HeuristicWarmupDetector _heuristicDetector;
   final ActivityPhaseFilterService _phaseFilterService;
   final LapEditorService _lapEditorService;
+  final PropulsionEngine _propulsionEngine;
 
   const ActivityAnalyzer({
     SignalCleaner signalCleaner = const SignalCleaner(),
@@ -47,6 +50,7 @@ class ActivityAnalyzer {
     ActivityPhaseFilterService phaseFilterService =
         const ActivityPhaseFilterService(),
     LapEditorService lapEditorService = const LapEditorService(),
+    PropulsionEngine propulsionEngine = const PropulsionEngine(),
   })  : _signalCleaner = signalCleaner,
         _biomechanicsEngine = biomechanicsEngine,
         _durabilityEngine = durabilityEngine,
@@ -56,7 +60,8 @@ class ActivityAnalyzer {
         _runTypeDetector = runTypeDetector,
         _heuristicDetector = heuristicDetector,
         _phaseFilterService = phaseFilterService,
-        _lapEditorService = lapEditorService;
+        _lapEditorService = lapEditorService,
+        _propulsionEngine = propulsionEngine;
 
   HeuristicWarmupDetector get heuristicDetector => _heuristicDetector;
   ActivityPhaseFilterService get phaseFilter => _phaseFilterService;
@@ -328,7 +333,22 @@ class ActivityAnalyzer {
     }
 
     // Discontinuity-clamped rolling averages (15s / 30s strictly inside segmentId)
-    final samples = _applyRollingAverages(initialSamples);
+    final baseSamples = _applyRollingAverages(initialSamples);
+    final hasValidElevationStream =
+        LapTrackStreamAvailability.fromPrepared(prepared)
+            .hasValidElevationStream;
+    final propulsionConfidence = _propulsionEngine.resolveConfidence(
+      hardware: prepared.detectedHardware,
+      samples: baseSamples,
+    );
+    final annotatedPropulsion = _propulsionEngine.annotateSamplePropulsion(
+      samples: baseSamples,
+      profile: profile,
+      isStrydPower: prepared.detectedHardware.isStrydPower,
+      hasValidElevationStream: hasValidElevationStream,
+      confidence: propulsionConfidence,
+    );
+    final samples = annotatedPropulsion.samples;
     final active = samples.where((s) => s.isRunningActive).toList();
 
     final rawAutoSplits = _splitCalculator.computeAutoKmSplits(samples);
@@ -339,6 +359,7 @@ class ActivityAnalyzer {
       contiguousBlocks: slice.blocks,
     );
 
+    final isStryd = prepared.detectedHardware.isStrydPower;
     final editableLapByIndex = <int, EditableLap>{
       for (final lap in effectiveEditableLaps) lap.lapIndex: lap,
     };
@@ -355,15 +376,36 @@ class ActivityAnalyzer {
           final isRowManual = activeRunTypeMode == RunTypeMode.perLap
               ? (edLap?.manualRunType != null)
               : isManualOverride;
-          return sp.copyWithRunType(
+          final withRunType = sp.copyWithRunType(
             autoDetectedRunType: autoRt,
             effectiveRunType: effectiveRt,
             isRunTypeManualOverride: isRowManual,
           );
+          final terrain = LapTerrainCategory.fromAvgGradePercent(
+            withRunType.avgGradePercent,
+            hasValidElevationStream: hasValidElevationStream,
+          );
+          final propulsion = _propulsionEngine.evaluateSplitSummary(
+            split: withRunType,
+            profile: profile,
+            isStrydPower: isStryd,
+            hasValidElevationStream: hasValidElevationStream,
+            confidence: propulsionConfidence,
+          );
+          return withRunType.copyWithAnalysis(
+            terrainCategory: terrain,
+            propulsion: propulsion,
+          );
         }(),
     ];
 
-    final autoSplits = activeRunTypeMode == RunTypeMode.perLap
+    final propulsionSummary = _propulsionEngine.summarizeSession(
+      includedLapSummaries: includedLapSummaries,
+      confidence: propulsionConfidence,
+      validRollingSampleCount: annotatedPropulsion.validRollingCount,
+    );
+
+    final mappedAutoSplits = activeRunTypeMode == RunTypeMode.perLap
         ? _splitCalculator.mapAutoKmSplitsToPerLapRunTypes(
             autoKmSplits: rawAutoSplits,
             includedLapSummaries: includedLapSummaries,
@@ -371,6 +413,22 @@ class ActivityAnalyzer {
             detector: _runTypeDetector,
           )
         : rawAutoSplits;
+    final autoSplits = <SplitSummary>[
+      for (final sp in mappedAutoSplits)
+        sp.copyWithAnalysis(
+          terrainCategory: LapTerrainCategory.fromAvgGradePercent(
+            sp.avgGradePercent,
+            hasValidElevationStream: hasValidElevationStream,
+          ),
+          propulsion: _propulsionEngine.evaluateSplitSummary(
+            split: sp,
+            profile: profile,
+            isStrydPower: isStryd,
+            hasValidElevationStream: hasValidElevationStream,
+            confidence: propulsionConfidence,
+          ),
+        ),
+    ];
 
     // Work-Bout Pa:Hr isolation (§10.5.2)
     final incActiveLaps =
@@ -563,7 +621,6 @@ class ActivityAnalyzer {
     final avgKLegDim = _mean(active.map((s) => s.dimensionlessLegStiffness));
     final avgOri = _mean(active.map((s) => s.overstridingRiskIndex));
 
-    final isStryd = prepared.detectedHardware.isStrydPower;
     final l0 =
         profile.effectiveLegLengthM > 0.1 ? profile.effectiveLegLengthM : 0.80;
     final refSpm = (152.0 + (6.5 * avgSpeed)) * math.sqrt(0.85 / l0) +
@@ -838,6 +895,7 @@ class ActivityAnalyzer {
       t3EndFrac: t3EndFrac,
       gpsTrackQuality: prepared.gpsTrackQuality,
       detectedHardware: prepared.detectedHardware,
+      propulsionSummary: propulsionSummary,
     );
   }
 

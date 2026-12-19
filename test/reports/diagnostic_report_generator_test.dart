@@ -452,6 +452,10 @@ void main() {
 
     // Sprint 12 Tier 2 Chart 1 14-Track Free Selection, Max-2 FIFO & Tri-Fixture Invariance Audit
     expect(mdStr, contains('Sprint 12 Tier 2 Chart 1 Free 14-Track Selection'));
+    expect(mdStr, contains('available=15/15'));
+    expect(mdStr, contains('available=7/15'));
+    expect(mdStr, isNot(contains('15/14')));
+    expect(mdStr, isNot(contains('7/14')));
     final sprint12 = decoded['sprint12ExplorerTracks'] as Map<String, dynamic>;
     final s12Scores =
         sprint12['triFixtureInvarianceScores'] as Map<String, dynamic>;
@@ -462,7 +466,7 @@ void main() {
     final s12Fixtures =
         sprint12['fixtureTrackAvailability'] as Map<String, dynamic>;
     final s12Long = s12Fixtures['24915433799_zip'] as Map<String, dynamic>;
-    expect(s12Long['availableCount'], equals(14));
+    expect(s12Long['availableCount'], equals(15));
     expect(s12Long['defaultTracks'], equals(['pace', 'gap']));
     expect(s12Long['defaultIsUnifiedPaceGap'], isTrue);
     expect(
@@ -471,7 +475,7 @@ void main() {
     );
 
     final s12Thresh = s12Fixtures['25271317917_zip'] as Map<String, dynamic>;
-    expect(s12Thresh['availableCount'], equals(14));
+    expect(s12Thresh['availableCount'], equals(15));
     expect(s12Thresh['elevationFloorSpanM'] as double, greaterThanOrEqualTo(12.0));
 
     final s12Tcx = s12Fixtures['25136401457_zip'] as Map<String, dynamic>;
@@ -486,6 +490,7 @@ void main() {
         'legStiffness',
         'verticalOscillation',
         'gctBalance',
+        'hipDrivePercent',
       ]),
     );
 
@@ -558,6 +563,41 @@ void main() {
     expect(s13Syn['standingRestIsRunningActive'], isFalse);
     expect(s13Syn['standingRestAutoRunType'], equals('recovery'));
     expect(s13Syn['standingRestActiveSamples'], equals(0));
+
+    // Sprint 15 Smart Lap Division & Hip-vs-Leg Propulsion Audit
+    expect(mdStr, contains('## 16. Sprint 15 Smart Lap Division'));
+    final sprint15 =
+        decoded['sprint15SmartLapsAndPropulsion'] as Map<String, dynamic>;
+    final s15Inv = sprint15['triFixtureInvariance'] as Map<String, dynamic>;
+    expect((s15Inv['24915433799_zip'] as Map<String, dynamic>)['overall'], equals(84));
+    expect((s15Inv['24915433799_zip'] as Map<String, dynamic>)['prescriptionCount'], equals(0));
+    expect((s15Inv['25271317917_zip_activeOnly'] as Map<String, dynamic>)['overall'], equals(71));
+    expect((s15Inv['25136401457_zip_tcx'] as Map<String, dynamic>)['overall'], equals(83));
+
+    final s15F1 = sprint15['feature1SmartLapDivision'] as Map<String, dynamic>;
+    final s15Single = s15F1['24915433799_singleLap'] as Map<String, dynamic>;
+    expect(s15Single['lapCount'], equals(1));
+    expect(s15Single['conservationErrorM'] as double, lessThanOrEqualTo(0.01));
+    final s15Split = s15F1['24915433799_splitByGrade'] as Map<String, dynamic>;
+    expect(s15Split['status'], equals('created'));
+    expect(s15Split['lapCount'] as int, greaterThan(1));
+    expect(s15Split['conservationErrorM'] as double, lessThanOrEqualTo(0.01));
+    expect(s15Split['minLapDistanceM'] as double, greaterThanOrEqualTo(50.0));
+    expect(s15F1['25271317917_flatGuardStatus'], equals('flatCourseNoTransitions'));
+    expect(s15F1['25136401457_flatGuardStatus'], equals('flatCourseNoTransitions'));
+    expect(s15F1['indoorGuardStatus'], equals('noElevationStream'));
+
+    final s15F2 = sprint15['feature2PropulsionAnalysis'] as Map<String, dynamic>;
+    final s15Tcx = s15F2['25136401457_zip_tcx'] as Map<String, dynamic>;
+    expect(s15Tcx['propulsionSummaryIsNull'], isTrue);
+    expect(s15Tcx['nonNullLapCount'], equals(0));
+
+    final s15Syn = sprint15['syntheticCounterTests'] as Map<String, dynamic>;
+    expect(s15Syn['gradeConfounderPassed'], isTrue);
+    expect(s15Syn['noPowerHasPowerFactor'], isFalse);
+    expect(s15Syn['noPowerWeightSum'] as double, closeTo(1.0, 0.001));
+    expect(s15Syn['steepSlopeContextFlag'], isTrue);
+    expect(s15Syn['llmZeroDerivedPropulsionPassed'], isTrue);
     expect(s13Syn['workBoutBfdiActivated'], isTrue);
     final s13Parity = s13Syn['singleSessionParity'] as Map<String, dynamic>;
     expect(s13Parity['absDiff'] as int, lessThanOrEqualTo(1));
