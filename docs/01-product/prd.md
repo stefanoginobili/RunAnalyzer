@@ -2410,3 +2410,23 @@ Following real-world client screenshot feedback (`docs/01-product/feedback-log.m
 ### 20.4 Sprint 16 Bilingual Copy Keys (`en` / `it`)
 
 Implements 100% of the canonical Sprint 16 glossary in [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md) §19.4.2 (`lap_editor_auto_grade_btn`, `lap_editor_auto_grade_tooltip`, `lap_editor_auto_grade_applied`, `lap_editor_auto_grade_flat_notice`, `grade_granularity_macro`/`_hint`, `grade_granularity_balanced`/`_hint`, `grade_granularity_detailed`/`_hint`, and all 5 `terrain_tag_*` keys: `steep_climb`, `gentle_climb`, `flat`, `gentle_descent`, `steep_descent`).
+
+
+---
+
+## 21. `RunAnalyzer v1.15.1` — Quick UX Enhancement: Direct On-Demand Lap Inspector Access from Tier 2 (`SynchronizedExplorerChart`)
+
+Following direct client usability feedback, **v1.15.1** enables opening the On-Demand Lap GPS Map & Elevation Inspector (`LapInspectorHost`) directly from **Tier 2 Chart 1 (`SynchronizedExplorerChart`)** in addition to Tier 4 (`SplitsHeatmapTable`), with zero impact on telemetry calculations or existing zoom/pan/scrub ergonomics:
+
+1. **Desktop Direct Canvas Click & Readout CTA (`width >= 1024 px`)**:
+   - Single-clicking any included lap on the Chart 1 canvas (`TapGestureRecognizer.onTapUp`, never `onTapDown`) opens `LapInspectorHost` for the clicked lap at the current zoom/pan viewport while keeping horizontal drag-scrub (`1.0x`), drag-pan (`> 1.0x`), and wheel zoom strictly conflict-free.
+   - A unified outer `MouseRegion` wraps both the scrub readout strip and the chart canvas so moving the pointer upward from a hovered lap to click the trailing readout CTA (`Inspect Lap {N}` / `Ispeziona Lap {N}`) never triggers a premature hover-reset snap-back.
+   - Displays `SystemMouseCursors.click` (`grab` when zoomed), a soft cyan hover lap band (`0.06` opacity) + brightened `L#` tag on multi-lap runs, and a subtle inline discoverability hint (`Click any lap on chart for GPS & Elevation Inspector`).
+2. **Mobile & Tablet Non-Disruptive Scrub + Explicit Lap CTA (`width < 1024 px`)**:
+   - Canvas taps and drags remain strictly dedicated to crosshair scrubbing and zoomed panning (never auto-launching the bottom sheet on canvas tap).
+   - The fixed-height scrub readout strip embeds a tap-friendly (`>= 32 px` min height) cyan CTA pill (`[map] Inspect Lap {N}` on tablet/landscape; compact `[map] Lap {N} ›` on `< 600 px` portrait) that opens the inspector for the currently scrubbed/default lap with zero RenderFlex overflow or layout flicker.
+3. **Live Visual Synchronization & Edge-Case Safety**:
+   - Whenever `controller.inspectedLapIndex` is active, Chart 1 renders a synchronized cyan highlight band (`0.11` fill, `2.0 px` top cap, highlighted `L#` tag) that tracks `Prev` / `Next` lap stepping live.
+   - Verified across single-lap runs, non-contiguous filtered laps (`includedLaps` guard + discontinuity-aligned spans), zoomed viewports (`1.0x–16.0x`), and 0-active-track elevation-only views in both `EN` and `IT`.
+4. **Bottom-Anchored Chart Zoom Controls (All Zoomable Charts & Lap Editor Timeline)**:
+   - Moves `ChartZoomToolbar` (`- | 1.0× | + | Reset`) out of card/track headers and places it directly below each plot canvas (aligned right, immediately beneath `ChartZoomViewportBar`) across Tier 2 Chart 1 (`SynchronizedExplorerChart`), Tier 3 Charts 2, 3, 4, 5, and 8 (`StiffnessScatterChart`, `GaitDutyRibbonChart`, `GctAsymmetryChart`, `AerobicDecouplingChart`, `HipVsLegPropulsionChart`), and the `LapEditorTrack` timeline so zoom buttons stay visually glued to the chart even when many track/filter chips are displayed above it.

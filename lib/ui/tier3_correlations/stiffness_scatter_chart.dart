@@ -549,16 +549,6 @@ class _StiffnessScatterChartState extends State<StiffnessScatterChart> {
           _modeButton(0, isIt ? 'TCS vs Rigidezza' : 'GCT vs Stiffness'),
           _modeButton(1, isIt ? 'Cadenza vs TCS' : 'Cadence vs GCT'),
           _modeButton(2, isIt ? 'Passo vs VR' : 'Pace vs VR'),
-          if (plotData != null)
-            ChartZoomToolbar(
-              keyPrefix: 'chart2',
-              zoom: _viewport.zoom,
-              locale: widget.locale,
-              compact: isMobile,
-              onZoomIn: () => setState(() => _viewport = _viewport.zoomIn()),
-              onZoomOut: () => setState(() => _viewport = _viewport.zoomOut()),
-              onReset: () => setState(() => _viewport = _viewport.reset()),
-            ),
         ],
       ),
       child: Column(
@@ -762,6 +752,22 @@ class _StiffnessScatterChartState extends State<StiffnessScatterChart> {
             startFraction: _viewport.clampedViewStartX,
             widthFraction: _viewport.visibleSpan,
           ),
+          if (plotData != null) ...[
+            const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.centerRight,
+              child: ChartZoomToolbar(
+                keyPrefix: 'chart2',
+                zoom: _viewport.zoom,
+                locale: widget.locale,
+                compact: isMobile,
+                onZoomIn: () => setState(() => _viewport = _viewport.zoomIn()),
+                onZoomOut: () =>
+                    setState(() => _viewport = _viewport.zoomOut()),
+                onReset: () => setState(() => _viewport = _viewport.reset()),
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           Wrap(
             alignment: WrapAlignment.center,

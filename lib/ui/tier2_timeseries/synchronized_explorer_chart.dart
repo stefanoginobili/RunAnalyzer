@@ -175,12 +175,39 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
     _pinchAnchorGlobalNorm = null;
   }
 
-  void _updateScrubFromLocalDx(double dx, double width, int sampleCount) {
-    if (sampleCount <= 1 || width <= 0.0) return;
+  int? _sampleIndexFromLocalDx(double dx, double width, int sampleCount) {
+    if (sampleCount <= 0 || width <= 0.0) return null;
+    if (sampleCount == 1) return 0;
     final viewportFraction = (dx / width).clamp(0.0, 1.0);
     final globalFraction = _viewport.fromViewportFraction(viewportFraction);
-    final sampleIdx = (globalFraction * (sampleCount - 1)).round();
+    return (globalFraction * (sampleCount - 1))
+        .round()
+        .clamp(0, sampleCount - 1);
+  }
+
+  void _updateScrubFromLocalDx(double dx, double width, int sampleCount) {
+    final sampleIdx = _sampleIndexFromLocalDx(dx, width, sampleCount);
+    if (sampleIdx == null) return;
     widget.controller.setHoveredIndex(sampleIdx);
+  }
+
+  void _handleDesktopCanvasTapUp(
+    TapUpDetails details,
+    double width,
+    AnalyzedActivity act,
+    List<SamplePoint> active,
+  ) {
+    final sampleIdx = _sampleIndexFromLocalDx(
+      details.localPosition.dx,
+      width,
+      active.length,
+    );
+    if (sampleIdx == null) return;
+    widget.controller.setHoveredIndex(sampleIdx);
+    final lapIdx = active[sampleIdx].lapIndex;
+    if (act.includedLaps.any((l) => l.lapIndex == lapIdx)) {
+      widget.controller.openLapInspector(lapIdx);
+    }
   }
 
   void _handlePinchStart(ScaleStartDetails details, double width) {
@@ -322,15 +349,6 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
                   ),
                 ),
               ),
-              ChartZoomToolbar(
-                keyPrefix: 'chart1',
-                zoom: _viewport.zoom,
-                locale: widget.controller.locale,
-                compact: isMobile,
-                onZoomIn: () => setState(() => _viewport = _viewport.zoomIn()),
-                onZoomOut: () => setState(() => _viewport = _viewport.zoomOut()),
-                onReset: () => setState(() => _viewport = _viewport.reset()),
-              ),
             ],
           ),
           child: Column(
@@ -355,7 +373,9 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
                 ],
               ),
 
-              if (plan.isUnifiedPaceGap || useTouch) ...[
+              if (plan.isUnifiedPaceGap ||
+                  useTouch ||
+                  act.includedLaps.isNotEmpty) ...[
                 const SizedBox(height: 6),
                 Wrap(
                   spacing: 10,
@@ -365,8 +385,18 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
                     if (plan.isUnifiedPaceGap) _buildUnifiedAxisPill(s),
                     if (useTouch)
                       Text(
-                        s.mobileExplorerTouchHint,
+                        s.explorerTouchInspectHint,
                         key: const ValueKey('chart1_touch_hint'),
+                        style: const TextStyle(
+                          color: LabTheme.textMuted,
+                          fontSize: 10,
+                          fontStyle: FontStyle.italic,
+                        ),
+                      )
+                    else if (act.includedLaps.isNotEmpty)
+                      Text(
+                        s.explorerDesktopInspectHint,
+                        key: const ValueKey('chart1_desktop_inspect_hint'),
                         style: const TextStyle(
                           color: LabTheme.textMuted,
                           fontSize: 10,
@@ -378,184 +408,219 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
               ],
               const SizedBox(height: 8),
 
-              // Fixed-Height Dynamic Scrub Readout Strip
-              _buildScrubReadoutStrip(
-                s: s,
-                act: act,
-                plan: plan,
-                hoveredSample: hoveredSample,
-                sampleIdx: sampleIdx,
-                isSoleGap: isSoleGap,
-                isMobile: isMobile,
-              ),
-              const SizedBox(height: 8),
-
-              // Plot Canvas + Zero-Track Overlay Hint
-              SizedBox(
-                height: chartHeight,
-                child: Stack(
+              // Unified MouseRegion over Readout Strip + Plot Canvas so moving
+              // from a hovered lap up to the "Inspect Lap" CTA never resets hover.
+              MouseRegion(
+                hitTestBehavior: HitTestBehavior.opaque,
+                onExit: (_) {
+                  if (!useTouch) {
+                    widget.controller.setHoveredIndex(null);
+                  }
+                },
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        final width = constraints.maxWidth;
-                        final isCompactWidth = width < 600.0;
-                        final gestures = <Type, GestureRecognizerFactory>{
-                          ChartSinglePointerHorizontalDragGestureRecognizer:
-                              GestureRecognizerFactoryWithHandlers<
-                                  ChartSinglePointerHorizontalDragGestureRecognizer>(
-                            () => ChartSinglePointerHorizontalDragGestureRecognizer(
-                              debugOwner: this,
-                            ),
-                            (ChartSinglePointerHorizontalDragGestureRecognizer
-                                inst) {
-                              inst.onStart = (d) {
-                                if (_viewport.isZoomed) {
-                                  _panStartViewport = _viewport;
-                                  _panStartFocalDx = d.localPosition.dx;
-                                } else {
-                                  _updateScrubFromLocalDx(
-                                    d.localPosition.dx,
-                                    width,
-                                    active.length,
-                                  );
-                                }
-                              };
-                              inst.onUpdate = (d) {
-                                if (_viewport.isZoomed &&
-                                    _panStartViewport != null &&
-                                    _panStartFocalDx != null &&
-                                    width > 0.0) {
-                                  final deltaFrac =
-                                      (d.localPosition.dx - _panStartFocalDx!) /
-                                          width;
-                                  final next = _panStartViewport!
-                                      .panByNormalizedDelta(deltaFrac);
-                                  if (next != _viewport) {
-                                    setState(() => _viewport = next);
-                                  }
-                                } else {
-                                  _updateScrubFromLocalDx(
-                                    d.localPosition.dx,
-                                    width,
-                                    active.length,
-                                  );
-                                }
-                              };
-                              inst.onEnd = (_) => _clearGestureModes();
-                              inst.onCancel = _clearGestureModes;
-                            },
-                          ),
-                          ChartPinchScaleGestureRecognizer:
-                              GestureRecognizerFactoryWithHandlers<
-                                  ChartPinchScaleGestureRecognizer>(
-                            () => ChartPinchScaleGestureRecognizer(
-                              debugOwner: this,
-                            ),
-                            (ChartPinchScaleGestureRecognizer inst) {
-                              inst.onStart = (d) => _handlePinchStart(d, width);
-                              inst.onUpdate =
-                                  (d) => _handlePinchUpdate(d, width);
-                              inst.onEnd = (_) => _clearGestureModes();
-                            },
-                          ),
-                          TapGestureRecognizer:
-                              GestureRecognizerFactoryWithHandlers<
-                                  TapGestureRecognizer>(
-                            () => TapGestureRecognizer(debugOwner: this),
-                            (TapGestureRecognizer inst) {
-                              inst.onTapDown = (d) => _updateScrubFromLocalDx(
-                                    d.localPosition.dx,
-                                    width,
-                                    active.length,
-                                  );
-                            },
-                          ),
-                        };
+                    // Fixed-Height Dynamic Scrub Readout Strip
+                    _buildScrubReadoutStrip(
+                      s: s,
+                      act: act,
+                      plan: plan,
+                      hoveredSample: hoveredSample,
+                      sampleIdx: sampleIdx,
+                      isSoleGap: isSoleGap,
+                      isMobile: isMobile,
+                      useTouch: useTouch,
+                    ),
+                    const SizedBox(height: 8),
 
-                        return Listener(
-                          onPointerSignal: (e) {
-                            handleChartZoomPointerSignal(
-                              event: e,
-                              currentZoom: _viewport.zoom,
-                              plotBounds: Rect.fromLTWH(
-                                0.0,
-                                0.0,
-                                width,
-                                chartHeight,
-                              ),
-                              onZoom: (nextZoom, anchorX, _) {
-                                if (!mounted) return;
-                                setState(() {
-                                  _viewport = _viewport.zoomAtAnchor(
-                                    nextZoom: nextZoom,
-                                    anchorFraction: anchorX,
+                    // Plot Canvas + Zero-Track Overlay Hint
+                    SizedBox(
+                      height: chartHeight,
+                      child: Stack(
+                        children: [
+                          LayoutBuilder(
+                            builder: (context, constraints) {
+                              final width = constraints.maxWidth;
+                              final isCompactWidth = width < 600.0;
+                              final gestures = <Type, GestureRecognizerFactory>{
+                                ChartSinglePointerHorizontalDragGestureRecognizer:
+                                    GestureRecognizerFactoryWithHandlers<
+                                        ChartSinglePointerHorizontalDragGestureRecognizer>(
+                                  () =>
+                                      ChartSinglePointerHorizontalDragGestureRecognizer(
+                                    debugOwner: this,
+                                  ),
+                                  (ChartSinglePointerHorizontalDragGestureRecognizer
+                                      inst) {
+                                    inst.onStart = (d) {
+                                      if (_viewport.isZoomed) {
+                                        _panStartViewport = _viewport;
+                                        _panStartFocalDx = d.localPosition.dx;
+                                      } else {
+                                        _updateScrubFromLocalDx(
+                                          d.localPosition.dx,
+                                          width,
+                                          active.length,
+                                        );
+                                      }
+                                    };
+                                    inst.onUpdate = (d) {
+                                      if (_viewport.isZoomed &&
+                                          _panStartViewport != null &&
+                                          _panStartFocalDx != null &&
+                                          width > 0.0) {
+                                        final deltaFrac = (d.localPosition.dx -
+                                                _panStartFocalDx!) /
+                                            width;
+                                        final next = _panStartViewport!
+                                            .panByNormalizedDelta(deltaFrac);
+                                        if (next != _viewport) {
+                                          setState(() => _viewport = next);
+                                        }
+                                      } else {
+                                        _updateScrubFromLocalDx(
+                                          d.localPosition.dx,
+                                          width,
+                                          active.length,
+                                        );
+                                      }
+                                    };
+                                    inst.onEnd = (_) => _clearGestureModes();
+                                    inst.onCancel = _clearGestureModes;
+                                  },
+                                ),
+                                ChartPinchScaleGestureRecognizer:
+                                    GestureRecognizerFactoryWithHandlers<
+                                        ChartPinchScaleGestureRecognizer>(
+                                  () => ChartPinchScaleGestureRecognizer(
+                                    debugOwner: this,
+                                  ),
+                                  (ChartPinchScaleGestureRecognizer inst) {
+                                    inst.onStart =
+                                        (d) => _handlePinchStart(d, width);
+                                    inst.onUpdate =
+                                        (d) => _handlePinchUpdate(d, width);
+                                    inst.onEnd = (_) => _clearGestureModes();
+                                  },
+                                ),
+                                TapGestureRecognizer:
+                                    GestureRecognizerFactoryWithHandlers<
+                                        TapGestureRecognizer>(
+                                  () => TapGestureRecognizer(debugOwner: this),
+                                  (TapGestureRecognizer inst) {
+                                    inst.onTapDown = (d) =>
+                                        _updateScrubFromLocalDx(
+                                          d.localPosition.dx,
+                                          width,
+                                          active.length,
+                                        );
+                                    inst.onTapUp = useTouch
+                                        ? null
+                                        : (d) => _handleDesktopCanvasTapUp(
+                                              d,
+                                              width,
+                                              act,
+                                              active,
+                                            );
+                                  },
+                                ),
+                              };
+
+                              return Listener(
+                                onPointerSignal: (e) {
+                                  handleChartZoomPointerSignal(
+                                    event: e,
+                                    currentZoom: _viewport.zoom,
+                                    plotBounds: Rect.fromLTWH(
+                                      0.0,
+                                      0.0,
+                                      width,
+                                      chartHeight,
+                                    ),
+                                    onZoom: (nextZoom, anchorX, _) {
+                                      if (!mounted) return;
+                                      setState(() {
+                                        _viewport = _viewport.zoomAtAnchor(
+                                          nextZoom: nextZoom,
+                                          anchorFraction: anchorX,
+                                        );
+                                      });
+                                    },
                                   );
-                                });
-                              },
-                            );
-                          },
-                          child: MouseRegion(
-                            cursor: _viewport.isZoomed
-                                ? SystemMouseCursors.grab
-                                : MouseCursor.defer,
-                            onHover: (e) => _updateScrubFromLocalDx(
-                              e.localPosition.dx,
-                              width,
-                              active.length,
-                            ),
-                            onExit: (_) {
-                              if (!useTouch) {
-                                widget.controller.setHoveredIndex(null);
-                              }
+                                },
+                                child: MouseRegion(
+                                  cursor: _viewport.isZoomed
+                                      ? SystemMouseCursors.grab
+                                      : (!useTouch &&
+                                              act.includedLaps.isNotEmpty
+                                          ? SystemMouseCursors.click
+                                          : MouseCursor.defer),
+                                  onHover: (e) => _updateScrubFromLocalDx(
+                                    e.localPosition.dx,
+                                    width,
+                                    active.length,
+                                  ),
+                                  child: RawGestureDetector(
+                                    key: const ValueKey(
+                                      'chart1_touch_scrub_area',
+                                    ),
+                                    behavior: HitTestBehavior.opaque,
+                                    gestures: gestures,
+                                    child: RepaintBoundary(
+                                      child: CustomPaint(
+                                        size: Size(width, chartHeight),
+                                        painter: _ExplorerChartPainter(
+                                          activeSamples: active,
+                                          includedLaps:
+                                              act.includedLapSummaries,
+                                          renderPlan: plan,
+                                          strings: s,
+                                          hoveredIdx: hoveredIdx,
+                                          inspectedLapIndex: widget
+                                              .controller.inspectedLapIndex,
+                                          useTouch: useTouch,
+                                          isCompactWidth: isCompactWidth,
+                                          viewport: _viewport,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
                             },
-                            child: RawGestureDetector(
-                              key: const ValueKey('chart1_touch_scrub_area'),
-                              behavior: HitTestBehavior.opaque,
-                              gestures: gestures,
-                              child: RepaintBoundary(
-                                child: CustomPaint(
-                                  size: Size(width, chartHeight),
-                                  painter: _ExplorerChartPainter(
-                                    activeSamples: active,
-                                    includedLaps: act.includedLapSummaries,
-                                    renderPlan: plan,
-                                    strings: s,
-                                    hoveredIdx: hoveredIdx,
-                                    isCompactWidth: isCompactWidth,
-                                    viewport: _viewport,
+                          ),
+                          if (plan.activeTracks.isEmpty)
+                            Center(
+                              child: IgnorePointer(
+                                child: Container(
+                                  key: const ValueKey(
+                                    'chart1_empty_tracks_hint',
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color:
+                                        LabTheme.cardSurface.withOpacity(0.90),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border:
+                                        Border.all(color: LabTheme.borderLight),
+                                  ),
+                                  child: Text(
+                                    s.explorerEmptyTracksHint,
+                                    style: const TextStyle(
+                                      color: LabTheme.textSecondary,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                        );
-                      },
-                    ),
-                    if (plan.activeTracks.isEmpty)
-                      Center(
-                        child: IgnorePointer(
-                          child: Container(
-                            key: const ValueKey('chart1_empty_tracks_hint'),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
-                            ),
-                            decoration: BoxDecoration(
-                              color: LabTheme.cardSurface.withOpacity(0.90),
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(color: LabTheme.borderLight),
-                            ),
-                            child: Text(
-                              s.explorerEmptyTracksHint,
-                              style: const TextStyle(
-                                color: LabTheme.textSecondary,
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
+                        ],
                       ),
+                    ),
                   ],
                 ),
               ),
@@ -565,6 +630,21 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
                 isZoomed: _viewport.isZoomed,
                 startFraction: _viewport.clampedViewStart,
                 widthFraction: _viewport.visibleSpan,
+              ),
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.centerRight,
+                child: ChartZoomToolbar(
+                  keyPrefix: 'chart1',
+                  zoom: _viewport.zoom,
+                  locale: widget.controller.locale,
+                  compact: isMobile,
+                  onZoomIn: () =>
+                      setState(() => _viewport = _viewport.zoomIn()),
+                  onZoomOut: () =>
+                      setState(() => _viewport = _viewport.zoomOut()),
+                  onReset: () => setState(() => _viewport = _viewport.reset()),
+                ),
               ),
             ],
           ),
@@ -730,28 +810,36 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
     required int sampleIdx,
     required bool isSoleGap,
     required bool isMobile,
+    required bool useTouch,
   }) {
     final lapPhaseByIndex = <int, LapPhase>{
       for (final lap in act.editableLaps) lap.lapIndex: lap.phase,
     };
-    final hoveredPhase = lapPhaseByIndex[hoveredSample.lapIndex];
+    final hoveredLapIdx = hoveredSample.lapIndex;
+    final canInspectHoveredLap =
+        act.includedLaps.any((l) => l.lapIndex == hoveredLapIdx);
+    final isHoveredLapInspected =
+        widget.controller.inspectedLapIndex == hoveredLapIdx;
+
+    final hoveredPhase = lapPhaseByIndex[hoveredLapIdx];
     final hoveredPhaseLabel = hoveredPhase != null
         ? (s.lapPhaseLabel(hoveredPhase) ?? s.phaseChipUnstructured)
         : s.phaseChipUnstructured;
     String? hoveredRunTypeCode;
     if (act.isPerLapMode) {
       for (final sp in act.includedLapSummaries) {
-        if ((sp.originalLapIndex ?? sp.splitIndex) == hoveredSample.lapIndex) {
-          hoveredRunTypeCode = sp.effectiveRunType?.shortLabel(widget.controller.locale);
+        if ((sp.originalLapIndex ?? sp.splitIndex) == hoveredLapIdx) {
+          hoveredRunTypeCode =
+              sp.effectiveRunType?.shortLabel(widget.controller.locale);
           break;
         }
       }
-      hoveredRunTypeCode ??=
-          act.autoDetectedLapRunTypes[hoveredSample.lapIndex]?.shortLabel(widget.controller.locale);
+      hoveredRunTypeCode ??= act.autoDetectedLapRunTypes[hoveredLapIdx]
+          ?.shortLabel(widget.controller.locale);
     }
     final lapIdentity = hoveredRunTypeCode != null
-        ? 'Lap ${hoveredSample.lapIndex} ($hoveredPhaseLabel • $hoveredRunTypeCode)'
-        : 'Lap ${hoveredSample.lapIndex} ($hoveredPhaseLabel)';
+        ? 'Lap $hoveredLapIdx ($hoveredPhaseLabel • $hoveredRunTypeCode)'
+        : 'Lap $hoveredLapIdx ($hoveredPhaseLabel)';
     final analyzedCoordStr = widget.controller.useDistanceXAxis
         ? '${(hoveredSample.filteredDistanceM / 1000.0).toStringAsFixed(2)} km'
         : _formatMmSs(hoveredSample.filteredElapsedSec);
@@ -769,92 +857,235 @@ class _SynchronizedExplorerChartState extends State<SynchronizedExplorerChart> {
     );
     final gradeSign = gradeVal >= 0.0 ? '+' : '';
 
+    final metricTokens = <Widget>[
+      if (hasValidElev)
+        _readoutMetricToken(
+          label: s.lapInspectorReadoutAlt,
+          value: '${hoveredSample.altitudeM.toStringAsFixed(1)} m',
+          color: const Color(0xFF94A3B8),
+        ),
+      if (plan.activeTracks.isEmpty && hasValidElev)
+        _readoutMetricToken(
+          label: s.explorerTrackGrade,
+          value: '$gradeSign${gradeVal.toStringAsFixed(1)}%',
+          color: explorerMetricColor(ExplorerMetric.grade),
+        ),
+      if (plan.leftSeries != null)
+        _readoutMetricToken(
+          label: s.explorerTrackLabel(plan.leftSeries!.metric),
+          value: plan.leftSeries!.metric == ExplorerMetric.hipDrivePercent
+              ? s.propulsionScrubReadout(
+                  sampleIdx < plan.leftSeries!.values.length
+                      ? plan.leftSeries!.values[sampleIdx]
+                      : null,
+                )
+              : _service.formatValue(
+                  plan.leftSeries!.metric,
+                  sampleIdx < plan.leftSeries!.values.length
+                      ? plan.leftSeries!.values[sampleIdx]
+                      : null,
+                ),
+          color: explorerMetricColor(
+            plan.leftSeries!.metric,
+            isSoleGap: isSoleGap,
+          ),
+        ),
+      if (plan.rightSeries != null)
+        _readoutMetricToken(
+          label: s.explorerTrackLabel(plan.rightSeries!.metric),
+          value: plan.rightSeries!.metric == ExplorerMetric.hipDrivePercent
+              ? s.propulsionScrubReadout(
+                  sampleIdx < plan.rightSeries!.values.length
+                      ? plan.rightSeries!.values[sampleIdx]
+                      : null,
+                )
+              : _service.formatValue(
+                  plan.rightSeries!.metric,
+                  sampleIdx < plan.rightSeries!.values.length
+                      ? plan.rightSeries!.values[sampleIdx]
+                      : null,
+                ),
+          color: explorerMetricColor(plan.rightSeries!.metric),
+        ),
+    ];
+
+    final inspectBtn = canInspectHoveredLap
+        ? _buildInspectLapButton(
+            s: s,
+            lapIndex: hoveredLapIdx,
+            isInspected: isHoveredLapInspected,
+            isMobile: isMobile,
+            useTouch: useTouch,
+          )
+        : null;
+
     return Container(
       key: const ValueKey('chart1_scrub_readout'),
       alignment: Alignment.centerLeft,
-      constraints: BoxConstraints(minHeight: isMobile ? 54.0 : 38.0),
+      constraints: BoxConstraints(minHeight: isMobile ? 64.0 : 40.0),
       padding: EdgeInsets.symmetric(
         horizontal: isMobile ? 10 : 14,
-        vertical: 7,
+        vertical: isMobile ? 6 : 6,
       ),
       decoration: BoxDecoration(
         color: LabTheme.cardSurfaceLight,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: LabTheme.border),
       ),
-      child: Wrap(
-        spacing: isMobile ? 10 : 14,
-        runSpacing: 4,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: Text(
-                  dualCursorStr,
-                  key: const ValueKey('chart1_crosshair_coord'),
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: LabTheme.primaryCyan,
-                    fontSize: 11.2,
-                    fontWeight: FontWeight.w700,
-                    fontFeatures: [FontFeature.tabularFigures()],
+      child: isMobile
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        dualCursorStr,
+                        key: const ValueKey('chart1_crosshair_coord'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: LabTheme.primaryCyan,
+                          fontSize: 11.2,
+                          fontWeight: FontWeight.w700,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                    if (inspectBtn != null) ...[
+                      const SizedBox(width: 8),
+                      inspectBtn,
+                    ],
+                  ],
+                ),
+                if (metricTokens.isNotEmpty) ...[
+                  const SizedBox(height: 5),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: metricTokens,
+                  ),
+                ],
+              ],
+            )
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Wrap(
+                    spacing: 14,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              dualCursorStr,
+                              key: const ValueKey('chart1_crosshair_coord'),
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: LabTheme.primaryCyan,
+                                fontSize: 11.2,
+                                fontWeight: FontWeight.w700,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      ...metricTokens,
+                    ],
                   ),
                 ),
+                if (inspectBtn != null) ...[
+                  const SizedBox(width: 10),
+                  inspectBtn,
+                ],
+              ],
+            ),
+    );
+  }
+
+  Widget _buildInspectLapButton({
+    required AppStrings s,
+    required int lapIndex,
+    required bool isInspected,
+    required bool isMobile,
+    required bool useTouch,
+  }) {
+    final fullLabel = s.explorerInspectLapBtn(lapIndex);
+    final visibleLabel =
+        isMobile ? s.explorerInspectLapShortBtn(lapIndex) : fullLabel;
+
+    return Tooltip(
+      message: s.lapInspectorOpenTooltip,
+      child: Semantics(
+        button: true,
+        label: fullLabel,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            key: const ValueKey('chart1_inspect_lap_btn'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => widget.controller.openLapInspector(lapIndex),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: useTouch || isMobile ? 32.0 : 28.0,
               ),
-            ],
+              child: Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: isMobile ? 8 : 9,
+                  vertical: isMobile ? 5 : 4,
+                ),
+                decoration: BoxDecoration(
+                  color: LabTheme.primaryCyan.withOpacity(
+                    isInspected ? 0.22 : 0.10,
+                  ),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: LabTheme.primaryCyan.withOpacity(
+                      isInspected ? 0.90 : 0.55,
+                    ),
+                    width: 1.0,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.map_outlined,
+                      size: 13.5,
+                      color: LabTheme.primaryCyan,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      visibleLabel,
+                      style: TextStyle(
+                        color: LabTheme.primaryCyan,
+                        fontSize: isMobile ? 10.5 : 10.8,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    if (isMobile) ...[
+                      const SizedBox(width: 2),
+                      const Icon(
+                        Icons.chevron_right,
+                        size: 13.5,
+                        color: LabTheme.primaryCyan,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
           ),
-          if (hasValidElev)
-            _readoutMetricToken(
-              label: s.lapInspectorReadoutAlt,
-              value: '${hoveredSample.altitudeM.toStringAsFixed(1)} m',
-              color: const Color(0xFF94A3B8),
-            ),
-          if (plan.activeTracks.isEmpty && hasValidElev)
-            _readoutMetricToken(
-              label: s.explorerTrackGrade,
-              value: '$gradeSign${gradeVal.toStringAsFixed(1)}%',
-              color: explorerMetricColor(ExplorerMetric.grade),
-            ),
-          if (plan.leftSeries != null)
-            _readoutMetricToken(
-              label: s.explorerTrackLabel(plan.leftSeries!.metric),
-              value: plan.leftSeries!.metric == ExplorerMetric.hipDrivePercent
-                  ? s.propulsionScrubReadout(
-                      sampleIdx < plan.leftSeries!.values.length
-                          ? plan.leftSeries!.values[sampleIdx]
-                          : null,
-                    )
-                  : _service.formatValue(
-                      plan.leftSeries!.metric,
-                      sampleIdx < plan.leftSeries!.values.length
-                          ? plan.leftSeries!.values[sampleIdx]
-                          : null,
-                    ),
-              color: explorerMetricColor(
-                plan.leftSeries!.metric,
-                isSoleGap: isSoleGap,
-              ),
-            ),
-          if (plan.rightSeries != null)
-            _readoutMetricToken(
-              label: s.explorerTrackLabel(plan.rightSeries!.metric),
-              value: plan.rightSeries!.metric == ExplorerMetric.hipDrivePercent
-                  ? s.propulsionScrubReadout(
-                      sampleIdx < plan.rightSeries!.values.length
-                          ? plan.rightSeries!.values[sampleIdx]
-                          : null,
-                    )
-                  : _service.formatValue(
-                      plan.rightSeries!.metric,
-                      sampleIdx < plan.rightSeries!.values.length
-                          ? plan.rightSeries!.values[sampleIdx]
-                          : null,
-                    ),
-              color: explorerMetricColor(plan.rightSeries!.metric),
-            ),
-        ],
+        ),
       ),
     );
   }
@@ -907,6 +1138,8 @@ class _ExplorerChartPainter extends CustomPainter {
   final ExplorerRenderPlan renderPlan;
   final AppStrings strings;
   final int? hoveredIdx;
+  final int? inspectedLapIndex;
+  final bool useTouch;
   final bool isCompactWidth;
   final ChartZoomViewport1D viewport;
 
@@ -916,6 +1149,8 @@ class _ExplorerChartPainter extends CustomPainter {
     required this.renderPlan,
     required this.strings,
     this.hoveredIdx,
+    this.inspectedLapIndex,
+    required this.useTouch,
     required this.isCompactWidth,
     this.viewport = ChartZoomViewport1D.identity,
   });
@@ -966,6 +1201,9 @@ class _ExplorerChartPainter extends CustomPainter {
 
     // 1. Passive Shaded Elevation Backdrop (12.0 m min floor, hard segmentId breaks)
     _drawElevationBackdrop(canvas, w, h, n);
+
+    // 1a. Hovered & Inspected Lap Highlight Bands (runs even for 1-lap runs)
+    _drawLapHighlightBands(canvas, size);
 
     // 1b. Lap Dividers (Faint Dashed vs Double-Line ║ Discontinuity)
     final double leftHeaderWidth = _measureAxisHeaderWidth(
@@ -1702,6 +1940,123 @@ class _ExplorerChartPainter extends CustomPainter {
     }
   }
 
+  void _drawLapHighlightBands(Canvas canvas, Size size) {
+    final n = activeSamples.length;
+    if (n == 0) return;
+
+    final w = size.width;
+    final h = size.height;
+    const double bandTop = 16.0;
+    final bool isMultiLap = includedLaps.length > 1;
+
+    // Soft hover band on desktop multi-lap charts (never overrides inspected band)
+    if (!useTouch &&
+        isMultiLap &&
+        hoveredIdx != null &&
+        hoveredIdx! >= 0 &&
+        hoveredIdx! < n) {
+      final hoveredLapIdx = activeSamples[hoveredIdx!].lapIndex;
+      if (hoveredLapIdx != inspectedLapIndex) {
+        final range = _sampleRangeForLap(hoveredLapIdx);
+        if (range != null) {
+          final (x1, x2) = _lapBandHorizontalSpan(range.$1, range.$2, n, w);
+          if (x2 >= 0.0 && x1 <= w) {
+            canvas.drawRect(
+              Rect.fromLTRB(x1.clamp(0.0, w), bandTop, x2.clamp(0.0, w), h),
+              Paint()..color = LabTheme.primaryCyan.withOpacity(0.06),
+            );
+          }
+        }
+      }
+    }
+
+    // Active inspected lap highlight band (synced with LapInspectorHost)
+    if (inspectedLapIndex != null) {
+      final range = _sampleRangeForLap(inspectedLapIndex!);
+      if (range != null) {
+        final (x1, x2) = _lapBandHorizontalSpan(range.$1, range.$2, n, w);
+        if (x2 >= 0.0 && x1 <= w) {
+          final clampedLeft = x1.clamp(0.0, w);
+          final clampedRight = x2.clamp(0.0, w);
+          canvas.drawRect(
+            Rect.fromLTRB(clampedLeft, bandTop, clampedRight, h),
+            Paint()
+              ..color = LabTheme.primaryCyan.withOpacity(
+                isMultiLap ? 0.11 : 0.08,
+              ),
+          );
+          canvas.drawLine(
+            Offset(clampedLeft, bandTop + 1.0),
+            Offset(clampedRight, bandTop + 1.0),
+            Paint()
+              ..color = LabTheme.primaryCyan.withOpacity(0.85)
+              ..strokeWidth = 2.0,
+          );
+          if (isMultiLap) {
+            final edgePaint = Paint()
+              ..color = LabTheme.primaryCyan.withOpacity(0.35)
+              ..strokeWidth = 1.0;
+            if (x1 > 0.5 && x1 < w - 0.5) {
+              canvas.drawLine(Offset(x1, bandTop), Offset(x1, h), edgePaint);
+            }
+            if (x2 > 0.5 && x2 < w - 0.5) {
+              canvas.drawLine(Offset(x2, bandTop), Offset(x2, h), edgePaint);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  (double, double) _lapBandHorizontalSpan(int start, int end, int n, double w) {
+    if (n <= 1) return (0.0, w);
+    final double leftFrac = start == 0
+        ? 0.0
+        : (activeSamples[start].segmentId != activeSamples[start - 1].segmentId
+            ? (start - 0.5) / (n - 1)
+            : start / (n - 1));
+    final double rightFrac = end == n - 1
+        ? 1.0
+        : (activeSamples[end + 1].segmentId != activeSamples[end].segmentId
+            ? (end + 0.5) / (n - 1)
+            : (end + 1) / (n - 1));
+    return (
+      viewport.toViewportFraction(leftFrac) * w,
+      viewport.toViewportFraction(rightFrac) * w,
+    );
+  }
+
+  (int, int)? _sampleRangeForLap(int targetLapIndex) {
+    final n = activeSamples.length;
+    if (n == 0) return null;
+
+    int lo = 0;
+    int hi = n;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (activeSamples[mid].lapIndex < targetLapIndex) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    if (lo >= n || activeSamples[lo].lapIndex != targetLapIndex) {
+      return null;
+    }
+
+    int uLo = lo;
+    int uHi = n;
+    while (uLo < uHi) {
+      final mid = (uLo + uHi) >> 1;
+      if (activeSamples[mid].lapIndex <= targetLapIndex) {
+        uLo = mid + 1;
+      } else {
+        uHi = mid;
+      }
+    }
+    return (lo, uLo - 1);
+  }
+
   void _drawLapBoundaryDividers(
     Canvas canvas,
     Size size, {
@@ -1723,6 +2078,14 @@ class _ExplorerChartPainter extends CustomPainter {
       fontWeight: FontWeight.w700,
       fontFamily: 'Roboto',
     );
+    final activeTagStyle = tagStyle.copyWith(
+      color: LabTheme.primaryCyan,
+      fontWeight: FontWeight.w800,
+    );
+    final int? hoveredLapIdx =
+        (!useTouch && hoveredIdx != null && hoveredIdx! >= 0 && hoveredIdx! < n)
+            ? activeSamples[hoveredIdx!].lapIndex
+            : null;
 
     final dividerXs = <double>[];
     for (int j = 0; j < includedLaps.length - 1; j++) {
@@ -1781,8 +2144,13 @@ class _ExplorerChartPainter extends CustomPainter {
     if (dividerXs.first > leftGuardX &&
         firstLabelX + 20.0 < dividerXs.first - 6.0 &&
         firstLabelX + 24.0 <= rightGuardX) {
+      final isHighlighted =
+          firstLapNum == inspectedLapIndex || firstLapNum == hoveredLapIdx;
       final tp0 = TextPainter(
-        text: TextSpan(text: 'L$firstLapNum', style: tagStyle),
+        text: TextSpan(
+          text: 'L$firstLapNum',
+          style: isHighlighted ? activeTagStyle : tagStyle,
+        ),
         textDirection: TextDirection.ltr,
       )..layout();
       tp0.paint(canvas, Offset(firstLabelX, tagY));
@@ -1794,8 +2162,13 @@ class _ExplorerChartPainter extends CustomPainter {
       if ((x - lastTagX) < minTagClearance) continue;
       final nextLap = includedLaps[j + 1];
       final lapNum = nextLap.originalLapIndex ?? nextLap.splitIndex;
+      final isHighlighted =
+          lapNum == inspectedLapIndex || lapNum == hoveredLapIdx;
       final tp = TextPainter(
-        text: TextSpan(text: 'L$lapNum', style: tagStyle),
+        text: TextSpan(
+          text: 'L$lapNum',
+          style: isHighlighted ? activeTagStyle : tagStyle,
+        ),
         textDirection: TextDirection.ltr,
       )..layout();
       final drawX = x + 4.0;
@@ -1823,6 +2196,8 @@ class _ExplorerChartPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _ExplorerChartPainter oldDelegate) {
     return oldDelegate.hoveredIdx != hoveredIdx ||
+        oldDelegate.inspectedLapIndex != inspectedLapIndex ||
+        oldDelegate.useTouch != useTouch ||
         oldDelegate.renderPlan != renderPlan ||
         oldDelegate.strings.locale != strings.locale ||
         oldDelegate.activeSamples != activeSamples ||

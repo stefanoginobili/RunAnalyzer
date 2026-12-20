@@ -434,21 +434,6 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
                   ),
                 ],
               ),
-              ChartZoomToolbar(
-                keyPrefix: 'lap_timeline',
-                zoom: _viewport.zoom,
-                locale: widget.locale,
-                compact: isMobile,
-                onZoomIn: () => setState(() {
-                  _viewport = _viewport.zoomIn();
-                }),
-                onZoomOut: () => setState(() {
-                  _viewport = _viewport.zoomOut();
-                }),
-                onReset: () => setState(() {
-                  _viewport = _viewport.reset();
-                }),
-              ),
             ],
           ),
         ),
@@ -576,6 +561,25 @@ class _LapEditorTrackState extends State<LapEditorTrack> {
           isZoomed: _viewport.isZoomed && widget.rawTotalDist > 0.0,
           startFraction: _viewport.clampedViewStart,
           widthFraction: _viewport.visibleSpan,
+        ),
+        const SizedBox(height: 6),
+        Align(
+          alignment: Alignment.centerRight,
+          child: ChartZoomToolbar(
+            keyPrefix: 'lap_timeline',
+            zoom: _viewport.zoom,
+            locale: widget.locale,
+            compact: isMobile,
+            onZoomIn: () => setState(() {
+              _viewport = _viewport.zoomIn();
+            }),
+            onZoomOut: () => setState(() {
+              _viewport = _viewport.zoomOut();
+            }),
+            onReset: () => setState(() {
+              _viewport = _viewport.reset();
+            }),
+          ),
         ),
 
         const SizedBox(height: 6),

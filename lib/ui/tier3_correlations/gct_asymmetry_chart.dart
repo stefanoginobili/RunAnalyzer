@@ -234,15 +234,6 @@ class _GctAsymmetryChartState extends State<GctAsymmetryChart> {
       tierBadge: 'TIER 3 • CHART 4',
       readingGuide: guide,
       locale: widget.locale,
-      trailing: ChartZoomToolbar(
-        keyPrefix: 'chart4',
-        zoom: _viewport.zoom,
-        locale: widget.locale,
-        compact: isMobile,
-        onZoomIn: () => setState(() => _viewport = _viewport.zoomIn()),
-        onZoomOut: () => setState(() => _viewport = _viewport.zoomOut()),
-        onReset: () => setState(() => _viewport = _viewport.reset()),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -543,6 +534,22 @@ class _GctAsymmetryChartState extends State<GctAsymmetryChart> {
                     isZoomed: _viewport.isZoomed,
                     startFraction: _viewport.clampedViewStart,
                     widthFraction: _viewport.visibleSpan,
+                  ),
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: ChartZoomToolbar(
+                      keyPrefix: 'chart4',
+                      zoom: _viewport.zoom,
+                      locale: widget.locale,
+                      compact: isMobile,
+                      onZoomIn: () =>
+                          setState(() => _viewport = _viewport.zoomIn()),
+                      onZoomOut: () =>
+                          setState(() => _viewport = _viewport.zoomOut()),
+                      onReset: () =>
+                          setState(() => _viewport = _viewport.reset()),
+                    ),
                   ),
                 ],
               );

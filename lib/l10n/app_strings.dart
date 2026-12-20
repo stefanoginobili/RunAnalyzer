@@ -1794,4 +1794,18 @@ class AppStrings {
     final leg = 100 - hip;
     return isIt ? 'Anca $hip% / Gamba $leg%' : 'Hip $hip% / Leg $leg%';
   }
+
+  // v1.15.1 Quick UX Enhancement: Direct Lap Inspector Access from Tier 2
+  String explorerInspectLapBtn(int lapIndex) =>
+      isIt ? 'Ispeziona Lap $lapIndex' : 'Inspect Lap $lapIndex';
+
+  String explorerInspectLapShortBtn(int lapIndex) => 'Lap $lapIndex';
+
+  String get explorerDesktopInspectHint => isIt
+      ? 'Clicca un lap sul grafico per Mappa GPS e Altimetria'
+      : 'Click any lap on chart for GPS & Elevation Inspector';
+
+  String get explorerTouchInspectHint => isIt
+      ? 'Tocca o trascina per scorrere • Tocca Lap per mappa e altimetria'
+      : 'Tap or drag to scrub • Tap Lap button for GPS & elevation';
 }

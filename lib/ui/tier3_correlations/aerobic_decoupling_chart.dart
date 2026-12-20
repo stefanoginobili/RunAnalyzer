@@ -221,16 +221,6 @@ class _AerobicDecouplingChartState extends State<AerobicDecouplingChart> {
                   '(${ef1.toStringAsFixed(2)} -> ${ef2.toStringAsFixed(2)} m/beat)',
                   style: const TextStyle(color: LabTheme.textMuted, fontSize: 11),
                 ),
-                ChartZoomToolbar(
-                  keyPrefix: 'chart5',
-                  zoom: _viewport.zoom,
-                  locale: locale,
-                  compact: isMobile,
-                  onZoomIn: () => setState(() => _viewport = _viewport.zoomIn()),
-                  onZoomOut: () =>
-                      setState(() => _viewport = _viewport.zoomOut()),
-                  onReset: () => setState(() => _viewport = _viewport.reset()),
-                ),
               ],
             ),
       child: Column(
@@ -449,6 +439,20 @@ class _AerobicDecouplingChartState extends State<AerobicDecouplingChart> {
               isZoomed: _viewport.isZoomed,
               startFraction: _viewport.clampedViewStart,
               widthFraction: _viewport.visibleSpan,
+            ),
+            const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.centerRight,
+              child: ChartZoomToolbar(
+                keyPrefix: 'chart5',
+                zoom: _viewport.zoom,
+                locale: locale,
+                compact: isMobile,
+                onZoomIn: () => setState(() => _viewport = _viewport.zoomIn()),
+                onZoomOut: () =>
+                    setState(() => _viewport = _viewport.zoomOut()),
+                onReset: () => setState(() => _viewport = _viewport.reset()),
+              ),
             ),
             const SizedBox(height: 8),
             Wrap(
