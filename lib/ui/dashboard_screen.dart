@@ -25,10 +25,39 @@ import 'tier3_correlations/stiffness_scatter_chart.dart';
 import 'tier4_splits/lap_inspector/lap_inspector_host.dart';
 import 'tier4_splits/splits_heatmap_table.dart';
 
-class DashboardScreen extends StatelessWidget {
+class DashboardScreen extends StatefulWidget {
   final AppController controller;
 
   const DashboardScreen({super.key, required this.controller});
+
+  @override
+  State<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends State<DashboardScreen> {
+  final Map<DashboardTier, GlobalKey> _tierHeaderKeys = {
+    for (final tier in DashboardTier.values) tier: GlobalKey(),
+  };
+
+  AppController get controller => widget.controller;
+
+  void _handleTierTap(DashboardTier tier) {
+    final wasOpen = controller.isTierExpanded(tier);
+    controller.toggleDashboardTier(tier);
+    if (!wasOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final headerContext = _tierHeaderKeys[tier]?.currentContext;
+        if (headerContext == null) return;
+        Scrollable.ensureVisible(
+          headerContext,
+          alignment: 0.0,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+        );
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -137,57 +166,61 @@ class DashboardScreen extends StatelessWidget {
                                                     ),
 
                                                     // TIER 1: Executive & Virtual Coach (Exclusive Accordion)
-                                                    TierSectionHeader(
-                                                      key: const ValueKey(
-                                                        'accordion_tier_header_tier1',
-                                                      ),
-                                                      tierNumber: 'TIER 1',
-                                                      leadingIcon: Icons
-                                                          .monitor_heart_outlined,
-                                                      title: s
-                                                          .accordionTier1PlainTitle,
-                                                      previewChips: [
-                                                        if (act.healthScores
-                                                                .overallScore !=
-                                                            null)
+                                                    KeyedSubtree(
+                                                      key: _tierHeaderKeys[
+                                                          DashboardTier.tier1],
+                                                      child: TierSectionHeader(
+                                                        key: const ValueKey(
+                                                          'accordion_tier_header_tier1',
+                                                        ),
+                                                        tierNumber: 'TIER 1',
+                                                        leadingIcon: Icons
+                                                            .monitor_heart_outlined,
+                                                        title: s
+                                                            .accordionTier1PlainTitle,
+                                                        previewChips: [
+                                                          if (act.healthScores
+                                                                  .overallScore !=
+                                                              null)
+                                                            TierPreviewChip(
+                                                              label: s
+                                                                  .accordionChipScore(
+                                                                act.healthScores
+                                                                    .overallScore!,
+                                                              ),
+                                                              emphasized: true,
+                                                            ),
                                                           TierPreviewChip(
                                                             label: s
-                                                                .accordionChipScore(
-                                                              act.healthScores
-                                                                  .overallScore!,
-                                                            ),
-                                                            emphasized: true,
+                                                                .accordionChip16Kpis,
                                                           ),
-                                                        TierPreviewChip(
-                                                          label: s
-                                                              .accordionChip16Kpis,
+                                                          TierPreviewChip(
+                                                            label: act
+                                                                    .coachingPrescriptions
+                                                                    .isEmpty
+                                                                ? s.accordionChipVirtualCoach
+                                                                : s.accordionChipVirtualCoachCount(
+                                                                    act.coachingPrescriptions
+                                                                        .length,
+                                                                  ),
+                                                          ),
+                                                        ],
+                                                        actionLabel: tier1Open
+                                                            ? s.accordionActionCollapse
+                                                            : s.accordionActionExpand,
+                                                        actionPillKey:
+                                                            const ValueKey(
+                                                          'accordion_tier_action_pill_tier1',
                                                         ),
-                                                        TierPreviewChip(
-                                                          label: act
-                                                                  .coachingPrescriptions
-                                                                  .isEmpty
-                                                              ? s.accordionChipVirtualCoach
-                                                              : s.accordionChipVirtualCoachCount(
-                                                                  act.coachingPrescriptions
-                                                                      .length,
-                                                                ),
+                                                        attachToBody: tier1Open,
+                                                        isExpanded: tier1Open,
+                                                        tooltip: tier1Open
+                                                            ? s.accordionCollapseHint
+                                                            : s.accordionExpandHint,
+                                                        onTap: () =>
+                                                            _handleTierTap(
+                                                          DashboardTier.tier1,
                                                         ),
-                                                      ],
-                                                      actionLabel: tier1Open
-                                                          ? s.accordionActionCollapse
-                                                          : s.accordionActionExpand,
-                                                      actionPillKey:
-                                                          const ValueKey(
-                                                        'accordion_tier_action_pill_tier1',
-                                                      ),
-                                                      attachToBody: tier1Open,
-                                                      isExpanded: tier1Open,
-                                                      tooltip: tier1Open
-                                                          ? s.accordionCollapseHint
-                                                          : s.accordionExpandHint,
-                                                      onTap: () => controller
-                                                          .toggleDashboardTier(
-                                                        DashboardTier.tier1,
                                                       ),
                                                     ),
                                                     if (tier1Open) ...[
@@ -254,44 +287,48 @@ class DashboardScreen extends StatelessWidget {
                                                     ],
 
                                                     // TIER 2: Time-Series Explorer (Chart 1)
-                                                    TierSectionHeader(
-                                                      key: const ValueKey(
-                                                        'accordion_tier_header_tier2',
-                                                      ),
-                                                      tierNumber: 'TIER 2',
-                                                      leadingIcon:
-                                                          Icons.show_chart,
-                                                      title: s
-                                                          .accordionTier2PlainTitle,
-                                                      previewChips: [
-                                                        TierPreviewChip(
-                                                          label: s
-                                                              .accordionChipMultiMetricChart,
+                                                    KeyedSubtree(
+                                                      key: _tierHeaderKeys[
+                                                          DashboardTier.tier2],
+                                                      child: TierSectionHeader(
+                                                        key: const ValueKey(
+                                                          'accordion_tier_header_tier2',
                                                         ),
-                                                        TierPreviewChip(
-                                                          label: s
-                                                              .accordionChipElevation,
+                                                        tierNumber: 'TIER 2',
+                                                        leadingIcon:
+                                                            Icons.show_chart,
+                                                        title: s
+                                                            .accordionTier2PlainTitle,
+                                                        previewChips: [
+                                                          TierPreviewChip(
+                                                            label: s
+                                                                .accordionChipMultiMetricChart,
+                                                          ),
+                                                          TierPreviewChip(
+                                                            label: s
+                                                                .accordionChipElevation,
+                                                          ),
+                                                          TierPreviewChip(
+                                                            label: s
+                                                                .accordionChipClickLapMap,
+                                                          ),
+                                                        ],
+                                                        actionLabel: tier2Open
+                                                            ? s.accordionActionCollapse
+                                                            : s.accordionActionExpand,
+                                                        actionPillKey:
+                                                            const ValueKey(
+                                                          'accordion_tier_action_pill_tier2',
                                                         ),
-                                                        TierPreviewChip(
-                                                          label: s
-                                                              .accordionChipClickLapMap,
+                                                        attachToBody: tier2Open,
+                                                        isExpanded: tier2Open,
+                                                        tooltip: tier2Open
+                                                            ? s.accordionCollapseHint
+                                                            : s.accordionExpandHint,
+                                                        onTap: () =>
+                                                            _handleTierTap(
+                                                          DashboardTier.tier2,
                                                         ),
-                                                      ],
-                                                      actionLabel: tier2Open
-                                                          ? s.accordionActionCollapse
-                                                          : s.accordionActionExpand,
-                                                      actionPillKey:
-                                                          const ValueKey(
-                                                        'accordion_tier_action_pill_tier2',
-                                                      ),
-                                                      attachToBody: tier2Open,
-                                                      isExpanded: tier2Open,
-                                                      tooltip: tier2Open
-                                                          ? s.accordionCollapseHint
-                                                          : s.accordionExpandHint,
-                                                      onTap: () => controller
-                                                          .toggleDashboardTier(
-                                                        DashboardTier.tier2,
                                                       ),
                                                     ),
                                                     if (tier2Open) ...[
@@ -310,56 +347,60 @@ class DashboardScreen extends StatelessWidget {
                                                     ],
 
                                                     // TIER 3: Biomechanical Correlations & Durability Suite
-                                                    TierSectionHeader(
-                                                      key: const ValueKey(
-                                                        'accordion_tier_header_tier3',
-                                                      ),
-                                                      tierNumber: 'TIER 3',
-                                                      leadingIcon: Icons
-                                                          .analytics_outlined,
-                                                      title: s
-                                                          .accordionTier3PlainTitle,
-                                                      previewChips: [
-                                                        TierPreviewChip(
-                                                          label: s
-                                                              .accordionChip7Charts,
+                                                    KeyedSubtree(
+                                                      key: _tierHeaderKeys[
+                                                          DashboardTier.tier3],
+                                                      child: TierSectionHeader(
+                                                        key: const ValueKey(
+                                                          'accordion_tier_header_tier3',
                                                         ),
-                                                        TierPreviewChip(
-                                                          label: s
-                                                              .accordionChipStiffness,
+                                                        tierNumber: 'TIER 3',
+                                                        leadingIcon: Icons
+                                                            .analytics_outlined,
+                                                        title: s
+                                                            .accordionTier3PlainTitle,
+                                                        previewChips: [
+                                                          TierPreviewChip(
+                                                            label: s
+                                                                .accordionChip7Charts,
+                                                          ),
+                                                          TierPreviewChip(
+                                                            label: s
+                                                                .accordionChipStiffness,
+                                                          ),
+                                                          TierPreviewChip(
+                                                            label: s
+                                                                .accordionChipLrSymmetry,
+                                                          ),
+                                                          TierPreviewChip(
+                                                            label: s
+                                                                .accordionChipHipVsLeg,
+                                                          ),
+                                                          TierPreviewChip(
+                                                            label: s
+                                                                .accordionChipDecoupling,
+                                                          ),
+                                                          TierPreviewChip(
+                                                            label: s
+                                                                .accordionChipFatigue,
+                                                          ),
+                                                        ],
+                                                        actionLabel: tier3Open
+                                                            ? s.accordionActionCollapse
+                                                            : s.accordionActionExpand,
+                                                        actionPillKey:
+                                                            const ValueKey(
+                                                          'accordion_tier_action_pill_tier3',
                                                         ),
-                                                        TierPreviewChip(
-                                                          label: s
-                                                              .accordionChipLrSymmetry,
+                                                        attachToBody: tier3Open,
+                                                        isExpanded: tier3Open,
+                                                        tooltip: tier3Open
+                                                            ? s.accordionCollapseHint
+                                                            : s.accordionExpandHint,
+                                                        onTap: () =>
+                                                            _handleTierTap(
+                                                          DashboardTier.tier3,
                                                         ),
-                                                        TierPreviewChip(
-                                                          label: s
-                                                              .accordionChipHipVsLeg,
-                                                        ),
-                                                        TierPreviewChip(
-                                                          label: s
-                                                              .accordionChipDecoupling,
-                                                        ),
-                                                        TierPreviewChip(
-                                                          label: s
-                                                              .accordionChipFatigue,
-                                                        ),
-                                                      ],
-                                                      actionLabel: tier3Open
-                                                          ? s.accordionActionCollapse
-                                                          : s.accordionActionExpand,
-                                                      actionPillKey:
-                                                          const ValueKey(
-                                                        'accordion_tier_action_pill_tier3',
-                                                      ),
-                                                      attachToBody: tier3Open,
-                                                      isExpanded: tier3Open,
-                                                      tooltip: tier3Open
-                                                          ? s.accordionCollapseHint
-                                                          : s.accordionExpandHint,
-                                                      onTap: () => controller
-                                                          .toggleDashboardTier(
-                                                        DashboardTier.tier3,
                                                       ),
                                                     ),
                                                     if (tier3Open) ...[
@@ -425,48 +466,52 @@ class DashboardScreen extends StatelessWidget {
                                                     ],
 
                                                     // TIER 4: Splits & Lap Heatmap Table (Chart 7b)
-                                                    TierSectionHeader(
-                                                      key: const ValueKey(
-                                                        'accordion_tier_header_tier4',
-                                                      ),
-                                                      tierNumber: 'TIER 4',
-                                                      leadingIcon: Icons
-                                                          .table_rows_outlined,
-                                                      title: s
-                                                          .accordionTier4PlainTitle,
-                                                      previewChips: [
-                                                        TierPreviewChip(
-                                                          label: s
-                                                              .accordionChipLaps(
-                                                            act.includedLapSummaries
-                                                                .length,
+                                                    KeyedSubtree(
+                                                      key: _tierHeaderKeys[
+                                                          DashboardTier.tier4],
+                                                      child: TierSectionHeader(
+                                                        key: const ValueKey(
+                                                          'accordion_tier_header_tier4',
+                                                        ),
+                                                        tierNumber: 'TIER 4',
+                                                        leadingIcon: Icons
+                                                            .table_rows_outlined,
+                                                        title: s
+                                                            .accordionTier4PlainTitle,
+                                                        previewChips: [
+                                                          TierPreviewChip(
+                                                            label: s
+                                                                .accordionChipLaps(
+                                                              act.includedLapSummaries
+                                                                  .length,
+                                                            ),
+                                                            emphasized: true,
                                                           ),
-                                                          emphasized: true,
+                                                          TierPreviewChip(
+                                                            label: s
+                                                                .accordionChipHeatmapTable,
+                                                          ),
+                                                          TierPreviewChip(
+                                                            label: s
+                                                                .accordionChipLapMapProfile,
+                                                          ),
+                                                        ],
+                                                        actionLabel: tier4Open
+                                                            ? s.accordionActionCollapse
+                                                            : s.accordionActionExpand,
+                                                        actionPillKey:
+                                                            const ValueKey(
+                                                          'accordion_tier_action_pill_tier4',
                                                         ),
-                                                        TierPreviewChip(
-                                                          label: s
-                                                              .accordionChipHeatmapTable,
+                                                        attachToBody: tier4Open,
+                                                        isExpanded: tier4Open,
+                                                        tooltip: tier4Open
+                                                            ? s.accordionCollapseHint
+                                                            : s.accordionExpandHint,
+                                                        onTap: () =>
+                                                            _handleTierTap(
+                                                          DashboardTier.tier4,
                                                         ),
-                                                        TierPreviewChip(
-                                                          label: s
-                                                              .accordionChipLapMapProfile,
-                                                        ),
-                                                      ],
-                                                      actionLabel: tier4Open
-                                                          ? s.accordionActionCollapse
-                                                          : s.accordionActionExpand,
-                                                      actionPillKey:
-                                                          const ValueKey(
-                                                        'accordion_tier_action_pill_tier4',
-                                                      ),
-                                                      attachToBody: tier4Open,
-                                                      isExpanded: tier4Open,
-                                                      tooltip: tier4Open
-                                                          ? s.accordionCollapseHint
-                                                          : s.accordionExpandHint,
-                                                      onTap: () => controller
-                                                          .toggleDashboardTier(
-                                                        DashboardTier.tier4,
                                                       ),
                                                     ),
                                                   ],

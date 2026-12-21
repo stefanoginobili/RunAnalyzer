@@ -351,5 +351,48 @@ void main() {
       expect(find.byType(TierSectionHeader, skipOffstage: false), findsNWidgets(4));
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets(
+      'Opening a TIER scrolls its header smoothly to the top of the scroll viewport',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1440, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final controller = AppController(storage: _MemoryStorage());
+        await controller.initialize(systemLanguageCode: 'en');
+        controller.ingestAndAnalyzeBytes(longRunZipBytes, '24915433799.zip');
+        controller.setExpandedTier(null);
+
+        await tester.pumpWidget(_wrapApp(controller));
+        await tester.pumpAndSettle();
+
+        final scrollFinder = find.byKey(const ValueKey('dashboard_main_scroll_view'));
+        final scrollTop = tester.getRect(scrollFinder).top;
+
+        // Open TIER 3 (tallest section, guaranteed scrollable to top edge)
+        await tester.tap(find.byKey(const ValueKey('accordion_tier_header_tier3')));
+        await tester.pumpAndSettle();
+
+        final t3Top = tester.getRect(
+          find.byKey(const ValueKey('accordion_tier_header_tier3')),
+        ).top;
+        expect((t3Top - scrollTop).abs(), lessThan(1.0));
+
+        // Open TIER 4 while scrolled down -> TIER 3 collapses and TIER 4 aligns to viewport top
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('accordion_tier_header_tier4')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('accordion_tier_header_tier4')));
+        await tester.pumpAndSettle();
+
+        final t4Top = tester.getRect(
+          find.byKey(const ValueKey('accordion_tier_header_tier4')),
+        ).top;
+        expect((t4Top - scrollTop).abs(), lessThan(1.0));
+
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }
