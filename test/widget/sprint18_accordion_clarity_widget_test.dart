@@ -355,15 +355,19 @@ void main() {
     testWidgets(
       'Opening a TIER scrolls its header smoothly to the top of the scroll viewport',
       (tester) async {
-        await tester.binding.setSurfaceSize(const Size(1440, 900));
-        addTearDown(() => tester.binding.setSurfaceSize(null));
+        _setViewport(tester, const Size(1440, 900));
 
-        final controller = AppController(storage: _MemoryStorage());
-        await controller.initialize(systemLanguageCode: 'en');
-        controller.ingestAndAnalyzeBytes(longRunZipBytes, '24915433799.zip');
-        controller.setExpandedTier(null);
+        final ctrl = AppController();
+        await ctrl.initialize(systemLanguageCode: 'en');
+        ctrl.ingestAndAnalyzeBytes(longBytes, '24915433799.zip');
+        ctrl.setExpandedTier(null);
 
-        await tester.pumpWidget(_wrapApp(controller));
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: LabTheme.darkTheme,
+            home: DashboardScreen(controller: ctrl),
+          ),
+        );
         await tester.pumpAndSettle();
 
         final scrollFinder = find.byKey(const ValueKey('dashboard_main_scroll_view'));
