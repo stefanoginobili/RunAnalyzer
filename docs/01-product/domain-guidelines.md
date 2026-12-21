@@ -3978,3 +3978,165 @@ Before approving Sprint 16 (`APPROVED_FOR_DEMO`), `DREV-16` will audit:
 | `terrain_tag_flat` | `Flat` | `Piano` |
 | `terrain_tag_gentle_descent` | `Gentle Descent` | `Discesa Leggera` |
 | `terrain_tag_steep_descent` | `Steep Descent` | `Discesa Ripida` |
+
+
+---
+
+## 20. Sprint 17 (v1.16) — Lap Inspector 15-Metric Parity & 1D Zoom, Pace + Heart Rate Defaults & Dashboard UX Polish
+
+Sprint 17 brings full telemetry and ergonomic parity between **Tier 2 Chart 1 (`SynchronizedExplorerChart`)** and the **On-Demand Lap Inspector (`LapElevationOverlayChart`)**, updates fresh-activity chart defaults across both surfaces to **Pace + Heart Rate** (external mechanical load vs. internal cardiovascular load), adds independent scroll-safe `1.0×–16.0×` horizontal zoom to the Lap Inspector chart, and introduces two pure-UX responsiveness upgrades (**Immediate Upload Loading Feedback** and the **Exclusive 4-Tier Dashboard Accordion**).
+
+Sprint 17 introduces **zero modifications** to any biomechanical, physiological, signal-cleaning, scoring, coaching, propulsion, TP-PLA auto-lapping, or External LLM export formula from Sections 1–19.
+
+---
+
+### 20.1 Lap Inspector (`LapElevationOverlayChart`) — Full 15-Metric Canonical Parity with Tier 2 Chart 1
+
+#### 20.1.1 Canonical 15-Metric Ordering, Smoothing, Axis Spans, Units & Sensor Guards
+
+Expand and reorder `LapOverlayMetric` from `10` streams to all **`15` canonical streams** in exact 1-to-1 ordering parity with `ExplorerMetric` (§15.1 & §18.3.5: **Speed & Terrain → Cardio & Power → Biomechanics & Spring-Mass**).
+
+Because the Lap Inspector examines a single lap (typically `400 m`–`1600 m`), retain §11.4.2's **lap-clamped light smoothing windows** (strictly clamped to `[0, N_lap - 1]`, zero cross-lap bleeding):
+- **Stage 3 spatial grade (direct, zero double-smoothing)**: `grade`
+- **3-second centered moving average (`[max(0, j - 1), min(n - 1, j + 1)]`)**: `heartRate`
+- **5-second centered moving average (`[max(0, j - 2), min(n - 1, j + 2)]`)**: `pace`, `gap`, `efGap`, `power`, `reGap`, `cadence`, `stepLength`, `gct`, `flightTime`, `kLeg`, `verticalOscillation`, `gctBalance`
+- **30-second block-clamped rolling average (`SamplePoint.smoothedHipDrivePercent`, `>= 5` active RD samples per §18.3.5)**: `hipDrivePercent`
+
+**Unified Accent Palette & Sensor-Availability Parity**:
+- Adopt the exact `explorerMetricColor` 15-color dark-lab palette across both Tier 2 Chart 1 and the Lap Inspector so every stream carries identical visual identity dashboard-wide.
+- Standardize availability across all 15 `LapOverlayMetric` streams to **`validCount >= 2`** finite valid points in the lap (matching `ExplorerTrackService`, preventing single-point degenerate traces).
+- **Elevation Dependency Rule**: Strictly mirror `ExplorerMetric.requiresElevation`: ONLY `gap` and `grade` require `hasValidElevationStream == true`. On indoor/no-elevation runs (`gradePercent == 0.0` $\implies GCF = 1.0 \implies v_{\text{GAP}} \equiv v$), `efGap` degrades accurately to flat Efficiency Factor ($60 v / \text{HR}$) and `reGap` degrades accurately to flat Running Effectiveness ($m \cdot v / P$).
+- **Stop / Pause Stroke-Break Gating (`v >= 1.80 m/s`)**: For all speed-dependent derived streams (`pace`, `gap`, `efGap`, `reGap`, `stepLength`, and `flightTime`), average strictly over window samples with `w.speedMs >= 1.80` and emit `null` whenever the current sample has `s.speedMs < 1.80`. This breaks strokes cleanly across traffic lights and pauses so zero-speed stops or walking double-support (`t_f = 0 ms`) never collapse the lap Y-axis scale.
+
+| # | Canonical ID (`LapOverlayMetric`) | Parity ID (`ExplorerMetric`) | Display Label (`EN` / `IT`) | Accent Hex | Smoothing & Gating (Lap-Clamped) | Unit & Readout Format | Right Axis Tick Format | Y-Axis Orientation, Min Span & Ref Lines | Sensor-Availability Guard |
+| :-: | :--- | :--- | :--- | :---: | :--- | :--- | :---: | :--- | :--- |
+| 1 | `pace` | `pace` | `Pace` / `Passo` | `#0EA5E9` | 5 s mean of `paceSecPerKm` (`v >= 1.80`, clamped `[150, 600] s/km`; `null` if `v < 1.80`) | `m:ss /km` | `m:ss` | **INVERTED** (faster ↑); min span $\ge 30.0\text{ s/km}$; `>= 0` | `validCount >= 2` |
+| 2 | `gap` | `gap` | `GAP` / `GAP` | `#38BDF8` *(sole `#22D3EE`)* | 5 s mean of `gapPaceSecPerKm` (`v >= 1.80`, clamped `[150, 600] s/km`; `null` if `v < 1.80`) | `m:ss /km` | `m:ss` | **INVERTED** (faster ↑); min span $\ge 30.0\text{ s/km}$; `>= 0` *(unified axis w/ `pace` per §14.4.2)* | `hasValidElevationStream && validCount >= 2` |
+| 3 | `grade` | `grade` | `Grade` / `Pendenza` | `#A3E635` | Direct Stage 3 `gradePercent` (`[-30, +30]%`) | `+g.g%` | `+g.g%` | Standard; span $\supseteq [-3.0\%, +3.0\%]$; dashed **`0.0%`** flat ref line | `hasValidElevationStream && validCount >= 2` |
+| 4 | `heartRate` | `heartRate` | `Heart Rate` / `Freq. Cardiaca` | `#EF4444` | 3 s mean of finite `heartRateBpm > 0` | `{int} bpm` | `{int}` | Standard; min span $\ge 10.0\text{ bpm}$; `>= 0` | `validCount >= 2` |
+| 5 | **`efGap`** *(NEW)* | `efGap` | `EF (GAP)` / `EF (GAP)` | `#F472B6` | 5 s mean of `efficiencyFactorGap > 0` (`v >= 1.80`; `null` if `v < 1.80`) | `{0.00} m/min/bpm` | `{0.00}` | Standard; min span $\ge 0.15\text{ m/min/bpm}$; `>= 0` | `validCount >= 2` (Speed + HR) |
+| 6 | `power` | `power` | `Power` / `Potenza` | `#F59E0B` | 5 s mean of finite `powerWatts >= 0` | `{int} W` | `{int}` | Standard; min span $\ge 30.0\text{ W}$; `>= 0` | `validCount >= 2` |
+| 7 | **`reGap`** *(NEW)* | `reGap` | `RE (GAP)` / `RE (GAP)` | `#FB923C` | 5 s mean of `gradeAdjustedRunningEffectiveness > 0` (`v >= 1.80`; `null` if `v < 1.80`) | `{0.00} kg/N` | `{0.00}` | Standard; min span $\ge 0.05\text{ kg/N}$; `>= 0` | `validCount >= 2` (Power + Speed) |
+| 8 | `cadence` | `cadence` | `Cadence` / `Cadenza` | `#6366F1` | 5 s mean of finite `cadenceSpm > 0` | `{int} spm` | `{int}` | Standard; min span $\ge 10.0\text{ spm}$; `>= 0` | `validCount >= 2` |
+| 9 | **`stepLength`** *(NEW)* | `stepLength` | `Step Length` / `Falcata` | `#818CF8` | 5 s mean of `stepLengthM > 0` (`stepLengthMm / 1000`, `v >= 1.80`; `null` if `v < 1.80`) | `{0.00} m` | `{0.00}` | Standard; min span $\ge 0.10\text{ m}$; `>= 0` | `validCount >= 2` (RD or Speed + Cadence) |
+| 10 | `gct` | `gct` | `GCT` / `TCS` | `#8B5CF6` | 5 s mean of finite `stanceTimeMs > 0` | `{int} ms` | `{int}` | Standard; min span $\ge 20.0\text{ ms}$; `>= 0` | `validCount >= 2` (RD) |
+| 11 | **`flightTime`** *(NEW)* | `flightTime` | `Flight Time` / `Volo` | `#C084FC` | 5 s mean of `flightTimeMs >= 0` (`v >= 1.80`; `null` if `v < 1.80`) | `{int} ms` | `{int}` | Standard; min span $\ge 15.0\text{ ms}$; `>= 0` | `validCount >= 2` (RD: GCT + Cadence) |
+| 12 | `kLeg` | `legStiffness` | `Leg Stiffness` / `Rigidezza (k_leg)` | `#10B981` | 5 s mean of finite `legStiffnessKNm > 0` | `{0.00} kN/m` | `{0.0}` | Standard; min span $\ge 2.0\text{ kN/m}$; `>= 0` | `validCount >= 2` (RD) |
+| 13 | **`verticalOscillation`** *(NEW)* | `verticalOscillation` | `Vertical Osc.` / `Osc. Verticale` | `#34D399` | 5 s mean of finite `verticalOscillationCm > 0` (`verticalOscillationMm / 10`) | `{0.0} cm` | `{0.0}` | Standard; min span $\ge 1.0\text{ cm}$; `>= 0` | `validCount >= 2` (RD) |
+| 14 | `gctBalance` | `gctBalance` | `L/R Balance` / `Bilanc. S/D` | `#2DD4BF` | 5 s mean of finite `stanceTimeBalancePercent > 0` (`% Left`) | `{0.0}% L / {0.0}% R` | `{0.0}%` | Standard; clamped $\supseteq [49.5\%, 50.5\%]$; dashed **`50.0%`** symmetry ref line | `validCount >= 2` (Bilateral RD) |
+| 15 | `hipDrivePercent` | `hipDrivePercent` | `Hip Drive %` / `Spinta Anca %` | `#14B8A6` | Direct `smoothedHipDrivePercent` (30 s block-clamped, `>= 5` RD samples, §18.3.5) | `Hip {X}% / Leg {Y}%` *(IT: `Anca {X}% / Gamba {Y}%`)* | `{int}%` | Standard; fixed **`[0.0%, 100.0%]`**; dashed **`50.0%`** equilibrium ref line | `hasPropulsionData && validCount >= 2` |
+
+- **Secondary Range Pill Formatting (for Overlay #2)**:
+  - `efGap`: `{min.toStringAsFixed(2)}–{max.toStringAsFixed(2)} m/min/bpm`
+  - `reGap`: `{min.toStringAsFixed(2)}–{max.toStringAsFixed(2)} kg/N`
+  - `stepLength`: `{min.toStringAsFixed(2)}–{max.toStringAsFixed(2)} m`
+  - `flightTime`: `{min.round()}–{max.round()} ms`
+  - `verticalOscillation`: `{min.toStringAsFixed(1)}–{max.toStringAsFixed(1)} cm`
+- **Max-2 FIFO & Unified `{pace, gap}` Axis Invariant**: Retain §11.4.3's strict Max-2 FIFO replacement queue (`0`, `1`, or `2` active overlays atop Left-Axis Elevation) and §14.4.2's mandatory single unified inverted Right Y-Axis (`minSpan >= 30.0 s/km`, union bounds) whenever `{pace, gap}` are active simultaneously in either order.
+
+#### 20.1.2 Independent Scroll-Safe 1D Horizontal Zoom (`1.0×–16.0×`) & Synchronized GPS Map Scrub
+
+Extend §14.3.1's unified scroll-safe zoom contract (and PRD §21.4 bottom-anchored `ChartZoomToolbar` placement) to `LapElevationOverlayChart`:
+
+1. **Zoom Range & Bottom-Anchored Controls**:
+   - Continuous 1D horizontal scale factor $z \in [1.0,\; 16.0]$ (`1.0×` = full inspected lap $[0, D_{\text{lap}}]$; `16.0×` = `6.25%` visible lap distance — enabling sub-`65 m` inspection on a `1 km` lap or `~1.8 km` inspection on a `28.9 km` single-lap canvas).
+   - Bottom-anchored zoom strip directly beneath the plot canvas (`ChartZoomViewportBar` + right-aligned `ChartZoomToolbar` `- | {z}× | + | Reset` with `Ctrl/⌘ + Scroll` tooltip, matching `SynchronizedExplorerChart` and all Tier 3 zoomable charts).
+2. **Scroll-Safe Gesture Discipline (`US-13`)**:
+   - Mouse-wheel focal zoom activates **if and only if** `Ctrl` or `Cmd (⌘)` is pressed; unmodified vertical wheel scrolling MUST always bubble cleanly to the Lap Inspector drawer/sheet scroll container.
+   - Focal zoom anchors strictly on cursor local fraction $u_{\text{plot}} \in [0.0, 1.0]$:
+     $$u'_0 = \text{clamp}\!\left(u_0 + u_{\text{plot}} \cdot \left(\frac{1}{z} - \frac{1}{z'}\right),\; 0.0,\; 1.0 - \frac{1}{z'}\right)$$
+   - Supports two-finger pinch-to-zoom on touch/trackpad and clamped horizontal drag-to-pan within $[0.0,\; 1.0 - 1/z]$ when $z > 1.0$.
+3. **Strict Decoupling from GPS Map Zoom**:
+   - Chart zoom (`z`, `u_0`) MUST operate 100% independently of the GPS map viewport zoom/pan (`LapGpsMapView`) — zooming the telemetry chart never rescales or re-centers the map, and zooming/panning the map never alters chart zoom.
+4. **Zoom-Aware Chart-to-Map Scrub Synchronization Invariant**:
+   - Let the visible normalized lap window be $[u_0,\; u_1]$ where $u_1 = u_0 + 1/z \le 1.0$.
+   - When hovering/scrubbing at plot-local fraction $u_{\text{plot}} = \text{clamp}((x_{\text{cursor}} - x_{\text{left}}) / W_{\text{plot}},\; 0.0,\; 1.0)$, compute the **true lap-normalized fraction** before invoking `LapInspectorService.resolveScrub(data, u_lap)`:
+     $$u_{\text{lap}} = u_0 + \frac{u_{\text{plot}}}{z} \in [u_0,\; u_1] \subseteq [0.0,\; 1.0]$$
+   - Render the vertical crosshair strictly at $x_{\text{crosshair}} = x_{\text{left}} + \big((u_{\text{lap}} - u_0) \cdot z\big) \cdot W_{\text{plot}}$ (clipped to `[x_left, x_right]`).
+   - Guarantees pinpoint accuracy of the GPS map scrub beacon and live telemetry readout strip across the entire `1.0×–16.0×` zoom range.
+5. **Zoom-Invariant Global Lap Y-Axes & Lap-Switch Reset**:
+   - Keep Left-Axis Elevation (`12.0 m` minimum span floor) and all active overlay Y-axes locked to the **full inspected lap's global bounds** during zoom/pan so climb relief and effort magnitudes are never distorted.
+   - Switching to a different lap (`Prev` / `Next` or clicking another Tier 4 row) resets chart zoom cleanly to `1.0×` (`u_0 = 0.0`) while preserving still-available active overlay chips.
+
+---
+
+### 20.2 Deterministic `[pace, heartRate]` Default Track & Overlay Fallback Chain (Tier 2 Chart 1 & Lap Inspector)
+
+#### 20.2.1 Scientific & Coaching Rationale
+
+Superseding §14.4.2 & §15.2's `[pace, gap]` default, fresh-activity load on **both Tier 2 Chart 1 (`SynchronizedExplorerChart`) and the Lap Inspector (`LapElevationOverlayChart`)** defaults to **`[pace, heartRate]`**:
+- Pairing **external mechanical output (Pace)** directly against **internal cardiovascular cost (Heart Rate)** is the foundational endurance-coaching lens across both flat/indoor and hilly outdoor runs, immediately exposing aerobic cardiac drift, uphill effort spikes, interval HR kinetics, and late-run deceleration without requiring manual track changes.
+- Because `Pace` and `Heart Rate` are available across `.fit`, `.tcx`, outdoor, and indoor treadmill files, the athlete experiences one consistent default across virtually every workout.
+
+#### 20.2.2 Identical 6-Step Deterministic Fallback Chain
+
+Both `ExplorerTrackService.defaultTracksFor(availability)` and `LapInspectorService.defaultOverlaysFor(data)` MUST evaluate the exact same deterministic cascade on **fresh activity load**:
+
+1. **`pace` AND `heartRate` available** $\implies$ **`[pace, heartRate]`** *(Primary Default — applies to `24915433799.zip`, `25271317917.zip`, `25136401457.zip`, and indoor treadmill runs with HR)*
+2. **Else if `pace` AND `gap` available** *(no-HR outdoor file)* $\implies$ **`[pace, gap]`** *(activates unified inverted Pace+GAP scale)*
+3. **Else if `pace` available** *(no-HR indoor / no-elevation file)* $\implies$ **`[pace]`**
+4. **Else if `heartRate` available** *(no-speed / stationary HR-only lap or file)* $\implies$ **`[heartRate]`**
+5. **Else if `gap` available** $\implies$ **`[gap]`**
+6. **Else** $\implies$ first metric $m$ in the canonical 15-metric order (`values`) with `isAvailable == true` (`[m]`); if none are available, return `[]`.
+
+#### 20.2.3 Axis Framing & Selection Continuity Rules
+
+- **Tier 2 Chart 1 Default Framing (`[pace, heartRate]`)**: `pace` plots on the **Left Y-Axis** (solid `#0EA5E9`, **INVERTED** with mandatory `min/km ↑ faster` / `min/km ↑ più veloce` cue per §15.3.3); `heartRate` plots on the **Right Y-Axis** (dashed `[5, 3]` `#EF4444`, non-inverted `bpm`).
+- **Lap Inspector Default Framing (`[pace, heartRate]`)**: Elevation backdrop owns the **Left Y-Axis** (`m`); `pace` owns the **Right Y-Axis** (solid `#0EA5E9`, **INVERTED**); `heartRate` plots as Overlay #2 on its independent auto-scaled range (dashed `[5, 3]` `#EF4444`, with `min–max bpm` range pill).
+- **Phase-Filter / Lap-Edit Continuity**: Changing lap phase filters, editing laps, or navigating between laps inside the **same loaded activity** preserves the user's currently chosen metrics, pruning only metrics that become unavailable (and invoking the fallback chain only if a previously non-empty selection loses every active metric). Loading a **new activity file** resets both charts cleanly via the 6-step default chain.
+- **Unified `{pace, gap}` Preserved**: Whenever the user selects `{pace, gap}` together in either order, both charts continue to merge them onto a single unified inverted `min/km` axis (§14.4.2 & §15.3.2).
+
+---
+
+### 20.3 Pure-UX Improvements (Zero Domain Math Impact) & Sprint 1–16 Invariance
+
+1. **Immediate Upload Loading Feedback (Home Page & Top Bar)**:
+   - Triggering a spinner + localized status message immediately upon file selection/drop (prior to async ZIP/FIT/TCX byte decoding and analysis) is strictly a presentation-layer responsiveness improvement and performs zero alteration to `.fit`/`.tcx`/`.zip` parsing or Stage 1–3 signal cleaning.
+2. **Exclusive 4-Tier Dashboard Accordion**:
+   - Rendering TIER 1–4 as an exclusive accordion (TIER 1 expanded by default on new file load; clicking an inactive tier switches cleanly to it; clicking the currently active tier collapses it; `LlmPromptExportCard` remains independently mounted at the dashboard footer) is purely a layout container.
+   - All analytical outputs (Health Scores, 16 KPIs, Virtual Coach, Charts 1–8, Tier 4 splits, Lap Inspector, and External LLM Export) remain **100% invariant** regardless of which tier is currently expanded or collapsed.
+
+---
+
+### 20.4 Pre-Demo Validation Matrix (`DREV-17`) & Bilingual Glossary
+
+#### 20.4.1 Mandatory Pre-Demo Validation Matrix (`DREV-17`)
+
+Before signing off `APPROVED_FOR_DEMO`, `DREV-17` will verify:
+
+1. **100% Sprint 1–16 Tri-Fixture Mathematical & Analytical Invariance**:
+   - `test/fixtures/24915433799.zip` (`29/29`): **`84 / 100`** (`81/85/84/86`), `28.90 km`, `Avg Pace 5:13 /km`, `GAP 5:09 /km`, `Pa:Hr 4.20%`, `BFDI 0.9 / 100`, Propulsion `62.43% Hip / 37.57% Leg`, TP-PLA `Balanced` `~6–14` clean macro laps.
+   - `test/fixtures/25271317917.zip` (`Active`-Only `L2, L4, L6, L8`): **`71 / 100`**, `6.38 km`, `Avg Pace / GAP 4:26 /km`, `Work-Bout Pa:Hr 0.80%`, Propulsion `31.37% Hip`.
+   - `test/fixtures/25136401457.zip` (TCX `27/27`, No RD / No Power): **`83 / 100`** (`2/4` pillars), Propulsion `null`.
+   - External LLM Export (`Sprint 14`): 100% zero-derived-leak and zero-privacy-leak parity.
+2. **Default `[pace, heartRate]` & Fallback Counter-Tests (Both Chart 1 & Lap Inspector)**:
+   - Fresh load of `24915433799.zip`, `25271317917.zip`, and `25136401457.zip`: both Tier 2 Chart 1 and Lap Inspector default to **`[pace, heartRate]`** (Pace inverted on primary axis with direction cue, HR non-inverted dashed secondary).
+   - Synthetic counter-tests verify all 6 fallback branches: (a) Outdoor w/ HR $\rightarrow$ `[pace, heartRate]`, (b) Indoor w/ HR (no elevation) $\rightarrow$ `[pace, heartRate]` (`gap` & `grade` disabled; `efGap` available!), (c) Outdoor no-HR $\rightarrow$ `[pace, gap]` (unified inverted axis), (d) Indoor no-HR $\rightarrow$ `[pace]`, (e) Stationary HR-only $\rightarrow$ `[heartRate]`.
+3. **Lap Inspector 15-Metric Parity & Sensor-Guard Audit**:
+   - All `15` chips render in canonical `ExplorerMetric` order on `24915433799.zip` and `25271317917.zip` (all `15/15` enabled on RD+Power FIT laps).
+   - On TCX `25136401457.zip` (GPS + Alt + HR + Cadence; no Power, no RD): `pace`, `gap`, `grade`, `heartRate`, `efGap`, `cadence`, `stepLength` (`7/15`) are **enabled**; `power`, `reGap`, `gct`, `flightTime`, `kLeg`, `verticalOscillation`, `gctBalance`, `hipDrivePercent` (`8/15`) are cleanly **disabled** with localized sensor tooltips.
+   - Verify stop/pause gating (`v < 1.80 m/s` emits `null` for `efGap`, `reGap`, `stepLength`, `flightTime`), exact minimum axis spans (`0.15`, `0.05`, `0.10`, `15.0`, `1.0`), and unified `{pace, gap}` inverted Right Y-Axis preservation when the user taps `GAP` + `Pace`.
+4. **Lap Inspector 1D Zoom (`1.0×–16.0×`) & Synchronized Map Scrub Audit**:
+   - Unit & widget tests verify zoom bounds `[1.0×, 16.0×]`, unmodified wheel pass-through (zero scroll trap), focal cursor stability, strict independence from map zoom, zoom-aware scrub mapping $u_{\text{lap}} = u_0 + u_{\text{plot}} / z$ producing exact beacon coordinates on the GPS map, and auto-reset to `1.0×` on lap change.
+5. **Visual & Responsive Audit (`1440 px` Desktop & `375 px` Mobile, `EN` & `IT`)**:
+   - Verify Exclusive 4-Tier Accordion (TIER 1 open by default, independent footer LLM Export card, clean collapse/expand), immediate loading state rendering, crisp 15-chip wrap layout in Lap Inspector with zero overflow or missing-glyph `▯` boxes, and authentic bilingual `EN`/`IT` labels.
+
+#### 20.4.2 Canonical Bilingual (`en` / `it`) Sprint 17 UI Glossary
+
+| Localization Key | English (`en`) | Italian (`it`) |
+| :--- | :--- | :--- |
+| `lap_inspector_overlay_ef_gap` | `EF (GAP)` | `EF (GAP)` |
+| `lap_inspector_overlay_re_gap` | `RE (GAP)` | `RE (GAP)` |
+| `lap_inspector_overlay_step_length` | `Step Length` | `Falcata` |
+| `lap_inspector_overlay_flight_time` | `Flight Time` | `Volo` |
+| `lap_inspector_overlay_vo` | `Vertical Osc.` | `Osc. Verticale` |
+| `lap_inspector_zoom_hint` | `Ctrl/⌘ + Scroll to zoom • Drag to pan` | `Ctrl/⌘ + Rotella per zoom • Trascina per spostare` |
+| `upload_loading_title` | `Analyzing activity…` | `Analisi attività in corso…` |
+| `upload_loading_subtitle` | `Parsing telemetry, cleaning signals & computing biomechanics` | `Lettura telemetria, pulizia segnali e calcolo biomeccanica` |
+| `upload_loading_topbar_status` | `Loading…` | `Caricamento…` |
+| `accordion_tier1_title` | `TIER 1 • Executive Summary & Coaching` | `TIER 1 • Riepilogo Esecutivo e Coaching` |
+| `accordion_tier2_title` | `TIER 2 • Synchronized Time-Series Explorer` | `TIER 2 • Esploratore Serie Temporali Sincronizzate` |
+| `accordion_tier3_title` | `TIER 3 • Biomechanics & Physiology Deep-Dive` | `TIER 3 • Approfondimento Biomeccanica e Fisiologia` |
+| `accordion_tier4_title` | `TIER 4 • Splits, Laps & Telemetry Table` | `TIER 4 • Tabella Split, Lap e Telemetria` |
+| `accordion_expand_hint` | `Tap to expand section` | `Tocca per espandere la sezione` |
+| `accordion_collapse_hint` | `Tap to collapse section` | `Tocca per comprimere la sezione` |

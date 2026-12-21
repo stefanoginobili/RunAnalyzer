@@ -14,6 +14,8 @@ import '../theme/lab_theme.dart';
 class ChartZoomToolbar extends StatelessWidget {
   final String keyPrefix;
   final double zoom;
+  final double maxZoom;
+  final String? zoomHintTooltip;
   final AppLocale locale;
   final VoidCallback onZoomIn;
   final VoidCallback onZoomOut;
@@ -24,6 +26,8 @@ class ChartZoomToolbar extends StatelessWidget {
     super.key,
     required this.keyPrefix,
     required this.zoom,
+    this.maxZoom = ChartZoomViewport1D.maxZoom,
+    this.zoomHintTooltip,
     required this.locale,
     required this.onZoomIn,
     required this.onZoomOut,
@@ -35,7 +39,7 @@ class ChartZoomToolbar extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = AppStrings.of(locale);
     final bool canZoomOut = zoom > 1.0001;
-    final bool canZoomIn = zoom < ChartZoomViewport1D.maxZoom - 1e-4;
+    final bool canZoomIn = zoom < maxZoom - 1e-4;
     final double hPad = compact ? 5.0 : 6.0;
     final double vPad = compact ? 3.0 : 4.0;
     final double badgeHPad = compact ? 6.0 : 7.0;
@@ -73,7 +77,7 @@ class ChartZoomToolbar extends StatelessWidget {
             ),
             Container(width: 1, height: 14, color: LabTheme.border),
             Tooltip(
-              message: s.chartZoomCtrlWheelHint,
+              message: zoomHintTooltip ?? s.chartZoomCtrlWheelHint,
               child: Padding(
                 key: ValueKey('${keyPrefix}_zoom_badge'),
                 padding: EdgeInsets.symmetric(

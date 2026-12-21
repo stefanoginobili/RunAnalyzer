@@ -111,24 +111,33 @@ class ExplorerTrackService {
     return Map.unmodifiable(result);
   }
 
-  /// Deterministic default active tracks on fresh activity load (§15.2):
-  /// `[pace, gap]` (outdoor) -> `[pace]` (indoor) -> `[heartRate]` -> first available.
+  /// Deterministic default active tracks on fresh activity load (§20.2.2):
+  /// `[pace, heartRate]` -> `[pace, gap]` -> `[pace]` -> `[heartRate]` ->
+  /// `[gap]` -> first available metric -> `[]`.
   List<ExplorerMetric> defaultTracksFor(
     Map<ExplorerMetric, ExplorerTrackAvailability> availability,
   ) {
-    final hasPace = availability[ExplorerMetric.pace]?.isAvailable == true;
-    final hasGap = availability[ExplorerMetric.gap]?.isAvailable == true;
+    bool avail(ExplorerMetric m) => availability[m]?.isAvailable == true;
+    final hasPace = avail(ExplorerMetric.pace);
+    final hasHr = avail(ExplorerMetric.heartRate);
+    final hasGap = avail(ExplorerMetric.gap);
+    if (hasPace && hasHr) {
+      return const [ExplorerMetric.pace, ExplorerMetric.heartRate];
+    }
     if (hasPace && hasGap) {
       return const [ExplorerMetric.pace, ExplorerMetric.gap];
     }
     if (hasPace) {
       return const [ExplorerMetric.pace];
     }
-    if (availability[ExplorerMetric.heartRate]?.isAvailable == true) {
+    if (hasHr) {
       return const [ExplorerMetric.heartRate];
     }
+    if (hasGap) {
+      return const [ExplorerMetric.gap];
+    }
     for (final m in ExplorerMetric.values) {
-      if (availability[m]?.isAvailable == true) {
+      if (avail(m)) {
         return List.unmodifiable([m]);
       }
     }

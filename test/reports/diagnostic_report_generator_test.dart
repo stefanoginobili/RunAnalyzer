@@ -446,11 +446,11 @@ void main() {
     expect(s11Indoor['trackDefaultElevation'], isFalse);
     expect(s11Indoor['trackDefaultPace'], isTrue);
     expect(s11Indoor['inspectorGapAvailable'], isFalse);
-    expect(s11Indoor['inspectorDefaultOverlays'], equals(['pace']));
+    expect(s11Indoor['inspectorDefaultOverlays'], equals(['pace', 'heartRate']));
 
     final s11Inspector =
         sprint11['separatedPaceGapInspector'] as Map<String, dynamic>;
-    expect(s11Inspector['outdoorDefaultOverlays'], equals(['pace', 'gap']));
+    expect(s11Inspector['outdoorDefaultOverlays'], equals(['pace', 'heartRate']));
     expect(s11Inspector['isUnifiedPaceGapPair'], isTrue);
     expect(
       s11Inspector['unifiedAxisSpanSecPerKm'] as double,
@@ -479,12 +479,8 @@ void main() {
         sprint12['fixtureTrackAvailability'] as Map<String, dynamic>;
     final s12Long = s12Fixtures['24915433799_zip'] as Map<String, dynamic>;
     expect(s12Long['availableCount'], equals(15));
-    expect(s12Long['defaultTracks'], equals(['pace', 'gap']));
-    expect(s12Long['defaultIsUnifiedPaceGap'], isTrue);
-    expect(
-      s12Long['defaultUnifiedAxisSpanSecPerKm'] as double,
-      greaterThanOrEqualTo(30.0),
-    );
+    expect(s12Long['defaultTracks'], equals(['pace', 'heartRate']));
+    expect(s12Long['defaultIsUnifiedPaceGap'], isFalse);
 
     final s12Thresh = s12Fixtures['25271317917_zip'] as Map<String, dynamic>;
     expect(s12Thresh['availableCount'], equals(15));
@@ -523,7 +519,7 @@ void main() {
     expect(s12Indoor['hasValidElevation'], isFalse);
     expect(s12Indoor['gapMissingElevation'], isTrue);
     expect(s12Indoor['gradeMissingElevation'], isTrue);
-    expect(s12Indoor['defaultTracks'], equals(['pace']));
+    expect(s12Indoor['defaultTracks'], equals(['pace', 'heartRate']));
 
     // Sprint 13 Per-Lap Run Type & Hybrid Tier 1-4 Calibration Audit
     expect(mdStr, contains('Sprint 13 Per-Lap Run Type & Hybrid Tier 1'));
@@ -711,5 +707,97 @@ void main() {
       s14Tcx['triggeredCaveatIds'] as List<dynamic>,
       containsAll(['CAVEAT_NO_RD', 'CAVEAT_TCX_SPEED', 'CAVEAT_ALT_GPS', 'CAVEAT_HR_OPTICAL']),
     );
+
+    // Sprint 17 Lap Inspector 15-Metric Parity, Pace + HR Defaults & 1D Zoom Audit (§18)
+    expect(
+      mdStr,
+      contains('## 18. Sprint 17 Lap Inspector 15-Metric Parity'),
+    );
+    final sprint17 =
+        decoded['sprint17LapInspectorParityDefaultsAndUx'] as Map<String, dynamic>;
+    final s17Inv = sprint17['triFixtureInvariance'] as Map<String, dynamic>;
+    expect((s17Inv['24915433799_zip'] as Map<String, dynamic>)['overall'], equals(84));
+    expect((s17Inv['25271317917_zip_activeOnly'] as Map<String, dynamic>)['overall'], equals(71));
+    expect((s17Inv['25136401457_zip_tcx'] as Map<String, dynamic>)['overall'], equals(83));
+    expect((s17Inv['25136401457_zip_tcx'] as Map<String, dynamic>)['propulsionHipPct'], isNull);
+    expect(s17Inv['llmZeroLeakPassed'], isTrue);
+
+    final s17Parity =
+        sprint17['lapInspector15MetricParity'] as Map<String, dynamic>;
+    expect(s17Parity['canonicalOrderMatchesExplorer'], isTrue);
+    expect(s17Parity['pauseGatingBelow180MsPassed'], isTrue);
+    final s17Long = s17Parity['24915433799_zip'] as Map<String, dynamic>;
+    expect(s17Long['enabledCount'], equals(15));
+    expect(s17Long['chart1DefaultTracks'], equals(['pace', 'heartRate']));
+    expect(s17Long['inspectorDefaultOverlays'], equals(['pace', 'heartRate']));
+    final s17Thresh = s17Parity['25271317917_zip'] as Map<String, dynamic>;
+    expect(s17Thresh['enabledCount'], equals(15));
+    expect(s17Thresh['chart1DefaultTracks'], equals(['pace', 'heartRate']));
+    expect(s17Thresh['inspectorDefaultOverlays'], equals(['pace', 'heartRate']));
+    final s17Tcx = s17Parity['25136401457_zip'] as Map<String, dynamic>;
+    expect(s17Tcx['enabledCount'], equals(7));
+    expect(
+      s17Tcx['disabledMetrics'],
+      equals([
+        'power',
+        'reGap',
+        'gct',
+        'flightTime',
+        'kLeg',
+        'verticalOscillation',
+        'gctBalance',
+        'hipDrivePercent',
+      ]),
+    );
+    final s17Indoor = s17Parity['indoorElevationGuard'] as Map<String, dynamic>;
+    expect(s17Indoor['gapAvailable'], isFalse);
+    expect(s17Indoor['gradeAvailable'], isFalse);
+    expect(s17Indoor['efGapAvailable'], isTrue);
+    expect(s17Indoor['reGapAvailable'], isTrue);
+
+    final s17Fallbacks =
+        sprint17['defaultFallbackChain6Steps'] as Map<String, dynamic>;
+    for (final entry in s17Fallbacks.entries) {
+      expect((entry.value as Map<String, dynamic>)['parity'], isTrue,
+          reason: 'Fallback mismatch on ${entry.key}');
+    }
+    expect(
+      (s17Fallbacks['outdoorWithHr'] as Map<String, dynamic>)['chart1'],
+      equals(['pace', 'heartRate']),
+    );
+    expect(
+      (s17Fallbacks['outdoorNoHr'] as Map<String, dynamic>)['chart1'],
+      equals(['pace', 'gap']),
+    );
+    expect(
+      (s17Fallbacks['indoorNoHr'] as Map<String, dynamic>)['chart1'],
+      equals(['pace']),
+    );
+    expect(
+      (s17Fallbacks['stationaryHrOnly'] as Map<String, dynamic>)['chart1'],
+      equals(['heartRate']),
+    );
+    expect(
+      (s17Fallbacks['gapOnly'] as Map<String, dynamic>)['chart1'],
+      equals(['gap']),
+    );
+    expect(
+      (s17Fallbacks['fallbackFirstAvailable'] as Map<String, dynamic>)['chart1'],
+      equals(['power']),
+    );
+    expect(
+      (s17Fallbacks['noneAvailable'] as Map<String, dynamic>)['chart1'],
+      isEmpty,
+    );
+
+    final s17Zoom =
+        sprint17['lapInspectorZoom16xAndScrubSync'] as Map<String, dynamic>;
+    expect(s17Zoom['identity10MaxZoom'], equals(10.0));
+    expect(s17Zoom['identity16MaxZoom'], equals(16.0));
+    expect(s17Zoom['clampedMaxZoom'], equals(16.0));
+    expect(s17Zoom['focalErrorAt3x'] as double, lessThan(1e-9));
+    expect(s17Zoom['focalErrorAt16x'] as double, lessThan(1e-9));
+    expect(s17Zoom['zoom3xScrubMappingError'] as double, lessThan(1e-9));
+    expect(s17Zoom['beaconCoordsExactMatch'], isTrue);
   });
 }

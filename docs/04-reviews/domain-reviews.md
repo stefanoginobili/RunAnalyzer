@@ -770,3 +770,85 @@ All Sprint 15 (§18) mathematical, topographic, biomechanical, grade-compensatio
 
 ### 4. Sign-Off
 All Sprint 16 (§19) mathematical, topographic, visual signal-to-boundary alignment, anti-chatter, 5-tier classification, guard, font-safety, bilingual (`EN`/`IT`), and responsive criteria are fully satisfied with **100% Sprint 1–15 tri-fixture invariance**. Cleared for Client Demo (**`APPROVED_FOR_DEMO`**).
+
+
+---
+
+## Domain Review `DREV-17` — Sprint 17 (`RunAnalyzer v1.16` — Lap Inspector 15-Metric Parity & `1.0×–16.0×` 1D Zoom, Pace + Heart Rate Defaults & Dashboard UX Polish)
+- **Date**: `2026-12-21`
+- **Reviewer**: `domain-expert` (Running & Biomechanics Consultant)
+- **Coordinator**: `analyst`
+- **Scope**: [`docs/01-product/domain-guidelines.md`](../01-product/domain-guidelines.md) (§20), [`docs/04-reviews/screenshots/diagnostic-report.md`](./screenshots/diagnostic-report.md) (§18), [`docs/04-reviews/screenshots/diagnostic-report.json`](./screenshots/diagnostic-report.json) (`sprint17LapInspectorParityDefaultsAndUx`), and Golden PNGs `77`, `78`, `79`, `80`
+- **Verdict**: **`APPROVED_FOR_DEMO`**
+
+### 1. Sprint 1–16 Tri-Fixture Analytical & Scoring Invariance Audit (§20.4.1)
+- **`24915433799.zip` (`29/29`)**: **`84 / 100`** (`81/85/84/86`), `28.90 km`, `Avg Pace 5:13 /km`, `GAP 5:09 /km`, `Pa:Hr 4.20%`, `BFDI 0.9 / 100`, Propulsion **`62.43% Hip / 37.57% Leg`**, TP-PLA `Balanced` `13` laps (`macro=6 <= balanced=13 <= detailed=28`). **EXACT PARITY.**
+- **`25271317917.zip` (`Active`-Only `L2, L4, L6, L8`)**: **`71 / 100`**, Propulsion **`31.37% Hip`**. **EXACT PARITY.**
+- **`25136401457.zip` (TCX `27/27`, No RD / No Power)**: **`83 / 100`**, Propulsion **`null`**. **EXACT PARITY.**
+- **Sprint 14 External LLM Export Guardrails**: `llmZeroLeakPassed = true`. **EXACT PARITY.**
+
+### 2. Lap Inspector 15-Metric Canonical Parity, `[pace, heartRate]` Defaults & `1.0×–16.0×` Zoom Audit (§20.1–§20.2)
+- **Canonical 15-Metric Parity (`LapOverlayMetric` $\leftrightarrow$ `ExplorerMetric`)**:
+  - `canonicalOrderMatchesExplorer = true`.
+  - `24915433799.zip` (`Lap 1`) & `25271317917.zip` (`Lap 2`): **`15/15` enabled** in exact canonical order (`pace`, `gap`, `grade`, `heartRate`, `efGap`, `power`, `reGap`, `cadence`, `stepLength`, `gct`, `flightTime`, `kLeg`, `verticalOscillation`, `gctBalance`, `hipDrivePercent`). **PASS.**
+  - `25136401457.zip` (TCX `Lap 1`): exact **`7/15` enabled** (`pace`, `gap`, `grade`, `heartRate`, `efGap`, `cadence`, `stepLength`) and **`8/15` disabled** (`power`, `reGap`, `gct`, `flightTime`, `kLeg`, `verticalOscillation`, `gctBalance`, `hipDrivePercent`). **PASS.**
+- **Indoor Elevation Guard, Pause Gating (`v < 1.80 m/s`) & Min Axis Spans**:
+  - Indoor/no-elevation synthetic guard: `gapAvailable = false`, `gradeAvailable = false`, while `efGapAvailable = true` and `reGapAvailable = true` (graceful flat-speed EF/RE degradation). **PASS.**
+  - Active speed pause gating (`v < 1.80 m/s` emits `null` for `efGap`, `reGap`, `stepLength`, `flightTime`): `pauseGatingBelow180MsPassed = true`. **PASS.**
+  - Minimum Y-axis span guards verified above floors on real telemetry (`pace 225.6 >= 30.0`, `gap 340.0 >= 30.0`, `efGap 1.67 >= 0.15`, `reGap 0.63 >= 0.05`, `stepLength 0.50 >= 0.10`, `flightTime 33.5 >= 15.0`, `verticalOscillation 2.26 >= 1.0`). **PASS.**
+- **Deterministic `[pace, heartRate]` Default & 6-Step Fallback Chain (Chart 1 & Lap Inspector `100%` Parity)**:
+  - All 3 real fixtures (`24915433799.zip`, `25271317917.zip`, `25136401457.zip`) fresh-load with `[pace, heartRate]` on both Tier 2 Chart 1 and Lap Inspector.
+  - All 6 fallback branches + empty state verified with `parity = true` across both services: `outdoorWithHr -> [pace, heartRate]`, `indoorWithHr -> [pace, heartRate]`, `outdoorNoHr -> [pace, gap]`, `indoorNoHr -> [pace]`, `stationaryHrOnly -> [heartRate]`, `gapOnly -> [gap]`, `fallbackFirstAvailable -> [power]`, `noneAvailable -> []`. **PASS.**
+- **Independent 1D Horizontal Zoom (`1.0×–16.0×`) & Synchronized GPS Map Scrub**:
+  - `identity10MaxZoom = 10.0`, `identity16MaxZoom = 16.0`, `clampedMaxZoom = 16.0`.
+  - Cursor-anchored focal stability: `focalErrorAt3x = 5.55e-17`, `focalErrorAt16x = 0.0`.
+  - Zoom-aware scrub mapping ($u_{\text{lap}} = u_0 + u_{\text{plot}}/z$): `zoom3xScrubMappingError = 0.0`, `beaconCoordsExactMatch = true`. **PASS.**
+
+### 3. Visual, Coordinate Alignment, Bilingual (`EN`/`IT`) & Responsive Golden PNG Audit (PNGs `77`–`80`)
+- **PNG 77 (`77-sprint17-exclusive-accordion-and-loading-desktop.png`, Desktop `1440 px`)**:
+  - Default load opens **TIER 1** exclusively with intact `84/100` (`81/85/84/86`) Health Scores and all 16 KPI cards.
+  - Immediate upload loading state displays Top Bar spinner (`Loading...`) and centered card (`Analyzing activity...` + subtitle + filename pill).
+  - All-collapsed view renders all 4 exclusive tier headers cleanly with `LlmPromptExportCard` mounted independently in the footer (`Auto (20s)`, `~9,766 tokens • 462 rows`, `Privacy-Safe`, `Zero Derived Metrics`). **PASS.**
+- **PNG 78 (`78-sprint17-chart1-pace-hr-and-lap-inspector-15metrics-zoom-desktop.png`, Desktop `1440 px`)**:
+  - Tier 2 Chart 1 expanded (Tier 1 auto-collapsed) showing default **`Pace`** (solid cyan, inverted Left Y-Axis with explicit `min/km ↑ faster` cue) + **`Heart Rate`** (dashed crimson, non-inverted Right Y-Axis).
+  - Lap Inspector (`Lap 14 / 29`) renders all **15 canonical metric chips** with default **`Pace`** (solid cyan, inverted Right Y-Axis `3:48`–`5:26`) + **`Heart Rate 144–160 bpm`** (dashed crimson), global lap elevation axis (`163 m`–`191 m`), independent **`3.3×`** horizontal zoom (`349 m`–`650 m`, `- | 3.3× | + | Reset`), and synchronized scrub crosshair (`Lap 0.52 km`, `Raw 13.53 km`, `Alt 184.0 m`, `Grade -0.6%`, `Pace 5:04 /km`, `HR 154 bpm`) whose glowing GPS map beacon aligns pinpoint-accurately at the midpoint of Lap 14 while the map viewport remains independently framed at `Fit Lap`. **PASS.**
+- **PNG 79 (`79-sprint17-italian-tcx-15metrics-guards-and-accordion-desktop.png`, Desktop `1440 px`, Italian `IT`)**:
+  - Authentic Italian localization across all 4 Accordion headers (`RIEPILOGO ESECUTIVO E COACHING`, `ESPLORATORE SERIE TEMPORALI SINCRONIZZATE`, `APPROFONDIMENTO BIOMECCANICA E FISIOLOGIA`, `TABELLA SPLIT, LAP E TELEMETRIA`), loading state (`Caricamento...`, `Analisi attività in corso...`), and Lap Inspector (`Profilo Altimetrico e Metriche Sovrapposte`, `Max 2 metriche`).
+  - TCX Lap 1 cleanly enables exact **`7/15`** chips (`Passo`, `GAP`, `Pendenza`, `Freq. Cardiaca`, `EF (GAP)`, `Cadenza`, `Falcata`) and dims exact **`8/15`** unavailable chips (`Potenza`, `RE (GAP)`, `TCS`, `Volo`, `Rigidezza (k_leg)`, `Osc. Verticale`, `Bilanc. S/D`, `Spinta Anca %`), while preserving the `12.0 m` flat-track elevation floor (`185 m`–`197 m`). **Zero missing-glyph `▯` boxes.** **PASS.**
+- **PNG 80 (`80-sprint17-mobile-portrait-accordion-and-lap-inspector-zoom.png`, Mobile Portrait `375 px`)**:
+  - Clean responsive wrapping across dashboard accordion headers, Italian mobile loading state, and mobile Lap Inspector sheet (all 15 chips wrapped neatly across 4 rows, `3.3×` zoom window `349 m`–`650 m`, scroll thumb bar, and `- | 3.3× | + | Reset` controls) with zero overflow and zero `▯` boxes. **PASS.**
+
+### 4. Sign-Off
+All Sprint 17 (§20) telemetry parity, default `[pace, heartRate]` fallback, pause/indoor guard, `1.0×–16.0×` independent 1D zoom + GPS scrub sync, pure-UX accordion/loading, bilingual (`EN`/`IT`), font-safety, and responsive criteria are fully satisfied with **100% Sprint 1–16 tri-fixture invariance**. Cleared for Client Demo (**`APPROVED_FOR_DEMO`**).
+
+
+---
+
+## Domain Review `DREV-18` — Sprint 18 (`RunAnalyzer v1.17` — Pure-UI Accordion UX Clarity: Explicit Affordances, Plain-Language Titles, Live Preview Chips & Unified Visual Containment)
+- **Date**: `2026-12-21`
+- **Reviewer**: `domain-expert` (Running & Biomechanics Consultant)
+- **Coordinator**: `analyst`
+- **Scope**: Pure-UI Accordion Clarity & Containment (`RunAnalyzer v1.17`), [`docs/04-reviews/screenshots/diagnostic-report.md`](./screenshots/diagnostic-report.md) (§18), and Golden PNGs `77`, `78`, `79`, `80`, `81`
+- **Verdict**: **`APPROVED_FOR_DEMO`**
+
+### 1. Sprint 1–17 Tri-Fixture Mathematical & Analytical Invariance Audit
+- **`24915433799.zip` (`29/29`)**: **`84 / 100`** (`81/85/84/86`), Hip **`62.43%`**, `15/15` Lap Inspector canonical parity, defaults `[pace, heartRate]`, `1.0×–16.0×` zoom & `beaconExact = true`. **EXACT PARITY.**
+- **`25271317917.zip` (`Active`-Only `L2, L4, L6, L8`)**: **`71 / 100`**, Hip **`31.37%`**. **EXACT PARITY.**
+- **`25136401457.zip` (TCX `27/27`, No RD / No Power)**: **`83 / 100`**, Propulsion **`null`**, exact `7/15` enabled / `8/15` disabled Lap Inspector sensor guards. **EXACT PARITY.**
+- **Sprint 14 External LLM Export Guardrails**: `llmZeroLeakPassed = true`. **EXACT PARITY.**
+
+### 2. Scientific, Coaching & Bilingual (`EN` / `IT`) Terminology Audit
+- **TIER 1 (`Health Score, 16 KPIs & Virtual Coach` / `Valutazione, 16 KPI e Virtual Coach`)**: Live dynamic score chip (`Score 84/100` on `24915433799.zip`, `Punteggio 83/100` on TCX `25136401457.zip`) plus `16 KPIs` / `16 KPI` and `Virtual Coach` accurately summarize Panel 1A & Panel 1B without distorting clinical meaning. **PASS.**
+- **TIER 2 (`Run Telemetry Timeline (15 Metrics)` / `Andamento Corsa nel Tempo (15 Metriche)`)**: Accurately reflects the 15-track `ExplorerMetric` catalog (`Multi-Metric Chart` / `Grafico Multi-Metrica`, `Elevation` / `Altimetria`, font-safe ASCII `Click Lap -> Map` / `Click su Lap -> Mappa`). **PASS.**
+- **TIER 3 (`Biomechanics, Symmetry & Fatigue` / `Analisi Biomeccanica, Simmetria e Fatica`)**: Exact **`7 Charts` / `7 Grafici`** count (Charts 2, 3, 4, 5, 6, 7A, 8) and domain-authentic preview chips (`Stiffness` / `Rigidità`, `L/R Symmetry` / `Simmetria S/D`, `Hip vs Leg` / `Spinta Anca/Gamba`, `Decoupling` / `Deriva`, `Fatigue` / `Fatica`) translate biomechanical lab concepts into natural, runner-friendly language in both `EN` and `IT`. **PASS.**
+- **TIER 4 (`Per-Lap & Per-Km Detailed Table` / `Tabella Dettaglio per Lap e Chilometro`)**: Dynamic lap count verified across fixtures (`29 Laps` on `24915433799.zip`, `27 Lap` on TCX `25136401457.zip`) alongside `Heatmap Table` / `Tabella Heatmap` and `Lap Map & Profile` / `Dettaglio & Mappa Lap`. **PASS.**
+
+### 3. Visual Containment, Affordance & Responsive Golden PNG Audit (PNGs `77`–`81`)
+- **PNG 77 (`77-sprint17-exclusive-accordion-and-loading-desktop.png`, Desktop `1440 px`)**: TIER 1 expanded seamlessly inside a unified cyan-bordered card (`4 px` left accent stripe, thematic icon, `Collapse ^` pill) while collapsed view displays all 4 tiers with explicit `Expand v` pills, live preview chips, **strictly zero quick-jump bar**, and independent `LlmPromptExportCard` footer. **PASS.**
+- **PNG 78 (`78-sprint17-chart1-pace-hr-and-lap-inspector-15metrics-zoom-desktop.png`, Desktop `1440 px`)**: TIER 2 expanded inside its unified container with default `Pace + Heart Rate` (`min/km ↑ faster` cue preserved) alongside the 15-metric `3.3×`-zoomed Lap Inspector and pinpoint-accurate GPS scrub beacon. **PASS.**
+- **PNG 79 (`79-sprint17-italian-tcx-15metrics-guards-and-accordion-desktop.png`, Desktop `1440 px`, Italian `IT`)**: Clean Italian headers, `Apri v` pills, `Punteggio 83/100` & `27 Lap` live chips, Italian loading state, and TCX `7/15` enabled / `8/15` disabled Lap Inspector guards. **Zero missing-glyph `▯` boxes.** **PASS.**
+- **PNG 80 (`80-sprint17-mobile-portrait-accordion-and-lap-inspector-zoom.png`, Mobile Portrait `375 px`)**: Clean responsive stacking (`TIER 1` + `Expand v` top row, plain-language title, live preview chips) with zero overflow or truncation alongside the mobile `3.3×` Lap Inspector sheet. **PASS.**
+- **PNG 81 (`81-sprint18-accordion-clarity-tier3-and-tier4-containment-desktop.png`, Desktop `1440 px`)**: Confirms unified visual containment (`4 px` bright cyan left accent stripe, continuous border, `Collapse ^` pill) when expanding **TIER 3** (Charts 2 & 3 cleanly enclosed, all 29 splits unclipped) and **TIER 4** (19-column sticky Heatmap Table with 5-tier terrain badges cleanly enclosed), plus collapsed 4-tier + independent LLM Export footer view. **PASS.**
+
+### 4. Sign-Off
+Sprint 18 (`RunAnalyzer v1.17`) achieves **100% Sprint 1–17 mathematical & tri-fixture invariance** with crisp, unmistakable accordion hierarchy, natural bilingual (`EN`/`IT`) running terminology, and zero visual or font-safety defects. Cleared for Client Demo (**`APPROVED_FOR_DEMO`**).

@@ -2430,3 +2430,316 @@ Following direct client usability feedback, **v1.15.1** enables opening the On-D
    - Verified across single-lap runs, non-contiguous filtered laps (`includedLaps` guard + discontinuity-aligned spans), zoomed viewports (`1.0x–16.0x`), and 0-active-track elevation-only views in both `EN` and `IT`.
 4. **Bottom-Anchored Chart Zoom Controls (All Zoomable Charts & Lap Editor Timeline)**:
    - Moves `ChartZoomToolbar` (`- | 1.0× | + | Reset`) out of card/track headers and places it directly below each plot canvas (aligned right, immediately beneath `ChartZoomViewportBar`) across Tier 2 Chart 1 (`SynchronizedExplorerChart`), Tier 3 Charts 2, 3, 4, 5, and 8 (`StiffnessScatterChart`, `GaitDutyRibbonChart`, `GctAsymmetryChart`, `AerobicDecouplingChart`, `HipVsLegPropulsionChart`), and the `LapEditorTrack` timeline so zoom buttons stay visually glued to the chart even when many track/filter chips are displayed above it.
+
+
+---
+
+## 22. Sprint 17 (`RunAnalyzer v1.16`) — Lap Inspector 15-Metric Parity & 1D Zoom, Pace + Heart Rate Defaults, Immediate Upload Loading Feedback & Exclusive 4-Tier Dashboard Accordion (`US-89` – `US-93`)
+
+Following confirmed client UX direction (`docs/01-product/feedback-log.md`, `CONFIRMED_FOR_SPRINT_17`) and the sports-science & telemetry parity specification in [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md) §20, **Sprint 17 (`RunAnalyzer v1.16`)** delivers full 15-metric analytical and zoom parity inside the On-Demand Lap Inspector, aligns both Tier 2 Chart 1 and the Lap Inspector to a **`Pace + Heart Rate`** fresh-load default, eliminates Web upload UI freezes with immediate multi-entry loading feedback, and transforms the 4 Dashboard Tiers into a clean **Exclusive Accordion** — while enforcing **100% Sprint 1–16 biomechanical, physiological, Health Score, Virtual Coach, Propulsion, `TP-PLA`, and External LLM Export invariance**.
+
+---
+
+### 22.1 Functional & UX Vision (Sprint 17)
+
+1. **Lap Inspector Full 15-Metric Parity & Independent Scroll-Safe 1D Zoom (`LapElevationOverlayChart`, `LapInspectorService`)**:
+   - **Canonical 15-Stream Catalog**: Expands `LapOverlayMetric` from `10` to all **`15` streams** matching Tier 2 Chart 1 (`ExplorerMetric`) in identical domain order (**Speed & Terrain**: `Pace`, `GAP`, `Grade` → **Cardio & Power**: `Heart Rate`, `EF (GAP)`, `Power`, `RE (GAP)` → **Biomechanics & Spring-Mass**: `Cadence`, `Step Length`, `GCT`, `Flight Time`, `Leg Stiffness`, `Vertical Osc.`, `L/R Balance`, `Hip Drive %`) and identical dark-lab accent hex palette (`explorerMetricColor`).
+   - **Bottom-Anchored Independent `1.0×–16.0×` Zoom**: Adds `ChartZoomViewportBar` + right-aligned `ChartZoomToolbar` (`- | {z}× | + | Reset`) directly below the plot canvas (matching PRD §21.4), with `Ctrl/⌘ + Scroll`, two-finger pinch, and clamped horizontal pan when zoomed. Chart zoom is **100% decoupled** from `LapGpsMapView` zoom/pan while keeping the live GPS scrub beacon synchronized via $u_{\text{lap}} = u_0 + u_{\text{plot}}/z$, locking global lap Y-axes across zoom levels, and auto-resetting to `1.0×` when stepping to another lap.
+2. **Unified `Pace + Heart Rate` Fresh-Load Default Across Tier 2 Chart 1 & Lap Inspector**:
+   - Fresh activity load on both `SynchronizedExplorerChart` and `LapElevationOverlayChart` opens directly to **`[pace, heartRate]`** (external mechanical load vs. internal cardiovascular cost) via the shared 6-step deterministic fallback chain (§20.2.2). In-session filter/lap edits retain user-selected streams, and manually pairing `{pace, gap}` continues to enforce the unified inverted `min/km` axis.
+3. **Immediate Upload Loading Feedback (Zero Perceived Web Freeze)**:
+   - Selecting a `.fit`/`.tcx`/`.zip` file from **any entry point** (Home Page empty-state CTA, Top Control Bar `Upload` button with or without an active run, or sample fixture loader) immediately paints a high-contrast dark-lab loading view (`CircularProgressIndicator` + localized `Analyzing activity…` title & subtitle) AND switches the Top Control Bar `Upload` button to a disabled compact spinner state (`Loading…` / `Caricamento…`) **before** browser byte-reading completes and **before** synchronous ZIP/FIT/TCX decoding & biomechanics computation begin. Canceling the OS file picker never leaves the UI stuck in loading.
+4. **Exclusive 4-Tier Dashboard Accordion (`DashboardScreen`, `TierSectionHeader`)**:
+   - Eliminates excessive vertical scrolling by converting `TIER 1`, `TIER 2`, `TIER 3`, and `TIER 4` into an **exclusive single-open accordion**:
+     - **`TIER 1`** starts expanded by default on every newly loaded activity (`TIER 2`–`TIER 4` start collapsed, reducing first-paint visual density while keeping executive scores, 16 KPIs, and Virtual Coach immediately visible).
+     - Clicking any collapsed TIER opens it and automatically collapses the previously open TIER; clicking the currently open TIER collapses it (allowing all 4 TIERs to be closed at once).
+     - In-session interactions (profile switch, run-type override, locale switch, lap/phase filter edits, opening/closing Lap Inspector) **preserve** the active accordion selection without snapping the user back to `TIER 1`.
+     - **`LlmPromptExportCard`** remains permanently mounted and independently visible at the dashboard footer below `TIER 4` regardless of accordion state.
+     - **`SliverSplitsHeatmapTable`** retains its full Sprint 11 sticky 18/19/20-column header and non-blocking `ⓘ` tooltips whenever `TIER 4` is expanded.
+
+---
+
+### 22.2 Sprint 17 Prioritized Backlog Summary (`US-89` – `US-93`)
+
+| ID | User Story / Functional Requirement | Priority | Status |
+| :--- | :--- | :---: | :---: |
+| `US-89` | **Lap Inspector (`LapElevationOverlayChart`) Full 15-Metric Canonical Parity (`efGap`, `reGap`, `stepLength`, `flightTime`, `verticalOscillation`), `[pace, heartRate]` Default Fallback & Independent Scroll-Safe 1D Horizontal Zoom (`1.0×–16.0×`) with Synced GPS Beacon** | `P0 - Critical` | `READY` |
+| `US-90` | **Tier 2 Chart 1 (`SynchronizedExplorerChart`) Default Pre-Selection to `[pace, heartRate]` via 6-Step Deterministic Fallback Chain & In-Session Continuity** | `P0 - Critical` | `READY` |
+| `US-91` | **Immediate File Upload Loading Feedback Across All Entry Points (Home Page CTA, Top Control Bar `Upload` Button & Sample Load) with Pre-Read Callback & Pre-Parse Paint-Frame Yield** | `P0 - Critical` | `READY` |
+| `US-92` | **Exclusive 4-Tier Dashboard Accordion (`TIER 1`–`TIER 4` Single-Open/Collapsible Headers, `TIER 1` Default on Load, Independent Footer `LlmPromptExportCard`, Preserved Sticky Tier 4 Header & Lap Inspector Integration)** | `P0 - Critical` | `READY` |
+| `US-93` | **Sprint 17 Bilingual Localization (`EN`/`IT`), Diagnostic Report §18 Audit, 4-Viewport Automated Docker Test Suite (`375×812`, `812×375`, `768×1024`, `1440×900`) & Golden Visual Evidence Suite (`77`–`80`)** | `P0 - Critical` | `READY` |
+
+---
+
+### 22.3 Detailed User Stories & Acceptance Criteria (`US-89` – `US-93`)
+
+#### `US-89` — Lap Inspector (`LapElevationOverlayChart`) Full 15-Metric Parity, Pace + HR Default & Independent Scroll-Safe 1D Zoom (`1.0×–16.0×`)
+- **As a** runner inspecting a specific lap in the On-Demand Lap Detail Inspector (`LapInspectorHost`),
+- **I want** access to all 15 telemetry overlays matching Tier 2 Chart 1, a default `Pace + Heart Rate` view on fresh activity load, and an independent scroll-safe `1.0×–16.0×` horizontal chart zoom that keeps the GPS map scrub beacon accurately synced,
+- **So that** I can forensically examine efficiency (`EF (GAP)`, `RE (GAP)`), stride mechanics (`Step Length`, `Flight Time`, `Vertical Osc.`), and sub-lap micro-segments without losing map position or getting trapped during vertical scroll.
+- **Acceptance Criteria**:
+  1. **15-Metric Canonical Parity (`LapOverlayMetric`, `LapInspectorService`, §20.1.1)**:
+     - Expands and orders `LapOverlayMetric` identically to `ExplorerMetric` (`pace`, `gap`, `grade`, `heartRate`, `efGap`, `power`, `reGap`, `cadence`, `stepLength`, `gct`, `flightTime`, `kLeg`, `verticalOscillation`, `gctBalance`, `hipDrivePercent`) using the unified `explorerMetricColor` 15-color dark-lab palette.
+     - Applies exact lap-clamped smoothing (`[0, N_lap - 1]`, zero cross-lap bleed): direct Stage 3 `grade`; 3 s centered mean for `heartRate`; 5 s centered mean for `pace`, `gap`, `efGap`, `power`, `reGap`, `cadence`, `stepLength`, `gct`, `flightTime`, `kLeg`, `verticalOscillation`, `gctBalance`; 30 s block-clamped `smoothedHipDrivePercent` for `hipDrivePercent`.
+     - Enforces stop/pause stroke-break gating (`v >= 1.80 m/s`; emits `null` when `s.speedMs < 1.80`) on `pace`, `gap`, `efGap`, `reGap`, `stepLength`, and `flightTime`.
+     - Enforces standardized `validCount >= 2` availability across all 15 metrics; enforces `hasValidElevationStream` **strictly on `gap` and `grade` only** (`efGap` and `reGap` stay enabled on indoor/no-elevation runs whenever Speed+HR or Power+Speed exist).
+     - Enforces §20.1.1 minimum axis spans (`0.15 m/min/bpm`, `0.05 kg/N`, `0.10 m`, `15.0 ms`, `1.0 cm`, etc.), right-axis tick formats, scrub readout formats, and Overlay #2 `[min–max unit]` legend range pills.
+  2. **Default `[pace, heartRate]` & Preserved Max-2 FIFO / Unified `{pace, gap}` Axis (§20.2)**:
+     - Evaluates `LapInspectorService.defaultOverlaysFor(data)` via the exact 6-step deterministic fallback chain (`[pace, heartRate]` → `[pace, gap]` → `[pace]` → `[heartRate]` → `[gap]` → first available metric → `[]`) on fresh activity load.
+     - Retains Max-2 FIFO concurrency (`0`, `1`, or `2` overlays atop Left-Axis Elevation) and mandatory single unified inverted Right Y-Axis (`minSpan >= 30.0 s/km`) whenever `{pace, gap}` are active together in either order.
+     - Stepping between laps (`Prev`/`Next` or selecting another lap) preserves still-available active overlay chips, pruning unavailable ones and invoking the fallback chain only if a previously non-empty selection loses every active metric.
+  3. **Independent Scroll-Safe 1D Horizontal Zoom (`1.0×–16.0×`) & Synced GPS Map Beacon (§20.1.2)**:
+     - Embeds bottom-anchored `ChartZoomViewportBar` + right-aligned `ChartZoomToolbar` (`- | {z}× | + | Reset` with `lap_inspector_zoom_hint` tooltip) directly beneath the plot canvas (per PRD §21.4).
+     - Supports `Ctrl/⌘ + Scroll` cursor-anchored focal zoom (`1.0×–16.0×`), two-finger pinch zoom, and clamped horizontal drag-pan when `z > 1.0`; unmodified vertical mouse-wheel scrolling ALWAYS bubbles cleanly to the Lap Inspector drawer/sheet scroll container (`US-13`).
+     - Chart zoom (`z`, `u_0`) operates **100% independently** of `LapGpsMapView` zoom/pan (neither alters the other).
+     - Scrubbing at plot-local fraction $u_{\text{plot}}$ resolves true lap fraction $u_{\text{lap}} = u_0 + u_{\text{plot}} / z$ before invoking `LapInspectorService.resolveScrub(data, u_lap)`, keeping the crosshair, live readout strip, and GPS map beacon pinpoint-accurate across `1.0×–16.0×`.
+     - Global lap Y-axes (Left Elevation with `12.0 m` floor + Right/Secondary overlay bounds) remain zoom-invariant; switching to another lap auto-resets chart zoom cleanly to `1.0×` (`u_0 = 0.0`).
+  4. **Responsive & Zero-Flicker Layout**: All 15 chips wrap cleanly with zero RenderFlex overflow and zero hover-readout vertical jitter (§19.5) across `375×812`, `812×375`, `768×1024`, and `1440×900` in `EN` and `IT`.
+
+#### `US-90` — Tier 2 Chart 1 (`SynchronizedExplorerChart`) Default Pre-Selection to Pace + Heart Rate
+- **As a** runner opening any outdoor or indoor activity in Tier 2 Chart 1,
+- **I want** Chart 1 to pre-select **`Pace` + `Heart Rate`** (`[pace, heartRate]`) by default on fresh activity load,
+- **So that** I immediately see pace execution paired directly against cardiovascular response without manual chip clicks.
+- **Acceptance Criteria**:
+  1. **Identical 6-Step Deterministic Default Chain (`ExplorerTrackService.defaultTracksFor`, §20.2.2)**:
+     - Fresh activity load evaluates: (1) `[pace, heartRate]` → (2) `[pace, gap]` → (3) `[pace]` → (4) `[heartRate]` → (5) `[gap]` → (6) first available track in canonical `ExplorerMetric` order → `[]`.
+  2. **Default Dual-Axis Visual Framing (§20.2.3)**:
+     - On default `[pace, heartRate]`, `Pace` plots on the Left Y-Axis (solid `#0EA5E9`, **INVERTED** with `min/km ↑ faster` / `min/km ↑ più veloce` cue) and `Heart Rate` plots on the Right Y-Axis (dashed `[5, 3]` `#EF4444`, non-inverted `bpm`).
+  3. **Continuity & Unified `{pace, gap}` Preservation (§20.2.3)**:
+     - Phase-filter toggles, lap edits, profile switches, and run-type changes within the **same activity** preserve the user's current track selection (pruning only metrics that lose valid samples and falling back only if a non-empty selection becomes empty).
+     - Loading a **new activity file** resets active tracks cleanly via `defaultTracksFor`.
+     - Manually selecting `{pace, gap}` (in either order) continues to merge both onto the single unified inverted Left Y-Axis (`min/km`) with the `Shared Pace/GAP Axis (min/km)` pill.
+
+#### `US-91` — Immediate File Upload Loading Feedback Across All Entry Points
+- **As a** runner uploading a `.fit`, `.tcx`, or `.zip` file in the browser (from the Home Page or from the Top Bar while an activity is already open),
+- **I want** to see immediate spinner and status feedback the moment I select my file,
+- **So that** I know RunAnalyzer is actively decoding and analyzing my run rather than appearing frozen during large file ingestion.
+- **Acceptance Criteria**:
+  1. **Universal Entry-Point Coverage**:
+     - Triggers identical loading feedback from: (a) Home Page empty-state CTA (`empty_state_upload_button`), (b) Top Control Bar `Upload` button (`top_bar_upload_button`, both on empty state and when replacing an already-loaded activity), and (c) `loadSampleActivity` / byte-loading flows.
+  2. **Elimination of Both Web Perceived-Freeze Root Causes**:
+     - **Immediate Post-Pick State Trigger**: `FilePickerAdapter` exposes an immediate file-selected notification (triggered as soon as the browser `<input type="file">` reports a chosen file, *before* `FileReader.readAsArrayBuffer` completes) so `AppController` sets `isLoading = true` and notifies listeners immediately. If the user cancels the OS file picker (no file selected), `isLoading` remains `false` (never stuck).
+     - **Pre-Parse Paint-Frame Yield**: Before executing synchronous ZIP decompression, `.fit`/`.tcx` decoding, and biomechanics analysis (`ingestAndAnalyzeBytes`), `AppController` yields to the Flutter event/frame loop (e.g., `await Future<void>.delayed(...)` / post-frame yield) so Flutter Web flushes at least one rendered loading frame to the screen before CPU-bound work starts.
+  3. **High-Clarity Loading UX (Main Area + Top Bar)**:
+     - **Main Content Loading State (`DashboardScreen`)**: Displays a centered dark-lab loading card (`ValueKey('activity_loading_indicator')`) containing a `LabTheme.primaryCyan` `CircularProgressIndicator`, localized title (`upload_loading_title`: `Analyzing activity…` / `Analisi attività in corso…`), localized subtitle (`upload_loading_subtitle`: `Parsing telemetry, cleaning signals & computing biomechanics` / `Lettura telemetria, pulizia segnali e calcolo biomeccanica`), and optional muted filename badge when known.
+     - **Top Control Bar Upload Button (`TopControlBar`)**: While `controller.isLoading == true`, `top_bar_upload_button` is disabled and switches to a compact `14 px` spinner + localized `upload_loading_topbar_status` (`Loading…` / `Caricamento…`) with zero horizontal overflow across all 4 viewports (`375×812`, `812×375`, `768×1024`, `1440×900`, `EN` & `IT`).
+  4. **Clean Error & Lap Inspector Safety**:
+     - Starting a new upload closes any open `LapInspectorHost` overlay so the loading indicator is never obscured.
+     - On corrupt/unsupported file errors, `isLoading` reliably resets to `false` inside `finally`, displaying the error banner and re-enabling all upload triggers cleanly.
+
+#### `US-92` — Exclusive 4-Tier Dashboard Accordion (`TIER 1`–`TIER 4`)
+- **As a** runner reviewing a dense multi-tier biomechanical dashboard on desktop, tablet, or smartphone,
+- **I want** `TIER 1`, `TIER 2`, `TIER 3`, and `TIER 4` to operate as an exclusive single-open accordion (starting with `TIER 1` open by default, allowing me to collapse all sections, and keeping the footer LLM Export card always accessible),
+- **So that** I can focus on one analytical tier at a time with dramatically less vertical scrolling and faster visual navigation.
+- **Acceptance Criteria**:
+  1. **Exclusive Single-Open & All-Collapsed State Machine (`DashboardTier`)**:
+     - Introduces `enum DashboardTier { tier1, tier2, tier3, tier4 }` with nullable `expandedTier` state (`DashboardTier?`).
+     - **Default on New Activity / Sample Load**: `expandedTier` initializes/resets to **`DashboardTier.tier1`** (`TIER 1` expanded; `TIER 2`, `TIER 3`, `TIER 4` collapsed).
+     - **Exclusive Switch**: Clicking any collapsed TIER header sets `expandedTier` to that TIER, automatically collapsing the previously open TIER.
+     - **Toggle-Off (All Closed Allowed)**: Clicking the currently expanded TIER header sets `expandedTier = null`, allowing all 4 TIERs to be collapsed simultaneously.
+     - **In-Session State Preservation**: Switching athlete profile, changing run-type mode/override, switching `EN`/`IT` locale, applying lap/phase filter edits, or opening/closing `LapInspectorHost` **preserves** the current `expandedTier` value (never forces a reset back to `TIER 1`).
+  2. **Interactive `TierSectionHeader` UX & Accessibility**:
+     - Each `TierSectionHeader` renders as a full-width clickable accordion header (`ValueKey('accordion_tier_header_tier1')`..`tier4`, `SystemMouseCursors.click`, `InkWell`, `Semantics(button: true, expanded: isExpanded)`).
+     - Displays the `TIER N` cyan badge, localized title & subtitle (canonical `EN`/`IT` labels from §20.4.2), and a crisp trailing expand/collapse chevron (`Icons.keyboard_arrow_up` when expanded, `Icons.keyboard_arrow_down` when collapsed) with localized tooltip (`accordion_collapse_hint` / `accordion_expand_hint`).
+     - Visually differentiates expanded headers (accented `primaryCyan` border + subtle cyan tint) from collapsed headers (clean muted `LabTheme.border` card surface) for immediate scanability.
+  3. **Independent Footer & Preserved Downstream Integrations**:
+     - **`LlmPromptExportCard`** remains permanently mounted and visible directly below `TIER 4` regardless of which TIER is open or if all 4 TIERs are collapsed.
+     - **`ActivityBanner`**, **`PlacementWarningBanner`** (when applicable), and **`ActivityLapSummaryBar`** remain permanently visible above `TIER 1`.
+     - **Sticky Tier 4 Header Preserved**: When `TIER 4` is expanded, `SliverSplitsHeatmapTable` mounts cleanly inside `DashboardScreen`'s `CustomScrollView`, preserving Sprint 11's pinned 18/19/20-column header and non-blocking `ⓘ` tooltips; when `TIER 4` is collapsed, its table sliver is cleanly collapsed.
+     - **Lap Inspector Compatibility**: Opening `LapInspectorHost` from `TIER 2` Chart 1 (`v1.15.1`) when `TIER 2` is expanded, or from `TIER 4` rows when `TIER 4` is expanded, remains 100% functional.
+  4. **Responsive Parity**: Zero RenderFlex overflows across `375×812`, `812×375`, `768×1024`, and `1440×900` in `EN` and `IT` in every accordion state (`tier1` open, `tier2` open, `tier3` open, `tier4` open, and all collapsed).
+
+#### `US-93` — Sprint 17 Bilingual Localization (`EN`/`IT`), Diagnostic Report §18, 4-Viewport Docker Test Suite & Golden Visual Evidence (`77`–`80`)
+- **As a** sports scientist (`domain-expert`) and runner (`user`) validating Sprint 17 before release,
+- **I want** 100% `EN`/`IT` localization, a Sprint 17 §18 diagnostic report confirming full Sprint 1–16 invariance and new telemetry/zoom/default invariants, comprehensive Dockerized unit/widget tests across all 4 viewports, and 4 Golden PNG screenshots (`77`–`80`),
+- **So that** every UX and analytical upgrade is scientifically and visually proven with zero regressions.
+- **Acceptance Criteria**:
+  1. **100% Bilingual Localization (`EN` / `IT`)**: Implements all 15 canonical keys from [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md) §20.4.2 (`lap_inspector_overlay_ef_gap` through `accordion_collapse_hint`) with zero untranslated strings and zero missing-glyph `▯` boxes.
+  2. **Diagnostic Report Extension (§18 in `diagnostic-report.{json,md}`)**:
+     - Re-confirms 100% Sprint 1–16 tri-fixture invariance: `24915433799.zip` (`84/100`, `62.43% Hip`, `TP-PLA Balanced`), `25271317917.zip` (`Active`-Only `71/100`, `31.37% Hip`), `25136401457.zip` (TCX `83/100`, `2/4` pillars, Propulsion `null`), and External LLM zero-derived/privacy invariance.
+     - Audits `[pace, heartRate]` fresh-load defaults across all 3 real fixtures (both Tier 2 Chart 1 & Lap Inspector) plus all 6 synthetic fallback branches (§20.4.1).
+     - Audits Lap Inspector 15-metric availability (`15/15` on FIT RD+Power laps; exact `7/15` enabled / `8/15` disabled on `25136401457.zip` TCX), stop/pause `v < 1.80 m/s` null gating on `efGap`/`reGap`/`stepLength`/`flightTime`, minimum axis span guards, and 1D zoom (`1.0×–16.0×`) + GPS beacon scrub coordinate mapping $u_{\text{lap}} = u_0 + u_{\text{plot}}/z$.
+  3. **Automated 100% Dockerized Test Suite (`0` `dart analyze` warnings, 100% passing)**:
+     - **Pure-Dart Unit & Counter-Tests**: All 15 `LapOverlayMetric` smoothing, pause-gating, min-span, and sensor-guard tests; 6-step deterministic default fallback chain for both `ExplorerTrackService` and `LapInspectorService`; `{pace, gap}` unified axis preservation; 1D zoom clamping (`1.0×–16.0×`) & scrub mapping $u_{\text{lap}} = u_0 + u_{\text{plot}}/z$; `AppController` immediate `onFileSelected` loading trigger, cancel safety, and `expandedTier` lifecycle (default `tier1` on new load, toggle-off to `null`, exclusive switching, preservation across in-session edits).
+     - **Widget & 4-Viewport Regression Tests (`375×812`, `812×375`, `768×1024`, `1440×900` in `EN` & `IT`)**: Zero RenderFlex overflows; verifies Exclusive 4-Tier Accordion (default `TIER 1`, exclusive switch, collapse all, independent footer `LlmPromptExportCard`, sticky `TIER 4` header when expanded, Lap Inspector open from `TIER 2` & `TIER 4`); verifies immediate loading UI on Home Page & Top Bar; verifies `TIER 2` Chart 1 `[pace, heartRate]` default; verifies Lap Inspector 15 chips in canonical order, TCX `7/15` enabled / `8/15` disabled guards, bottom-anchored `ChartZoomToolbar`, unmodified wheel pass-through, map-zoom independence, and lap-switch zoom reset.
+  4. **Sprint 17 Golden Visual Evidence Suite (`docs/04-reviews/screenshots/77`–`80`)**:
+     - `77-sprint17-exclusive-accordion-and-loading-desktop.png` (`1440×900` — Desktop view on `24915433799.zip` proving `TIER 1` expanded by default with `TIER 2`–`TIER 4` cleanly collapsed showing chevrons and independent footer `LlmPromptExportCard` visible, paired with the immediate upload loading view showing `Analyzing activity…` + Top Control Bar `Loading…`).
+     - `78-sprint17-chart1-pace-hr-and-lap-inspector-15metrics-zoom-desktop.png` (`1440×900` — Desktop view with `TIER 2` expanded showcasing Chart 1's `[pace, heartRate]` default (`min/km ↑ faster` Left Axis + `bpm` Right Axis) alongside `LapInspectorHost` open with all `15` chips in canonical order, `[pace, heartRate]` active by default, and bottom-anchored `1.0×–16.0×` zoom bar zoomed to `3.0×` with synced GPS scrub beacon).
+     - `79-sprint17-italian-tcx-15metrics-guards-and-accordion-desktop.png` (`1440×900` — Full Italian (`IT`) localization on `25136401457.zip` TCX verifying Italian accordion headers, Italian loading feedback (`Analisi attività in corso…`), and Lap Inspector `15`-chip TCX sensor guards (`7/15` enabled including `EF (GAP)` & `Falcata`; `8/15` disabled) with zero missing-glyph `▯` boxes).
+     - `80-sprint17-mobile-portrait-accordion-and-lap-inspector-zoom.png` (`390×844` — Smartphone Portrait verifying zero-overflow Exclusive 4-Tier Accordion headers & chevrons, immediate loading card, and Lap Inspector `15`-chip wrap + bottom-anchored zoom toolbar).
+
+---
+
+### 22.4 Sprint 17 Bilingual Copy Keys (`en` / `it`)
+
+Implements 100% of the canonical Sprint 17 glossary in [`docs/01-product/domain-guidelines.md`](./domain-guidelines.md) §20.4.2:
+
+| Key | English (`en`) | Italian (`it`) |
+| :--- | :--- | :--- |
+| `lap_inspector_overlay_ef_gap` | `EF (GAP)` | `EF (GAP)` |
+| `lap_inspector_overlay_re_gap` | `RE (GAP)` | `RE (GAP)` |
+| `lap_inspector_overlay_step_length` | `Step Length` | `Falcata` |
+| `lap_inspector_overlay_flight_time` | `Flight Time` | `Volo` |
+| `lap_inspector_overlay_vo` | `Vertical Osc.` | `Osc. Verticale` |
+| `lap_inspector_zoom_hint` | `Ctrl/⌘ + Scroll to zoom • Drag to pan` | `Ctrl/⌘ + Rotella per zoom • Trascina per spostare` |
+| `upload_loading_title` | `Analyzing activity…` | `Analisi attività in corso…` |
+| `upload_loading_subtitle` | `Parsing telemetry, cleaning signals & computing biomechanics` | `Lettura telemetria, pulizia segnali e calcolo biomeccanica` |
+| `upload_loading_topbar_status` | `Loading…` | `Caricamento…` |
+| `accordion_tier1_title` | `TIER 1 • Executive Summary & Coaching` | `TIER 1 • Riepilogo Esecutivo e Coaching` |
+| `accordion_tier2_title` | `TIER 2 • Synchronized Time-Series Explorer` | `TIER 2 • Esploratore Serie Temporali Sincronizzate` |
+| `accordion_tier3_title` | `TIER 3 • Biomechanics & Physiology Deep-Dive` | `TIER 3 • Approfondimento Biomeccanica e Fisiologia` |
+| `accordion_tier4_title` | `TIER 4 • Splits, Laps & Telemetry Table` | `TIER 4 • Tabella Split, Lap e Telemetria` |
+| `accordion_expand_hint` | `Tap to expand section` | `Tocca per espandere la sezione` |
+| `accordion_collapse_hint` | `Tap to collapse section` | `Tocca per comprimere la sezione` |
+
+
+---
+
+## 23. Sprint 18 (`RunAnalyzer v1.17`) — Accordion UX Clarity: Explicit Expand/Collapse Signifiers, Plain-Language Tier Titles, Live Content-Preview Chips & Unified Visual Containment (`US-94` – `US-96`)
+
+Following direct post-Sprint 17 visual feedback from the Physical Human (`docs/01-product/feedback-log.md`, `CONFIRMED_FOR_SPRINT_18`), **Sprint 18 (`RunAnalyzer v1.17`)** is a focused, **pure-UI/UX** refinement of the Exclusive 4-Tier Dashboard Accordion (`TierSectionHeader` and `DashboardScreen`). It transforms the 4 accordion headers from subtle divider bars into unmistakable interactive controls with self-explanatory plain-language titles, live content-preview chips, and unified visual framing around expanded content — while enforcing **100% Sprint 1–17 mathematical, telemetry, scoring, coaching, propulsion, `TP-PLA`, External LLM Export, sticky Tier 4 header, and zero-new-dependency invariance**.
+
+---
+
+### 23.1 Functional & UX Vision (Sprint 18)
+
+1. **Unmistakable Clickable Accordion Affordance (`TierSectionHeader`)**:
+   - **Explicit Action Pill**: Replaces the dim isolated chevron with a bordered, high-contrast trailing action pill — **`Expand` + `Icons.keyboard_arrow_down`** (`Apri`) when collapsed and **`Collapse` + `Icons.keyboard_arrow_up`** (`Chiudi`) when expanded — so first-time users immediately recognize that every TIER header opens and closes on click/tap.
+   - **Left Accent Stripe & Thematic Icons**: Adds a `4 px` left vertical accent stripe (bright `LabTheme.primaryCyan` when expanded; muted cyan/slate when collapsed) and a distinctive font-safe native Material icon beside each `TIER 1–4` badge (`Icons.monitor_heart_outlined`, `Icons.show_chart`, `Icons.analytics_outlined`, `Icons.table_rows_outlined`).
+   - **Crisp Hover & Cursor Feedback**: Full-header `InkWell` hover tint, elevated border contrast on hover/expand, `SystemMouseCursors.click`, and semantic button/expanded state.
+2. **Self-Explanatory Plain-Language Titles & Live Content-Preview Chips**:
+   - Replaces abstract headings and dim subtitle paragraphs with clear, full-contrast, slightly larger plain-language titles (`EN` & `IT`) directly above a clean horizontal `Wrap` of **content-preview chips** (rendered in **both** collapsed and expanded states so users know exactly what lives inside each TIER before and after opening).
+   - **Live Dynamic Chips**: `TIER 1` surfaces the live `Score {N}/100` (`Punteggio {N}/100`) and conditional `Virtual Coach ({C})` prescription count; `TIER 4` surfaces the live `{N} Laps` (`{N} Lap`) included split count.
+   - **Strict Font-Safety Contract**: All icons, arrows, and chevrons use native Material `Icon` widgets (`Icons.keyboard_arrow_down`, `Icons.keyboard_arrow_up`, `Icons.arrow_forward`) or pure ASCII (`->`) — strictly zero raw Unicode triangles (`▾`, `▴`) or arrows (`→`) that can render as `▯` missing-glyph boxes in headless Docker PNGs.
+3. **Unified Visual Containment — Strictly NO Quick-Jump Bar**:
+   - **Standalone Collapsed Cards**: Collapsed TIER headers render as independent rounded cards (`BorderRadius.circular(10)`).
+   - **Seamless Expanded Containers (`TIER 1`–`TIER 3`)**: Expanding `TIER 1`, `TIER 2`, or `TIER 3` visually fuses the header (`BorderRadius.vertical(top: Radius.circular(10))`) directly onto a framed body container (`BorderRadius.vertical(bottom: Radius.circular(10))`) featuring a subtle dark-tinted backdrop, `1.2 px` cyan-accented border, and a continuous `4 px` left vertical cyan accent stripe wrapping all child cards with responsive internal padding (tightened cleanly on `< 600 px` mobile screens to preserve chart plot width).
+   - **Flush Expanded `TIER 4` With Sticky Header Preserved**: Expanding `TIER 4` connects the `TIER 4` header flush (`BorderRadius.vertical(top: Radius.circular(10))`, matching cyan border and left cyan stripe) to the top of `SliverSplitsHeatmapTable` while keeping Sprint 11's pinned sticky 18/19/20-column table header and non-blocking `ⓘ` tooltips 100% intact inside `CustomScrollView`.
+   - **Explicit Client Constraint**: Strictly **NO** internal quick-jump summary bar or anchor strip inside any expanded TIER.
+
+---
+
+### 23.2 Sprint 18 Prioritized Backlog Summary (`US-94` – `US-96`)
+
+| ID | User Story / Functional Requirement | Priority | Status |
+| :--- | :--- | :---: | :---: |
+| `US-94` | **Unmistakable Clickable Accordion Signifiers (`Expand`/`Collapse` High-Contrast Action Pill, `4 px` Left Vertical Accent Stripe, Thematic Font-Safe Material Icons & Crisp Hover Affordance)** | `P0 - Critical` | `READY` |
+| `US-95` | **Plain-Language Tier Titles (`EN` & `IT`) & Live Content-Preview Chips Inside Every Accordion Header (Visible Both Collapsed & Expanded)** | `P0 - Critical` | `READY` |
+| `US-96` | **Unified Visual Containment of Expanded Sections (`TIER 1`–`TIER 3` Framed Container & `TIER 4` Flush Sticky-Header Integration, Strictly NO Quick-Jump Bar) + Sprint 18 Bilingual Parity, 4-Viewport Docker Suite & Golden Visual Evidence (`77`–`80` Refreshed + `81`)** | `P0 - Critical` | `READY` |
+
+---
+
+### 23.3 Detailed User Stories & Acceptance Criteria (`US-94` – `US-96`)
+
+#### `US-94` — Unmistakable Clickable Accordion Signifiers (`Expand`/`Collapse` Pill, `4 px` Accent Stripe & Thematic Icons)
+- **As a** runner opening the RunAnalyzer dashboard for the first time on desktop or mobile,
+- **I want** each of the 4 TIER accordion headers to look unmistakably clickable with an explicit `Expand` / `Collapse` action pill, a left vertical accent stripe, a thematic section icon, and clear hover feedback,
+- **So that** I immediately understand I can open, switch, and collapse sections without guessing whether the bars are static dividers.
+- **Acceptance Criteria**:
+  1. **Explicit Trailing Action Pill (`Expand` / `Collapse` | `Apri` / `Chiudi`)**:
+     - Replaces the Sprint 17 isolated chevron with a bordered, high-contrast action pill (`ValueKey('accordion_tier_action_pill_tier1')`..`tier4`) displaying localized **`Expand`** (`Apri`) + native `Icons.keyboard_arrow_down` when collapsed, and **`Collapse`** (`Chiudi`) + native `Icons.keyboard_arrow_up` when expanded.
+     - Strictly uses native Material `Icon` widgets (zero raw Unicode `▾`/`▴` symbols).
+     - Adapts cleanly on narrow mobile viewports (`375×812`) with zero text truncation or RenderFlex overflow.
+  2. **`4 px` Left Vertical Accent Stripe**:
+     - Every `TierSectionHeader` renders a crisp `4 px` vertical accent bar along its left edge: bright `LabTheme.primaryCyan` when expanded, subtle muted cyan/slate when collapsed.
+  3. **Distinctive Font-Safe Thematic Material Icons**:
+     - Renders a native Material `Icon` alongside each `TIER N` badge:
+       - `TIER 1`: `Icons.monitor_heart_outlined` (or `Icons.health_and_safety_outlined`)
+       - `TIER 2`: `Icons.show_chart`
+       - `TIER 3`: `Icons.analytics_outlined` (or `Icons.biotech_outlined`)
+       - `TIER 4`: `Icons.table_rows_outlined`
+  4. **Interactive Hover, Cursor & Accessibility Contract**:
+     - Preserves `ValueKey('accordion_tier_header_tier1')`..`tier4`, `SystemMouseCursors.click`, `InkWell` hover highlight (`hoverColor` subtle cyan/slate wash), localized tooltip (`accordion_expand_hint` / `accordion_collapse_hint`), and `Semantics(button: true, expanded: isExpanded)`.
+
+#### `US-95` — Plain-Language Tier Titles & Live Content-Preview Chips
+- **As a** runner scanning the 4 dashboard tiers before and after opening them,
+- **I want** direct, plain-language section titles and live content-preview chips embedded inside every accordion header,
+- **So that** I know immediately where my Health Score, 16 KPIs, Virtual Coach, 15-metric timeline, 7 biomechanics charts, and per-lap table live — and can even glance at my live overall score and lap count while sections are collapsed.
+- **Acceptance Criteria**:
+  1. **Plain-Language Full-Contrast Titles (`EN` & `IT`, Larger Readable Typography)**:
+     - Replaces dim subtitle walls and abstract titles with clear, full-contrast titles (`13.5–15 px` desktop, `13–14 px` mobile, `FontWeight.w700`/`w800`, non-all-caps for effortless scanning):
+       - **TIER 1**: `Health Score, 16 KPIs & Virtual Coach` | `Valutazione, 16 KPI e Virtual Coach`
+       - **TIER 2**: `Run Telemetry Timeline (15 Metrics)` | `Andamento Corsa nel Tempo (15 Metriche)`
+       - **TIER 3**: `Biomechanics, Symmetry & Fatigue` | `Analisi Biomeccanica, Simmetria e Fatica`
+       - **TIER 4**: `Per-Lap & Per-Km Detailed Table` | `Tabella Dettaglio per Lap e Chilometro`
+  2. **Live Content-Preview Chips (Visible Both Collapsed & Expanded)**:
+     - Renders a compact, scannable horizontal `Wrap` (`spacing: 6`, `runSpacing: 5`) of dark-lab preview pills directly below each TIER title in **both** collapsed and expanded states:
+       - **TIER 1**:
+         - Live Score chip: `Score {N}/100` (`Punteggio {N}/100`, derived from `act.healthScores.overallScore.round()`, subtly highlighted with cyan/status accent)
+         - `16 KPIs` (`16 KPI`)
+         - `Virtual Coach` when `act.coachingPrescriptions.isEmpty`, OR `Virtual Coach ({C})` when `act.coachingPrescriptions.length > 0`
+       - **TIER 2**:
+         - `Multi-Metric Chart` (`Grafico Multi-Metrica`)
+         - `Elevation` (`Altimetria`)
+         - `Click Lap -> Map` (`Click su Lap -> Mappa`, using native `Icons.arrow_forward` or pure ASCII `->` — strictly zero raw Unicode `→`!)
+       - **TIER 3**:
+         - `7 Charts` (`7 Grafici`)
+         - `Stiffness` (`Rigidità`)
+         - `L/R Symmetry` (`Simmetria S/D`)
+         - `Hip vs Leg` (`Spinta Anca/Gamba`)
+         - `Decoupling` (`Deriva`)
+         - `Fatigue` (`Fatica`)
+       - **TIER 4**:
+         - Live Lap Count chip: `{N} Laps` (singular `1 Lap` when `N == 1`) / `{N} Lap` (live count from `act.includedLapSummaries.length` / splits, updating live after lap/phase filter edits!)
+         - `Heatmap Table` (`Tabella Heatmap`)
+         - `Lap Map & Profile` (`Dettaglio & Mappa Lap`)
+  3. **Zero Overflow & Zero Missing Glyphs**: All preview chips wrap cleanly without clipping or `RenderFlex` overflow across `375×812`, `812×375`, `768×1024`, and `1440×900` in `EN` and `IT`, with zero `▯` missing-glyph boxes.
+
+#### `US-96` — Unified Visual Containment of Expanded Sections (Strictly NO Quick-Jump Bar), Sprint 18 4-Viewport Docker Verification & Golden Visual Evidence
+- **As a** runner reading charts and tables inside an expanded TIER — and as a reviewer validating Sprint 18 across desktop and mobile,
+- **I want** each expanded TIER header and its body content to form one cohesive framed visual unit (with zero internal quick-jump bar clutter and full preservation of Tier 4's sticky table header and all Sprint 1–17 invariants), verified by automated 4-viewport Docker tests and refreshed Golden PNG screenshots,
+- **So that** visual hierarchy is effortless and zero regressions are introduced.
+- **Acceptance Criteria**:
+  1. **Unified Visual Containment (`TIER 1`, `TIER 2`, `TIER 3`)**:
+     - When collapsed, `TierSectionHeader` renders as a standalone rounded card (`BorderRadius.circular(10)`).
+     - When `TIER 1`, `TIER 2`, or `TIER 3` is expanded, header (`BorderRadius.vertical(top: Radius.circular(10))`, `0` bottom gap) and body (`ValueKey('accordion_tier_body_tier1')`..`tier3`, `BorderRadius.vertical(bottom: Radius.circular(10))`) join seamlessly into a single framed container with:
+       - Subtle dark-tinted surface distinguishing the open section from page background;
+       - Matching `1.2 px` cyan-accented border (`LabTheme.primaryCyan.withOpacity(0.55–0.65)`);
+       - Continuous `4 px` left vertical cyan accent stripe running unbroken from top of header to bottom of body;
+       - Clean internal padding (`14–16 px` desktop, `8–10 px` mobile to protect inner chart width at `375 px`).
+  2. **Flush Expanded `TIER 4` With Sticky Header 100% Preserved**:
+     - When `TIER 4` is expanded, the `TIER 4` header (`BorderRadius.vertical(top: Radius.circular(10))`, `0` bottom gap) connects seamlessly flush onto `SliverSplitsHeatmapTable` (matching cyan border & left cyan accent continuity, flush top border radius on the table card) while **100% preserving Sprint 11's pinned 18/19/20-column sticky header** and non-blocking `ⓘ` tooltips during vertical scroll inside `CustomScrollView`.
+  3. **Explicit Anti-Feature Guard (Strictly NO Quick-Jump Bar)**:
+     - **Zero** internal quick-jump summary bar, mini-TOC, or section-anchor strip is rendered inside any expanded TIER.
+  4. **100% Sprint 1–17 Invariance**:
+     - Exclusive single-open behavior preserved (`TIER 1` default on new load; opening a tier collapses the previous one; clicking the active tier collapses all 4; in-session state preserved across profile, run-type, locale, and lap/phase edits; independent permanently visible footer `LlmPromptExportCard`; `LapInspectorHost` opens cleanly from `TIER 2` & `TIER 4`).
+     - Zero modifications to `lib/domain/` mathematical/biomechanical/scoring/coaching/propulsion/`TP-PLA`/LLM-Export logic and zero new `pubspec.yaml` dependencies.
+  5. **100% Bilingual Coverage, Automated 4-Viewport Docker Test Suite (`0` warnings) & Golden Visual Evidence**:
+     - Implements all canonical Sprint 18 `EN`/`IT` copy keys (§23.4) with zero untranslated strings.
+     - Dockerized unit & widget regression tests verify: `Expand`/`Collapse` (`Apri`/`Chiudi`) action pills toggling accurately; live `Score {N}/100`, `Virtual Coach ({C})`, and `{N} Laps` chips updating dynamically across fixtures and lap edits; unified expanded body containers for `TIER 1`–`TIER 3` and flush `TIER 4` sticky-header preservation; zero internal quick-jump bar; and zero RenderFlex overflows across `375×812`, `812×375`, `768×1024`, and `1440×900` in `EN` & `IT`.
+     - **Golden Visual Evidence Suite (`docs/04-reviews/screenshots/`)**:
+       - **Refreshed `77-sprint17-exclusive-accordion-and-loading-desktop.png`** (`1440×900` — Updated with Sprint 18 `TIER 1` unified expanded frame + plain-language titles + live `Score 84/100` / `29 Laps` chips + `Collapse` / `Expand` action pills + `4 px` cyan accent stripes + collapsed `TIER 2`–`TIER 4` standalone cards + footer `LlmPromptExportCard`, paired with loading state).
+       - **Refreshed `78-sprint17-chart1-pace-hr-and-lap-inspector-15metrics-zoom-desktop.png`** (`1440×900` — Updated with Sprint 18 `TIER 2` unified expanded frame, plain-language title, `Multi-Metric Chart` / `Elevation` / `Click Lap -> Map` chips, `Collapse` pill, and Lap Inspector 15-metric zoom).
+       - **Refreshed `79-sprint17-italian-tcx-15metrics-guards-and-accordion-desktop.png`** (`1440×900` — Full Italian (`IT`) localization showing `Apri`/`Chiudi` pills, `Valutazione, 16 KPI e Virtual Coach`, `Punteggio 83/100`, `27 Lap`, `Andamento Corsa nel Tempo (15 Metriche)`, `Analisi Biomeccanica, Simmetria e Fatica`, `Tabella Dettaglio per Lap e Chilometro`, and TCX Lap Inspector guards with zero `▯` missing glyphs).
+       - **Refreshed `80-sprint17-mobile-portrait-accordion-and-lap-inspector-zoom.png`** (`390×844` — Smartphone Portrait verifying zero-overflow Sprint 18 headers, `Expand`/`Collapse` pills, wrapped preview chips, unified expanded container, and Lap Inspector zoom).
+       - **New `81-sprint18-accordion-clarity-tier3-and-tier4-containment-desktop.png`** (`1440×900` — Dedicated Sprint 18 visual proof showcasing expanded `TIER 3` unified containment wrapping charts + expanded `TIER 4` flush sticky-header containment + all-4-collapsed standalone cards overview with independent footer `LlmPromptExportCard`).
+
+---
+
+### 23.4 Sprint 18 Bilingual Copy Keys (`en` / `it`)
+
+| Key | English (`en`) | Italian (`it`) |
+| :--- | :--- | :--- |
+| `accordion_action_expand` | `Expand` | `Apri` |
+| `accordion_action_collapse` | `Collapse` | `Chiudi` |
+| `accordion_tier1_plain_title` | `Health Score, 16 KPIs & Virtual Coach` | `Valutazione, 16 KPI e Virtual Coach` |
+| `accordion_tier2_plain_title` | `Run Telemetry Timeline (15 Metrics)` | `Andamento Corsa nel Tempo (15 Metriche)` |
+| `accordion_tier3_plain_title` | `Biomechanics, Symmetry & Fatigue` | `Analisi Biomeccanica, Simmetria e Fatica` |
+| `accordion_tier4_plain_title` | `Per-Lap & Per-Km Detailed Table` | `Tabella Dettaglio per Lap e Chilometro` |
+| `accordion_chip_score` | `Score {Score}/100` | `Punteggio {Score}/100` |
+| `accordion_chip_16_kpis` | `16 KPIs` | `16 KPI` |
+| `accordion_chip_virtual_coach` | `Virtual Coach` | `Virtual Coach` |
+| `accordion_chip_virtual_coach_count` | `Virtual Coach ({Count})` | `Virtual Coach ({Count})` |
+| `accordion_chip_multi_metric_chart` | `Multi-Metric Chart` | `Grafico Multi-Metrica` |
+| `accordion_chip_elevation` | `Elevation` | `Altimetria` |
+| `accordion_chip_click_lap_map` | `Click Lap -> Map` | `Click su Lap -> Mappa` |
+| `accordion_chip_7_charts` | `7 Charts` | `7 Grafici` |
+| `accordion_chip_stiffness` | `Stiffness` | `Rigidità` |
+| `accordion_chip_lr_symmetry` | `L/R Symmetry` | `Simmetria S/D` |
+| `accordion_chip_hip_vs_leg` | `Hip vs Leg` | `Spinta Anca/Gamba` |
+| `accordion_chip_decoupling` | `Decoupling` | `Deriva` |
+| `accordion_chip_fatigue` | `Fatigue` | `Fatica` |
+| `accordion_chip_laps_plural` | `{Count} Laps` | `{Count} Lap` |
+| `accordion_chip_laps_singular` | `1 Lap` | `1 Lap` |
+| `accordion_chip_heatmap_table` | `Heatmap Table` | `Tabella Heatmap` |
+| `accordion_chip_lap_map_profile` | `Lap Map & Profile` | `Dettaglio & Mappa Lap` |

@@ -17,8 +17,13 @@ class _FakeFilePickerAdapter implements FilePickerAdapter {
   _FakeFilePickerAdapter(this.fileToReturn);
 
   @override
-  Future<PickedActivityFile?> pickActivityFile() async {
+  Future<PickedActivityFile?> pickActivityFile({
+    void Function(String fileName)? onFileSelected,
+  }) async {
     pickCallCount++;
+    if (fileToReturn != null) {
+      onFileSelected?.call(fileToReturn!.name);
+    }
     return fileToReturn;
   }
 }

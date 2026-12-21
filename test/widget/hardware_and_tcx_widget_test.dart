@@ -311,6 +311,8 @@ void main() {
             expect(find.byKey(const ValueKey('placement_unknown_warning_banner')), findsNothing);
             expect(find.byKey(const ValueKey('health_partial_telemetry_badge')), findsOneWidget);
             expect(find.byKey(const ValueKey('coach_partial_scope_note')), findsOneWidget);
+            ctrl.setExpandedTier(DashboardTier.tier3);
+            await tester.pumpAndSettle();
             expect(find.byKey(const ValueKey('telemetry_unavailable_card_chart2_stiffness')), findsOneWidget);
             expect(find.byKey(const ValueKey('telemetry_unavailable_card_chart3_gait_duty')), findsOneWidget);
             expect(find.byKey(const ValueKey('telemetry_unavailable_card_chart4_asymmetry')), findsOneWidget);

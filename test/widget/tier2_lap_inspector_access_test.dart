@@ -90,6 +90,7 @@ void main() {
       if (controller.locale != locale) {
         await controller.setLocale(locale);
       }
+      controller.setExpandedTier(DashboardTier.tier2);
       return controller;
     }
 
@@ -340,6 +341,12 @@ void main() {
 
           final canvasFinder =
               find.byKey(const ValueKey('chart1_touch_scrub_area'));
+          await Scrollable.ensureVisible(
+            tester.element(canvasFinder),
+            alignment: 0.5,
+            duration: Duration.zero,
+          );
+          await tester.pumpAndSettle();
           final rect = tester.getRect(canvasFinder);
 
           // Tap canvas at 30%: must scrub WITHOUT opening bottom sheet
@@ -427,16 +434,16 @@ void main() {
 
             await scrollToChart1(tester);
 
-            // Toggle off both default tracks (Pace + GAP) -> 0-active-track mode
+            // Toggle off both default tracks (Pace + Heart Rate) -> 0-active-track mode
             final paceChip = find.byKey(const ValueKey('chart1_track_chip_pace'));
             await tester.ensureVisible(paceChip);
             await tester.pumpAndSettle();
             await tester.tap(paceChip);
             await tester.pumpAndSettle();
-            final gapChip = find.byKey(const ValueKey('chart1_track_chip_gap'));
-            await tester.ensureVisible(gapChip);
+            final hrChip = find.byKey(const ValueKey('chart1_track_chip_heartRate'));
+            await tester.ensureVisible(hrChip);
             await tester.pumpAndSettle();
-            await tester.tap(gapChip);
+            await tester.tap(hrChip);
             await tester.pumpAndSettle();
             expect(find.byKey(const ValueKey('chart1_empty_tracks_hint')),
                 findsOneWidget);
@@ -490,6 +497,10 @@ void main() {
           'chart8',
           'chart5',
         ]) {
+          ctrl.setExpandedTier(
+            prefix == 'chart1' ? DashboardTier.tier2 : DashboardTier.tier3,
+          );
+          await tester.pumpAndSettle();
           final zoomBtn = find.byKey(ValueKey('${prefix}_zoom_in_btn'));
           final canvas = find.byKey(ValueKey('${prefix}_touch_scrub_area'));
           await tester.scrollUntilVisible(

@@ -614,3 +614,79 @@
 2. **Non-Destructive Banner Preset-Switch Flat Fallback Test (`test/widget/sprint16_tp_pla_widget_test.dart`)**: Round 1 requested regression coverage for switching from an active `Balanced` banner to `Macro` when `Macro` yields `flatCourseNoTransitions`. Added dedicated widget test `'Banner preset-switch flat fallback preserves draft laps, active granularity & open controls (CREV-17)'` (lines `361–467`), bringing total passing Docker tests to **`321 / 321`**.
 
 **Handoff**: Sprint 16 Loop 1 (`tech-lead` ↔ `developer`) is **`APPROVED`** and ready for Loop 2 Pre-Demo Domain Validation (**`DREV-16`**).
+
+
+---
+
+## `CREV-18` — Sprint 17 (`RunAnalyzer v1.16`): Lap Inspector 15-Metric Parity & 1D Zoom, Pace + HR Defaults, Immediate Upload Loading Feedback & Exclusive 4-Tier Dashboard Accordion (`TASK-87` – `TASK-90`)
+
+- **Reviewer**: `tech-lead`
+- **Review Date**: `2026-12-20`
+- **Scope**: `TASK-87`, `TASK-88`, `TASK-89`, `TASK-90` (`US-89` – `US-93`)
+- **Round 1 Verdict**: **`CHANGES_REQUESTED`**
+
+### 1. Automated Docker Verification Summary (Round 1)
+- **Static Analysis (`./scripts/analyze.sh`)**: `No issues found!` (`0` errors, `0` warnings).
+- **Test Suite (`./scripts/test.sh`)**: **`347 / 347` All tests passed!** across `375×812`, `812×375`, `768×1024`, and `1440×900` in `EN` & `IT` with zero `RenderFlex` overflows.
+- **Diagnostic Reports & Visual Goldens (`./scripts/generate-reports.sh`)**: `diagnostic-report.{json,md}` §18 generated + `80 / 80` Golden PNGs (`01`–`80`, including `77`–`80`).
+- **Pure-Dart Isolation & Zero-New-Dependencies Check**: `0` Flutter imports in `lib/domain/`; `pubspec.yaml` unchanged (`flutter` + `archive` only); zero edits to Sprint 1–16 biomechanical/scoring/coaching/propulsion/TP-PLA/LLM engines.
+
+### 2. Verified Technical & Clean Code Strengths
+1. **Lap Inspector 15-Metric Parity & Shared 6-Step Defaults (`TASK-87`)**: `LapOverlayMetric` matches `ExplorerMetric` 1-to-1 (`15` values, `requiresElevation` strictly on `gap`/`grade`); `LapProfileSample` adds the 5 smoothed fields with exhaustive `valueForMetric`; `LapInspectorService._buildProfileAndOverlayStats` enforces lap-clamped smoothing, `v >= 1.80 m/s` pause gating, raw+resolved `validCount >= 2` (preventing single-point smearing), exact §20.1.1 minimum spans, and unified `hasValidElevationStream` guard; `ExplorerTrackService.defaultTracksFor` & `LapInspectorService.defaultOverlaysFor` share the exact 6-step `[pace, heartRate]` fallback chain; `ChartZoomViewport1D` parameterizes `maxZoomLimit` (`10.0×` default / `16.0×` `identity16`); `AppController` uses lazy `_hasInitializedLapOverlays` initialization preserving custom selections and intentional `0`-overlay states across lap switches.
+2. **Independent `1.0×–16.0×` 1D Zoom & Unified Palette (`TASK-88`)**: `ChartZoomToolbar` accepts optional `maxZoom` & `zoomHintTooltip`; stateful `LapElevationOverlayChart` delegates colors to `explorerMetricColor`, renders bottom-anchored `ChartZoomViewportBar` + right-aligned `ChartZoomToolbar`, enforces scroll-safe `Ctrl/⌘ + Scroll`, 2-finger pinch, clamped drag-pan, zoom-aware scrub mapping $u_{\text{lap}} = u_0 + u_{\text{plot}}/z$, clipped painter projection with dynamic zoomed X-axis ticks, zoom-invariant global Y-axes, and auto-reset to `1.0×` on lap change (visually verified crystal-clear on Golden PNGs `78` & `80`).
+3. **Immediate Upload Loading Feedback & Exclusive 4-Tier Accordion (`TASK-89`)**: `WebFilePickerAdapter` invokes `onFileSelected?.call(file.name)` synchronously before `reader.readAsArrayBuffer` and cleans up on DOM `cancel`; `AppController` injects `yieldFrame` (`32 ms` on `kIsWeb`, microtask on VM), closes any open Lap Inspector on upload start, resets safely in `finally`, and manages `DashboardTier? _expandedTier` (`tier1` on fresh load, exclusive switch, toggle-off to `null`, preserved across in-session edits); `TierSectionHeader` provides full `Semantics(button: true, expanded: isExpanded)`, active cyan styling, and chevrons; `DashboardScreen` preserves sticky `SliverSplitsHeatmapTable` when `TIER 4` is open and keeps `LlmPromptExportCard` permanently mounted below `TIER 4`.
+4. **Unit & 4-Viewport Widget Coverage (`TASK-87`, `TASK-90`)**: Exhaustive pure-Dart counter-tests (`test/unit/sprint17_parity_zoom_defaults_test.dart`) and 4-viewport `EN`/`IT` widget tests (`test/widget/sprint17_ux_and_inspector_widget_test.dart`).
+
+### 3. Round 1 Blocking Issues Requiring Fixes Before Approval
+1. **Swapped Pillar Order in §18 Markdown (`lib/domain/services/diagnostic_exporter.dart:4251-4258, 4345` → `diagnostic-report.md:638`)**: Prints `81/84/86/85` (`spring/symmetry/durability/economy`) instead of canonical Pillar 1–4 order `81/85/84/86` (`spring/economy/symmetry/durability`). Reorder JSON keys and Markdown interpolation and regenerate `diagnostic-report.{json,md}`.
+2. **Golden PNG `77` Missing Collapsed `TIER 2`–`TIER 4` Headers & Footer `LlmPromptExportCard` (`test/goldens/dashboard_screenshots_test.dart`)**: Left half sits at top of `TIER 1`, pushing collapsed `TIER 2`–`TIER 4` headers and `LlmPromptExportCard` off-screen (`US-93 AC #4`). Split the right panel vertically (top = loading card + Top Bar `Loading…`; bottom = scrolled dashboard showing collapsed `TIER 2`–`TIER 4` headers with chevrons + permanently mounted `LlmPromptExportCard`).
+3. **Golden PNG `79` Missing Italian `TIER 2`–`TIER 4` Accordion Headers & Italian Loading Feedback (`test/goldens/dashboard_screenshots_test.dart`)**: Currently omits Italian `Analisi attività in corso…` loading feedback and `TIER 2`–`TIER 4` Italian headers (`US-93 AC #4`). Recompose PNG `79` into a clean 2-column Italian TCX showcase (left top = all 4 Italian accordion headers; left bottom = Italian loading state `Analisi attività in corso…` + Top Bar `Caricamento…`; right = Italian TCX `LapInspectorContent` showing `7/15` enabled / `8/15` disabled chips + bottom-anchored zoom bar).
+
+### Round 1 Decision
+**`CHANGES_REQUESTED`** — Return to `developer` for surgical Round 2 fixes, Docker re-verification, and refreshed `diagnostic-report.{json,md}` + Golden PNGs `77` & `79`.
+
+
+### 4. Round 2 Re-Review & Approval (`2026-12-21`)
+- **Docker Verification (Round 2)**:
+  - `./scripts/analyze.sh`: **`0` errors, `0` warnings** (`No issues found!`)
+  - `./scripts/test.sh`: **`347 / 347` All tests passed!** (`0` failures, `0` skipped, across `375×812`, `812×375`, `768×1024`, `1440×900` in `EN` & `IT`)
+  - `./scripts/generate-reports.sh`: Refreshed `diagnostic-report.{json,md}` §18 and emitted all **`80 / 80` Golden PNGs** (`01`–`80`, including refreshed `77` & `79`).
+- **Verified Round 2 Fixes**:
+  1. `lib/domain/services/diagnostic_exporter.dart:4251-4258, 4345` & `docs/04-reviews/screenshots/diagnostic-report.md:638`: Reordered Pillar 1–4 JSON keys & Markdown summary to canonical `spring/economy/symmetry/durability` (`81/85/84/86`, Hip `62.43%`).
+  2. `docs/04-reviews/screenshots/77-sprint17-exclusive-accordion-and-loading-desktop.png`: Visually confirmed `TIER 1` expanded by default (left), immediate upload loading view (`Loading…` + `Analyzing activity…`, top-right), and collapsed `TIER 1`–`TIER 4` headers with down-chevrons above permanently mounted `LlmPromptExportCard` (bottom-right) with zero overflow or clipping.
+  3. `docs/04-reviews/screenshots/79-sprint17-italian-tcx-15metrics-guards-and-accordion-desktop.png`: Visually confirmed Italian `TIER 1`–`TIER 4` accordion headers (top-left), Italian loading feedback (`Caricamento…` + `Analisi attività in corso…`, bottom-left), and Italian TCX `LapInspectorContent` (`7/15` enabled incl. `EF (GAP)` & `Falcata`, `8/15` disabled, plus bottom-anchored zoom toolbar on right) with zero overflow, clipping, or `▯` boxes.
+
+### Final Decision (`CREV-18`)
+**`APPROVED`** — Sprint 17 Loop 1 (`tech-lead` ↔ `developer`) is **`APPROVED`** and ready for **Phase 4 [Loop 2 — Part A]: Pre-Demo Domain Validation (`DREV-17`)** by `domain-expert`.
+
+
+---
+
+## `CREV-19` — Sprint 18 (`RunAnalyzer v1.17`): Accordion UX Clarity — Explicit Expand/Collapse Signifiers, Plain-Language Tier Titles, Live Content-Preview Chips & Unified Visual Containment (`TASK-91` – `TASK-93`)
+
+- **Reviewer**: `tech-lead`
+- **Review Date**: `2026-12-21`
+- **Scope**: `TASK-91`, `TASK-92`, `TASK-93` (`US-94` – `US-96`)
+- **Final Verdict**: **`APPROVED`** *(First-Pass Approval)*
+
+### 1. Automated Docker Verification Summary
+- **Static Analysis (`./scripts/analyze.sh`)**: `No issues found!` (`0` errors, `0` warnings).
+- **Test Suite (`./scripts/test.sh`)**: **`352 / 352` All tests passed!** across `375×812`, `812×375`, `768×1024`, and `1440×900` in `EN` & `IT` with zero `RenderFlex` overflows and zero external network calls.
+- **Diagnostic Reports & Visual Goldens (`./scripts/generate-reports.sh`)**: Bit-for-bit Sprint 1–17 `diagnostic-report.{json,md}` invariance (`84/100` `81/85/84/86`, `71/100`, `83/100`) + **`81 / 81` Golden PNGs** (`77`–`80` refreshed + new `81`).
+- **Pure-UI Isolation Check**: `0` Sprint 18 modifications to `lib/domain/`, `lib/state/app_controller.dart`, or `pubspec.yaml` (`flutter` + `archive` only).
+
+### 2. Technical, Clean Code & Visual Audit
+1. **Bilingual Copy & Font-Safety (`lib/l10n/app_strings.dart`, `TASK-91`)**:
+   - All 23 canonical PRD §23.4 keys verified verbatim in both `EN` and `IT` (`Expand`/`Collapse` | `Apri`/`Chiudi`, plain-language titles, live `Score {N}/100`, `Virtual Coach` / `Virtual Coach ({C})`, `{N} Laps` / `1 Lap`, `Click Lap -> Map` / `Click su Lap -> Mappa`) with zero raw Unicode `▾`, `▴`, or `→` symbols.
+2. **`TierSectionHeader`, `TierPreviewChip` & `TierAccordionBody` (`lib/ui/common/section_card.dart`, `TASK-91`)**:
+   - Uses O(1) `ClipRRect` + `Stack(Positioned(left: 0, width: 4.0))` for the `4 px` left vertical accent stripe (bright cyan when expanded, muted when collapsed) — zero non-uniform border assertions and zero `IntrinsicHeight` overhead.
+   - Explicit bordered `Expand`/`Collapse` (`Apri`/`Chiudi`) action pill (`accordion_tier_action_pill_tier1..4`) with native Material `Icons.keyboard_arrow_down`/`up`, hover tint, `SystemMouseCursors.click`, and `Semantics(button: true, expanded: isExpanded)`.
+   - Clean responsive `< 600 px` layout places `[Icon + TIER N badge]` left and `[Action Pill]` right on Row 1 above full-width title and wrapped preview chips (zero squeezing at `375×812`).
+3. **`DashboardScreen` & Flush `SliverSplitsHeatmapTable` Containment (`lib/ui/dashboard_screen.dart`, `lib/ui/tier4_splits/splits_heatmap_table.dart`, `TASK-92`)**:
+   - Expanded `TIER 1`–`TIER 3` fuse seamlessly (`0 px` gap) into `TierAccordionBody` (`accordion_tier_body_tier1..3`) with unbroken `4 px` left cyan stripes and strictly **NO** internal quick-jump summary bar; `LlmPromptExportCard` remains permanently mounted below `TIER 4`.
+   - `SliverSplitsHeatmapTable(attachedToAccordionHeader: true)` connects all 3 slivers (top chrome, pinned sticky header, and rows) flush to the expanded `TIER 4` header with continuous `4 px` left cyan stripe and symmetric `+4.0 px` left padding, preserving Sprint 11 sticky headers at `0.0 px` horizontal lock-step (asserted `< 0.01 px` in `test/widget/sprint18_accordion_clarity_widget_test.dart`).
+4. **Visual Golden Verification (`docs/04-reviews/screenshots/77`–`81`, `TASK-93`)**:
+   - Visually audited refreshed PNGs `77`–`80` and new `81-sprint18-accordion-clarity-tier3-and-tier4-containment-desktop.png`: unmistakable interactive affordances, crisp typography & live chips (`Score 84/100`, `Punteggio 83/100`, `29 Laps`, `27 Lap`), unbroken `TIER 1`–`TIER 4` containment frames, clean mobile portrait wrapping (`390×844`), and zero clipping, overflow, or `▯` boxes.
+
+### Final Decision (`CREV-19`)
+**`APPROVED`** — Sprint 18 Loop 1 (`tech-lead` ↔ `developer`) is **`APPROVED`** and ready for **Phase 4 [Loop 2 — Part A]: Pre-Demo Domain & Visual Review (`DREV-18`)**.

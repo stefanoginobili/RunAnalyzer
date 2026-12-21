@@ -14,7 +14,9 @@ class PickedActivityFile {
 }
 
 abstract class FilePickerAdapter {
-  Future<PickedActivityFile?> pickActivityFile();
+  Future<PickedActivityFile?> pickActivityFile({
+    void Function(String fileName)? onFileSelected,
+  });
 
   static FilePickerAdapter create() => getFilePickerAdapter();
 }

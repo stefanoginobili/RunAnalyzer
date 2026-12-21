@@ -1,6 +1,6 @@
 # RunAnalyzer Biomechanical & Physiological Diagnostic Report
 
-> **Generated**: 2026-12-19T21:15:16.683370Z  
+> **Generated**: 2026-12-21T16:39:15.898602Z  
 > **Activity File**: `24915433799_ACTIVITY.fit` (419.9 KB)  
 > **Active Runner Profile**: `Default Runner` (mass=91.0 kg, height=172.0 cm, L0=0.80 m)  
 > **Session Run Type**: `Long Endurance Run (LL)` (Auto-detected: `Long Endurance Run (LL)`, Manual Override: false)  
@@ -523,19 +523,19 @@
 - **`24915433799_zip` LapEditorTrack**: `hasElev=true`, `defaults=(elev=true, pace=false, hr=false)`, `elevSpan=85.54 m`
 - **`25271317917_zip` LapEditorTrack**: `hasElev=true`, `defaults=(elev=true, pace=false, hr=false)`, `elevSpan=12.00 m`
 - **`25136401457_zip` LapEditorTrack**: `hasElev=true`, `defaults=(elev=true, pace=false, hr=false)`, `elevSpan=12.00 m`
-- **Indoor Fallback Counter-Test**: `trackHasElev=false`, `trackDefaults=(elev=false, pace=true, hr=false)`, `inspectorGapAvail=false`, `inspectorDefaults=[pace]`
-- **Separated Pace & GAP Inspector (Lap 28)**: `defaults=[pace, gap]`, `unifiedPair=true`, `unifiedSpan=270.3 s/km`, `climbGapFaster=true`
+- **Indoor Fallback Counter-Test**: `trackHasElev=false`, `trackDefaults=(elev=false, pace=true, hr=false)`, `inspectorGapAvail=false`, `inspectorDefaults=[pace, heartRate]`
+- **Separated Pace & GAP Inspector (Lap 28)**: `defaults=[pace, heartRate]`, `unifiedPair=true`, `unifiedSpan=270.3 s/km`, `climbGapFaster=true`
 - **Zoom Engine Audit**: `1D focalError=1.11e-16`, `2D span=0.25`, `aspectPreserved=true`
 
 ---
 ## 13. Sprint 12 Tier 2 Chart 1 Free 14-Track Selection, Max-2 FIFO & Smart Dual-Axis Audit
 
 - **Tri-Fixture Scoring Invariance**: `24915433799.zip` = `84/100`, `25271317917.zip` = `71/100`, `25136401457.zip` = `83/100`
-- **`24915433799_zip` Chart 1 Tracks**: `available=15/15`, `defaults=[pace, gap]`, `unifiedPaceGap=true`, `elevFloorSpan=85.54 m`, `unavailable=[]`
-- **`25271317917_zip` Chart 1 Tracks**: `available=15/15`, `defaults=[pace, gap]`, `unifiedPaceGap=true`, `elevFloorSpan=12.00 m`, `unavailable=[]`
-- **`25136401457_zip` Chart 1 Tracks**: `available=7/15`, `defaults=[pace, gap]`, `unifiedPaceGap=true`, `elevFloorSpan=12.00 m`, `unavailable=[power, reGap, gct, flightTime, legStiffness, verticalOscillation, gctBalance, hipDrivePercent]`
+- **`24915433799_zip` Chart 1 Tracks**: `available=15/15`, `defaults=[pace, heartRate]`, `unifiedPaceGap=false`, `elevFloorSpan=85.54 m`, `unavailable=[]`
+- **`25271317917_zip` Chart 1 Tracks**: `available=15/15`, `defaults=[pace, heartRate]`, `unifiedPaceGap=false`, `elevFloorSpan=12.00 m`, `unavailable=[]`
+- **`25136401457_zip` Chart 1 Tracks**: `available=7/15`, `defaults=[pace, heartRate]`, `unifiedPaceGap=false`, `elevFloorSpan=12.00 m`, `unavailable=[power, reGap, gct, flightTime, legStiffness, verticalOscillation, gctBalance, hipDrivePercent]`
 - **Max-2 FIFO & Cross-Domain Dual Axis**: `tapHr=[gap, heartRate]`, `tapCadence=[heartRate, cadence]`, `zeroCount=0`, `gapHrUnified=false`, `leftInverted=true`, `rightInverted=false`, `gradeZeroRef=true`, `gct50Ref=true`
-- **Indoor Fallback Counter-Test**: `hasElev=false`, `gapMissingElev=true`, `gradeMissingElev=true`, `defaults=[pace]`
+- **Indoor Fallback Counter-Test**: `hasElev=false`, `gapMissingElev=true`, `gradeMissingElev=true`, `defaults=[pace, heartRate]`
 
 ---
 ## 14. Sprint 13 Per-Lap Run Type & Hybrid Tier 1–4 Calibration Audit
@@ -631,3 +631,12 @@
 | L6 | 13.38–14.93 | 1550.0 | 16.8 | 1.08% | `gentleClimb` |
 | L7 | 14.93–21.276 | 6346.3 | -49.6 | -0.78% | `gentleDescent` |
 
+
+---
+## 18. Sprint 17 Lap Inspector 15-Metric Parity, Pace + HR Defaults & 1D Zoom Audit
+
+- **Sprint 1–16 Tri-Fixture Invariance**: `24915433799.zip` = `84/100` (`81/85/84/86`, Hip `62.43%`), `25271317917.zip` (`Active`-Only) = `71/100` (Hip `31.37%`), `25136401457.zip` (TCX) = `83/100` (Propulsion `null`), `llmZeroLeakPassed=true`
+- **Canonical 15-Metric Parity (`ExplorerMetric` 1:1)**: `canonicalOrderMatchesExplorer=true`, `24915433799.zip` Lap 1 enabled `15/15`, defaults `chart1=[pace, heartRate]`, `inspector=[pace, heartRate]`
+- **TCX Sensor Guards (`25136401457.zip`)**: enabled `7/15` (`[pace, gap, grade, heartRate, efGap, cadence, stepLength]`), disabled `[power, reGap, gct, flightTime, kLeg, verticalOscillation, gctBalance, hipDrivePercent]`, defaults `chart1=[pace, heartRate]`, `inspector=[pace, heartRate]`
+- **Indoor & Pause (`v < 1.80 m/s`) Counter-Tests**: `gap=false`, `grade=false`, `efGap=true`, `reGap=true`, `pauseGatingPassed=true`
+- **1D Zoom (`1.0×–16.0×`) & GPS Beacon Scrub Sync**: `identity10Max=10.0`, `identity16Max=16.0`, `clampedMax=16.0`, `focalErr3x=5.55e-17`, `focalErr16x=0.00e+0`, `scrubMapErr=0.00e+0`, `beaconExact=true`

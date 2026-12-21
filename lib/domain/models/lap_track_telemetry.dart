@@ -22,15 +22,20 @@ class LapTrackStreamAvailability {
     bool hasElevation = false;
     if (rawRecords.isNotEmpty) {
       int finiteRawAltCount = 0;
+      double minAlt = double.infinity;
+      double maxAlt = double.negativeInfinity;
+      bool hasNonZero = false;
       for (final r in rawRecords) {
-        if (r.altitudeM != null && r.altitudeM!.isFinite) {
+        final alt = r.altitudeM;
+        if (alt != null && alt.isFinite) {
           finiteRawAltCount++;
-          if (finiteRawAltCount >= 2) {
-            hasElevation = true;
-            break;
-          }
+          if (alt < minAlt) minAlt = alt;
+          if (alt > maxAlt) maxAlt = alt;
+          if (alt.abs() > 1e-6) hasNonZero = true;
         }
       }
+      hasElevation = finiteRawAltCount >= 2 &&
+          ((maxAlt - minAlt) > 1e-6 || hasNonZero);
     } else if (cleaned.length >= 2) {
       int finiteAltCount = 0;
       double minAlt = double.infinity;

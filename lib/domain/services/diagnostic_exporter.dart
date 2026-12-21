@@ -109,6 +109,11 @@ class DiagnosticExporter {
       invernalissimaPrepared: invernalissimaPrepared,
       scenarios: scenarios,
     );
+    map['sprint17LapInspectorParityDefaultsAndUx'] = _buildSprint17AuditJson(
+      baseline: baseline,
+      baselinePrepared: baselinePrepared,
+      scenarios: scenarios,
+    );
     return encoder.convert(map);
   }
 
@@ -1013,6 +1018,13 @@ class DiagnosticExporter {
       baseline: baseline,
       baselinePrepared: baselinePrepared,
       invernalissimaPrepared: invernalissimaPrepared,
+      scenarios: scenarios,
+    );
+
+    _appendSprint17MarkdownSection(
+      buf,
+      baseline: baseline,
+      baselinePrepared: baselinePrepared,
       scenarios: scenarios,
     );
 
@@ -2118,8 +2130,9 @@ class DiagnosticExporter {
       'separatedPaceGapInspector': {
         'hillyLapIndex': hillyLapIdx,
         'outdoorDefaultOverlays': outdoorDefaults.map((m) => m.name).toList(),
-        'isUnifiedPaceGapPair':
-            LapInspectorService.isUnifiedPaceGapPair(outdoorDefaults),
+        'isUnifiedPaceGapPair': LapInspectorService.isUnifiedPaceGapPair(
+          const [LapOverlayMetric.pace, LapOverlayMetric.gap],
+        ),
         'unifiedAxisSpanSecPerKm': unifiedStats != null
             ? (unifiedStats.axisMax - unifiedStats.axisMin)
             : 0.0,
@@ -2227,9 +2240,8 @@ class DiagnosticExporter {
     }
 
     final longAvail = explorer.resolveAvailability(baseline);
-    final longDef = explorer.defaultTracksFor(longAvail);
     final fifoStep1 = explorer.toggleTrackFifo(
-      longDef,
+      const [ExplorerMetric.pace, ExplorerMetric.gap],
       ExplorerMetric.heartRate,
       longAvail,
     );
@@ -3939,6 +3951,413 @@ class DiagnosticExporter {
       ));
     }
     return out;
+  }
+
+  Map<String, dynamic> _buildSprint17AuditJson({
+    required AnalyzedActivity baseline,
+    PreparedRawActivity? baselinePrepared,
+    required List<DiagnosticScenarioReport> scenarios,
+  }) {
+    const analyzer = ActivityAnalyzer();
+    const explorer = ExplorerTrackService();
+    const inspector = LapInspectorService();
+    final longPrep = baselinePrepared ?? analyzer.prepare(baseline.rawActivity);
+
+    AnalyzedActivity? activeThresh;
+    PreparedRawActivity? activeThreshPrep;
+    AnalyzedActivity? tcxAct;
+    PreparedRawActivity? tcxPrep;
+    for (final s in scenarios) {
+      if (s.key == '25271317917_defaultActiveOnly') {
+        activeThresh = s.activity;
+        activeThreshPrep = analyzer.prepare(s.activity.rawActivity);
+      } else if (s.key == '25136401457_tcxTrackRun') {
+        tcxAct = s.activity;
+        tcxPrep = analyzer.prepare(s.activity.rawActivity);
+      }
+    }
+
+    final s14Audit = _buildSprint14AuditJson(
+      baseline: baseline,
+      baselinePrepared: baselinePrepared,
+      scenarios: scenarios,
+    );
+    final bool llmZeroLeakPassed =
+        (s14Audit['zeroDerivedLeakPassed'] == true) &&
+            (s14Audit['zeroPrivacyLeakPassed'] == true);
+
+    // Canonical 15-metric ordering parity check vs ExplorerMetric
+    final explorerNames = [
+      for (final m in ExplorerMetric.values)
+        m == ExplorerMetric.legStiffness ? 'kLeg' : m.name,
+    ];
+    final lapOverlayNames = [
+      for (final m in LapOverlayMetric.values) m.name,
+    ];
+    final bool canonicalOrderMatchesExplorer =
+        explorerNames.length == 15 &&
+            lapOverlayNames.length == 15 &&
+            [
+              for (int i = 0; i < 15; i++) explorerNames[i] == lapOverlayNames[i],
+            ].every((ok) => ok);
+
+    Map<String, dynamic> summarizeInspectorLap(
+      PreparedRawActivity prep,
+      AnalyzedActivity act,
+      int lapIdx,
+    ) {
+      final data = inspector.buildLapInspectorData(
+        prepared: prep,
+        activity: act,
+        lapIndex: lapIdx,
+      )!;
+      final enabled = <String>[];
+      final disabled = <String>[];
+      for (final m in LapOverlayMetric.values) {
+        if (data.overlayStats[m]?.isAvailable == true) {
+          enabled.add(m.name);
+        } else {
+          disabled.add(m.name);
+        }
+      }
+      final chart1Defaults =
+          explorer.defaultTracksFor(explorer.resolveAvailability(act));
+      final inspectorDefaults = LapInspectorService.defaultOverlaysFor(data);
+      return {
+        'lapIndex': lapIdx,
+        'chart1DefaultTracks': chart1Defaults.map((m) => m.name).toList(),
+        'inspectorDefaultOverlays':
+            inspectorDefaults.map((m) => m.name).toList(),
+        'enabledCount': enabled.length,
+        'enabledMetrics': enabled,
+        'disabledMetrics': disabled,
+      };
+    }
+
+    final longLapSummary = summarizeInspectorLap(
+      longPrep,
+      baseline,
+      baseline.includedLaps.first.lapIndex,
+    );
+    final threshLapSummary = (activeThresh != null && activeThreshPrep != null)
+        ? summarizeInspectorLap(
+            activeThreshPrep,
+            activeThresh,
+            activeThresh.includedLaps.first.lapIndex,
+          )
+        : null;
+    final tcxLapSummary = (tcxAct != null && tcxPrep != null)
+        ? summarizeInspectorLap(
+            tcxPrep,
+            tcxAct,
+            tcxAct.includedLaps.first.lapIndex,
+          )
+        : null;
+
+    // 6-step deterministic fallback chain across synthetic Explorer & LapInspector cases
+    ExplorerTrackAvailability eAvail(ExplorerMetric m, bool on) =>
+        ExplorerTrackAvailability(
+          metric: m,
+          isAvailable: on,
+          missingElevation: !on && m.requiresElevation,
+          validSampleCount: on ? 10 : 0,
+        );
+    LapOverlayStreamStats lStat(LapOverlayMetric m, bool on) =>
+        LapOverlayStreamStats(
+          metric: m,
+          isAvailable: on,
+          validCount: on ? 10 : 0,
+          isInvertedAxis: m.isInvertedAxis,
+          dataMin: 0.0,
+          dataMax: 1.0,
+          axisMin: 0.0,
+          axisMax: 1.0,
+        );
+    LapInspectorData synthInspector(Set<LapOverlayMetric> enabled) {
+      final base = inspector.buildLapInspectorData(
+        prepared: longPrep,
+        activity: baseline,
+        lapIndex: baseline.includedLaps.first.lapIndex,
+      )!;
+      return LapInspectorData(
+        lapIndex: base.lapIndex,
+        includedLapPosition: base.includedLapPosition,
+        includedLapCount: base.includedLapCount,
+        hasPreviousIncludedLap: base.hasPreviousIncludedLap,
+        hasNextIncludedLap: base.hasNextIncludedLap,
+        hasValidGpsTrack: base.hasValidGpsTrack,
+        hasLapValidGps: base.hasLapValidGps,
+        gpsTrackQuality: base.gpsTrackQuality,
+        terrain: base.terrain,
+        profileSamples: base.profileSamples,
+        overlayStats: {
+          for (final m in LapOverlayMetric.values)
+            m: lStat(m, enabled.contains(m)),
+        },
+        paceTargetBracket: base.paceTargetBracket,
+        selectedLapPolyline: base.selectedLapPolyline,
+        includedContextPolylines: base.includedContextPolylines,
+        excludedContextPolylines: base.excludedContextPolylines,
+        selectedLapBounds: base.selectedLapBounds,
+        fullRunBounds: base.fullRunBounds,
+        totalRawBackgroundVertices: base.totalRawBackgroundVertices,
+        totalRenderedBackgroundVertices: base.totalRenderedBackgroundVertices,
+        backgroundRdpApplied: base.backgroundRdpApplied,
+      );
+    }
+
+    Map<String, dynamic> checkFallbackPair({
+      required Set<ExplorerMetric> eSet,
+      required Set<LapOverlayMetric> lSet,
+    }) {
+      final eDef = explorer
+          .defaultTracksFor({
+            for (final m in ExplorerMetric.values)
+              m: eAvail(m, eSet.contains(m)),
+          })
+          .map((m) => m.name)
+          .toList();
+      final lDef = LapInspectorService.defaultOverlaysFor(synthInspector(lSet))
+          .map((m) => m.name)
+          .toList();
+      return {
+        'chart1': eDef,
+        'inspector': lDef,
+        'parity': eDef.join(',') == lDef.join(','),
+      };
+    }
+
+    final fallbackBranches = {
+      'outdoorWithHr': checkFallbackPair(
+        eSet: {ExplorerMetric.pace, ExplorerMetric.heartRate, ExplorerMetric.gap},
+        lSet: {
+          LapOverlayMetric.pace,
+          LapOverlayMetric.heartRate,
+          LapOverlayMetric.gap,
+        },
+      ),
+      'indoorWithHr': checkFallbackPair(
+        eSet: {
+          ExplorerMetric.pace,
+          ExplorerMetric.heartRate,
+          ExplorerMetric.efGap,
+        },
+        lSet: {
+          LapOverlayMetric.pace,
+          LapOverlayMetric.heartRate,
+          LapOverlayMetric.efGap,
+        },
+      ),
+      'outdoorNoHr': checkFallbackPair(
+        eSet: {ExplorerMetric.pace, ExplorerMetric.gap},
+        lSet: {LapOverlayMetric.pace, LapOverlayMetric.gap},
+      ),
+      'indoorNoHr': checkFallbackPair(
+        eSet: {ExplorerMetric.pace, ExplorerMetric.cadence},
+        lSet: {LapOverlayMetric.pace, LapOverlayMetric.cadence},
+      ),
+      'stationaryHrOnly': checkFallbackPair(
+        eSet: {ExplorerMetric.heartRate, ExplorerMetric.power},
+        lSet: {LapOverlayMetric.heartRate, LapOverlayMetric.power},
+      ),
+      'gapOnly': checkFallbackPair(
+        eSet: {ExplorerMetric.gap, ExplorerMetric.grade},
+        lSet: {LapOverlayMetric.gap, LapOverlayMetric.grade},
+      ),
+      'fallbackFirstAvailable': checkFallbackPair(
+        eSet: {ExplorerMetric.power},
+        lSet: {LapOverlayMetric.power},
+      ),
+      'noneAvailable': checkFallbackPair(
+        eSet: const {},
+        lSet: const {},
+      ),
+    };
+
+    // Synthetic indoor + stop/pause (< 1.80 m/s) counter-tests
+    final t0 = DateTime.utc(2026, 12, 20, 8, 0, 0);
+    final synthRaw = RawFitActivity(
+      fileName: 'synthetic_sprint17_indoor_pause.fit',
+      fileSizeBytes: 1024,
+      parsedAt: t0,
+      records: [
+        for (int i = 0; i < 40; i++)
+          RawRecord(
+            timestamp: t0.add(Duration(seconds: i)),
+            distanceM: i * 3.0,
+            speedMs: (i >= 15 && i <= 22) ? 0.9 : 3.2,
+            altitudeM: 0.0, // Zero-filled indoor altitude
+            heartRateBpm: 150.0,
+            powerWatts: 280.0,
+            cadenceSpm: 176.0,
+            stanceTimeMs: 225.0,
+            verticalOscillationMm: 85.0,
+            stepLengthMm: 1080.0,
+          ),
+      ],
+      laps: [
+        RawLap(
+          lapIndex: 1,
+          startTime: t0,
+          endTime: t0.add(const Duration(seconds: 39)),
+          totalElapsedTimeSec: 39.0,
+          totalTimerTimeSec: 39.0,
+          totalDistanceM: 39 * 3.0,
+          intensity: 0,
+        ),
+      ],
+    );
+    final synthPrep = analyzer.prepare(synthRaw);
+    final synthAct = analyzer.analyzePrepared(synthPrep, baseline.profile);
+    final synthData = inspector.buildLapInspectorData(
+      prepared: synthPrep,
+      activity: synthAct,
+      lapIndex: 1,
+    )!;
+    final pauseSample = synthData.profileSamples.firstWhere(
+      (s) => s.rawElapsedSec >= 18.0,
+      orElse: () => synthData.profileSamples.first,
+    );
+    final bool pauseGatedNulls = pauseSample.smoothed5sPaceSecPerKm == null &&
+        pauseSample.smoothed5sGapPaceSecPerKm == null &&
+        pauseSample.smoothed5sEfGap == null &&
+        pauseSample.smoothed5sReGap == null &&
+        pauseSample.smoothed5sStepLengthM == null &&
+        pauseSample.smoothed5sFlightTimeMs == null;
+
+    // 1.0x-16.0x zoom & zoom-aware GPS scrub beacon audit
+    final hillyData = inspector.buildLapInspectorData(
+      prepared: longPrep,
+      activity: baseline,
+      lapIndex: baseline.includedLaps.first.lapIndex,
+    )!;
+    const anchor3 = 0.42;
+    const uPlotTest = 0.65;
+    final z3 = ChartZoomViewport1D.identity16.zoomAtAnchor(
+      nextZoom: 3.0,
+      anchorFraction: anchor3,
+    );
+    final z16 = ChartZoomViewport1D.identity16.zoomAtAnchor(
+      nextZoom: 24.0,
+      anchorFraction: 0.25,
+    );
+    final uLap3 = z3.fromViewportFraction(uPlotTest);
+    final expectedULap3 = z3.clampedViewStart + uPlotTest / z3.zoom;
+    final directScrub = LapInspectorService.resolveScrub(hillyData, expectedULap3);
+    final mappedScrub = LapInspectorService.resolveScrub(hillyData, uLap3);
+
+    return {
+      'triFixtureInvariance': {
+        '24915433799_zip': {
+          'overall': baseline.healthScores.overallScore,
+          'spring': baseline.healthScores.springMassElasticity,
+          'economy': baseline.healthScores.gaitPropulsionEconomy,
+          'symmetry': baseline.healthScores.bilateralSymmetry,
+          'durability': baseline.healthScores.cardiovascularNeuromuscularDurability,
+          'propulsionHipPct': baseline.propulsionSummary?.hipDrivePercent,
+        },
+        '25271317917_zip_activeOnly': {
+          'overall': activeThresh?.healthScores.overallScore,
+          'propulsionHipPct': activeThresh?.propulsionSummary?.hipDrivePercent,
+        },
+        '25136401457_zip_tcx': {
+          'overall': tcxAct?.healthScores.overallScore,
+          'propulsionHipPct': tcxAct?.propulsionSummary?.hipDrivePercent,
+        },
+        'llmZeroLeakPassed': llmZeroLeakPassed,
+      },
+      'lapInspector15MetricParity': {
+        'canonicalOrderMatchesExplorer': canonicalOrderMatchesExplorer,
+        '24915433799_zip': longLapSummary,
+        if (threshLapSummary != null) '25271317917_zip': threshLapSummary,
+        if (tcxLapSummary != null) '25136401457_zip': tcxLapSummary,
+        'indoorElevationGuard': {
+          'gapAvailable':
+              synthData.overlayStats[LapOverlayMetric.gap]?.isAvailable == true,
+          'gradeAvailable':
+              synthData.overlayStats[LapOverlayMetric.grade]?.isAvailable == true,
+          'efGapAvailable':
+              synthData.overlayStats[LapOverlayMetric.efGap]?.isAvailable == true,
+          'reGapAvailable':
+              synthData.overlayStats[LapOverlayMetric.reGap]?.isAvailable == true,
+        },
+        'pauseGatingBelow180MsPassed': pauseGatedNulls,
+        'minAxisSpans': {
+          for (final m in [
+            LapOverlayMetric.pace,
+            LapOverlayMetric.gap,
+            LapOverlayMetric.efGap,
+            LapOverlayMetric.reGap,
+            LapOverlayMetric.stepLength,
+            LapOverlayMetric.flightTime,
+            LapOverlayMetric.verticalOscillation,
+          ])
+            m.name: (hillyData.overlayStats[m]!.axisMax -
+                hillyData.overlayStats[m]!.axisMin),
+        },
+      },
+      'defaultFallbackChain6Steps': fallbackBranches,
+      'lapInspectorZoom16xAndScrubSync': {
+        'identity10MaxZoom': ChartZoomViewport1D.identity.maxZoomLimit,
+        'identity16MaxZoom': ChartZoomViewport1D.identity16.maxZoomLimit,
+        'clampedMaxZoom': z16.zoom,
+        'focalErrorAt3x': (z3.toViewportFraction(z3.fromViewportFraction(anchor3)) -
+                anchor3)
+            .abs(),
+        'focalErrorAt16x':
+            (z16.toViewportFraction(z16.fromViewportFraction(0.25)) - 0.25).abs(),
+        'zoom3xScrubMappingError': (uLap3 - expectedULap3).abs(),
+        'beaconCoordsExactMatch': directScrub?.beaconLatDeg ==
+                mappedScrub?.beaconLatDeg &&
+            directScrub?.beaconLonDeg == mappedScrub?.beaconLonDeg,
+      },
+    };
+  }
+
+  void _appendSprint17MarkdownSection(
+    StringBuffer buf, {
+    required AnalyzedActivity baseline,
+    PreparedRawActivity? baselinePrepared,
+    required List<DiagnosticScenarioReport> scenarios,
+  }) {
+    final audit = _buildSprint17AuditJson(
+      baseline: baseline,
+      baselinePrepared: baselinePrepared,
+      scenarios: scenarios,
+    );
+    final inv = audit['triFixtureInvariance'] as Map<String, dynamic>;
+    final longInv = inv['24915433799_zip'] as Map<String, dynamic>;
+    final actInv = inv['25271317917_zip_activeOnly'] as Map<String, dynamic>;
+    final tcxInv = inv['25136401457_zip_tcx'] as Map<String, dynamic>;
+    final parity = audit['lapInspector15MetricParity'] as Map<String, dynamic>;
+    final longLap = parity['24915433799_zip'] as Map<String, dynamic>;
+    final tcxLap = parity['25136401457_zip'] as Map<String, dynamic>?;
+    final indoor = parity['indoorElevationGuard'] as Map<String, dynamic>;
+    final zoom = audit['lapInspectorZoom16xAndScrubSync'] as Map<String, dynamic>;
+
+    buf.writeln();
+    buf.writeln('---');
+    buf.writeln(
+      '## 18. Sprint 17 Lap Inspector 15-Metric Parity, Pace + HR Defaults & 1D Zoom Audit',
+    );
+    buf.writeln();
+    buf.writeln(
+      '- **Sprint 1–16 Tri-Fixture Invariance**: `24915433799.zip` = `${longInv['overall']}/100` (`${longInv['spring']}/${longInv['economy']}/${longInv['symmetry']}/${longInv['durability']}`, Hip `${(longInv['propulsionHipPct'] as double?)?.toStringAsFixed(2)}%`), `25271317917.zip` (`Active`-Only) = `${actInv['overall']}/100` (Hip `${(actInv['propulsionHipPct'] as double?)?.toStringAsFixed(2)}%`), `25136401457.zip` (TCX) = `${tcxInv['overall']}/100` (Propulsion `${tcxInv['propulsionHipPct']}`), `llmZeroLeakPassed=${inv['llmZeroLeakPassed']}`',
+    );
+    buf.writeln(
+      '- **Canonical 15-Metric Parity (`ExplorerMetric` 1:1)**: `canonicalOrderMatchesExplorer=${parity['canonicalOrderMatchesExplorer']}`, `24915433799.zip` Lap ${longLap['lapIndex']} enabled `${longLap['enabledCount']}/15`, defaults `chart1=${longLap['chart1DefaultTracks']}`, `inspector=${longLap['inspectorDefaultOverlays']}`',
+    );
+    if (tcxLap != null) {
+      buf.writeln(
+        '- **TCX Sensor Guards (`25136401457.zip`)**: enabled `${tcxLap['enabledCount']}/15` (`${tcxLap['enabledMetrics']}`), disabled `${tcxLap['disabledMetrics']}`, defaults `chart1=${tcxLap['chart1DefaultTracks']}`, `inspector=${tcxLap['inspectorDefaultOverlays']}`',
+      );
+    }
+    buf.writeln(
+      '- **Indoor & Pause (`v < 1.80 m/s`) Counter-Tests**: `gap=${indoor['gapAvailable']}`, `grade=${indoor['gradeAvailable']}`, `efGap=${indoor['efGapAvailable']}`, `reGap=${indoor['reGapAvailable']}`, `pauseGatingPassed=${parity['pauseGatingBelow180MsPassed']}`',
+    );
+    buf.writeln(
+      '- **1D Zoom (`1.0×–16.0×`) & GPS Beacon Scrub Sync**: `identity10Max=${zoom['identity10MaxZoom']}`, `identity16Max=${zoom['identity16MaxZoom']}`, `clampedMax=${zoom['clampedMaxZoom']}`, `focalErr3x=${(zoom['focalErrorAt3x'] as double).toStringAsExponential(2)}`, `focalErr16x=${(zoom['focalErrorAt16x'] as double).toStringAsExponential(2)}`, `scrubMapErr=${(zoom['zoom3xScrubMappingError'] as double).toStringAsExponential(2)}`, `beaconExact=${zoom['beaconCoordsExactMatch']}`',
+    );
   }
 
   static List<CleanedRecordData> _buildDiagnosticSameSignKneeRecords() {

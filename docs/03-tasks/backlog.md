@@ -1709,3 +1709,157 @@ Allowed task statuses: `TODO` | `IN_PROGRESS` | `IN_REVIEW` | `CHANGES_REQUESTED
   - [x] `./scripts/analyze.sh` passes inside Docker with `0` errors and `0` warnings.
   - [x] `./scripts/test.sh` passes `100%` of existing and new Sprint 16 unit, counter, invariance, and 4-viewport widget tests inside Docker with zero external network calls and zero `RenderFlex` overflows.
   - [x] `./scripts/generate-reports.sh` emits updated `diagnostic-report.{json,md}` and all `75/75` Golden PNGs (`01`–`75`, including refreshed `68` and new `73`–`75`) cleanly inside Docker with zero missing-glyph `▯` boxes.
+
+
+---
+
+## Sprint 17 — Lap Inspector 15-Metric Parity & 1D Zoom, Pace + Heart Rate Defaults, Immediate Upload Loading Feedback & Exclusive 4-Tier Dashboard Accordion (`US-89` – `US-93`)
+
+| Task ID | Title | Linked Stories | Status |
+| :--- | :--- | :---: | :---: |
+| `TASK-87` | Pure-Dart Lap Inspector 15-Metric Canonical Parity (`LapOverlayMetric`, `LapProfileSample`, Lap-Clamped Smoothing, `v >= 1.80` Gating, `validCount >= 2`), Shared 6-Step `[pace, heartRate]` Defaults (`ExplorerTrackService` & `LapInspectorService`), `ChartZoomViewport1D` `16.0×` Limit & `AppController` Lazy Overlay Init + Unit/Counter-Tests | `US-89`, `US-90` | `DONE` |
+| `TASK-88` | Lap Inspector Independent Scroll-Safe 1D Horizontal Zoom (`1.0×–16.0×`), Bottom-Anchored `ChartZoomViewportBar` + `ChartZoomToolbar`, Zoom-Aware GPS Beacon Scrub & Unified 15-Metric `explorerMetricColor` Palette in `LapElevationOverlayChart` | `US-89` | `DONE` |
+| `TASK-89` | Immediate File Upload Loading Feedback (`FilePickerAdapter` Pre-Read `onFileSelected`, Web Cancel Cleanup, Injectable Paint-Frame Yield, Loading Card & Top Bar Spinner) & Exclusive 4-Tier Dashboard Accordion (`DashboardTier`, Interactive `TierSectionHeader`, Independent Footer & Preserved Sticky Tier 4) | `US-91`, `US-92` | `DONE` |
+| `TASK-90` | Sprint 17 Bilingual Localization (`EN`/`IT`), Diagnostic Report §18 Audit (`diagnostic-report.{json,md}`), Legacy Test Migration, 4-Viewport Docker Widget Regression Suite & Golden Visual Evidence (`77`–`80`, `80/80` PNGs) | `US-93` | `DONE` |
+
+---
+
+### `TASK-87` — Pure-Dart Lap Inspector 15-Metric Parity, Shared 6-Step `[pace, heartRate]` Defaults, `ChartZoomViewport1D` `16.0×` Limit & `AppController` Lazy Overlay Init + Unit/Counter-Tests
+- **Linked Requirements**: `US-89`, `US-90`, `Domain Guidelines §20.1.1 & §20.2`, `Tech-Spec §21.2`
+- **Technical Goal**: Reorder and expand `LapOverlayMetric` in `lib/domain/models/lap_inspector_data.dart` to all `15` values in exact `ExplorerMetric` order with `requiresElevation` (`gap`/`grade` only) and add the 5 nullable 5 s smoothed fields (`smoothed5sEfGap`, `smoothed5sReGap`, `smoothed5sStepLengthM`, `smoothed5sFlightTimeMs`, `smoothed5sVerticalOscillationCm`) to `LapProfileSample` + `valueForMetric`; upgrade `LapInspectorService._buildProfileAndOverlayStats` to accept `hasValidElevationStream`, apply lap-clamped smoothing with `v >= 1.80 m/s` pause gating on all 6 speed-dependent streams (`pace`, `gap`, `efGap`, `reGap`, `stepLength`, `flightTime`), enforce `validCount >= 2` (both raw & resolved) across all 15 metrics, enforce exact §20.1.1 minimum axis spans (`0.15`, `0.05`, `0.10`, `15.0`, `1.0`, etc.), and implement the 6-step deterministic `defaultOverlaysFor` chain (`[pace, heartRate]` → `[pace, gap]` → `[pace]` → `[heartRate]` → `[gap]` → first available → `[]`); update `ExplorerTrackService.defaultTracksFor` to the identical 6-step chain; add optional `maxZoomLimit` (`default 10.0`, `maxLapInspectorZoom = 16.0`, `identity16`) to `ChartZoomViewport1D`; update `AppController` with `_hasInitializedLapOverlays` lazy initialization on fresh activity load (preserving user selections & intentional `0`-overlay empty state across lap switches); and author pure-Dart unit & counter-tests in `test/unit/sprint17_parity_zoom_defaults_test.dart`.
+- **Involved Files / Modules**:
+  - `lib/domain/models/lap_inspector_data.dart`
+  - `lib/domain/services/lap_inspector_service.dart`
+  - `lib/domain/services/explorer_track_service.dart`
+  - `lib/domain/models/chart_zoom_viewport.dart`
+  - `lib/state/app_controller.dart` (lazy `_hasInitializedLapOverlays` & `_reconcileLapOverlays`)
+  - `test/unit/sprint17_parity_zoom_defaults_test.dart` (new)
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Reuse `ChartZoomViewport1D` directly with an optional `maxZoomLimit` instead of duplicating a second viewport reducer; keep all biomechanical, scoring, coaching, propulsion, `TP-PLA`, and LLM export engines strictly untouched.
+  - *Strategic Foresight*: Use `_hasInitializedLapOverlays` in `AppController` rather than hardcoding `[pace, heartRate]` on file load so every branch of the 6-step fallback chain (including outdoor no-HR → `[pace, gap]`) executes identically across `AppController` and `LapInspectorService`.
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [ ] Zero Flutter imports in `lib/domain/`; `pubspec.yaml` unchanged; zero edits to Sprint 1–16 biomechanical/scoring/coaching/propulsion/TP-PLA/LLM engines.
+  - [ ] All 15 `LapOverlayMetric` values match `ExplorerMetric` canonical order 1-to-1; `24915433799.zip` & `25271317917.zip` laps enable `15/15`, and `25136401457.zip` TCX laps enable exact `7/15` (`pace`, `gap`, `grade`, `heartRate`, `efGap`, `cadence`, `stepLength`) and disable `8/15`.
+  - [ ] Stop/pause counter-test (`v < 1.80 m/s`) emits `null` for `pace`, `gap`, `efGap`, `reGap`, `stepLength`, `flightTime`; indoor/no-elevation counter-test disables ONLY `gap` and `grade` while keeping `efGap` and `reGap` enabled; all 6 default fallback branches pass identically on both `ExplorerTrackService` and `LapInspectorService`; `ChartZoomViewport1D.identity16` clamps cleanly to `[1.0, 16.0]` with `0.0` focal & scrub error while `ChartZoomViewport1D.identity` remains `10.0×`.
+
+---
+
+### `TASK-88` — Lap Inspector Independent Scroll-Safe 1D Horizontal Zoom (`1.0×–16.0×`), Bottom-Anchored Controls, Zoom-Aware GPS Scrub & Unified 15-Metric Palette in `LapElevationOverlayChart`
+- **Linked Requirements**: `US-89`, `Domain Guidelines §20.1.1–§20.1.2`, `PRD §21.4 & §22.3`, `Tech-Spec §21.3`
+- **Technical Goal**: Add optional `maxZoom` (default `10.0`) and `zoomHintTooltip` parameters to `ChartZoomToolbar` in `lib/ui/common/chart_zoom_controls.dart`; convert `LapElevationOverlayChart` (`lib/ui/tier4_splits/lap_inspector/lap_elevation_overlay_chart.dart`) to a `StatefulWidget` owning `ChartZoomViewport1D _viewport = ChartZoomViewport1D.identity16` that auto-resets to `1.0×` in `didUpdateWidget` whenever `widget.data.lapIndex != oldWidget.data.lapIndex`; adopt the unified 15-color `explorerMetricColor` palette across chips, strokes, crosshair dots, and readout tokens; wire all 5 new metrics (`efGap`, `reGap`, `stepLength`, `flightTime`, `verticalOscillation`) into chip tooltips, live scrub readout tokens, secondary `[min–max unit]` range pills, and Right Y-Axis tick labels; render bottom-anchored `ChartZoomViewportBar` (`lap_inspector_zoom_viewport_bar`) + right-aligned `ChartZoomToolbar` (`keyPrefix: 'lap_inspector_chart'`, `maxZoom: 16.0`, `zoomHintTooltip: s.lapInspectorZoomHint`) directly below the plot canvas; wire `handleChartZoomPointerSignal` (`Ctrl/⌘ + Scroll`, unmodified wheel bubbles cleanly to `lap_inspector_scroll_view`), `ChartPinchScaleGestureRecognizer`, `ChartSinglePointerHorizontalDragGestureRecognizer` (pan when zoomed, scrub at `1.0×`), and `TapGestureRecognizer` (tap-scrub at any zoom); map pointer X via `uLap = _viewport.fromViewportFraction(uPlot)` into `scrubFraction.value` so the GPS map beacon stays exact across `1.0×–16.0×` while chart zoom stays 100% independent of `LapGpsMapView` zoom; and clip `_LapElevationOverlayPainter` strictly inside `plotRect` with zoom-invariant global Y-axes and zoomed X-axis distance ticks.
+- **Involved Files / Modules**:
+  - `lib/ui/common/chart_zoom_controls.dart`
+  - `lib/ui/tier4_splits/lap_inspector/lap_elevation_overlay_chart.dart`
+  - `lib/l10n/app_strings.dart` (5 new overlay labels + `lapInspectorZoomHint` + 15-metric `lapInspectorOverlayLabel` switch)
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Keep `_viewport` strictly local to `_LapElevationOverlayChartState` (zero `AppController` bloat) and reuse all existing `chart_zoom_controls.dart` widgets and gesture recognizers verbatim.
+  - *Strategic Foresight*: Delegate Lap Inspector overlay colors cleanly to `explorerMetricColor` so any future theme tweak keeps Chart 1 and Lap Inspector 100% synchronized.
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [ ] All 15 chips render in canonical `ExplorerMetric` order with identical accent colors and wrap with zero RenderFlex overflow across `375×812`, `812×375`, `768×1024`, and `1440×900` in `EN` & `IT`.
+  - [ ] Bottom-anchored `ChartZoomViewportBar` + `ChartZoomToolbar` support `1.0×–16.0×` via buttons, `Ctrl/⌘ + Scroll`, and 2-finger pinch; unmodified mouse wheel passes cleanly to `lap_inspector_scroll_view` (`US-13`).
+  - [ ] Scrubbing at `3.0×` / `8.0×` / `16.0×` updates `scrubFraction` to exact `u_0 + u_plot / z` so GPS beacon and live readout match the zoomed sub-lap position; map zoom never changes chart zoom and vice versa; stepping `Prev`/`Next` lap resets chart zoom to `1.0×`; unified `{pace, gap}` inverted Right Y-Axis remains intact.
+
+---
+
+### `TASK-89` — Immediate File Upload Loading Feedback & Exclusive 4-Tier Dashboard Accordion
+- **Linked Requirements**: `US-91`, `US-92`, `Domain Guidelines §20.3`, `PRD §22.3`, `Tech-Spec §21.4`
+- **Technical Goal**: Extend `FilePickerAdapter.pickActivityFile({void Function(String fileName)? onFileSelected})` across `file_picker_adapter.dart`, `file_picker_adapter_web.dart` (invoking `onFileSelected?.call(file.name)` synchronously inside `uploadInput.onChange` before `reader.readAsArrayBuffer(file)` and handling DOM `cancel` event cleanup), and `file_picker_adapter_stub.dart`; upgrade `AppController` with `loadingFileName`, injectable `yieldFrame` (`32 ms` on `kIsWeb`, `Duration.zero` on Dart VM), `_beginActivityLoading` (setting `isLoading = true`, closing any open `LapInspectorHost`, notifying listeners), pre-parse paint-frame yield in both `pickAndLoadFile` and `loadSampleActivity`, and guaranteed `finally` reset; add `enum DashboardTier { tier1, tier2, tier3, tier4 }`, `expandedTier` (default `DashboardTier.tier1`, reset to `tier1` in `ingestAndAnalyzeBytes` only, preserved across all in-session edits), `isTierExpanded`, `toggleDashboardTier`, and `setExpandedTier` in `AppController`; upgrade `DashboardScreen` loading state (`activity_loading_indicator` dark-lab card with `CircularProgressIndicator`, `uploadLoadingTitle`, `uploadLoadingSubtitle`, optional `activity_loading_filename`) and `TopControlBar._buildUploadButton` (disabled compact `14 px` spinner + `uploadLoadingTopbarStatus` while `isLoading`); upgrade `TierSectionHeader` in `lib/ui/common/section_card.dart` into an accessible interactive accordion bar (`Semantics(button: true, expanded: isExpanded)`, hover cursor, active cyan border/tint, trailing chevron, localized tooltip); and wire Exclusive 4-Tier Accordion conditional mounting in `DashboardScreen` (`accordion_tier_header_tier1`..`tier4`, preserving `ActivityBanner`/`ActivityLapSummaryBar` above `TIER 1`, sticky `SliverSplitsHeatmapTable` when `TIER 4` is open, and permanently visible footer `LlmPromptExportCard` below `TIER 4`).
+- **Involved Files / Modules**:
+  - `lib/platform/file_picker_adapter.dart`
+  - `lib/platform/file_picker_adapter_web.dart`
+  - `lib/platform/file_picker_adapter_stub.dart`
+  - `lib/state/app_controller.dart`
+  - `lib/ui/common/section_card.dart`
+  - `lib/ui/header/top_control_bar.dart`
+  - `lib/ui/dashboard_screen.dart`
+  - `lib/l10n/app_strings.dart` (loading + accordion `EN`/`IT` keys)
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Model exclusive accordion state as a single nullable `DashboardTier? _expandedTier` (`null` = all closed) rather than a `Map<DashboardTier, bool>` that could drift into multi-open states.
+  - *Strategic Foresight*: Injectable `yieldFrame` on `AppController` guarantees real Web frame compositing before CPU-bound ZIP/FIT decoding while letting Docker widget tests deterministically pause mid-load to verify/screenshot the loading card and Top Bar spinner with zero flaky timers.
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [ ] Selecting a file from Home Page CTA, Top Bar `Upload` button (empty or loaded), or `loadSampleActivity` immediately displays `activity_loading_indicator` and Top Bar `Loading…`/`Caricamento…` spinner before bytes finish parsing; canceling the picker leaves `isLoading == false`; corrupt files cleanly reset `isLoading` in `finally` and show the error banner; starting an upload closes any open Lap Inspector.
+  - [ ] Exclusive 4-Tier Accordion starts with `TIER 1` expanded on fresh activity load, switches exclusively on header tap, allows collapsing all 4 TIERs (`expandedTier == null`), preserves `expandedTier` across profile/run-type/locale/lap/inspector actions, keeps `LlmPromptExportCard` permanently visible below `TIER 4`, and preserves sticky `SliverSplitsHeatmapTable` headers when `TIER 4` is expanded.
+  - [ ] Zero RenderFlex overflows across `375×812`, `812×375`, `768×1024`, and `1440×900` in both `EN` and `IT` (including `TopControlBar` `Caricamento…` state on `375 px`).
+
+---
+
+### `TASK-90` — Sprint 17 Bilingual Localization (`EN`/`IT`), Diagnostic Report §18 Audit, Legacy Test Migration, 4-Viewport Docker Suite & Golden Visual Evidence (`77`–`80`)
+- **Linked Requirements**: `US-93`, `Domain Guidelines §20.4`, `PRD §22.3–§22.4`, `AGENTS.md §1.6`, `Tech-Spec §21.5`
+- **Technical Goal**: Verify 100% of §20.4.2 bilingual (`EN`/`IT`) copy keys in `lib/l10n/app_strings.dart`; extend `DiagnosticExporter` (`lib/domain/services/diagnostic_exporter.dart`) and `test/reports/diagnostic_report_generator_test.dart` with JSON key `sprint17LapInspectorParityDefaultsAndUx` and Markdown Section `## 18.` (updating Sprint 11/12 default assertions cleanly so Sprint 11 unified `{pace, gap}` audit tests `[pace, gap]` explicitly while reporting Sprint 17 `[pace, heartRate]` defaults); migrate any existing unit/widget/golden tests that either assert legacy `[pace, gap]` defaults, `10`-metric `LapOverlayMetric` counts, old `FilePickerAdapter` override signatures, or scroll `DashboardScreen` directly to collapsed Tier 2/3/4 sections (expanding the target tier cleanly via `setExpandedTier` or tapping `accordion_tier_header_tier*` without dropping any existing assertions); author the comprehensive 4-viewport (`375×812`, `812×375`, `768×1024`, `1440×900`, `EN` & `IT`) Docker widget & interaction test suite (`test/widget/sprint17_ux_and_inspector_widget_test.dart`); and append Sprint 17 Golden PNGs `77`–`80` to `test/goldens/dashboard_screenshots_test.dart` — verified 100% inside Docker.
+- **Involved Files / Modules**:
+  - `lib/l10n/app_strings.dart` (audit all 15 §20.4.2 keys in `EN` & `IT`)
+  - `lib/domain/services/diagnostic_exporter.dart` (add §18 JSON + Markdown; align Sprint 11/12 default audit references)
+  - `test/reports/diagnostic_report_generator_test.dart`
+  - Existing unit/widget/golden test files requiring clean migration for `[pace, heartRate]` defaults, `15` `LapOverlayMetric`s, `FilePickerAdapter` signature, or `TIER 1` default accordion state
+  - `test/widget/sprint17_ux_and_inspector_widget_test.dart` (new — 4-viewport `EN`/`IT` suite)
+  - `test/goldens/dashboard_screenshots_test.dart` (append Golden PNGs `77`–`80`; update Golden `54` to expand `TIER 4` cleanly)
+  - `docs/04-reviews/screenshots/diagnostic-report.{json,md}` (regenerated via Docker)
+  - `docs/04-reviews/screenshots/77-sprint17-exclusive-accordion-and-loading-desktop.png` (new via Docker)
+  - `docs/04-reviews/screenshots/78-sprint17-chart1-pace-hr-and-lap-inspector-15metrics-zoom-desktop.png` (new via Docker)
+  - `docs/04-reviews/screenshots/79-sprint17-italian-tcx-15metrics-guards-and-accordion-desktop.png` (new via Docker)
+  - `docs/04-reviews/screenshots/80-sprint17-mobile-portrait-accordion-and-lap-inspector-zoom.png` (new via Docker)
+- **Docker Verification Commands & DoD**:
+  - [ ] `./scripts/analyze.sh` passes inside Docker with `0` errors and `0` warnings.
+  - [ ] `./scripts/test.sh` passes `100%` of existing and new Sprint 17 unit, counter, invariance, and 4-viewport widget tests inside Docker with zero external network calls and zero `RenderFlex` overflows.
+  - [ ] `./scripts/generate-reports.sh` emits updated `diagnostic-report.{json,md}` (confirming exact Sprint 1–16 tri-fixture invariance `84/100`, `71/100`, `83/100` + complete §18 audit) and all `80/80` Golden PNGs (`01`–`80`, including new `77`–`80`) cleanly inside Docker with zero missing-glyph `▯` boxes.
+
+
+---
+
+## Sprint 18 — Accordion UX Clarity: Explicit Expand/Collapse Signifiers, Plain-Language Tier Titles, Live Content-Preview Chips & Unified Visual Containment (`US-94` – `US-96`)
+
+| Task ID | Title | Linked Stories | Status |
+| :--- | :--- | :---: | :---: |
+| `TASK-91` | Sprint 18 Bilingual Copy (`lib/l10n/app_strings.dart`, 23 PRD §23.4 Keys) & Upgraded `TierSectionHeader` (`Expand`/`Collapse` Pill, `4 px` Left Accent Stripe, Thematic Icons, Responsive Plain-Language Header + `TierPreviewChip`) + `TierAccordionBody` | `US-94`, `US-95`, `US-96` | `DONE` |
+| `TASK-92` | `DashboardScreen` Unified Visual Containment (`TIER 1`–`TIER 3` `TierAccordionBody` + Live `Score`/`Coach`/`Laps` Chips, Strictly NO Quick-Jump Bar) & Flush `SliverSplitsHeatmapTable(attachedToAccordionHeader: true)` Sticky-Header Continuity | `US-95`, `US-96` | `DONE` |
+| `TASK-93` | Sprint 18 4-Viewport Docker Regression Suite (`test/widget/sprint18_accordion_clarity_widget_test.dart`), Refreshed Golden PNGs `77`–`80`, New Golden PNG `81` (`81/81` PNGs) & Full Docker Verification | `US-94`, `US-95`, `US-96` | `DONE` |
+
+---
+
+### `TASK-91` — Sprint 18 Bilingual Copy (23 PRD §23.4 Keys) & Upgraded `TierSectionHeader`, `TierPreviewChip` + `TierAccordionBody`
+- **Linked Requirements**: `US-94`, `US-95`, `US-96`, `PRD §23.3–§23.4`, `Tech-Spec §22.2 & §22.5`
+- **Technical Goal**: Add all 23 canonical Sprint 18 `EN`/`IT` localization getters and helpers to `lib/l10n/app_strings.dart` (strictly zero raw Unicode arrows/triangles); introduce immutable `TierPreviewChip` and `TierAccordionBody` alongside the upgraded interactive `TierSectionHeader` in `lib/ui/common/section_card.dart` featuring the explicit bordered `Expand`/`Collapse` (`Apri`/`Chiudi`) action pill (`actionPillKey` + native `Icons.keyboard_arrow_down`/`up`), O(1) `ClipRRect` + `Stack` `4 px` left vertical accent stripe (bright cyan when expanded, muted when collapsed), optional thematic Material `leadingIcon`, full-contrast non-all-caps plain-language title (`14.5 px` desktop / `13.5 px` mobile), horizontal `Wrap` of `previewChips` visible both collapsed and expanded, crisp `InkWell` hover tint & `Semantics(button: true, expanded: isExpanded)`, and `attachToBody` square-bottom fusion when expanded.
+- **Involved Files / Modules**:
+  - `lib/l10n/app_strings.dart`
+  - `lib/ui/common/section_card.dart`
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Keep all accordion header/body visual primitives co-located in `section_card.dart` with zero changes to `lib/domain/`, `AppController`, or `pubspec.yaml`.
+  - *Strategic Foresight*: Use `ClipRRect` + `Stack(Positioned(left: 0, width: 4))` instead of `IntrinsicHeight` or non-uniform `Border` + `borderRadius` so multi-line `Wrap` chips lay out in single pass with zero Flutter border assertions across all viewports.
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [ ] All 23 PRD §23.4 keys implemented verbatim in `EN` & `IT`; zero raw Unicode `▾`, `▴`, or `→` symbols anywhere in UI code.
+  - [ ] Collapsed `TierSectionHeader` renders as a standalone `10 px` rounded card; expanded (`attachToBody: true`) renders rounded top / square bottom with zero gap and seamless `4 px` left cyan stripe into `TierAccordionBody`.
+  - [ ] Mobile (`< 600 px`) stacks `[Icon + TIER N + Action Pill]` on Row 1 above full-width title and wrapped chips with zero `RenderFlex` overflow at `375×812`.
+
+---
+
+### `TASK-92` — `DashboardScreen` Unified Containment & Flush `SliverSplitsHeatmapTable` Sticky-Header Integration
+- **Linked Requirements**: `US-95`, `US-96`, `PRD §23.3`, `Tech-Spec §22.3–§22.4`
+- **Technical Goal**: Wire all 4 Sprint 18 `TierSectionHeader` instances in `lib/ui/dashboard_screen.dart` with thematic Material icons (`Icons.monitor_heart_outlined`, `Icons.show_chart`, `Icons.analytics_outlined`, `Icons.table_rows_outlined`), plain-language titles, live dynamic `TierPreviewChip` lists (`Score {N}/100` emphasized, `16 KPIs`, conditional `Virtual Coach` / `Virtual Coach ({C})`, `Multi-Metric Chart`, `Elevation`, `Click Lap -> Map`, `7 Charts` + 5 topics, live `{N} Laps` / `1 Lap` emphasized, `Heatmap Table`, `Lap Map & Profile`), `actionLabel` (`Expand`/`Collapse` | `Apri`/`Chiudi`), `actionPillKey` (`accordion_tier_action_pill_tier1`..`tier4`), and `attachToBody: tierNOpen`; wrap expanded `TIER 1`, `TIER 2`, and `TIER 3` children in `TierAccordionBody(key: ValueKey('accordion_tier_body_tier1..3'))` with strictly NO internal quick-jump summary bar; and add `bool attachedToAccordionHeader = false` to `SliverSplitsHeatmapTable` (`lib/ui/tier4_splits/splits_heatmap_table.dart`) so expanded `TIER 4` fuses flush onto all 3 slivers (top chrome, pinned sticky header, and rows) with matching `1.2 px` cyan border, continuous `4 px` left cyan stripe, and symmetric `+4.0 px` left padding maintaining `0.0 px` horizontal lock-step while preserving Sprint 11 sticky headers and permanently mounted footer `LlmPromptExportCard`.
+- **Involved Files / Modules**:
+  - `lib/ui/dashboard_screen.dart`
+  - `lib/ui/tier4_splits/splits_heatmap_table.dart`
+- **KISS / YAGNI vs. Strategic Foresight**:
+  - *KISS*: Preserve `SliverSplitsHeatmapTable`'s proven `SliverMainAxisGroup` + `SliverPersistentHeader(pinned: true)` structure untouched; only parameterize outer chrome/stripe when `attachedToAccordionHeader == true`.
+  - *Strategic Foresight*: Keep standalone `SplitsHeatmapTable` and default `attachedToAccordionHeader = false` 100% backward-compatible for all isolated widget/golden tests.
+- **Technical Acceptance & Clean Code Criteria (DoD)**:
+  - [ ] Zero edits in `lib/domain/` or `lib/state/app_controller.dart`; strictly NO internal quick-jump bar inside any expanded tier.
+  - [ ] Live `Score {N}/100`, `Virtual Coach ({C})`, and `{N} Laps` / `1 Lap` chips update dynamically across fixtures and lap/phase filter edits in both collapsed and expanded states.
+  - [ ] Expanded `TIER 4` renders flush with its header and preserves pinned sticky 18/19/20-column header and `0.0 px` column lock-step during vertical/horizontal scroll; `LlmPromptExportCard` remains permanently visible below `TIER 4`.
+
+---
+
+### `TASK-93` — Sprint 18 4-Viewport Docker Regression Suite, Refreshed Goldens `77`–`80` & New Golden `81` (`81/81` PNGs)
+- **Linked Requirements**: `US-94`, `US-95`, `US-96`, `PRD §23.3`, `AGENTS.md §1.6`, `Tech-Spec §22.5`
+- **Technical Goal**: Author comprehensive 4-viewport (`375×812`, `812×375`, `768×1024`, `1440×900`, `EN` & `IT`) Docker widget regression tests in `test/widget/sprint18_accordion_clarity_widget_test.dart` covering `Expand`/`Collapse` (`Apri`/`Chiudi`) pills, plain-language titles, live dynamic chips (`Score 84/100` vs `83/100`, `Virtual Coach` vs `Virtual Coach ({C})`, `29 Laps` → `1 Lap`, `27 Lap` IT), unified `TierAccordionBody` framing (`TIER 1`–`TIER 3`), flush `TIER 4` sticky-header scroll pinning, zero quick-jump bar, permanently mounted `LlmPromptExportCard`, and zero `RenderFlex` overflows; verify all existing Sprint 1–17 tests pass; refresh Golden PNGs `77`–`80` and add Golden PNG `81` (`81-sprint18-accordion-clarity-tier3-and-tier4-containment-desktop.png`) in `test/goldens/dashboard_screenshots_test.dart` — verified 100% inside Docker.
+- **Involved Files / Modules**:
+  - `test/widget/sprint18_accordion_clarity_widget_test.dart` (new)
+  - `test/goldens/dashboard_screenshots_test.dart` (refresh `77`–`80`, append `81`)
+  - `docs/04-reviews/screenshots/77-sprint17-exclusive-accordion-and-loading-desktop.png` (refreshed via Docker)
+  - `docs/04-reviews/screenshots/78-sprint17-chart1-pace-hr-and-lap-inspector-15metrics-zoom-desktop.png` (refreshed via Docker)
+  - `docs/04-reviews/screenshots/79-sprint17-italian-tcx-15metrics-guards-and-accordion-desktop.png` (refreshed via Docker)
+  - `docs/04-reviews/screenshots/80-sprint17-mobile-portrait-accordion-and-lap-inspector-zoom.png` (refreshed via Docker)
+  - `docs/04-reviews/screenshots/81-sprint18-accordion-clarity-tier3-and-tier4-containment-desktop.png` (new via Docker)
+- **Docker Verification Commands & DoD**:
+  - [ ] `./scripts/analyze.sh` passes inside Docker with `0` errors and `0` warnings.
+  - [ ] `./scripts/test.sh` passes `100%` of existing and new Sprint 18 4-viewport widget tests inside Docker with zero external network calls and zero `RenderFlex` overflows.
+  - [ ] `./scripts/generate-reports.sh` passes and emits all `81/81` Golden PNGs (`01`–`81`, including refreshed `77`–`80` and new `81`) cleanly inside Docker with zero missing-glyph `▯` boxes and bit-for-bit Sprint 1–17 `diagnostic-report.{json,md}` invariance.

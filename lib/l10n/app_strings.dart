@@ -836,24 +836,34 @@ class AppStrings {
 
   String lapInspectorOverlayLabel(LapOverlayMetric metric) {
     switch (metric) {
-      case LapOverlayMetric.grade:
-        return lapInspectorOverlayGrade;
       case LapOverlayMetric.pace:
         return lapInspectorOverlayPace;
       case LapOverlayMetric.gap:
         return lapInspectorOverlayGap;
+      case LapOverlayMetric.grade:
+        return lapInspectorOverlayGrade;
       case LapOverlayMetric.heartRate:
         return lapInspectorOverlayHr;
+      case LapOverlayMetric.efGap:
+        return lapInspectorOverlayEfGap;
       case LapOverlayMetric.power:
         return lapInspectorOverlayPower;
+      case LapOverlayMetric.reGap:
+        return lapInspectorOverlayReGap;
       case LapOverlayMetric.cadence:
         return lapInspectorOverlayCadence;
+      case LapOverlayMetric.stepLength:
+        return lapInspectorOverlayStepLength;
       case LapOverlayMetric.gct:
         return lapInspectorOverlayGct;
-      case LapOverlayMetric.gctBalance:
-        return lapInspectorOverlayGctBalance;
+      case LapOverlayMetric.flightTime:
+        return lapInspectorOverlayFlightTime;
       case LapOverlayMetric.kLeg:
         return lapInspectorOverlayKleg;
+      case LapOverlayMetric.verticalOscillation:
+        return lapInspectorOverlayVo;
+      case LapOverlayMetric.gctBalance:
+        return lapInspectorOverlayGctBalance;
       case LapOverlayMetric.hipDrivePercent:
         return explorerTrackHipDrive;
     }
@@ -1808,4 +1818,90 @@ class AppStrings {
   String get explorerTouchInspectHint => isIt
       ? 'Tocca o trascina per scorrere • Tocca Lap per mappa e altimetria'
       : 'Tap or drag to scrub • Tap Lap button for GPS & elevation';
+
+  // Sprint 17 (v1.16): Lap Inspector 15-Metric Parity, 1D Zoom, Loading UX & Exclusive Accordion (§20.4.2)
+  String get lapInspectorOverlayEfGap => 'EF (GAP)';
+  String get lapInspectorOverlayReGap => 'RE (GAP)';
+  String get lapInspectorOverlayStepLength => isIt ? 'Falcata' : 'Step Length';
+  String get lapInspectorOverlayFlightTime => isIt ? 'Volo' : 'Flight Time';
+  String get lapInspectorOverlayVo => isIt ? 'Osc. Verticale' : 'Vertical Osc.';
+
+  String get lapInspectorZoomHint => isIt
+      ? 'Ctrl/⌘ + Rotella per zoom • Trascina per spostare'
+      : 'Ctrl/⌘ + Scroll to zoom • Drag to pan';
+
+  String get uploadLoadingTitle =>
+      isIt ? 'Analisi attività in corso…' : 'Analyzing activity…';
+  String get uploadLoadingSubtitle => isIt
+      ? 'Lettura telemetria, pulizia segnali e calcolo biomeccanica'
+      : 'Parsing telemetry, cleaning signals & computing biomechanics';
+  String get uploadLoadingTopbarStatus => isIt ? 'Caricamento…' : 'Loading…';
+
+  // Sprint 18 (PRD §23.4 — Accordion UX Clarity)
+  String get accordionActionExpand => isIt ? 'Apri' : 'Expand';
+  String get accordionActionCollapse => isIt ? 'Chiudi' : 'Collapse';
+
+  String get accordionTier1PlainTitle => isIt
+      ? 'Valutazione, 16 KPI e Virtual Coach'
+      : 'Health Score, 16 KPIs & Virtual Coach';
+  String get accordionTier2PlainTitle => isIt
+      ? 'Andamento Corsa nel Tempo (15 Metriche)'
+      : 'Run Telemetry Timeline (15 Metrics)';
+  String get accordionTier3PlainTitle => isIt
+      ? 'Analisi Biomeccanica, Simmetria e Fatica'
+      : 'Biomechanics, Symmetry & Fatigue';
+  String get accordionTier4PlainTitle => isIt
+      ? 'Tabella Dettaglio per Lap e Chilometro'
+      : 'Per-Lap & Per-Km Detailed Table';
+
+  String accordionChipScore(int score) =>
+      isIt ? 'Punteggio $score/100' : 'Score $score/100';
+  String get accordionChip16Kpis => isIt ? '16 KPI' : '16 KPIs';
+  String get accordionChipVirtualCoach => 'Virtual Coach';
+  String accordionChipVirtualCoachCount(int count) => 'Virtual Coach ($count)';
+  String get accordionChipMultiMetricChart =>
+      isIt ? 'Grafico Multi-Metrica' : 'Multi-Metric Chart';
+  String get accordionChipElevation => isIt ? 'Altimetria' : 'Elevation';
+  String get accordionChipClickLapMap =>
+      isIt ? 'Click su Lap -> Mappa' : 'Click Lap -> Map';
+  String get accordionChip7Charts => isIt ? '7 Grafici' : '7 Charts';
+  String get accordionChipStiffness => isIt ? 'Rigidità' : 'Stiffness';
+  String get accordionChipLrSymmetry => isIt ? 'Simmetria S/D' : 'L/R Symmetry';
+  String get accordionChipHipVsLeg => isIt ? 'Spinta Anca/Gamba' : 'Hip vs Leg';
+  String get accordionChipDecoupling => isIt ? 'Deriva' : 'Decoupling';
+  String get accordionChipFatigue => isIt ? 'Fatica' : 'Fatigue';
+  String accordionChipLapsPlural(int count) =>
+      isIt ? '$count Lap' : '$count Laps';
+  String get accordionChipLapsSingular => '1 Lap';
+  String accordionChipLaps(int count) =>
+      count == 1 ? accordionChipLapsSingular : accordionChipLapsPlural(count);
+  String get accordionChipHeatmapTable =>
+      isIt ? 'Tabella Heatmap' : 'Heatmap Table';
+  String get accordionChipLapMapProfile =>
+      isIt ? 'Dettaglio & Mappa Lap' : 'Lap Map & Profile';
+
+  String accordionTierHeadingBody(int tierIndex) {
+    switch (tierIndex) {
+      case 1:
+        return accordionTier1PlainTitle;
+      case 2:
+        return accordionTier2PlainTitle;
+      case 3:
+        return accordionTier3PlainTitle;
+      case 4:
+        return accordionTier4PlainTitle;
+      default:
+        return '';
+    }
+  }
+
+  String get accordionTier1Title => 'TIER 1 • ${accordionTierHeadingBody(1)}';
+  String get accordionTier2Title => 'TIER 2 • ${accordionTierHeadingBody(2)}';
+  String get accordionTier3Title => 'TIER 3 • ${accordionTierHeadingBody(3)}';
+  String get accordionTier4Title => 'TIER 4 • ${accordionTierHeadingBody(4)}';
+
+  String get accordionExpandHint =>
+      isIt ? 'Tocca per espandere la sezione' : 'Tap to expand section';
+  String get accordionCollapseHint =>
+      isIt ? 'Tocca per comprimere la sezione' : 'Tap to collapse section';
 }

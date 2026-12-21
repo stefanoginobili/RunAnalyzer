@@ -321,6 +321,7 @@ void main() {
         '24915433799.zip',
         sampleFixture: SampleFixtureId.longRun24915433799,
       );
+      longCtrl.setExpandedTier(DashboardTier.tier3);
       await pumpViewport(
         tester,
         const Size(1440, 900),

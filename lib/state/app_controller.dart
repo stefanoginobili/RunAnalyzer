@@ -44,6 +44,9 @@ enum SampleFixtureId {
   });
 }
 
+/// Exclusive accordion tiers for the main dashboard scroll view (§21.4.2).
+enum DashboardTier { tier1, tier2, tier3, tier4 }
+
 class AppController extends ChangeNotifier {
   final ProfileRepository profileRepo;
   final ActivityIngestor activityIngestor;
@@ -53,12 +56,15 @@ class AppController extends ChangeNotifier {
   final LapInspectorService _lapInspectorService;
   final LlmPromptExporter llmPromptExporter;
   final TextExportAdapter textExportAdapter;
+  final Future<void> Function() _yieldFrame;
 
   RawFitActivity? _rawActivity;
   PreparedRawActivity? _preparedActivity;
   AnalyzedActivity? _analyzedActivity;
   bool _isLoading = false;
+  String? _loadingFileName;
   String? _errorMessage;
+  DashboardTier? _expandedTier = DashboardTier.tier1;
 
   // Sprint 2 & Sprint 13: Localization & Session/Per-Lap Run Type State
   AppLocale _locale = AppLocale.en;
@@ -90,10 +96,8 @@ class AppController extends ChangeNotifier {
   int? _inspectedLapIndex;
   MapTileStyle _mapTileStyle = MapTileStyle.darkMatter;
   MapRouteColorMode _mapColorMode = MapRouteColorMode.highlight;
-  List<LapOverlayMetric> _activeLapOverlays = const [
-    LapOverlayMetric.pace,
-    LapOverlayMetric.gap,
-  ];
+  List<LapOverlayMetric> _activeLapOverlays = const [];
+  bool _hasInitializedLapOverlays = false;
   LapInspectorData? _cachedInspectorData;
   int _cachedInspectorRevision = -1;
   int? _cachedInspectorLapIndex;
@@ -114,17 +118,49 @@ class AppController extends ChangeNotifier {
     FilePickerAdapter? filePicker,
     StorageAdapter? storage,
     TextExportAdapter? textExportAdapter,
+    Future<void> Function()? yieldFrame,
   })  : _storage = storage ?? StorageAdapter.create(),
         _lapInspectorService = lapInspectorService,
         textExportAdapter = textExportAdapter ?? TextExportAdapter.create(),
+        _yieldFrame = yieldFrame ?? _defaultYieldFrame,
         profileRepo = profileRepo ?? ProfileRepository(storage: storage),
         filePicker = filePicker ?? FilePickerAdapter.create();
+
+  static Future<void> _defaultYieldFrame() {
+    if (kIsWeb) {
+      return Future<void>.delayed(const Duration(milliseconds: 32));
+    }
+    return Future<void>.value();
+  }
 
   RawFitActivity? get rawActivity => _rawActivity;
   PreparedRawActivity? get preparedActivity => _preparedActivity;
   AnalyzedActivity? get analyzedActivity => _analyzedActivity;
   bool get isLoading => _isLoading;
+  String? get loadingFileName => _loadingFileName;
   String? get errorMessage => _errorMessage;
+  DashboardTier? get expandedTier => _expandedTier;
+  bool isTierExpanded(DashboardTier tier) => _expandedTier == tier;
+
+  void toggleDashboardTier(DashboardTier tier) {
+    _expandedTier = (_expandedTier == tier) ? null : tier;
+    notifyListeners();
+  }
+
+  void setExpandedTier(DashboardTier? tier) {
+    if (_expandedTier == tier) return;
+    _expandedTier = tier;
+    notifyListeners();
+  }
+
+  void _beginActivityLoading(String? fileName) {
+    _isLoading = true;
+    _loadingFileName = fileName;
+    _errorMessage = null;
+    _inspectedLapIndex = null;
+    _cachedInspectorData = null;
+    notifyListeners();
+  }
 
   AppLocale get locale => _locale;
   SessionRunType get activeRunType => _activeRunType;
@@ -351,11 +387,10 @@ class AppController extends ChangeNotifier {
   Future<void> loadSampleActivity([
     SampleFixtureId fixture = SampleFixtureId.longRun24915433799,
   ]) async {
-    _isLoading = true;
-    _errorMessage = null;
-    notifyListeners();
+    _beginActivityLoading(fixture.fileName);
 
     try {
+      await _yieldFrame();
       final byteData = await rootBundle.load(fixture.assetPath);
       final bytes = byteData.buffer
           .asUint8List(byteData.offsetInBytes, byteData.lengthInBytes);
@@ -364,24 +399,38 @@ class AppController extends ChangeNotifier {
       _errorMessage = 'Could not load bundled sample: $e';
     } finally {
       _isLoading = false;
+      _loadingFileName = null;
       notifyListeners();
     }
   }
 
   Future<void> pickAndLoadFile() async {
-    final picked = await filePicker.pickActivityFile();
-    if (picked == null) return;
+    final picked = await filePicker.pickActivityFile(
+      onFileSelected: _beginActivityLoading,
+    );
+    if (picked == null) {
+      if (_isLoading || _loadingFileName != null) {
+        _isLoading = false;
+        _loadingFileName = null;
+        notifyListeners();
+      }
+      return;
+    }
 
-    _isLoading = true;
-    _errorMessage = null;
-    notifyListeners();
+    if (!_isLoading ||
+        _loadingFileName != picked.name ||
+        _inspectedLapIndex != null) {
+      _beginActivityLoading(picked.name);
+    }
 
     try {
+      await _yieldFrame();
       ingestAndAnalyzeBytes(picked.bytes, picked.name);
     } catch (e) {
       _errorMessage = 'Failed to parse file "${picked.name}": $e';
     } finally {
       _isLoading = false;
+      _loadingFileName = null;
       notifyListeners();
     }
   }
@@ -403,14 +452,13 @@ class AppController extends ChangeNotifier {
       _isPlacementWarningDismissed = false;
       _filterFeedbackReason = null;
       _hoveredSampleIndex = null;
+      _expandedTier = DashboardTier.tier1;
       _inspectedLapIndex = null;
       _cachedInspectorData = null;
       _cachedInspectorRevision = -1;
       _cachedInspectorLapIndex = null;
-      _activeLapOverlays = const [
-        LapOverlayMetric.pace,
-        LapOverlayMetric.gap,
-      ];
+      _activeLapOverlays = const [];
+      _hasInitializedLapOverlays = false;
       _llmExportGranularity = LlmExportGranularity.auto;
       _cachedCompactLlmPackage = null;
       _cachedLlmRevision = -1;
@@ -850,7 +898,7 @@ class AppController extends ChangeNotifier {
         _inspectedLapIndex = nearest.lapIndex;
       }
       if (_inspectedLapIndex != null) {
-        _pruneUnavailableOverlays(inspectedLapData);
+        _reconcileLapOverlays(inspectedLapData);
       }
     }
     _errorMessage = null;
@@ -867,7 +915,7 @@ class AppController extends ChangeNotifier {
 
     _inspectedLapIndex = lapIndex;
     _cachedInspectorData = null;
-    _pruneUnavailableOverlays(inspectedLapData);
+    _reconcileLapOverlays(inspectedLapData);
     notifyListeners();
   }
 
@@ -906,14 +954,25 @@ class AppController extends ChangeNotifier {
   void toggleLapOverlay(LapOverlayMetric metric) {
     final data = inspectedLapData;
     if (data == null || data.overlayStats[metric]?.isAvailable != true) return;
+    _hasInitializedLapOverlays = true;
     _activeLapOverlays = List.unmodifiable(
       LapInspectorService.toggleOverlayFifo(_activeLapOverlays, metric),
     );
     notifyListeners();
   }
 
-  void _pruneUnavailableOverlays(LapInspectorData? data) {
+  void _reconcileLapOverlays(LapInspectorData? data) {
     if (data == null) return;
+    if (!_hasInitializedLapOverlays) {
+      _activeLapOverlays = List.unmodifiable(
+        LapInspectorService.defaultOverlaysFor(data),
+      );
+      _hasInitializedLapOverlays = true;
+      return;
+    }
+    if (_activeLapOverlays.isEmpty) {
+      return;
+    }
     final retained = _activeLapOverlays
         .where((m) => data.overlayStats[m]?.isAvailable == true)
         .toList();

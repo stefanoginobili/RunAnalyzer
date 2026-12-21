@@ -5,21 +5,36 @@ import 'dart:typed_data';
 import 'file_picker_adapter.dart';
 
 class WebFilePickerAdapter implements FilePickerAdapter {
+  static const html.EventStreamProvider<html.Event> _cancelEvent =
+      html.EventStreamProvider<html.Event>('cancel');
+
   @override
-  Future<PickedActivityFile?> pickActivityFile() {
+  Future<PickedActivityFile?> pickActivityFile({
+    void Function(String fileName)? onFileSelected,
+  }) {
     final completer = Completer<PickedActivityFile?>();
     final uploadInput = html.FileUploadInputElement();
     uploadInput.accept = '.fit,.tcx,.zip';
     uploadInput.style.display = 'none';
     html.document.body?.append(uploadInput);
 
+    StreamSubscription<html.Event>? changeSub;
+    StreamSubscription<html.Event>? cancelSub;
+
     void cleanup() {
+      changeSub?.cancel();
+      cancelSub?.cancel();
       try {
         uploadInput.remove();
       } catch (_) {}
     }
 
-    uploadInput.onChange.listen((e) {
+    cancelSub = _cancelEvent.forElement(uploadInput).listen((_) {
+      cleanup();
+      if (!completer.isCompleted) completer.complete(null);
+    });
+
+    changeSub = uploadInput.onChange.listen((_) {
       final files = uploadInput.files;
       if (files == null || files.isEmpty) {
         cleanup();
@@ -27,9 +42,10 @@ class WebFilePickerAdapter implements FilePickerAdapter {
         return;
       }
       final file = files[0];
+      onFileSelected?.call(file.name);
       final reader = html.FileReader();
 
-      reader.onLoadEnd.listen((e) {
+      reader.onLoadEnd.listen((_) {
         cleanup();
         final result = reader.result;
         Uint8List? bytes;
@@ -48,7 +64,7 @@ class WebFilePickerAdapter implements FilePickerAdapter {
         }
       });
 
-      reader.onError.listen((e) {
+      reader.onError.listen((_) {
         cleanup();
         if (!completer.isCompleted) completer.complete(null);
       });

@@ -71,6 +71,8 @@ void main() {
       expect(find.byKey(const ValueKey('activity_lap_summary_bar')), findsOneWidget);
       expect(find.byKey(const ValueKey('lap_summary_phase_strip')), findsOneWidget);
       expect(find.byType(RangeSlider), findsNothing);
+      controller.setExpandedTier(DashboardTier.tier4);
+      await tester.pumpAndSettle();
       await tester.ensureVisible(
         find.byKey(const ValueKey('tier4_synced_hint'), skipOffstage: false),
       );
@@ -93,7 +95,13 @@ void main() {
       expect(find.byKey(const ValueKey('lap_track_toggle_elevation')), findsOneWidget);
       expect(find.byKey(const ValueKey('lap_track_toggle_pace')), findsOneWidget);
       expect(find.byKey(const ValueKey('lap_track_toggle_hr')), findsOneWidget);
-      expect(find.text('Elevation'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('lap_phase_map_editor_modal')),
+          matching: find.text('Elevation'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Pace'), findsAtLeastNWidgets(1));
       expect(find.text('HR'), findsAtLeastNWidgets(1));
       expect(find.byKey(const ValueKey('lap_editor_hint_bar')), findsOneWidget);
@@ -109,6 +117,8 @@ void main() {
       expect(controller.lapSource, equals(LapSource.auto1Km));
       expect(controller.analyzedActivity!.isWorkBoutDecoupling, isFalse);
       expect(find.text('Auto 1 km (13)'), findsAtLeastNWidgets(1));
+      controller.setExpandedTier(DashboardTier.tier3);
+      await tester.pumpAndSettle();
       expect(find.text('Work-Bout Pa:Hr'), findsNothing);
 
       // Re-open modal & restore to FIT Laps -> Work-Bout Pa:Hr & FIT Laps (4/10) restored
@@ -176,6 +186,8 @@ void main() {
       expect(controller.editableLaps.length, equals(11));
       expect(controller.analyzedActivity!.includedLapSummaries.length, equals(5));
       expect(find.text('Custom Laps (5/11)'), findsAtLeastNWidgets(1));
+      controller.setExpandedTier(DashboardTier.tier4);
+      await tester.pumpAndSettle();
       await tester.ensureVisible(
         find.byKey(const ValueKey('tier4_lap_row_frozen_9'), skipOffstage: false),
       );
@@ -246,6 +258,8 @@ void main() {
       expect(controller.analyzedActivity!.isFiltered, isTrue);
       expect(controller.filterState.selectedPhases.contains(PhaseFilterGroup.warmup), isFalse);
       expect(controller.analyzedActivity!.effectiveWarmupGateSec, equals(0.0));
+      controller.setExpandedTier(DashboardTier.tier3);
+      await tester.pumpAndSettle();
       expect(find.text('Warm-Up Gate: 0 min (Warm-Up Lap Excluded)'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
@@ -333,6 +347,8 @@ void main() {
 
       expect(find.text('Modifica Lap e Mappa'), findsOneWidget);
       expect(find.text('Lap FIT (4/10)'), findsAtLeastNWidgets(1));
+      controller.setExpandedTier(DashboardTier.tier4);
+      await tester.pumpAndSettle();
       await tester.ensureVisible(
         find.byKey(const ValueKey('tier4_synced_hint'), skipOffstage: false),
       );
@@ -349,7 +365,13 @@ void main() {
       expect(find.text('Editor Lap, Fasi e Mappa'), findsOneWidget);
       expect(find.text('Lap FIT'), findsOneWidget);
       expect(find.text('Auto 1 km'), findsOneWidget);
-      expect(find.text('Altimetria'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('lap_phase_map_editor_modal')),
+          matching: find.text('Altimetria'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Passo'), findsAtLeastNWidgets(1));
       expect(find.text('FC'), findsAtLeastNWidgets(1));
       expect(find.text('Applica Modifiche'), findsOneWidget);

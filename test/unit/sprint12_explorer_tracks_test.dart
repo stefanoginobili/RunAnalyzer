@@ -215,7 +215,7 @@ void main() {
       );
       expect(
         service.defaultTracksFor(longAvail),
-        equals([ExplorerMetric.pace, ExplorerMetric.gap]),
+        equals([ExplorerMetric.pace, ExplorerMetric.heartRate]),
       );
 
       // 2. Fenix 8 Active-Only 25271317917.zip: all 15 tracks available, 3 discontinuities
@@ -270,7 +270,11 @@ void main() {
         expect(avail[ExplorerMetric.grade]?.isAvailable, isFalse);
         expect(avail[ExplorerMetric.grade]?.missingElevation, isTrue);
         expect(avail[ExplorerMetric.pace]?.isAvailable, isTrue);
-        expect(service.defaultTracksFor(avail), equals([ExplorerMetric.pace]));
+        expect(avail[ExplorerMetric.heartRate]?.isAvailable, isTrue);
+        expect(
+          service.defaultTracksFor(avail),
+          equals([ExplorerMetric.pace, ExplorerMetric.heartRate]),
+        );
       }
 
       // 5. HR-only indoor fallback when pace unavailable
@@ -457,22 +461,22 @@ void main() {
     test('Max-2 FIFO queue, 0-track deselection, unavailable no-op & phase-filter continuity pruning', () {
       final avail = service.resolveAvailability(tcxAct);
       var queue = service.defaultTracksFor(avail);
-      expect(queue, equals([ExplorerMetric.pace, ExplorerMetric.gap]));
+      expect(queue, equals([ExplorerMetric.pace, ExplorerMetric.heartRate]));
 
-      // Tap 3rd available track (heartRate) -> evicts pace, shifts gap left, appends heartRate
-      queue = service.toggleTrackFifo(queue, ExplorerMetric.heartRate, avail);
-      expect(queue, equals([ExplorerMetric.gap, ExplorerMetric.heartRate]));
+      // Tap GAP onto [pace, heartRate] -> evicts pace -> [heartRate, gap]
+      queue = service.toggleTrackFifo(queue, ExplorerMetric.gap, avail);
+      expect(queue, equals([ExplorerMetric.heartRate, ExplorerMetric.gap]));
 
       // Tap unavailable track (gctBalance on TCX) -> strict no-op
       queue = service.toggleTrackFifo(queue, ExplorerMetric.gctBalance, avail);
-      expect(queue, equals([ExplorerMetric.gap, ExplorerMetric.heartRate]));
+      expect(queue, equals([ExplorerMetric.heartRate, ExplorerMetric.gap]));
 
-      // Tap 3rd available track (cadence) -> [heartRate, cadence]
+      // Tap 3rd available track (cadence) -> [gap, cadence]
       queue = service.toggleTrackFifo(queue, ExplorerMetric.cadence, avail);
-      expect(queue, equals([ExplorerMetric.heartRate, ExplorerMetric.cadence]));
+      expect(queue, equals([ExplorerMetric.gap, ExplorerMetric.cadence]));
 
-      // Deselect heartRate -> [cadence]
-      queue = service.toggleTrackFifo(queue, ExplorerMetric.heartRate, avail);
+      // Deselect gap -> [cadence]
+      queue = service.toggleTrackFifo(queue, ExplorerMetric.gap, avail);
       expect(queue, equals([ExplorerMetric.cadence]));
 
       // Deselect cadence -> [] (0-track empty state)
@@ -483,7 +487,7 @@ void main() {
       expect(service.reconcileSelection(const [], avail), isEmpty);
       expect(
         service.reconcileSelection(const [], avail, fallbackIfEmpty: true),
-        equals([ExplorerMetric.pace, ExplorerMetric.gap]),
+        equals([ExplorerMetric.pace, ExplorerMetric.heartRate]),
       );
 
       // Reconcile prunes lost track while preserving still-valid track
@@ -500,7 +504,7 @@ void main() {
           const [ExplorerMetric.power, ExplorerMetric.gct],
           avail,
         ),
-        equals([ExplorerMetric.pace, ExplorerMetric.gap]),
+        equals([ExplorerMetric.pace, ExplorerMetric.heartRate]),
       );
     });
 

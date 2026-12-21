@@ -98,21 +98,31 @@ enum MapRouteColorMode {
   pace,
 }
 
-/// Telemetry streams available for overlay onto the lap elevation profile.
+/// Canonical 15 telemetry streams available for overlay onto the lap elevation
+/// profile, ordered identically to `ExplorerMetric` (§20.1.1).
 enum LapOverlayMetric {
-  grade,
   pace,
   gap,
+  grade,
   heartRate,
+  efGap,
   power,
+  reGap,
   cadence,
+  stepLength,
   gct,
-  gctBalance,
+  flightTime,
   kLeg,
+  verticalOscillation,
+  gctBalance,
   hipDrivePercent;
 
   bool get isInvertedAxis =>
       this == LapOverlayMetric.pace || this == LapOverlayMetric.gap;
+
+  /// Altitude-derived streams disabled on indoor / elevation-less workouts.
+  bool get requiresElevation =>
+      this == LapOverlayMetric.gap || this == LapOverlayMetric.grade;
 }
 
 /// Five Minetti-anchored physiological slope bands (§11.3.2).
@@ -323,11 +333,16 @@ class LapProfileSample {
   final double? smoothed5sPaceSecPerKm;
   final double? smoothed5sGapPaceSecPerKm;
   final double? smoothed3sHeartRateBpm;
+  final double? smoothed5sEfGap;
   final double? smoothed5sPowerWatts;
+  final double? smoothed5sReGap;
   final double? smoothed5sCadenceSpm;
+  final double? smoothed5sStepLengthM;
   final double? smoothed5sStanceTimeMs;
-  final double? smoothed5sStanceTimeBalancePercent; // % Left
+  final double? smoothed5sFlightTimeMs;
   final double? smoothed5sLegStiffnessKNm;
+  final double? smoothed5sVerticalOscillationCm;
+  final double? smoothed5sStanceTimeBalancePercent; // % Left
   final double? smoothed30sHipDrivePercent;
 
   const LapProfileSample({
@@ -346,34 +361,49 @@ class LapProfileSample {
     this.smoothed5sPaceSecPerKm,
     this.smoothed5sGapPaceSecPerKm,
     this.smoothed3sHeartRateBpm,
+    this.smoothed5sEfGap,
     this.smoothed5sPowerWatts,
+    this.smoothed5sReGap,
     this.smoothed5sCadenceSpm,
+    this.smoothed5sStepLengthM,
     this.smoothed5sStanceTimeMs,
-    this.smoothed5sStanceTimeBalancePercent,
+    this.smoothed5sFlightTimeMs,
     this.smoothed5sLegStiffnessKNm,
+    this.smoothed5sVerticalOscillationCm,
+    this.smoothed5sStanceTimeBalancePercent,
     this.smoothed30sHipDrivePercent,
   });
 
   double? valueForMetric(LapOverlayMetric metric) {
     switch (metric) {
-      case LapOverlayMetric.grade:
-        return gradePercent;
       case LapOverlayMetric.pace:
         return smoothed5sPaceSecPerKm;
       case LapOverlayMetric.gap:
         return smoothed5sGapPaceSecPerKm;
+      case LapOverlayMetric.grade:
+        return gradePercent;
       case LapOverlayMetric.heartRate:
         return smoothed3sHeartRateBpm;
+      case LapOverlayMetric.efGap:
+        return smoothed5sEfGap;
       case LapOverlayMetric.power:
         return smoothed5sPowerWatts;
+      case LapOverlayMetric.reGap:
+        return smoothed5sReGap;
       case LapOverlayMetric.cadence:
         return smoothed5sCadenceSpm;
+      case LapOverlayMetric.stepLength:
+        return smoothed5sStepLengthM;
       case LapOverlayMetric.gct:
         return smoothed5sStanceTimeMs;
-      case LapOverlayMetric.gctBalance:
-        return smoothed5sStanceTimeBalancePercent;
+      case LapOverlayMetric.flightTime:
+        return smoothed5sFlightTimeMs;
       case LapOverlayMetric.kLeg:
         return smoothed5sLegStiffnessKNm;
+      case LapOverlayMetric.verticalOscillation:
+        return smoothed5sVerticalOscillationCm;
+      case LapOverlayMetric.gctBalance:
+        return smoothed5sStanceTimeBalancePercent;
       case LapOverlayMetric.hipDrivePercent:
         return smoothed30sHipDrivePercent;
     }

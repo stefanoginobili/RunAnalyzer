@@ -55,30 +55,21 @@ class DashboardScreen extends StatelessWidget {
                     // Main Dashboard Scrollable Area
                     Expanded(
                       child: controller.isLoading
-                          ? Center(
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const CircularProgressIndicator(
-                                    color: LabTheme.primaryCyan,
-                                  ),
-                                  const SizedBox(height: 16),
-                                  Text(
-                                    s.loadingTitle,
-                                    style: const TextStyle(
-                                      color: LabTheme.primaryCyan,
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            )
+                          ? _buildLoadingState(context, s)
                           : (act == null
                               ? _buildEmptyState(context, s)
                               : Builder(
                                   builder: (context) {
                                     final pagePad =
                                         Responsive.pagePadding(context);
+                                    final tier1Open = controller
+                                        .isTierExpanded(DashboardTier.tier1);
+                                    final tier2Open = controller
+                                        .isTierExpanded(DashboardTier.tier2);
+                                    final tier3Open = controller
+                                        .isTierExpanded(DashboardTier.tier3);
+                                    final tier4Open = controller
+                                        .isTierExpanded(DashboardTier.tier4);
                                     return CustomScrollView(
                                       key: const ValueKey(
                                         'dashboard_main_scroll_view',
@@ -145,145 +136,364 @@ class DashboardScreen extends StatelessWidget {
                                                       controller: controller,
                                                     ),
 
-                                                    // TIER 1: Executive & Virtual Coach
+                                                    // TIER 1: Executive & Virtual Coach (Exclusive Accordion)
                                                     TierSectionHeader(
+                                                      key: const ValueKey(
+                                                        'accordion_tier_header_tier1',
+                                                      ),
                                                       tierNumber: 'TIER 1',
-                                                      title: s.tier1HeaderTitle,
-                                                      subtitle:
-                                                          s.tier1HeaderSubtitle,
+                                                      leadingIcon: Icons
+                                                          .monitor_heart_outlined,
+                                                      title: s
+                                                          .accordionTier1PlainTitle,
+                                                      previewChips: [
+                                                        if (act.healthScores
+                                                                .overallScore !=
+                                                            null)
+                                                          TierPreviewChip(
+                                                            label: s
+                                                                .accordionChipScore(
+                                                              act.healthScores
+                                                                  .overallScore!,
+                                                            ),
+                                                            emphasized: true,
+                                                          ),
+                                                        TierPreviewChip(
+                                                          label: s
+                                                              .accordionChip16Kpis,
+                                                        ),
+                                                        TierPreviewChip(
+                                                          label: act
+                                                                  .coachingPrescriptions
+                                                                  .isEmpty
+                                                              ? s.accordionChipVirtualCoach
+                                                              : s.accordionChipVirtualCoachCount(
+                                                                  act.coachingPrescriptions
+                                                                      .length,
+                                                                ),
+                                                        ),
+                                                      ],
+                                                      actionLabel: tier1Open
+                                                          ? s.accordionActionCollapse
+                                                          : s.accordionActionExpand,
+                                                      actionPillKey:
+                                                          const ValueKey(
+                                                        'accordion_tier_action_pill_tier1',
+                                                      ),
+                                                      attachToBody: tier1Open,
+                                                      isExpanded: tier1Open,
+                                                      tooltip: tier1Open
+                                                          ? s.accordionCollapseHint
+                                                          : s.accordionExpandHint,
+                                                      onTap: () => controller
+                                                          .toggleDashboardTier(
+                                                        DashboardTier.tier1,
+                                                      ),
                                                     ),
-                                                    const SizedBox(height: 12),
-                                                    HealthScorePanel(
-                                                      scores: act.healthScores,
-                                                      locale: locale,
-                                                      profile: act.profile,
-                                                      hardware:
-                                                          act.detectedHardware,
-                                                      runType:
-                                                          act.sessionRunType,
-                                                      runTypeMode:
-                                                          act.runTypeMode,
-                                                      distinctActiveRunTypes: act
-                                                          .distinctActiveLapRunTypes,
-                                                      isHillyCourse:
-                                                          act.isHillyCourse,
-                                                    ),
-                                                    const SizedBox(height: 16),
-                                                    KpiCardsGrid(
-                                                      activity: act,
-                                                      locale: locale,
-                                                    ),
-                                                    const SizedBox(height: 16),
-                                                    VirtualCoachPanel(
-                                                      strengths:
-                                                          act.coachingStrengths,
-                                                      prescriptions: act
-                                                          .coachingPrescriptions,
-                                                      locale: locale,
-                                                      profile: act.profile,
-                                                      runType:
-                                                          act.sessionRunType,
-                                                      runTypeMode:
-                                                          act.runTypeMode,
-                                                      distinctActiveRunTypes: act
-                                                          .distinctActiveLapRunTypes,
-                                                      isHillyCourse:
-                                                          act.isHillyCourse,
-                                                      hasRunningDynamics: act
-                                                          .detectedHardware
-                                                          .hasRunningDynamics,
-                                                    ),
-                                                    const SizedBox(height: 24),
+                                                    if (tier1Open) ...[
+                                                      TierAccordionBody(
+                                                        key: const ValueKey(
+                                                          'accordion_tier_body_tier1',
+                                                        ),
+                                                        child: Column(
+                                                          crossAxisAlignment:
+                                                              CrossAxisAlignment
+                                                                  .stretch,
+                                                          children: [
+                                                            HealthScorePanel(
+                                                              scores: act
+                                                                  .healthScores,
+                                                              locale: locale,
+                                                              profile:
+                                                                  act.profile,
+                                                              hardware: act
+                                                                  .detectedHardware,
+                                                              runType: act
+                                                                  .sessionRunType,
+                                                              runTypeMode: act
+                                                                  .runTypeMode,
+                                                              distinctActiveRunTypes:
+                                                                  act.distinctActiveLapRunTypes,
+                                                              isHillyCourse: act
+                                                                  .isHillyCourse,
+                                                            ),
+                                                            const SizedBox(
+                                                              height: 16,
+                                                            ),
+                                                            KpiCardsGrid(
+                                                              activity: act,
+                                                              locale: locale,
+                                                            ),
+                                                            const SizedBox(
+                                                              height: 16,
+                                                            ),
+                                                            VirtualCoachPanel(
+                                                              strengths: act
+                                                                  .coachingStrengths,
+                                                              prescriptions: act
+                                                                  .coachingPrescriptions,
+                                                              locale: locale,
+                                                              profile:
+                                                                  act.profile,
+                                                              runType: act
+                                                                  .sessionRunType,
+                                                              runTypeMode: act
+                                                                  .runTypeMode,
+                                                              distinctActiveRunTypes:
+                                                                  act.distinctActiveLapRunTypes,
+                                                              isHillyCourse: act
+                                                                  .isHillyCourse,
+                                                              hasRunningDynamics:
+                                                                  act.detectedHardware
+                                                                      .hasRunningDynamics,
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      ),
+                                                      const SizedBox(height: 4),
+                                                    ],
 
                                                     // TIER 2: Time-Series Explorer (Chart 1)
                                                     TierSectionHeader(
+                                                      key: const ValueKey(
+                                                        'accordion_tier_header_tier2',
+                                                      ),
                                                       tierNumber: 'TIER 2',
-                                                      title: s.tier2HeaderTitle,
-                                                      subtitle:
-                                                          s.tier2HeaderSubtitle,
+                                                      leadingIcon:
+                                                          Icons.show_chart,
+                                                      title: s
+                                                          .accordionTier2PlainTitle,
+                                                      previewChips: [
+                                                        TierPreviewChip(
+                                                          label: s
+                                                              .accordionChipMultiMetricChart,
+                                                        ),
+                                                        TierPreviewChip(
+                                                          label: s
+                                                              .accordionChipElevation,
+                                                        ),
+                                                        TierPreviewChip(
+                                                          label: s
+                                                              .accordionChipClickLapMap,
+                                                        ),
+                                                      ],
+                                                      actionLabel: tier2Open
+                                                          ? s.accordionActionCollapse
+                                                          : s.accordionActionExpand,
+                                                      actionPillKey:
+                                                          const ValueKey(
+                                                        'accordion_tier_action_pill_tier2',
+                                                      ),
+                                                      attachToBody: tier2Open,
+                                                      isExpanded: tier2Open,
+                                                      tooltip: tier2Open
+                                                          ? s.accordionCollapseHint
+                                                          : s.accordionExpandHint,
+                                                      onTap: () => controller
+                                                          .toggleDashboardTier(
+                                                        DashboardTier.tier2,
+                                                      ),
                                                     ),
-                                                    const SizedBox(height: 12),
-                                                    SynchronizedExplorerChart(
-                                                      activity: act,
-                                                      controller: controller,
-                                                    ),
-                                                    const SizedBox(height: 24),
+                                                    if (tier2Open) ...[
+                                                      TierAccordionBody(
+                                                        key: const ValueKey(
+                                                          'accordion_tier_body_tier2',
+                                                        ),
+                                                        child:
+                                                            SynchronizedExplorerChart(
+                                                          activity: act,
+                                                          controller:
+                                                              controller,
+                                                        ),
+                                                      ),
+                                                      const SizedBox(height: 4),
+                                                    ],
 
                                                     // TIER 3: Biomechanical Correlations & Durability Suite
                                                     TierSectionHeader(
+                                                      key: const ValueKey(
+                                                        'accordion_tier_header_tier3',
+                                                      ),
                                                       tierNumber: 'TIER 3',
-                                                      title: s.tier3HeaderTitle,
-                                                      subtitle:
-                                                          s.tier3HeaderSubtitle,
+                                                      leadingIcon: Icons
+                                                          .analytics_outlined,
+                                                      title: s
+                                                          .accordionTier3PlainTitle,
+                                                      previewChips: [
+                                                        TierPreviewChip(
+                                                          label: s
+                                                              .accordionChip7Charts,
+                                                        ),
+                                                        TierPreviewChip(
+                                                          label: s
+                                                              .accordionChipStiffness,
+                                                        ),
+                                                        TierPreviewChip(
+                                                          label: s
+                                                              .accordionChipLrSymmetry,
+                                                        ),
+                                                        TierPreviewChip(
+                                                          label: s
+                                                              .accordionChipHipVsLeg,
+                                                        ),
+                                                        TierPreviewChip(
+                                                          label: s
+                                                              .accordionChipDecoupling,
+                                                        ),
+                                                        TierPreviewChip(
+                                                          label: s
+                                                              .accordionChipFatigue,
+                                                        ),
+                                                      ],
+                                                      actionLabel: tier3Open
+                                                          ? s.accordionActionCollapse
+                                                          : s.accordionActionExpand,
+                                                      actionPillKey:
+                                                          const ValueKey(
+                                                        'accordion_tier_action_pill_tier3',
+                                                      ),
+                                                      attachToBody: tier3Open,
+                                                      isExpanded: tier3Open,
+                                                      tooltip: tier3Open
+                                                          ? s.accordionCollapseHint
+                                                          : s.accordionExpandHint,
+                                                      onTap: () => controller
+                                                          .toggleDashboardTier(
+                                                        DashboardTier.tier3,
+                                                      ),
                                                     ),
-                                                    const SizedBox(height: 12),
-                                                    StiffnessScatterChart(
-                                                      activity: act,
-                                                      locale: locale,
-                                                    ),
-                                                    const SizedBox(height: 16),
-                                                    GaitDutyRibbonChart(
-                                                      activity: act,
-                                                      locale: locale,
-                                                    ),
-                                                    const SizedBox(height: 16),
-                                                    GctAsymmetryChart(
-                                                      activity: act,
-                                                      locale: locale,
-                                                    ),
-                                                    const SizedBox(height: 16),
-                                                    HipVsLegPropulsionChart(
-                                                      activity: act,
-                                                      locale: locale,
-                                                    ),
-                                                    const SizedBox(height: 16),
-                                                    AerobicDecouplingChart(
-                                                      activity: act,
-                                                      locale: locale,
-                                                    ),
-                                                    const SizedBox(height: 16),
-                                                    PaceBucketProfileChart(
-                                                      activity: act,
-                                                      locale: locale,
-                                                    ),
-                                                    const SizedBox(height: 16),
-                                                    FatigueDriftRadarChart(
-                                                      activity: act,
-                                                      locale: locale,
-                                                    ),
-                                                    const SizedBox(height: 24),
+                                                    if (tier3Open) ...[
+                                                      TierAccordionBody(
+                                                        key: const ValueKey(
+                                                          'accordion_tier_body_tier3',
+                                                        ),
+                                                        child: Column(
+                                                          crossAxisAlignment:
+                                                              CrossAxisAlignment
+                                                                  .stretch,
+                                                          children: [
+                                                            StiffnessScatterChart(
+                                                              activity: act,
+                                                              locale: locale,
+                                                            ),
+                                                            const SizedBox(
+                                                              height: 16,
+                                                            ),
+                                                            GaitDutyRibbonChart(
+                                                              activity: act,
+                                                              locale: locale,
+                                                            ),
+                                                            const SizedBox(
+                                                              height: 16,
+                                                            ),
+                                                            GctAsymmetryChart(
+                                                              activity: act,
+                                                              locale: locale,
+                                                            ),
+                                                            const SizedBox(
+                                                              height: 16,
+                                                            ),
+                                                            HipVsLegPropulsionChart(
+                                                              activity: act,
+                                                              locale: locale,
+                                                            ),
+                                                            const SizedBox(
+                                                              height: 16,
+                                                            ),
+                                                            AerobicDecouplingChart(
+                                                              activity: act,
+                                                              locale: locale,
+                                                            ),
+                                                            const SizedBox(
+                                                              height: 16,
+                                                            ),
+                                                            PaceBucketProfileChart(
+                                                              activity: act,
+                                                              locale: locale,
+                                                            ),
+                                                            const SizedBox(
+                                                              height: 16,
+                                                            ),
+                                                            FatigueDriftRadarChart(
+                                                              activity: act,
+                                                              locale: locale,
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      ),
+                                                      const SizedBox(height: 4),
+                                                    ],
 
                                                     // TIER 4: Splits & Lap Heatmap Table (Chart 7b)
                                                     TierSectionHeader(
+                                                      key: const ValueKey(
+                                                        'accordion_tier_header_tier4',
+                                                      ),
                                                       tierNumber: 'TIER 4',
-                                                      title: s.tier4HeaderTitle,
-                                                      subtitle:
-                                                          s.tier4HeaderSubtitle,
+                                                      leadingIcon: Icons
+                                                          .table_rows_outlined,
+                                                      title: s
+                                                          .accordionTier4PlainTitle,
+                                                      previewChips: [
+                                                        TierPreviewChip(
+                                                          label: s
+                                                              .accordionChipLaps(
+                                                            act.includedLapSummaries
+                                                                .length,
+                                                          ),
+                                                          emphasized: true,
+                                                        ),
+                                                        TierPreviewChip(
+                                                          label: s
+                                                              .accordionChipHeatmapTable,
+                                                        ),
+                                                        TierPreviewChip(
+                                                          label: s
+                                                              .accordionChipLapMapProfile,
+                                                        ),
+                                                      ],
+                                                      actionLabel: tier4Open
+                                                          ? s.accordionActionCollapse
+                                                          : s.accordionActionExpand,
+                                                      actionPillKey:
+                                                          const ValueKey(
+                                                        'accordion_tier_action_pill_tier4',
+                                                      ),
+                                                      attachToBody: tier4Open,
+                                                      isExpanded: tier4Open,
+                                                      tooltip: tier4Open
+                                                          ? s.accordionCollapseHint
+                                                          : s.accordionExpandHint,
+                                                      onTap: () => controller
+                                                          .toggleDashboardTier(
+                                                        DashboardTier.tier4,
+                                                      ),
                                                     ),
-                                                    const SizedBox(height: 12),
                                                   ],
                                                 ),
                                               ),
                                             ],
                                           ),
                                         ),
-                                        SliverPadding(
-                                          padding: EdgeInsets.fromLTRB(
-                                            pagePad.left,
-                                            0,
-                                            pagePad.right,
-                                            20,
+                                        if (tier4Open)
+                                          SliverPadding(
+                                            padding: EdgeInsets.fromLTRB(
+                                              pagePad.left,
+                                              0,
+                                              pagePad.right,
+                                              20,
+                                            ),
+                                            sliver: SliverSplitsHeatmapTable(
+                                              activity: act,
+                                              controller: controller,
+                                              attachedToAccordionHeader: true,
+                                            ),
                                           ),
-                                          sliver: SliverSplitsHeatmapTable(
-                                            activity: act,
-                                            controller: controller,
-                                          ),
-                                        ),
                                         SliverToBoxAdapter(
                                           child: Padding(
                                             padding: EdgeInsets.fromLTRB(
                                               pagePad.left,
-                                              0,
+                                              tier4Open ? 0 : 16,
                                               pagePad.right,
                                               pagePad.bottom + 32,
                                             ),
@@ -309,6 +519,101 @@ class DashboardScreen extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildLoadingState(BuildContext context, AppStrings s) {
+    final isMobile = Responsive.isMobile(context);
+    final fileName = controller.loadingFileName;
+
+    return Center(
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: isMobile ? 16 : 24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Container(
+            key: const ValueKey('activity_loading_indicator'),
+            padding: EdgeInsets.symmetric(
+              horizontal: isMobile ? 20 : 28,
+              vertical: isMobile ? 24 : 30,
+            ),
+            decoration: BoxDecoration(
+              color: LabTheme.cardSurface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: LabTheme.primaryCyan.withOpacity(0.45),
+                width: 1.2,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.35),
+                  blurRadius: 18,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(
+                  width: 40,
+                  height: 40,
+                  child: CircularProgressIndicator(
+                    color: LabTheme.primaryCyan,
+                    strokeWidth: 3.0,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Text(
+                  s.uploadLoadingTitle,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: LabTheme.textPrimary,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.2,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  s.uploadLoadingSubtitle,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: LabTheme.textSecondary,
+                    fontSize: 12.5,
+                    height: 1.4,
+                  ),
+                ),
+                if (fileName != null && fileName.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: LabTheme.background,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: LabTheme.border),
+                    ),
+                    child: Text(
+                      fileName,
+                      key: const ValueKey('activity_loading_filename'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: LabTheme.textMuted,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 

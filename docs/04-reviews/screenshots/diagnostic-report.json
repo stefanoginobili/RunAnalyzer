@@ -2,7 +2,7 @@
   "metadata": {
     "fileName": "24915433799_ACTIVITY.fit",
     "fileSizeBytes": 429930,
-    "parsedAt": "2026-12-19T21:15:12.314010Z",
+    "parsedAt": "2026-12-21T16:39:13.373717Z",
     "totalRecords": 9068,
     "activeSamplesCount": 9012,
     "steadyCardioSamplesCount": 8413,
@@ -3743,7 +3743,7 @@
       "metadata": {
         "fileName": "25271317917_ACTIVITY.fit",
         "fileSizeBytes": 176030,
-        "parsedAt": "2026-12-19T21:15:13.254181Z",
+        "parsedAt": "2026-12-21T16:39:13.857897Z",
         "totalRecords": 3547,
         "activeSamplesCount": 1702,
         "steadyCardioSamplesCount": 1702,
@@ -4963,7 +4963,7 @@
       "metadata": {
         "fileName": "25271317917_ACTIVITY.fit",
         "fileSizeBytes": 176030,
-        "parsedAt": "2026-12-19T21:15:13.254181Z",
+        "parsedAt": "2026-12-21T16:39:13.857897Z",
         "totalRecords": 3547,
         "activeSamplesCount": 2243,
         "steadyCardioSamplesCount": 1702,
@@ -6454,7 +6454,7 @@
       "metadata": {
         "fileName": "25271317917_ACTIVITY.fit",
         "fileSizeBytes": 176030,
-        "parsedAt": "2026-12-19T21:15:13.254181Z",
+        "parsedAt": "2026-12-21T16:39:13.857897Z",
         "totalRecords": 3547,
         "activeSamplesCount": 3542,
         "steadyCardioSamplesCount": 1702,
@@ -8346,7 +8346,7 @@
       "metadata": {
         "fileName": "24915433799_ACTIVITY.fit",
         "fileSizeBytes": 429930,
-        "parsedAt": "2026-12-19T21:15:13.819392Z",
+        "parsedAt": "2026-12-21T16:39:14.159852Z",
         "totalRecords": 9068,
         "activeSamplesCount": 9012,
         "steadyCardioSamplesCount": 8413,
@@ -12087,7 +12087,7 @@
       "metadata": {
         "fileName": "24915433799_ACTIVITY.fit",
         "fileSizeBytes": 429930,
-        "parsedAt": "2026-12-19T21:15:13.819392Z",
+        "parsedAt": "2026-12-21T16:39:14.159852Z",
         "totalRecords": 9068,
         "activeSamplesCount": 8473,
         "steadyCardioSamplesCount": 8473,
@@ -15723,7 +15723,7 @@
       "metadata": {
         "fileName": "25271317917_ACTIVITY.fit",
         "fileSizeBytes": 176030,
-        "parsedAt": "2026-12-19T21:15:13.254181Z",
+        "parsedAt": "2026-12-21T16:39:13.857897Z",
         "totalRecords": 3547,
         "activeSamplesCount": 1272,
         "steadyCardioSamplesCount": 1272,
@@ -16785,7 +16785,7 @@
       "metadata": {
         "fileName": "25136401457_ACTIVITY.tcx",
         "fileSizeBytes": 71631,
-        "parsedAt": "2026-12-19T21:15:14.491593Z",
+        "parsedAt": "2026-12-21T16:39:14.458006Z",
         "totalRecords": 3162,
         "activeSamplesCount": 3138,
         "steadyCardioSamplesCount": 2668,
@@ -21430,14 +21430,15 @@
       "trackDefaultHr": false,
       "inspectorGapAvailable": false,
       "inspectorDefaultOverlays": [
-        "pace"
+        "pace",
+        "heartRate"
       ]
     },
     "separatedPaceGapInspector": {
       "hillyLapIndex": 28,
       "outdoorDefaultOverlays": [
         "pace",
-        "gap"
+        "heartRate"
       ],
       "isUnifiedPaceGapPair": true,
       "unifiedAxisSpanSecPerKm": 270.2629495294626,
@@ -21479,10 +21480,10 @@
         "unavailableTracks": [],
         "defaultTracks": [
           "pace",
-          "gap"
+          "heartRate"
         ],
-        "defaultIsUnifiedPaceGap": true,
-        "defaultUnifiedAxisSpanSecPerKm": 380.5512867570984,
+        "defaultIsUnifiedPaceGap": false,
+        "defaultUnifiedAxisSpanSecPerKm": null,
         "elevationFloorSpanM": 85.53999999999995
       },
       "25271317917_zip": {
@@ -21508,10 +21509,10 @@
         "unavailableTracks": [],
         "defaultTracks": [
           "pace",
-          "gap"
+          "heartRate"
         ],
-        "defaultIsUnifiedPaceGap": true,
-        "defaultUnifiedAxisSpanSecPerKm": 107.81959363194923,
+        "defaultIsUnifiedPaceGap": false,
+        "defaultUnifiedAxisSpanSecPerKm": null,
         "elevationFloorSpanM": 12.0
       },
       "25136401457_zip": {
@@ -21538,10 +21539,10 @@
         ],
         "defaultTracks": [
           "pace",
-          "gap"
+          "heartRate"
         ],
-        "defaultIsUnifiedPaceGap": true,
-        "defaultUnifiedAxisSpanSecPerKm": 281.3899624097992,
+        "defaultIsUnifiedPaceGap": false,
+        "defaultUnifiedAxisSpanSecPerKm": null,
         "elevationFloorSpanM": 12.0
       }
     },
@@ -21568,7 +21569,8 @@
       "gapMissingElevation": true,
       "gradeMissingElevation": true,
       "defaultTracks": [
-        "pace"
+        "pace",
+        "heartRate"
       ]
     }
   },
@@ -22363,6 +22365,222 @@
         "steepDescent_neg3pct_150m_neg4_5m": "steepDescent",
         "indoorNoElevation": null
       }
+    }
+  },
+  "sprint17LapInspectorParityDefaultsAndUx": {
+    "triFixtureInvariance": {
+      "24915433799_zip": {
+        "overall": 84,
+        "spring": 81,
+        "economy": 85,
+        "symmetry": 84,
+        "durability": 86,
+        "propulsionHipPct": 62.426507306974706
+      },
+      "25271317917_zip_activeOnly": {
+        "overall": 71,
+        "propulsionHipPct": 31.368105250594592
+      },
+      "25136401457_zip_tcx": {
+        "overall": 83,
+        "propulsionHipPct": null
+      },
+      "llmZeroLeakPassed": true
+    },
+    "lapInspector15MetricParity": {
+      "canonicalOrderMatchesExplorer": true,
+      "24915433799_zip": {
+        "lapIndex": 1,
+        "chart1DefaultTracks": [
+          "pace",
+          "heartRate"
+        ],
+        "inspectorDefaultOverlays": [
+          "pace",
+          "heartRate"
+        ],
+        "enabledCount": 15,
+        "enabledMetrics": [
+          "pace",
+          "gap",
+          "grade",
+          "heartRate",
+          "efGap",
+          "power",
+          "reGap",
+          "cadence",
+          "stepLength",
+          "gct",
+          "flightTime",
+          "kLeg",
+          "verticalOscillation",
+          "gctBalance",
+          "hipDrivePercent"
+        ],
+        "disabledMetrics": []
+      },
+      "25271317917_zip": {
+        "lapIndex": 2,
+        "chart1DefaultTracks": [
+          "pace",
+          "heartRate"
+        ],
+        "inspectorDefaultOverlays": [
+          "pace",
+          "heartRate"
+        ],
+        "enabledCount": 15,
+        "enabledMetrics": [
+          "pace",
+          "gap",
+          "grade",
+          "heartRate",
+          "efGap",
+          "power",
+          "reGap",
+          "cadence",
+          "stepLength",
+          "gct",
+          "flightTime",
+          "kLeg",
+          "verticalOscillation",
+          "gctBalance",
+          "hipDrivePercent"
+        ],
+        "disabledMetrics": []
+      },
+      "25136401457_zip": {
+        "lapIndex": 1,
+        "chart1DefaultTracks": [
+          "pace",
+          "heartRate"
+        ],
+        "inspectorDefaultOverlays": [
+          "pace",
+          "heartRate"
+        ],
+        "enabledCount": 7,
+        "enabledMetrics": [
+          "pace",
+          "gap",
+          "grade",
+          "heartRate",
+          "efGap",
+          "cadence",
+          "stepLength"
+        ],
+        "disabledMetrics": [
+          "power",
+          "reGap",
+          "gct",
+          "flightTime",
+          "kLeg",
+          "verticalOscillation",
+          "gctBalance",
+          "hipDrivePercent"
+        ]
+      },
+      "indoorElevationGuard": {
+        "gapAvailable": false,
+        "gradeAvailable": false,
+        "efGapAvailable": true,
+        "reGapAvailable": true
+      },
+      "pauseGatingBelow180MsPassed": true,
+      "minAxisSpans": {
+        "pace": 225.56566953440608,
+        "gap": 340.0277532622768,
+        "efGap": 1.6737015144637273,
+        "reGap": 0.6332582071861186,
+        "stepLength": 0.4962346666666667,
+        "flightTime": 33.500488932041215,
+        "verticalOscillation": 2.26464
+      }
+    },
+    "defaultFallbackChain6Steps": {
+      "outdoorWithHr": {
+        "chart1": [
+          "pace",
+          "heartRate"
+        ],
+        "inspector": [
+          "pace",
+          "heartRate"
+        ],
+        "parity": true
+      },
+      "indoorWithHr": {
+        "chart1": [
+          "pace",
+          "heartRate"
+        ],
+        "inspector": [
+          "pace",
+          "heartRate"
+        ],
+        "parity": true
+      },
+      "outdoorNoHr": {
+        "chart1": [
+          "pace",
+          "gap"
+        ],
+        "inspector": [
+          "pace",
+          "gap"
+        ],
+        "parity": true
+      },
+      "indoorNoHr": {
+        "chart1": [
+          "pace"
+        ],
+        "inspector": [
+          "pace"
+        ],
+        "parity": true
+      },
+      "stationaryHrOnly": {
+        "chart1": [
+          "heartRate"
+        ],
+        "inspector": [
+          "heartRate"
+        ],
+        "parity": true
+      },
+      "gapOnly": {
+        "chart1": [
+          "gap"
+        ],
+        "inspector": [
+          "gap"
+        ],
+        "parity": true
+      },
+      "fallbackFirstAvailable": {
+        "chart1": [
+          "power"
+        ],
+        "inspector": [
+          "power"
+        ],
+        "parity": true
+      },
+      "noneAvailable": {
+        "chart1": [],
+        "inspector": [],
+        "parity": true
+      }
+    },
+    "lapInspectorZoom16xAndScrubSync": {
+      "identity10MaxZoom": 10.0,
+      "identity16MaxZoom": 16.0,
+      "clampedMaxZoom": 16.0,
+      "focalErrorAt3x": 5.551115123125783e-17,
+      "focalErrorAt16x": 0.0,
+      "zoom3xScrubMappingError": 0.0,
+      "beaconCoordsExactMatch": true
     }
   }
 }

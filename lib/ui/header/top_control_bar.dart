@@ -75,7 +75,7 @@ class TopControlBar extends StatelessWidget {
     final trailingItems = <Widget>[
       _buildLanguageSwitcher(compact: false),
       const SizedBox(width: 10),
-      _buildUploadButton(compact: false),
+      _buildUploadButton(s, compact: false),
       const SizedBox(width: 8),
       _buildProfileDropdown(isCompact: false),
       const SizedBox(width: 6),
@@ -146,7 +146,7 @@ class TopControlBar extends StatelessWidget {
             const SizedBox(width: 6),
             _buildLanguageSwitcher(compact: true),
             const SizedBox(width: 6),
-            _buildUploadButton(compact: true),
+            _buildUploadButton(s, compact: true),
             const SizedBox(width: 4),
             _buildProfileManagerButton(context, s, compact: true),
           ],
@@ -468,37 +468,62 @@ class TopControlBar extends StatelessWidget {
     );
   }
 
-  Widget _buildUploadButton({required bool compact}) {
+  Widget _buildUploadButton(AppStrings s, {required bool compact}) {
     final double height =
         compact ? _kCompactControlHeight : _kDesktopControlHeight;
-    return SizedBox(
+    final isLoading = controller.isLoading;
+    final labelText = Text(
+      isLoading
+          ? s.uploadLoadingTopbarStatus
+          : (controller.locale.isItalian ? 'Carica' : 'Upload'),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(
+        color: Colors.white,
+        fontSize: 11.5,
+        fontWeight: FontWeight.bold,
+      ),
+    );
+    final button = SizedBox(
       key: const ValueKey('top_bar_upload_button'),
       height: height,
       child: ElevatedButton.icon(
-        onPressed:
-            controller.isLoading ? null : () => controller.pickAndLoadFile(),
-        icon: Icon(
-          Icons.upload_file,
-          size: compact ? 15 : 16,
-          color: Colors.white,
-        ),
-        label: Text(
-          controller.locale.isItalian ? 'Carica' : 'Upload',
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 11.5,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
+        onPressed: isLoading ? null : () => controller.pickAndLoadFile(),
+        icon: isLoading
+            ? const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.0,
+                  color: Colors.white,
+                ),
+              )
+            : Icon(
+                Icons.upload_file,
+                size: compact ? 15 : 16,
+                color: Colors.white,
+              ),
+        label: compact
+            ? FittedBox(fit: BoxFit.scaleDown, child: labelText)
+            : labelText,
         style: ElevatedButton.styleFrom(
           backgroundColor: LabTheme.accentIndigo,
-          padding: EdgeInsets.symmetric(horizontal: compact ? 9 : 12),
+          disabledBackgroundColor: LabTheme.accentIndigo.withOpacity(0.55),
+          disabledForegroundColor: Colors.white,
+          padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 12),
           minimumSize: Size(0, height),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         ),
       ),
     );
+    if (compact && isLoading) {
+      return ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 148),
+        child: button,
+      );
+    }
+    return button;
   }
 
   Widget _buildProfileDropdown({

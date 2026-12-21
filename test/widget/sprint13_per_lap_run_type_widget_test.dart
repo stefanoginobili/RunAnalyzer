@@ -133,7 +133,9 @@ void main() {
               findsOneWidget,
             );
 
-            // Scroll to Tier 4 table to confirm conditional TYPE / TIPO column & badges render cleanly
+            // Expand Tier 4 table to confirm conditional TYPE / TIPO column & badges render cleanly
+            ctrl.setExpandedTier(DashboardTier.tier4);
+            await tester.pumpAndSettle();
             final tableFinder = find.byKey(const ValueKey('tier4_lap_run_type_pill_2'));
             await tester.scrollUntilVisible(
               tableFinder,
@@ -174,7 +176,9 @@ void main() {
         expect(ctrl.isPerLapRunTypeMode, isTrue);
         expect(find.byKey(const ValueKey('lap_summary_per_lap_mix_pill')), findsOneWidget);
 
-        // Scroll to Chart 1 & verify live scrub readout appends short run-type code
+        // Expand Tier 2 Chart 1 & verify live scrub readout appends short run-type code
+        ctrl.setExpandedTier(DashboardTier.tier2);
+        await tester.pumpAndSettle();
         final chartCoordFinder =
             find.byKey(const ValueKey('chart1_crosshair_coord'));
         await tester.scrollUntilVisible(
@@ -192,7 +196,9 @@ void main() {
         expect(coordText, contains('Lap '));
         expect(coordText, contains('•'));
 
-        // Scroll to Tier 4 & verify conditional TYPE column is mounted
+        // Expand Tier 4 & verify conditional TYPE column is mounted
+        ctrl.setExpandedTier(DashboardTier.tier4);
+        await tester.pumpAndSettle();
         final tier4Pill2 = find.byKey(const ValueKey('tier4_lap_run_type_pill_2'));
         await tester.scrollUntilVisible(
           tier4Pill2,

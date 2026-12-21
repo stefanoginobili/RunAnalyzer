@@ -170,7 +170,7 @@ void main() {
           expect(find.text('Pace & GAP'), findsNothing);
           expect(find.text('Passo & GAP'), findsNothing);
 
-          // All 14 individual chips + Max 2 badge + Unified Pace/GAP pill
+          // All 15 individual chips + Max 2 badge (default is now [pace, heartRate] — pair GAP to verify Unified Pace/GAP pill)
           expect(find.byKey(const ValueKey('chart1_track_chips_wrap')), findsOneWidget);
           for (final metric in ExplorerMetric.values) {
             expect(
@@ -180,6 +180,10 @@ void main() {
           }
           expect(find.byKey(const ValueKey('chart1_max_two_hint')), findsOneWidget);
           expect(find.text(s.explorerMaxTwoHint), findsOneWidget);
+          expect(find.byKey(const ValueKey('chart1_unified_pace_gap_pill')), findsNothing);
+          await tester.tap(find.byKey(const ValueKey('chart1_track_chip_heartRate')));
+          await tester.tap(find.byKey(const ValueKey('chart1_track_chip_gap')));
+          await tester.pumpAndSettle();
           expect(find.byKey(const ValueKey('chart1_unified_pace_gap_pill')), findsOneWidget);
           expect(find.text(s.explorerUnifiedPaceGapHint), findsOneWidget);
         }
@@ -237,10 +241,18 @@ void main() {
 
       final readoutFinder = find.byKey(const ValueKey('chart1_scrub_readout'));
       expect(readoutFinder, findsOneWidget);
-      expect(find.byKey(const ValueKey('chart1_unified_pace_gap_pill')), findsOneWidget);
+      // Fresh load defaults to [pace, heartRate] (no unified Pace+GAP pill)
+      expect(find.byKey(const ValueKey('chart1_unified_pace_gap_pill')), findsNothing);
+      expect(
+        find.descendant(
+          of: readoutFinder,
+          matching: find.textContaining('Heart Rate', findRichText: true),
+        ),
+        findsOneWidget,
+      );
 
-      // 1. Tap Heart Rate -> FIFO evicts Pace, leaves [gap, heartRate], removes unified pill
-      await tester.tap(find.byKey(const ValueKey('chart1_track_chip_heartRate')));
+      // 1. Tap GAP -> FIFO evicts Pace, leaves [heartRate, gap] (cross-domain dual axes)
+      await tester.tap(find.byKey(const ValueKey('chart1_track_chip_gap')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('chart1_unified_pace_gap_pill')), findsNothing);
       expect(
@@ -317,12 +329,13 @@ void main() {
     });
 
     testWidgets('Indoor Fallback, New-File Reset vs Phase-Filter Continuity, X-Axis/Raw/Zoom & Reading Guide Compatibility', (tester) async {
-      // 1. Indoor synthetic activity defaults to [pace] without unified pill & disables GAP/Grade
+      // 1. Indoor synthetic activity defaults to [pace, heartRate] without unified pill & disables GAP/Grade
       final indoorCtrl = await createController(
         bytes: Uint8List(4),
         fileName: 'indoor_sprint12.fit',
         ingestor: _FakeIndoorIngestor(_buildSyntheticIndoorActivity()),
       );
+      indoorCtrl.setExpandedTier(DashboardTier.tier2);
       await pumpWithCapturedErrors(
         tester,
         viewport: const Size(1440, 900),
@@ -338,6 +351,13 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(
+        find.descendant(
+          of: readoutFinder,
+          matching: find.textContaining('Heart Rate', findRichText: true),
+        ),
+        findsOneWidget,
+      );
       // Tapping disabled GAP or Grade chip does nothing
       final gapChip = find.byKey(const ValueKey('chart1_track_chip_gap'));
       await tester.ensureVisible(gapChip);
@@ -347,24 +367,25 @@ void main() {
       await tester.pump();
       expect(find.byKey(const ValueKey('chart1_unified_pace_gap_pill')), findsNothing);
 
-      // 2. Load outdoor interval fixture 25271317917.zip -> new file resets to [pace, gap]
+      // 2. Load outdoor interval fixture 25271317917.zip -> new file resets to [pace, heartRate]
       final threshCtrl = await createController(
         bytes: thresholdBytes,
         fileName: '25271317917.zip',
         fixture: SampleFixtureId.threshold4x1600m25271317917,
       );
+      threshCtrl.setExpandedTier(DashboardTier.tier2);
       await pumpWithCapturedErrors(
         tester,
         viewport: const Size(1440, 900),
         child: DashboardScreen(controller: threshCtrl),
       );
-      final hrChip = find.byKey(const ValueKey('chart1_track_chip_heartRate'));
-      await tester.ensureVisible(hrChip);
+      final gapChipOut = find.byKey(const ValueKey('chart1_track_chip_gap'));
+      await tester.ensureVisible(gapChipOut);
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('chart1_unified_pace_gap_pill')), findsOneWidget);
+      expect(find.byKey(const ValueKey('chart1_unified_pace_gap_pill')), findsNothing);
 
-      // Select [gap, heartRate] via FIFO, then toggle Rest phase filter -> selection preserved!
-      await tester.tap(hrChip);
+      // Select [heartRate, gap] via FIFO, then toggle Rest phase filter -> selection preserved!
+      await tester.tap(gapChipOut);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('chart1_unified_pace_gap_pill')), findsNothing);
 
@@ -424,8 +445,12 @@ void main() {
 
       final ptr = TestPointer(12, PointerDeviceKind.mouse);
       final scrollBefore = mainScrollable.position.pixels;
+      final wheelDelta =
+          scrollBefore >= mainScrollable.position.maxScrollExtent - 5.0
+              ? const Offset(0, -120)
+              : const Offset(0, 120);
       await tester.sendEventToBinding(ptr.hover(tester.getCenter(chart1Area)));
-      await tester.sendEventToBinding(ptr.scroll(const Offset(0, 120)));
+      await tester.sendEventToBinding(ptr.scroll(wheelDelta));
       await tester.pumpAndSettle();
       expect(mainScrollable.position.pixels, isNot(equals(scrollBefore)));
 

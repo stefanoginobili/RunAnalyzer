@@ -345,6 +345,8 @@ void main() {
         await tester.pumpAndSettle();
 
         // 2. Tap a "How to read" guide badge -> ChartReadingGuideCard bottom sheet
+        controller.setExpandedTier(DashboardTier.tier2);
+        await tester.pumpAndSettle();
         final guideFinder = find.text('How to read').first;
         await tester.ensureVisible(guideFinder);
         await tester.pumpAndSettle();
@@ -358,6 +360,8 @@ void main() {
         await tester.pumpAndSettle();
 
         // 3. Tap a Tier 4 column header ("SPLIT") -> ScientificTooltipCard bottom sheet
+        controller.setExpandedTier(DashboardTier.tier4);
+        await tester.pumpAndSettle();
         await tester.ensureVisible(find.text('SPLIT', skipOffstage: false));
         await tester.pumpAndSettle();
         final splitHeader = find.text('SPLIT');
@@ -598,7 +602,9 @@ void main() {
         );
         expect(errors, isEmpty);
 
-        // 1. Chart 1 14-chip selector, touch hint & horizontal scrub
+        // 1. Chart 1 15-chip selector, touch hint & horizontal scrub
+        controller.setExpandedTier(DashboardTier.tier2);
+        await tester.pumpAndSettle();
         final chart1Area =
             find.byKey(const ValueKey('chart1_touch_scrub_area'));
         await tester.ensureVisible(chart1Area);
@@ -614,6 +620,8 @@ void main() {
         expect(controller.hoveredSampleIndex, isNotNull);
 
         // 2. Charts 3 & 4 show swipe hints & horizontal scroll views for 29 laps
+        controller.setExpandedTier(DashboardTier.tier3);
+        await tester.pumpAndSettle();
         final chart3Scroll =
             find.byKey(const ValueKey('chart3_horizontal_scroll'));
         await tester.ensureVisible(chart3Scroll);
@@ -627,6 +635,8 @@ void main() {
         expect(find.byKey(const ValueKey('chart4_swipe_hint')), findsOneWidget);
 
         // 3. Tier 4 Frozen SPLIT column stays stationary during horizontal scroll of metrics
+        controller.setExpandedTier(DashboardTier.tier4);
+        await tester.pumpAndSettle();
         final frozenFinder =
             find.byKey(const ValueKey('tier4_frozen_split_column'));
         final metricsScrollFinder =

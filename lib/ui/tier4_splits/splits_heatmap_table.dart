@@ -1130,6 +1130,7 @@ class SliverSplitsHeatmapTable extends StatefulWidget {
   final AppController controller;
   final ThresholdEvaluator evaluator;
   final SplitTooltipBuilder tooltipBuilder;
+  final bool attachedToAccordionHeader;
 
   const SliverSplitsHeatmapTable({
     super.key,
@@ -1137,6 +1138,7 @@ class SliverSplitsHeatmapTable extends StatefulWidget {
     required this.controller,
     this.evaluator = const ThresholdEvaluator(),
     this.tooltipBuilder = const SplitTooltipBuilder(),
+    this.attachedToAccordionHeader = false,
   });
 
   @override
@@ -1281,47 +1283,125 @@ class _SliverSplitsHeatmapTableState extends State<SliverSplitsHeatmapTable>
 
     _ensureAlignedAfterBuild();
 
-    return SliverMainAxisGroup(
-      slivers: [
-        // 1. Card Top Chrome (Rounded top border, badge, title, sync pill)
-        SliverToBoxAdapter(
-          child: Container(
-            decoration: const BoxDecoration(
-              color: LabTheme.cardSurface,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(12)),
-              border: Border(
-                top: BorderSide(color: LabTheme.border, width: 1),
-                left: BorderSide(color: LabTheme.border, width: 1),
-                right: BorderSide(color: LabTheme.border, width: 1),
-              ),
+    final bool attached = widget.attachedToAccordionHeader;
+    final Color frameBorderColor = attached
+        ? LabTheme.primaryCyan.withOpacity(0.65)
+        : LabTheme.border;
+    final double frameBorderWidth = attached ? 1.4 : 1.0;
+
+    final Widget topChromeInner = Container(
+      decoration: BoxDecoration(
+        color: LabTheme.cardSurface,
+        borderRadius: attached
+            ? null
+            : const BorderRadius.vertical(top: Radius.circular(12)),
+        border: Border(
+          top: attached
+              ? BorderSide.none
+              : BorderSide(color: frameBorderColor, width: frameBorderWidth),
+          left: BorderSide(color: frameBorderColor, width: frameBorderWidth),
+          right: BorderSide(color: frameBorderColor, width: frameBorderWidth),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SectionCardHeader(
+            title: s.chart7bTitle,
+            subtitle: s.chart7bSubtitle,
+            tierBadge: 'TIER 4 • CHART 7B',
+            readingGuide: guide,
+            locale: controller.locale,
+            trailing: buildCardTrailing(activity, s, splits.length),
+          ),
+          const Divider(height: 1, color: LabTheme.border),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              bodyPad.left,
+              bodyPad.top,
+              bodyPad.right,
+              0,
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SectionCardHeader(
-                  title: s.chart7bTitle,
-                  subtitle: s.chart7bSubtitle,
-                  tierBadge: 'TIER 4 • CHART 7B',
-                  readingGuide: guide,
-                  locale: controller.locale,
-                  trailing: buildCardTrailing(activity, s, splits.length),
+            child: useTouch
+                ? buildTouchScrollHint(s)
+                : const SizedBox.shrink(),
+          ),
+        ],
+      ),
+    );
+
+    final Widget bodyRowsInner = Container(
+      decoration: attached
+          ? const BoxDecoration(color: LabTheme.cardSurface)
+          : BoxDecoration(
+              color: LabTheme.cardSurface,
+              borderRadius:
+                  const BorderRadius.vertical(bottom: Radius.circular(12)),
+              border: Border(
+                left: BorderSide(
+                  color: frameBorderColor,
+                  width: frameBorderWidth,
                 ),
-                const Divider(height: 1, color: LabTheme.border),
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    bodyPad.left,
-                    bodyPad.top,
-                    bodyPad.right,
-                    0,
-                  ),
-                  child: useTouch
-                      ? buildTouchScrollHint(s)
-                      : const SizedBox.shrink(),
+                right: BorderSide(
+                  color: frameBorderColor,
+                  width: frameBorderWidth,
+                ),
+                bottom: BorderSide(
+                  color: frameBorderColor,
+                  width: frameBorderWidth,
+                ),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.3),
+                  blurRadius: 8,
+                  offset: const Offset(0, 3),
                 ),
               ],
             ),
+      padding: EdgeInsets.fromLTRB(
+        bodyPad.left + (attached ? frameBorderWidth : 0.0),
+        0,
+        bodyPad.right + (attached ? frameBorderWidth : 0.0),
+        bodyPad.bottom + (attached ? frameBorderWidth : 0.0),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          buildFrozenColumn(
+            entries: entries,
+            activity: activity,
+            controller: controller,
+            s: s,
           ),
-        ),
+          Expanded(
+            child: Scrollbar(
+              controller: _bodyHorizontalController,
+              thumbVisibility: true,
+              child: SingleChildScrollView(
+                key: const ValueKey('tier4_metrics_scroll_view'),
+                controller: _bodyHorizontalController,
+                scrollDirection: Axis.horizontal,
+                physics: const ClampingScrollPhysics(),
+                child: buildMetricsBodyColumn(
+                  entries: entries,
+                  activity: activity,
+                  controller: controller,
+                  profile: profile,
+                  isStryd: isStryd,
+                  s: s,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return SliverMainAxisGroup(
+      slivers: [
+        // 1. Card Top Chrome (Flush when attached to expanded TIER 4 header)
+        SliverToBoxAdapter(child: topChromeInner),
 
         // 2. Sticky 19-Column Header (Frozen SPLIT + Synced Columns 2–19)
         SliverPersistentHeader(
@@ -1336,68 +1416,28 @@ class _SliverSplitsHeatmapTableState extends State<SliverSplitsHeatmapTable>
             metricTooltips: metricTooltips,
             headerHorizontalController: _headerHorizontalController,
             bodyPad: bodyPad,
+            attachedToAccordionHeader: attached,
           ),
         ),
 
         // 3. Table Body Rows + Bottom Card Chrome
         SliverToBoxAdapter(
-          child: Container(
-            decoration: BoxDecoration(
-              color: LabTheme.cardSurface,
-              borderRadius: const BorderRadius.vertical(
-                bottom: Radius.circular(12),
-              ),
-              border: const Border(
-                left: BorderSide(color: LabTheme.border, width: 1),
-                right: BorderSide(color: LabTheme.border, width: 1),
-                bottom: BorderSide(color: LabTheme.border, width: 1),
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.3),
-                  blurRadius: 8,
-                  offset: const Offset(0, 3),
-                ),
-              ],
-            ),
-            padding: EdgeInsets.fromLTRB(
-              bodyPad.left,
-              0,
-              bodyPad.right,
-              bodyPad.bottom,
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                buildFrozenColumn(
-                  entries: entries,
-                  activity: activity,
-                  controller: controller,
-                  s: s,
-                ),
-                Expanded(
-                  child: Scrollbar(
-                    controller: _bodyHorizontalController,
-                    thumbVisibility: true,
-                    child: SingleChildScrollView(
-                      key: const ValueKey('tier4_metrics_scroll_view'),
-                      controller: _bodyHorizontalController,
-                      scrollDirection: Axis.horizontal,
-                      physics: const ClampingScrollPhysics(),
-                      child: buildMetricsBodyColumn(
-                        entries: entries,
-                        activity: activity,
-                        controller: controller,
-                        profile: profile,
-                        isStryd: isStryd,
-                        s: s,
-                      ),
-                    ),
+          child: attached
+              ? CustomPaint(
+                  foregroundPainter: AccordionFrameBorderPainter(
+                    radius: 10.0,
+                    borderColor: frameBorderColor,
+                    borderWidth: frameBorderWidth,
+                    mode: AccordionFrameMode.bottomOpen,
                   ),
-                ),
-              ],
-            ),
-          ),
+                  child: ClipRRect(
+                    borderRadius: const BorderRadius.vertical(
+                      bottom: Radius.circular(10),
+                    ),
+                    child: bodyRowsInner,
+                  ),
+                )
+              : bodyRowsInner,
         ),
       ],
     );
@@ -1414,6 +1454,7 @@ class _StickySplitsHeaderDelegate extends SliverPersistentHeaderDelegate {
   final List<SplitColumnTooltipSpec> metricTooltips;
   final ScrollController headerHorizontalController;
   final EdgeInsets bodyPad;
+  final bool attachedToAccordionHeader;
 
   const _StickySplitsHeaderDelegate({
     required this.activity,
@@ -1425,6 +1466,7 @@ class _StickySplitsHeaderDelegate extends SliverPersistentHeaderDelegate {
     required this.metricTooltips,
     required this.headerHorizontalController,
     required this.bodyPad,
+    this.attachedToAccordionHeader = false,
   });
 
   @override
@@ -1440,15 +1482,26 @@ class _StickySplitsHeaderDelegate extends SliverPersistentHeaderDelegate {
     bool overlapsContent,
   ) {
     final bool isPinned = overlapsContent || shrinkOffset > 0.5;
+    final bool attached = attachedToAccordionHeader;
+    final Color frameBorderColor = attached
+        ? LabTheme.primaryCyan.withOpacity(0.65)
+        : LabTheme.border;
+    final double frameBorderWidth = attached ? 1.4 : 1.0;
+
     return Container(
       key: const ValueKey('tier4_sticky_header_row'),
       height: _SplitsHeatmapTableMixin.kHeadingRowHeight,
-      padding: EdgeInsets.symmetric(horizontal: bodyPad.left),
+      padding: EdgeInsets.fromLTRB(
+        bodyPad.left,
+        0,
+        bodyPad.right,
+        0,
+      ),
       decoration: BoxDecoration(
         color: LabTheme.cardSurface,
-        border: const Border(
-          left: BorderSide(color: LabTheme.border, width: 1),
-          right: BorderSide(color: LabTheme.border, width: 1),
+        border: Border(
+          left: BorderSide(color: frameBorderColor, width: frameBorderWidth),
+          right: BorderSide(color: frameBorderColor, width: frameBorderWidth),
         ),
         boxShadow: isPinned
             ? [
@@ -1495,6 +1548,7 @@ class _StickySplitsHeaderDelegate extends SliverPersistentHeaderDelegate {
         runType != oldDelegate.runType ||
         showRunTypeCol != oldDelegate.showRunTypeCol ||
         bodyPad != oldDelegate.bodyPad ||
+        attachedToAccordionHeader != oldDelegate.attachedToAccordionHeader ||
         headerHorizontalController != oldDelegate.headerHorizontalController ||
         !listEquals(metricTooltips, oldDelegate.metricTooltips);
   }

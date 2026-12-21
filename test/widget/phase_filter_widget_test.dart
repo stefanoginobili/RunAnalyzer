@@ -181,6 +181,7 @@ void main() {
         fixture: SampleFixtureId.threshold4x1600m25271317917,
       );
 
+      controller.setExpandedTier(DashboardTier.tier3);
       final errors = await pumpDashboard(
         tester,
         viewport: const Size(1440, 900),
@@ -288,6 +289,8 @@ void main() {
       expect(controller.analyzedActivity!.includedLapSummaries.length, equals(4));
 
       // 2. Chart 1 Dual Analyzed + Raw Crosshair Readout on non-contiguous active timeline
+      controller.setExpandedTier(DashboardTier.tier2);
+      await tester.pumpAndSettle();
       final chart1Finder = find.byKey(const ValueKey('chart1_touch_scrub_area'));
       await tester.ensureVisible(chart1Finder);
       await tester.pumpAndSettle();
@@ -298,6 +301,8 @@ void main() {
       expect(find.textContaining('Raw '), findsAtLeastNWidgets(1));
 
       // 3. Tier 4 Synchronized Frozen SPLIT + Skipped-Lap Separator Rows (L2..L4, L4..L6, L6..L8)
+      controller.setExpandedTier(DashboardTier.tier4);
+      await tester.pumpAndSettle();
       await tester.ensureVisible(
         find.byKey(const ValueKey('tier4_discontinuity_row_2_4'), skipOffstage: false),
       );
@@ -322,6 +327,7 @@ void main() {
         'micro_bout.fit',
       );
 
+      controller.setExpandedTier(DashboardTier.tier3);
       final errors = await pumpDashboard(
         tester,
         viewport: const Size(1440, 900),
@@ -343,6 +349,7 @@ void main() {
         fixture: SampleFixtureId.threshold4x1600m25271317917,
       );
 
+      controller.setExpandedTier(DashboardTier.tier3);
       final errors = await pumpDashboard(
         tester,
         viewport: const Size(1440, 900),

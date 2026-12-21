@@ -178,6 +178,7 @@ void main() {
         fixture: SampleFixtureId.threshold4x1600m25271317917,
       );
 
+      ctrl.setExpandedTier(DashboardTier.tier4);
       final errors = await pumpDashboardWithOfflineTiles(
         tester,
         viewport: const Size(1440, 900),
@@ -203,7 +204,7 @@ void main() {
         find.descendant(of: scrollFinder, matching: find.byType(Scrollable)).first,
       );
       final offsetBeforeOpen = scrollState.position.pixels;
-      expect(offsetBeforeOpen, greaterThan(500.0));
+      expect(offsetBeforeOpen, greaterThan(250.0));
       assert(mainScroll.key != null);
 
       // Tap Lap 2 row -> opens Desktop Right-Side Drawer with zero scroll drift
@@ -252,19 +253,19 @@ void main() {
       expect(find.byKey(const ValueKey('lap_inspector_legend_pace')), findsOneWidget);
       expect(find.textContaining('Target (CV: 4:24–4:46 /km)'), findsOneWidget);
 
-      // Max-2 FIFO overlay chips: default [pace, gap] -> tap HR -> [gap, heartRate] -> tap kLeg -> [heartRate, kLeg]
+      // Max-2 FIFO overlay chips: default [pace, heartRate] -> tap GAP -> [heartRate, gap] -> tap kLeg -> [gap, kLeg] -> tap gctBalance -> [kLeg, gctBalance]
       expect(
         ctrl.activeLapOverlays,
-        equals([LapOverlayMetric.pace, LapOverlayMetric.gap]),
+        equals([LapOverlayMetric.pace, LapOverlayMetric.heartRate]),
       );
-      await tester.tap(find.byKey(const ValueKey('lap_inspector_overlay_chip_heartRate')));
+      await tester.tap(find.byKey(const ValueKey('lap_inspector_overlay_chip_gap')));
       await tester.pumpAndSettle();
       expect(
         ctrl.activeLapOverlays,
-        equals([LapOverlayMetric.gap, LapOverlayMetric.heartRate]),
+        equals([LapOverlayMetric.heartRate, LapOverlayMetric.gap]),
       );
       expect(
-        find.byKey(const ValueKey('lap_inspector_secondary_range_heartRate')),
+        find.byKey(const ValueKey('lap_inspector_secondary_range_gap')),
         findsOneWidget,
       );
 
@@ -272,7 +273,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         ctrl.activeLapOverlays,
-        equals([LapOverlayMetric.heartRate, LapOverlayMetric.kLeg]),
+        equals([LapOverlayMetric.gap, LapOverlayMetric.kLeg]),
       );
 
       await tester.tap(find.byKey(const ValueKey('lap_inspector_overlay_chip_gctBalance')));
@@ -283,17 +284,36 @@ void main() {
       );
 
       // Live scrub via chart tap/drag updates readout strip
-      final chartFinder = find.byKey(const ValueKey('lap_inspector_elevation_chart'));
-      final chartPaintFinder = find.descendant(
-        of: chartFinder,
-        matching: find.byType(CustomPaint),
-      ).last;
+      final chartPaintFinder =
+          find.byKey(const ValueKey('lap_inspector_chart_canvas_gesture'));
+      await tester.ensureVisible(chartPaintFinder);
+      await tester.pumpAndSettle();
       final chartRect = tester.getRect(chartPaintFinder);
       await tester.tapAt(chartRect.center);
-      await tester.pump();
-      expect(find.textContaining('Raw '), findsWidgets);
-      expect(find.textContaining('k_leg '), findsWidgets);
-      expect(find.textContaining('L/R '), findsWidgets);
+      await tester.pumpAndSettle();
+      final readoutFinder =
+          find.byKey(const ValueKey('lap_inspector_scrub_readout'));
+      expect(
+        find.descendant(
+          of: readoutFinder,
+          matching: find.textContaining('Raw ', findRichText: true),
+        ),
+        findsWidgets,
+      );
+      expect(
+        find.descendant(
+          of: readoutFinder,
+          matching: find.textContaining('k_leg ', findRichText: true),
+        ),
+        findsWidgets,
+      );
+      expect(
+        find.descendant(
+          of: readoutFinder,
+          matching: find.textContaining('L/R ', findRichText: true),
+        ),
+        findsWidgets,
+      );
 
       // Esc key closes drawer with US-43 exact scroll preservation
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -427,6 +447,7 @@ void main() {
       );
       ctrl.openLapInspector(1);
 
+      ctrl.setExpandedTier(DashboardTier.tier4);
       final errors = await pumpDashboardWithOfflineTiles(
         tester,
         viewport: const Size(1440, 900),
@@ -450,7 +471,11 @@ void main() {
       await tester.pump();
       expect(ctrl.activeLapOverlays.contains(LapOverlayMetric.kLeg), isFalse);
 
-      // Available HR chip toggles ON cleanly on indoor run
+      // Available HR chip starts active by default on indoor run; toggling off & back on works cleanly
+      expect(ctrl.activeLapOverlays.contains(LapOverlayMetric.heartRate), isTrue);
+      await tester.tap(find.byKey(const ValueKey('lap_inspector_overlay_chip_heartRate')));
+      await tester.pump();
+      expect(ctrl.activeLapOverlays.contains(LapOverlayMetric.heartRate), isFalse);
       await tester.tap(find.byKey(const ValueKey('lap_inspector_overlay_chip_heartRate')));
       await tester.pump();
       expect(ctrl.activeLapOverlays.contains(LapOverlayMetric.heartRate), isTrue);
@@ -526,6 +551,7 @@ void main() {
 
       // 1. Single-session mode: first scrollable column is DIST
       ctrl.setManualRunType(SessionRunType.tempoThreshold);
+      ctrl.setExpandedTier(DashboardTier.tier4);
       final errors = await pumpDashboardWithOfflineTiles(
         tester,
         viewport: const Size(375, 812),

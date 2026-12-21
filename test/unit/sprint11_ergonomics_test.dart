@@ -245,8 +245,8 @@ void main() {
     });
 
     group('3. Separated Pace & GAP Independent Overlays in LapInspectorService', () {
-      test('Unified Pace+GAP axis union, climb GAP < Pace fidelity, FIFO & indoor [pace] fallback', () {
-        expect(LapOverlayMetric.values.length, equals(10));
+      test('Unified Pace+GAP axis union, climb GAP < Pace fidelity, FIFO & indoor [pace, heartRate] fallback', () {
+        expect(LapOverlayMetric.values.length, equals(15));
         expect(LapOverlayMetric.pace.isInvertedAxis, isTrue);
         expect(LapOverlayMetric.gap.isInvertedAxis, isTrue);
 
@@ -290,7 +290,7 @@ void main() {
         )!;
         expect(
           LapInspectorService.defaultOverlaysFor(hillyData),
-          equals([LapOverlayMetric.pace, LapOverlayMetric.gap]),
+          equals([LapOverlayMetric.pace, LapOverlayMetric.heartRate]),
         );
 
         final unified =
@@ -316,7 +316,7 @@ void main() {
           expect(c.smoothed5sGapPaceSecPerKm!, lessThan(c.smoothed5sPaceSecPerKm!));
         }
 
-        // Indoor run disables GAP and defaults to [pace]
+        // Indoor run disables GAP/grade while keeping pace & HR (and EF) available
         final indoorPrep = analyzer.prepare(
           _buildSyntheticIndoor(hasPace: true, hasHr: true),
         );
@@ -329,9 +329,11 @@ void main() {
         expect(indoorData.overlayStats[LapOverlayMetric.gap]!.isAvailable, isFalse);
         expect(indoorData.overlayStats[LapOverlayMetric.grade]!.isAvailable, isFalse);
         expect(indoorData.overlayStats[LapOverlayMetric.pace]!.isAvailable, isTrue);
+        expect(indoorData.overlayStats[LapOverlayMetric.heartRate]!.isAvailable, isTrue);
+        expect(indoorData.overlayStats[LapOverlayMetric.efGap]!.isAvailable, isTrue);
         expect(
           LapInspectorService.defaultOverlaysFor(indoorData),
-          equals([LapOverlayMetric.pace]),
+          equals([LapOverlayMetric.pace, LapOverlayMetric.heartRate]),
         );
       });
     });

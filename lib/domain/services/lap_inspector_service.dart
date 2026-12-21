@@ -6,7 +6,6 @@ import '../models/heuristic_phase_detection.dart';
 import '../models/lap_filter_state.dart';
 import '../models/lap_inspector_data.dart';
 import '../models/lap_track_telemetry.dart';
-import '../models/raw_fit_activity.dart';
 import '../models/runner_profile.dart';
 import '../models/sample_point.dart';
 import '../models/session_run_type.dart';
@@ -17,8 +16,8 @@ import 'propulsion_engine.dart';
 import 'signal_cleaner.dart';
 import 'web_mercator_projection.dart';
 
-/// Pure-Dart geospatial, terrain-summary, 3-way coloring, 7-stream smoothing,
-/// and O(log N_k) distance-scrub engine for the On-Demand Lap Inspector.
+/// Pure-Dart geospatial, terrain-summary, 3-way coloring, 15-stream lap-clamped
+/// smoothing, and O(log N_k) distance-scrub engine for the On-Demand Lap Inspector.
 class LapInspectorService {
   static const double selectedRdpThresholdCount = 1500;
   static const double selectedRdpEpsilonM = 1.5;
@@ -107,8 +106,7 @@ class LapInspectorService {
     final profileBundle = _buildProfileAndOverlayStats(
       selectedLap: selectedLap,
       allLapSamples: selectedLapSamples,
-      rawRecords: prepared.rawActivity.records,
-      cleanedIndices: selectedIndices,
+      hasValidElevationStream: hasValidElevationStream,
       hasPropulsionData: activity.propulsionSummary != null,
     );
 
@@ -274,22 +272,32 @@ class LapInspectorService {
     );
   }
 
-  /// Resolves default active overlays for [data] (`[pace, gap]` outdoor,
-  /// `[pace]` indoor fallback, or first available stream).
+  /// Resolves default active overlays for [data] using the canonical 6-step
+  /// deterministic fallback chain (§20.2.2):
+  /// `[pace, heartRate]` -> `[pace, gap]` -> `[pace]` -> `[heartRate]` ->
+  /// `[gap]` -> first available metric -> `[]`.
   static List<LapOverlayMetric> defaultOverlaysFor(LapInspectorData data) {
-    final hasPace = data.overlayStats[LapOverlayMetric.pace]?.isAvailable == true;
-    final hasGap = data.overlayStats[LapOverlayMetric.gap]?.isAvailable == true;
+    bool avail(LapOverlayMetric m) => data.overlayStats[m]?.isAvailable == true;
+    final hasPace = avail(LapOverlayMetric.pace);
+    final hasHr = avail(LapOverlayMetric.heartRate);
+    final hasGap = avail(LapOverlayMetric.gap);
+    if (hasPace && hasHr) {
+      return const [LapOverlayMetric.pace, LapOverlayMetric.heartRate];
+    }
     if (hasPace && hasGap) {
       return const [LapOverlayMetric.pace, LapOverlayMetric.gap];
     }
     if (hasPace) {
       return const [LapOverlayMetric.pace];
     }
+    if (hasHr) {
+      return const [LapOverlayMetric.heartRate];
+    }
     if (hasGap) {
       return const [LapOverlayMetric.gap];
     }
     for (final m in LapOverlayMetric.values) {
-      if (data.overlayStats[m]?.isAvailable == true) {
+      if (avail(m)) {
         return [m];
       }
     }
@@ -721,8 +729,7 @@ class LapInspectorService {
   }) _buildProfileAndOverlayStats({
     required EditableLap selectedLap,
     required List<SamplePoint> allLapSamples,
-    required List<RawRecord> rawRecords,
-    required List<int> cleanedIndices,
+    required bool hasValidElevationStream,
     required bool hasPropulsionData,
   }) {
     final n = allLapSamples.length;
@@ -746,34 +753,67 @@ class LapInspectorService {
     }
 
     final profileSamples = <LapProfileSample>[];
+    int paceRawCount = 0;
+    int gapRawCount = 0;
+    int gradeRawCount = 0;
     int hrRawCount = 0;
+    int efGapRawCount = 0;
     int pwrRawCount = 0;
+    int reGapRawCount = 0;
     int cadRawCount = 0;
+    int stepLenRawCount = 0;
     int gctRawCount = 0;
-    int gctBalRawCount = 0;
+    int flightRawCount = 0;
     int kLegRawCount = 0;
-    int activeSpeedCount = 0;
+    int voRawCount = 0;
+    int gctBalRawCount = 0;
+    int hipDriveRawCount = 0;
 
-    final gradeVals = <double>[];
     final paceVals = <double>[];
     final gapVals = <double>[];
+    final gradeVals = <double>[];
     final hrVals = <double>[];
+    final efGapVals = <double>[];
     final pwrVals = <double>[];
+    final reGapVals = <double>[];
     final cadVals = <double>[];
+    final stepLenVals = <double>[];
     final gctVals = <double>[];
-    final gctBalVals = <double>[];
+    final flightVals = <double>[];
     final kLegVals = <double>[];
+    final voVals = <double>[];
+    final gctBalVals = <double>[];
     final hipDriveVals = <double>[];
+
+    bool isRunningSpeed(SamplePoint pt) =>
+        pt.speedMs.isFinite && pt.speedMs >= 1.80;
+    bool isPosFinite(double? v) => v != null && v.isFinite && v > 0.0;
+    bool isNonNegFinite(double? v) => v != null && v.isFinite && v >= 0.0;
 
     for (int j = 0; j < n; j++) {
       final s = allLapSamples[j];
-      if (s.heartRateBpm != null) hrRawCount++;
-      if (s.powerWatts != null) pwrRawCount++;
-      if (s.cadenceSpm != null) cadRawCount++;
-      if (s.stanceTimeMs != null) gctRawCount++;
-      if (s.stanceTimeBalancePercent != null) gctBalRawCount++;
-      if (s.legStiffnessKNm != null) kLegRawCount++;
-      if (s.speedMs > 0.1) activeSpeedCount++;
+      final sampleRunning = isRunningSpeed(s);
+      if (sampleRunning) {
+        if (s.paceSecPerKm.isFinite && s.paceSecPerKm > 0.0) paceRawCount++;
+        if (isPosFinite(s.gapPaceSecPerKm)) gapRawCount++;
+        if (isPosFinite(s.efficiencyFactorGap)) efGapRawCount++;
+        if (isPosFinite(s.gradeAdjustedRunningEffectiveness)) reGapRawCount++;
+        if (isPosFinite(s.stepLengthM)) stepLenRawCount++;
+        if (isNonNegFinite(s.flightTimeMs)) flightRawCount++;
+      }
+      if (s.gradePercent.isFinite) gradeRawCount++;
+      if (isPosFinite(s.heartRateBpm)) hrRawCount++;
+      if (isNonNegFinite(s.powerWatts)) pwrRawCount++;
+      if (isPosFinite(s.cadenceSpm)) cadRawCount++;
+      if (isPosFinite(s.stanceTimeMs)) gctRawCount++;
+      if (isPosFinite(s.legStiffnessKNm)) kLegRawCount++;
+      if (isPosFinite(s.verticalOscillationCm)) voRawCount++;
+      if (isPosFinite(s.stanceTimeBalancePercent)) gctBalRawCount++;
+      if (hasPropulsionData &&
+          s.smoothedHipDrivePercent != null &&
+          s.smoothedHipDrivePercent!.isFinite) {
+        hipDriveRawCount++;
+      }
 
       final lo5 = math.max(0, j - 2);
       final hi5 = math.min(n - 1, j + 2);
@@ -783,50 +823,82 @@ class LapInspectorService {
       int paceCount = 0;
       double gapSum = 0.0;
       int gapCount = 0;
+      double efGapSum = 0.0;
+      int efGapCount = 0;
       double pwrSum = 0.0;
       int pwrCount = 0;
+      double reGapSum = 0.0;
+      int reGapCount = 0;
       double cadSum = 0.0;
       int cadCount = 0;
+      double stepLenSum = 0.0;
+      int stepLenCount = 0;
       double gctSum = 0.0;
       int gctCount = 0;
-      double gctBalSum = 0.0;
-      int gctBalCount = 0;
+      double flightSum = 0.0;
+      int flightCount = 0;
       double kLegSum = 0.0;
       int kLegCount = 0;
+      double voSum = 0.0;
+      int voCount = 0;
+      double gctBalSum = 0.0;
+      int gctBalCount = 0;
 
       for (int k = lo5; k <= hi5; k++) {
         final w = allLapSamples[k];
-        speedSum += w.speedMs;
-        speedCount++;
-        if (w.speedMs >= 1.80) {
-          if (w.paceSecPerKm > 0.0) {
+        if (w.speedMs.isFinite) {
+          speedSum += w.speedMs;
+          speedCount++;
+        }
+        if (isRunningSpeed(w)) {
+          if (w.paceSecPerKm.isFinite && w.paceSecPerKm > 0.0) {
             paceSum += w.paceSecPerKm;
             paceCount++;
           }
-          if (w.gapPaceSecPerKm != null && w.gapPaceSecPerKm! > 0.0) {
+          if (isPosFinite(w.gapPaceSecPerKm)) {
             gapSum += w.gapPaceSecPerKm!;
             gapCount++;
           }
+          if (isPosFinite(w.efficiencyFactorGap)) {
+            efGapSum += w.efficiencyFactorGap!;
+            efGapCount++;
+          }
+          if (isPosFinite(w.gradeAdjustedRunningEffectiveness)) {
+            reGapSum += w.gradeAdjustedRunningEffectiveness!;
+            reGapCount++;
+          }
+          if (isPosFinite(w.stepLengthM)) {
+            stepLenSum += w.stepLengthM!;
+            stepLenCount++;
+          }
+          if (isNonNegFinite(w.flightTimeMs)) {
+            flightSum += w.flightTimeMs!;
+            flightCount++;
+          }
         }
-        if (w.powerWatts != null) {
+        if (isNonNegFinite(w.powerWatts)) {
           pwrSum += w.powerWatts!;
           pwrCount++;
         }
-        if (w.cadenceSpm != null) {
+        if (isPosFinite(w.cadenceSpm)) {
           cadSum += w.cadenceSpm!;
           cadCount++;
         }
-        if (w.stanceTimeMs != null) {
+        if (isPosFinite(w.stanceTimeMs)) {
           gctSum += w.stanceTimeMs!;
           gctCount++;
         }
-        if (w.stanceTimeBalancePercent != null) {
-          gctBalSum += w.stanceTimeBalancePercent!;
-          gctBalCount++;
-        }
-        if (w.legStiffnessKNm != null) {
+        if (isPosFinite(w.legStiffnessKNm)) {
           kLegSum += w.legStiffnessKNm!;
           kLegCount++;
+        }
+        if (isPosFinite(w.verticalOscillationCm)) {
+          voSum += w.verticalOscillationCm!;
+          voCount++;
+        }
+        if (isPosFinite(w.stanceTimeBalancePercent)) {
+          gctBalSum += w.stanceTimeBalancePercent!;
+          gctBalCount++;
         }
       }
 
@@ -836,37 +908,54 @@ class LapInspectorService {
       int hrCount = 0;
       for (int k = lo3; k <= hi3; k++) {
         final hr = allLapSamples[k].heartRateBpm;
-        if (hr != null) {
-          hrSum += hr;
+        if (isPosFinite(hr)) {
+          hrSum += hr!;
           hrCount++;
         }
       }
 
       final smSpeed = speedCount > 0 ? speedSum / speedCount : s.speedMs;
-      final double? smPace = s.speedMs >= 1.80 && paceCount > 0
-          ? (paceSum / paceCount).clamp(150.0, 600.0)
+      final double? smPace = sampleRunning && paceCount > 0
+          ? (paceSum / paceCount).clamp(150.0, 600.0).toDouble()
           : null;
-      final double? smGap = s.speedMs >= 1.80 && gapCount > 0
-          ? (gapSum / gapCount).clamp(150.0, 600.0)
+      final double? smGap = sampleRunning && gapCount > 0
+          ? (gapSum / gapCount).clamp(150.0, 600.0).toDouble()
           : null;
+      final double clampedGrade = s.gradePercent.isFinite
+          ? s.gradePercent.clamp(-30.0, 30.0).toDouble()
+          : 0.0;
       final double? smHr = hrCount > 0 ? hrSum / hrCount : null;
+      final double? smEfGap =
+          sampleRunning && efGapCount > 0 ? efGapSum / efGapCount : null;
       final double? smPwr = pwrCount > 0 ? pwrSum / pwrCount : null;
+      final double? smReGap =
+          sampleRunning && reGapCount > 0 ? reGapSum / reGapCount : null;
       final double? smCad = cadCount > 0 ? cadSum / cadCount : null;
+      final double? smStepLen =
+          sampleRunning && stepLenCount > 0 ? stepLenSum / stepLenCount : null;
       final double? smGct = gctCount > 0 ? gctSum / gctCount : null;
-      final double? smGctBal = gctBalCount > 0 ? gctBalSum / gctBalCount : null;
+      final double? smFlight =
+          sampleRunning && flightCount > 0 ? flightSum / flightCount : null;
       final double? smKLeg = kLegCount > 0 ? kLegSum / kLegCount : null;
-
-      gradeVals.add(s.gradePercent);
-      if (smPace != null) paceVals.add(smPace);
-      if (smGap != null) gapVals.add(smGap);
-      if (smHr != null) hrVals.add(smHr);
-      if (smPwr != null) pwrVals.add(smPwr);
-      if (smCad != null) cadVals.add(smCad);
-      if (smGct != null) gctVals.add(smGct);
-      if (smGctBal != null) gctBalVals.add(smGctBal);
-      if (smKLeg != null) kLegVals.add(smKLeg);
+      final double? smVo = voCount > 0 ? voSum / voCount : null;
+      final double? smGctBal = gctBalCount > 0 ? gctBalSum / gctBalCount : null;
       final double? smHipDrive =
           hasPropulsionData ? s.smoothedHipDrivePercent : null;
+
+      if (smPace != null) paceVals.add(smPace);
+      if (smGap != null) gapVals.add(smGap);
+      if (s.gradePercent.isFinite) gradeVals.add(clampedGrade);
+      if (smHr != null) hrVals.add(smHr);
+      if (smEfGap != null) efGapVals.add(smEfGap);
+      if (smPwr != null) pwrVals.add(smPwr);
+      if (smReGap != null) reGapVals.add(smReGap);
+      if (smCad != null) cadVals.add(smCad);
+      if (smStepLen != null) stepLenVals.add(smStepLen);
+      if (smGct != null) gctVals.add(smGct);
+      if (smFlight != null) flightVals.add(smFlight);
+      if (smKLeg != null) kLegVals.add(smKLeg);
+      if (smVo != null) voVals.add(smVo);
+      if (smGctBal != null) gctBalVals.add(smGctBal);
       if (smHipDrive != null && smHipDrive.isFinite) {
         hipDriveVals.add(smHipDrive);
       }
@@ -877,7 +966,7 @@ class LapInspectorService {
         rawDistanceM: s.rawDistanceM,
         rawElapsedSec: s.rawElapsedSec,
         altitudeM: s.altitudeM,
-        gradePercent: s.gradePercent,
+        gradePercent: clampedGrade,
         latitudeDeg: s.latitudeDeg,
         longitudeDeg: s.longitudeDeg,
         isGpsValid: s.isGpsValid,
@@ -887,89 +976,134 @@ class LapInspectorService {
         smoothed5sPaceSecPerKm: smPace,
         smoothed5sGapPaceSecPerKm: smGap,
         smoothed3sHeartRateBpm: smHr,
+        smoothed5sEfGap: smEfGap,
         smoothed5sPowerWatts: smPwr,
+        smoothed5sReGap: smReGap,
         smoothed5sCadenceSpm: smCad,
+        smoothed5sStepLengthM: smStepLen,
         smoothed5sStanceTimeMs: smGct,
-        smoothed5sStanceTimeBalancePercent: smGctBal,
+        smoothed5sFlightTimeMs: smFlight,
         smoothed5sLegStiffnessKNm: smKLeg,
+        smoothed5sVerticalOscillationCm: smVo,
+        smoothed5sStanceTimeBalancePercent: smGctBal,
         smoothed30sHipDrivePercent: smHipDrive,
       ));
     }
 
-    final hasAltitude = rawRecords.isEmpty
-        ? n > 0
-        : cleanedIndices.any(
-            (idx) => idx < rawRecords.length && rawRecords[idx].altitudeM != null,
-          );
-
     final stats = <LapOverlayMetric, LapOverlayStreamStats>{
-      LapOverlayMetric.grade: _buildGradeStats(
-        isAvailable: hasAltitude && gradeVals.isNotEmpty,
-        values: gradeVals,
-      ),
       LapOverlayMetric.pace: _buildBoundedStats(
         metric: LapOverlayMetric.pace,
-        isAvailable: activeSpeedCount > 0 && paceVals.isNotEmpty,
-        rawCount: paceVals.length,
+        isAvailable: paceRawCount >= 2 && paceVals.length >= 2,
+        rawCount: paceRawCount,
         values: paceVals,
         minSpan: 30.0,
         clampNonNegative: true,
       ),
       LapOverlayMetric.gap: _buildBoundedStats(
         metric: LapOverlayMetric.gap,
-        isAvailable: hasAltitude && activeSpeedCount > 0 && gapVals.isNotEmpty,
-        rawCount: gapVals.length,
+        isAvailable: hasValidElevationStream &&
+            gapRawCount >= 2 &&
+            gapVals.length >= 2,
+        rawCount: gapRawCount,
         values: gapVals,
         minSpan: 30.0,
         clampNonNegative: true,
       ),
+      LapOverlayMetric.grade: _buildGradeStats(
+        isAvailable: hasValidElevationStream &&
+            gradeRawCount >= 2 &&
+            gradeVals.length >= 2,
+        values: gradeVals,
+      ),
       LapOverlayMetric.heartRate: _buildBoundedStats(
         metric: LapOverlayMetric.heartRate,
-        isAvailable: hrRawCount > 0,
+        isAvailable: hrRawCount >= 2 && hrVals.length >= 2,
         rawCount: hrRawCount,
         values: hrVals,
         minSpan: 10.0,
         clampNonNegative: true,
       ),
+      LapOverlayMetric.efGap: _buildBoundedStats(
+        metric: LapOverlayMetric.efGap,
+        isAvailable: efGapRawCount >= 2 && efGapVals.length >= 2,
+        rawCount: efGapRawCount,
+        values: efGapVals,
+        minSpan: 0.15,
+        clampNonNegative: true,
+      ),
       LapOverlayMetric.power: _buildBoundedStats(
         metric: LapOverlayMetric.power,
-        isAvailable: pwrRawCount > 0,
+        isAvailable: pwrRawCount >= 2 && pwrVals.length >= 2,
         rawCount: pwrRawCount,
         values: pwrVals,
         minSpan: 30.0,
         clampNonNegative: true,
       ),
+      LapOverlayMetric.reGap: _buildBoundedStats(
+        metric: LapOverlayMetric.reGap,
+        isAvailable: reGapRawCount >= 2 && reGapVals.length >= 2,
+        rawCount: reGapRawCount,
+        values: reGapVals,
+        minSpan: 0.05,
+        clampNonNegative: true,
+      ),
       LapOverlayMetric.cadence: _buildBoundedStats(
         metric: LapOverlayMetric.cadence,
-        isAvailable: cadRawCount > 0,
+        isAvailable: cadRawCount >= 2 && cadVals.length >= 2,
         rawCount: cadRawCount,
         values: cadVals,
         minSpan: 10.0,
         clampNonNegative: true,
       ),
+      LapOverlayMetric.stepLength: _buildBoundedStats(
+        metric: LapOverlayMetric.stepLength,
+        isAvailable: stepLenRawCount >= 2 && stepLenVals.length >= 2,
+        rawCount: stepLenRawCount,
+        values: stepLenVals,
+        minSpan: 0.10,
+        clampNonNegative: true,
+      ),
       LapOverlayMetric.gct: _buildBoundedStats(
         metric: LapOverlayMetric.gct,
-        isAvailable: gctRawCount > 0,
+        isAvailable: gctRawCount >= 2 && gctVals.length >= 2,
         rawCount: gctRawCount,
         values: gctVals,
         minSpan: 20.0,
         clampNonNegative: true,
       ),
-      LapOverlayMetric.gctBalance: _buildGctBalanceStats(
-        isAvailable: gctBalRawCount > 0,
-        rawCount: gctBalRawCount,
-        values: gctBalVals,
+      LapOverlayMetric.flightTime: _buildBoundedStats(
+        metric: LapOverlayMetric.flightTime,
+        isAvailable: flightRawCount >= 2 && flightVals.length >= 2,
+        rawCount: flightRawCount,
+        values: flightVals,
+        minSpan: 15.0,
+        clampNonNegative: true,
       ),
       LapOverlayMetric.kLeg: _buildBoundedStats(
         metric: LapOverlayMetric.kLeg,
-        isAvailable: kLegRawCount > 0,
+        isAvailable: kLegRawCount >= 2 && kLegVals.length >= 2,
         rawCount: kLegRawCount,
         values: kLegVals,
         minSpan: 2.0,
         clampNonNegative: true,
       ),
+      LapOverlayMetric.verticalOscillation: _buildBoundedStats(
+        metric: LapOverlayMetric.verticalOscillation,
+        isAvailable: voRawCount >= 2 && voVals.length >= 2,
+        rawCount: voRawCount,
+        values: voVals,
+        minSpan: 1.0,
+        clampNonNegative: true,
+      ),
+      LapOverlayMetric.gctBalance: _buildGctBalanceStats(
+        isAvailable: gctBalRawCount >= 2 && gctBalVals.length >= 2,
+        rawCount: gctBalRawCount,
+        values: gctBalVals,
+      ),
       LapOverlayMetric.hipDrivePercent: _buildHipDriveStats(
-        isAvailable: hasPropulsionData && hipDriveVals.length >= 2,
+        isAvailable: hasPropulsionData &&
+            hipDriveRawCount >= 2 &&
+            hipDriveVals.length >= 2,
         values: hipDriveVals,
       ),
     };
@@ -981,7 +1115,7 @@ class LapInspectorService {
     required bool isAvailable,
     required List<double> values,
   }) {
-    if (!isAvailable || values.isEmpty) {
+    if (!isAvailable || values.length < 2) {
       return const LapOverlayStreamStats(
         metric: LapOverlayMetric.grade,
         isAvailable: false,
@@ -1013,7 +1147,7 @@ class LapInspectorService {
     required int rawCount,
     required List<double> values,
   }) {
-    if (!isAvailable || values.isEmpty) {
+    if (!isAvailable || values.length < 2) {
       return const LapOverlayStreamStats(
         metric: LapOverlayMetric.gctBalance,
         isAvailable: false,
@@ -1044,7 +1178,7 @@ class LapInspectorService {
     required bool isAvailable,
     required List<double> values,
   }) {
-    if (!isAvailable || values.isEmpty) {
+    if (!isAvailable || values.length < 2) {
       return const LapOverlayStreamStats(
         metric: LapOverlayMetric.hipDrivePercent,
         isAvailable: false,
@@ -1078,7 +1212,7 @@ class LapInspectorService {
     required double minSpan,
     bool clampNonNegative = false,
   }) {
-    if (!isAvailable || values.isEmpty) {
+    if (!isAvailable || values.length < 2) {
       return LapOverlayStreamStats(
         metric: metric,
         isAvailable: false,

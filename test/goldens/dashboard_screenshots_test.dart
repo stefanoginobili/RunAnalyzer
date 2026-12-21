@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -23,6 +24,7 @@ import 'package:run_analyzer/domain/services/lap_editor_service.dart';
 import 'package:run_analyzer/domain/services/lap_inspector_service.dart';
 import 'package:run_analyzer/domain/services/split_tooltip_builder.dart';
 import 'package:run_analyzer/l10n/app_strings.dart';
+import 'package:run_analyzer/platform/file_picker_adapter.dart';
 import 'package:run_analyzer/platform/storage_adapter_stub.dart';
 import 'package:run_analyzer/state/app_controller.dart';
 import 'package:run_analyzer/ui/common/metric_tooltip.dart';
@@ -163,6 +165,7 @@ void main() {
       required String outputPath,
       required Size size,
       Future<void> Function()? beforeCapture,
+      bool settle = true,
     }) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1.0;
@@ -199,11 +202,21 @@ void main() {
             ? RepaintBoundary(key: key, child: appWidget)
             : appWidget,
       );
-      await tester.pumpAndSettle();
+      if (settle) {
+        await tester.pumpAndSettle();
+      } else {
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 220));
+      }
 
       if (beforeCapture != null) {
         await beforeCapture();
-        await tester.pumpAndSettle();
+        if (settle) {
+          await tester.pumpAndSettle();
+        } else {
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 220));
+        }
       }
 
       await tester.runAsync(() async {
@@ -1127,6 +1140,8 @@ void main() {
             'docs/04-reviews/screenshots/31-sprint8-desktop-lap-inspector-hilly-grade.png',
         size: const Size(1440, 900),
         beforeCapture: () async {
+          controller.setExpandedTier(DashboardTier.tier4);
+          await tester.pumpAndSettle();
           await tester.ensureVisible(
             find.byKey(
               ValueKey('tier4_lap_row_frozen_$hillyLapIdx'),
@@ -1171,6 +1186,8 @@ void main() {
             'docs/04-reviews/screenshots/32-sprint8-desktop-track-4x1600m-pace-layers.png',
         size: const Size(1440, 900),
         beforeCapture: () async {
+          controller.setExpandedTier(DashboardTier.tier4);
+          await tester.pumpAndSettle();
           await tester.ensureVisible(
             find.byKey(
               const ValueKey('tier4_lap_row_frozen_2'),
@@ -1288,6 +1305,8 @@ void main() {
             'docs/04-reviews/screenshots/34-sprint8-italian-inspector-overlays-and-scrub.png',
         size: const Size(1440, 900),
         beforeCapture: () async {
+          controller.setExpandedTier(DashboardTier.tier4);
+          await tester.pumpAndSettle();
           await tester.ensureVisible(
             find.byKey(
               const ValueKey('tier4_lap_row_frozen_4'),
@@ -1542,6 +1561,7 @@ void main() {
         '25136401457.zip',
         sampleFixture: SampleFixtureId.tcxTrackRun25136401457,
       );
+      tcxCtrl.setExpandedTier(DashboardTier.tier3);
       tcxCtrl.openLapInspector(1);
       tcxCtrl.setMapColorMode(MapRouteColorMode.pace);
       tcxCtrl.toggleLapOverlay(LapOverlayMetric.cadence);
@@ -2095,6 +2115,8 @@ void main() {
             'docs/04-reviews/screenshots/50-sprint11-tier4-sticky-header-scrolled.png',
         size: const Size(1440, 900),
         beforeCapture: () async {
+          controller.setExpandedTier(DashboardTier.tier4);
+          await tester.pumpAndSettle();
           await tester.ensureVisible(
             find.byKey(
               const ValueKey('tier4_lap_row_frozen_24'),
@@ -2332,6 +2354,7 @@ void main() {
         '24915433799.zip',
         sampleFixture: SampleFixtureId.longRun24915433799,
       );
+      stickyCtrl.setExpandedTier(DashboardTier.tier4);
 
       final modalCtrl = AppController(storage: InMemoryStorageAdapter());
       await modalCtrl.profileRepo.initialize();
@@ -3719,7 +3742,639 @@ void main() {
         },
       );
     });
+
+    testWidgets('77: Sprint 17 Exclusive 4-Tier Accordion & Immediate Upload Loading Feedback (Desktop 1440x900)', (tester) async {
+      final longBytes = File('test/fixtures/24915433799.zip').readAsBytesSync();
+      final accCtrl = AppController(storage: InMemoryStorageAdapter());
+      await accCtrl.initialize(systemLanguageCode: 'en');
+      accCtrl.ingestAndAnalyzeBytes(
+        longBytes,
+        '24915433799.zip',
+        sampleFixture: SampleFixtureId.longRun24915433799,
+      );
+
+      final footerCtrl = AppController(storage: InMemoryStorageAdapter());
+      await footerCtrl.initialize(systemLanguageCode: 'en');
+      footerCtrl.ingestAndAnalyzeBytes(
+        longBytes,
+        '24915433799.zip',
+        sampleFixture: SampleFixtureId.longRun24915433799,
+      );
+      footerCtrl.setExpandedTier(null);
+
+      final pendingRead = Completer<PickedActivityFile?>();
+      final loadCtrl = AppController(
+        storage: InMemoryStorageAdapter(),
+        filePicker: _GoldenPendingPicker((onSelected) {
+          onSelected?.call('24915433799_marathon_long_run.zip');
+          return pendingRead.future;
+        }),
+        yieldFrame: () => Completer<void>().future,
+      );
+      await loadCtrl.initialize(systemLanguageCode: 'en');
+      unawaited(loadCtrl.pickAndLoadFile());
+
+      await captureWidget(
+        tester: tester,
+        settle: false,
+        size: const Size(1440, 900),
+        outputPath:
+            'docs/04-reviews/screenshots/77-sprint17-exclusive-accordion-and-loading-desktop.png',
+        widget: Container(
+          color: LabTheme.background,
+          padding: const EdgeInsets.all(10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Left half: Fresh-load default TIER 1 expanded (84/100, up-chevron)
+              Expanded(
+                flex: 48,
+                child: Container(
+                  decoration: BoxDecoration(
+                    border: Border.all(color: LabTheme.primaryCyan.withOpacity(0.45)),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: FittedBox(
+                    fit: BoxFit.contain,
+                    alignment: Alignment.topCenter,
+                    child: SizedBox(
+                      width: 1040,
+                      height: 1352,
+                      child: MediaQuery(
+                        data: const MediaQueryData(size: Size(1040, 1352)),
+                        child: DashboardScreen(controller: accCtrl),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              // Right half: Top = Loading feedback, Bottom = Collapsed TIER 1-4 + LLM Export footer
+              Expanded(
+                flex: 52,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      flex: 38,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          border: Border.all(color: LabTheme.border),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: DashboardScreen(controller: loadCtrl),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Expanded(
+                      flex: 62,
+                      child: Container(
+                        key: const ValueKey('golden77_collapsed_footer_frame'),
+                        decoration: BoxDecoration(
+                          border: Border.all(color: LabTheme.border),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: FittedBox(
+                          fit: BoxFit.contain,
+                          alignment: Alignment.topCenter,
+                          child: SizedBox(
+                            width: 1040,
+                            height: 765,
+                            child: MediaQuery(
+                              data: const MediaQueryData(size: Size(1040, 765)),
+                              child: DashboardScreen(controller: footerCtrl),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        beforeCapture: () async {
+          final frame = find.byKey(const ValueKey('golden77_collapsed_footer_frame'));
+          final scrollFinder = find.descendant(
+            of: frame,
+            matching: find.byKey(const ValueKey('dashboard_main_scroll_view')),
+          );
+          final scrollable = tester.state<ScrollableState>(
+            find.descendant(of: scrollFinder, matching: find.byType(Scrollable)).first,
+          );
+          scrollable.position.jumpTo(scrollable.position.maxScrollExtent);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 120));
+          expect(accCtrl.expandedTier, equals(DashboardTier.tier1));
+          expect(loadCtrl.isLoading, isTrue);
+          // Verify TIER 2-4 collapsed headers and footer LLM card are rendered in frame
+          expect(
+            find.descendant(
+              of: frame,
+              matching: find.byKey(const ValueKey('accordion_tier_header_tier2')),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: frame,
+              matching: find.byKey(const ValueKey('llm_export_footer_card')),
+            ),
+            findsOneWidget,
+          );
+        },
+      );
+    });
+
+    testWidgets('78: Sprint 17 Chart 1 [Pace, HR] Default & Lap Inspector 15-Metric Parity + 3.3x Zoom (Desktop 1440x900)', (tester) async {
+      final longBytes = File('test/fixtures/24915433799.zip').readAsBytesSync();
+      final ctrl = AppController(storage: InMemoryStorageAdapter());
+      await ctrl.initialize(systemLanguageCode: 'en');
+      ctrl.ingestAndAnalyzeBytes(
+        longBytes,
+        '24915433799.zip',
+        sampleFixture: SampleFixtureId.longRun24915433799,
+      );
+      ctrl.setExpandedTier(DashboardTier.tier2);
+      ctrl.openLapInspector(14);
+
+      await captureWidget(
+        tester: tester,
+        size: const Size(1440, 900),
+        outputPath:
+            'docs/04-reviews/screenshots/78-sprint17-chart1-pace-hr-and-lap-inspector-15metrics-zoom-desktop.png',
+        widget: DashboardScreen(controller: ctrl),
+        beforeCapture: () async {
+          final zoomInBtn =
+              find.byKey(const ValueKey('lap_inspector_chart_zoom_in_btn'));
+          await tester.ensureVisible(zoomInBtn);
+          await tester.pumpAndSettle();
+          for (int i = 0; i < 4; i++) {
+            await tester.tap(zoomInBtn);
+            await tester.pump();
+          }
+          final canvasFinder =
+              find.byKey(const ValueKey('lap_inspector_chart_canvas_gesture'));
+          final rect = tester.getRect(canvasFinder);
+          await tester.tapAt(Offset(rect.left + rect.width * 0.55, rect.center.dy));
+          await tester.pumpAndSettle();
+        },
+      );
+    });
+
+    testWidgets('79: Sprint 17 Italian TCX 15-Metric Sensor Guards (7/15) & Exclusive Accordion + Loading (Desktop 1440x900)', (tester) async {
+      final tcxBytes = File('test/fixtures/25136401457.zip').readAsBytesSync();
+      final itCtrl = AppController(storage: InMemoryStorageAdapter());
+      await itCtrl.initialize(systemLanguageCode: 'it');
+      itCtrl.ingestAndAnalyzeBytes(
+        tcxBytes,
+        '25136401457.zip',
+        sampleFixture: SampleFixtureId.tcxTrackRun25136401457,
+      );
+      await itCtrl.setLocale(AppLocale.it);
+      itCtrl.setExpandedTier(null);
+
+      final itInspCtrl = AppController(storage: InMemoryStorageAdapter());
+      await itInspCtrl.initialize(systemLanguageCode: 'it');
+      itInspCtrl.ingestAndAnalyzeBytes(
+        tcxBytes,
+        '25136401457.zip',
+        sampleFixture: SampleFixtureId.tcxTrackRun25136401457,
+      );
+      await itInspCtrl.setLocale(AppLocale.it);
+      itInspCtrl.openLapInspector(1);
+      final itInspData = itInspCtrl.inspectedLapData!;
+      final inspScrollCtrl = ScrollController();
+      addTearDown(inspScrollCtrl.dispose);
+
+      final pendingRead = Completer<PickedActivityFile?>();
+      final itLoadCtrl = AppController(
+        storage: InMemoryStorageAdapter(),
+        filePicker: _GoldenPendingPicker((onSelected) {
+          onSelected?.call('25136401457_track_run.tcx');
+          return pendingRead.future;
+        }),
+        yieldFrame: () => Completer<void>().future,
+      );
+      await itLoadCtrl.initialize(systemLanguageCode: 'it');
+      unawaited(itLoadCtrl.pickAndLoadFile());
+
+      await captureWidget(
+        tester: tester,
+        settle: false,
+        size: const Size(1440, 900),
+        outputPath:
+            'docs/04-reviews/screenshots/79-sprint17-italian-tcx-15metrics-guards-and-accordion-desktop.png',
+        widget: Container(
+          color: LabTheme.background,
+          padding: const EdgeInsets.all(10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Left column: Top = IT TCX all 4 accordion headers, Bottom = IT loading feedback
+              Expanded(
+                flex: 56,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      flex: 55,
+                      child: Container(
+                        key: const ValueKey('golden79_accordion_frame'),
+                        decoration: BoxDecoration(
+                          border: Border.all(
+                            color: LabTheme.primaryCyan.withOpacity(0.4),
+                          ),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: FittedBox(
+                          fit: BoxFit.contain,
+                          alignment: Alignment.topCenter,
+                          child: SizedBox(
+                            width: 1040,
+                            height: 636,
+                            child: MediaQuery(
+                              data: const MediaQueryData(size: Size(1040, 636)),
+                              child: DashboardScreen(controller: itCtrl),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Expanded(
+                      flex: 45,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          border: Border.all(color: LabTheme.border),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: DashboardScreen(controller: itLoadCtrl),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              // Right column: IT TCX LapInspectorContent with 7/15 enabled / 8/15 disabled chips & zoom bar
+              Expanded(
+                flex: 44,
+                child: Container(
+                  key: const ValueKey('golden79_inspector_frame'),
+                  decoration: BoxDecoration(
+                    color: LabTheme.background,
+                    border: Border.all(
+                      color: LabTheme.primaryCyan.withOpacity(0.45),
+                    ),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: ListenableBuilder(
+                    listenable: itInspCtrl,
+                    builder: (_, __) => LapInspectorContent(
+                      controller: itInspCtrl,
+                      data: itInspData,
+                      scrollController: inspScrollCtrl,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        beforeCapture: () async {
+          // Scroll left TCX dashboard to show all 4 Italian accordion headers cleanly
+          final accFrame = find.byKey(const ValueKey('golden79_accordion_frame'));
+          final accScrollFinder = find.descendant(
+            of: accFrame,
+            matching: find.byKey(const ValueKey('dashboard_main_scroll_view')),
+          );
+          final accScroll = tester.state<ScrollableState>(
+            find
+                .descendant(of: accScrollFinder, matching: find.byType(Scrollable))
+                .first,
+          );
+          accScroll.position.jumpTo(185.0);
+          // Scroll right inspector cleanly to display all 15 Italian chips + bottom zoom toolbar
+          inspScrollCtrl.jumpTo(inspScrollCtrl.position.maxScrollExtent);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 120));
+          expect(itLoadCtrl.isLoading, isTrue);
+        },
+      );
+    });
+
+    testWidgets('80: Sprint 17 Mobile Portrait (390x844) Exclusive Accordion, Italian Loading Card & 15-Chip Zoomed Lap Inspector', (tester) async {
+      final longBytes = File('test/fixtures/24915433799.zip').readAsBytesSync();
+
+      final accCtrl = AppController(storage: InMemoryStorageAdapter());
+      await accCtrl.initialize(systemLanguageCode: 'en');
+      accCtrl.ingestAndAnalyzeBytes(
+        longBytes,
+        '24915433799.zip',
+        sampleFixture: SampleFixtureId.longRun24915433799,
+      );
+      accCtrl.setExpandedTier(null);
+
+      final pendingRead = Completer<PickedActivityFile?>();
+      final itLoadCtrl = AppController(
+        storage: InMemoryStorageAdapter(),
+        filePicker: _GoldenPendingPicker((onSelected) {
+          onSelected?.call('25136401457.zip');
+          return pendingRead.future;
+        }),
+        yieldFrame: () => Completer<void>().future,
+      );
+      await itLoadCtrl.initialize(systemLanguageCode: 'it');
+      unawaited(itLoadCtrl.pickAndLoadFile());
+
+      final inspCtrl = AppController(storage: InMemoryStorageAdapter());
+      await inspCtrl.initialize(systemLanguageCode: 'en');
+      inspCtrl.ingestAndAnalyzeBytes(
+        longBytes,
+        '24915433799.zip',
+        sampleFixture: SampleFixtureId.longRun24915433799,
+      );
+      inspCtrl.openLapInspector(14);
+
+      await captureWidget(
+        tester: tester,
+        settle: false,
+        size: const Size(1218, 868),
+        outputPath:
+            'docs/04-reviews/screenshots/80-sprint17-mobile-portrait-accordion-and-lap-inspector-zoom.png',
+        widget: Container(
+          color: LabTheme.background,
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Frame 1: 390x844 All-Collapsed Exclusive 4-Tier Accordion + Footer visible
+              SizedBox(
+                width: 390,
+                height: 844,
+                child: MediaQuery(
+                  data: const MediaQueryData(size: Size(390, 844)),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      border: Border.all(color: LabTheme.border),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: DashboardScreen(controller: accCtrl),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              // Frame 2: 390x844 Italian Immediate Upload Loading Card + Caricamento... Top Bar
+              SizedBox(
+                width: 390,
+                height: 844,
+                child: MediaQuery(
+                  data: const MediaQueryData(size: Size(390, 844)),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      border: Border.all(
+                        color: LabTheme.primaryCyan.withOpacity(0.5),
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: DashboardScreen(controller: itLoadCtrl),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              // Frame 3: 390x844 Lap Inspector 15-Chip Wrap + Bottom-Anchored Zoom Toolbar (3.3x)
+              SizedBox(
+                width: 390,
+                height: 844,
+                child: MediaQuery(
+                  data: const MediaQueryData(size: Size(390, 844)),
+                  child: Container(
+                    key: const ValueKey('golden80_insp_frame'),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: LabTheme.border),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: DashboardScreen(controller: inspCtrl),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        beforeCapture: () async {
+          final frame3 = find.byKey(const ValueKey('golden80_insp_frame'));
+          final zoomInBtn = find.descendant(
+            of: frame3,
+            matching: find.byKey(const ValueKey('lap_inspector_chart_zoom_in_btn')),
+          );
+          await tester.ensureVisible(zoomInBtn);
+          await tester.pump();
+          for (int i = 0; i < 4; i++) {
+            await tester.tap(zoomInBtn);
+            await tester.pump();
+          }
+          await tester.pump(const Duration(milliseconds: 120));
+        },
+      );
+    });
+
+    testWidgets('81: Sprint 18 Accordion Clarity — TIER 3 Unified Framing, TIER 4 Flush Sticky Header & All-Collapsed + LLM Footer (Desktop 1440x900)', (tester) async {
+      final longBytes = File('test/fixtures/24915433799.zip').readAsBytesSync();
+
+      final t3Ctrl = AppController(storage: InMemoryStorageAdapter());
+      await t3Ctrl.initialize(systemLanguageCode: 'en');
+      t3Ctrl.ingestAndAnalyzeBytes(
+        longBytes,
+        '24915433799.zip',
+        sampleFixture: SampleFixtureId.longRun24915433799,
+      );
+      t3Ctrl.setExpandedTier(DashboardTier.tier3);
+
+      final t4Ctrl = AppController(storage: InMemoryStorageAdapter());
+      await t4Ctrl.initialize(systemLanguageCode: 'en');
+      t4Ctrl.ingestAndAnalyzeBytes(
+        longBytes,
+        '24915433799.zip',
+        sampleFixture: SampleFixtureId.longRun24915433799,
+      );
+      t4Ctrl.setExpandedTier(DashboardTier.tier4);
+
+      final collapsedCtrl = AppController(storage: InMemoryStorageAdapter());
+      await collapsedCtrl.initialize(systemLanguageCode: 'en');
+      collapsedCtrl.ingestAndAnalyzeBytes(
+        longBytes,
+        '24915433799.zip',
+        sampleFixture: SampleFixtureId.longRun24915433799,
+      );
+      collapsedCtrl.setExpandedTier(null);
+
+      await captureWidget(
+        tester: tester,
+        size: const Size(1440, 900),
+        outputPath:
+            'docs/04-reviews/screenshots/81-sprint18-accordion-clarity-tier3-and-tier4-containment-desktop.png',
+        widget: Container(
+          color: LabTheme.background,
+          padding: const EdgeInsets.all(10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Left half: TIER 3 expanded with unified TierAccordionBody + 4 px left cyan stripe
+              Expanded(
+                flex: 50,
+                child: Container(
+                  key: const ValueKey('golden81_tier3_frame'),
+                  decoration: BoxDecoration(
+                    border: Border.all(
+                      color: LabTheme.primaryCyan.withOpacity(0.45),
+                    ),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: FittedBox(
+                    fit: BoxFit.contain,
+                    alignment: Alignment.topCenter,
+                    child: SizedBox(
+                      width: 1040,
+                      height: 1300,
+                      child: MediaQuery(
+                        data: const MediaQueryData(size: Size(1040, 1300)),
+                        child: DashboardScreen(controller: t3Ctrl),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              // Right half: Top = TIER 4 expanded flush sticky header; Bottom = All-4-collapsed + LLM footer
+              Expanded(
+                flex: 50,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      flex: 48,
+                      child: Container(
+                        key: const ValueKey('golden81_tier4_frame'),
+                        decoration: BoxDecoration(
+                          border: Border.all(
+                            color: LabTheme.primaryCyan.withOpacity(0.45),
+                          ),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: FittedBox(
+                          fit: BoxFit.contain,
+                          alignment: Alignment.topCenter,
+                          child: SizedBox(
+                            width: 1040,
+                            height: 616,
+                            child: MediaQuery(
+                              data: const MediaQueryData(size: Size(1040, 616)),
+                              child: DashboardScreen(controller: t4Ctrl),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Expanded(
+                      flex: 52,
+                      child: Container(
+                        key: const ValueKey('golden81_collapsed_frame'),
+                        decoration: BoxDecoration(
+                          border: Border.all(color: LabTheme.border),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: FittedBox(
+                          fit: BoxFit.contain,
+                          alignment: Alignment.topCenter,
+                          child: SizedBox(
+                            width: 1140,
+                            height: 730,
+                            child: MediaQuery(
+                              data: const MediaQueryData(size: Size(1140, 730)),
+                              child: DashboardScreen(controller: collapsedCtrl),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        beforeCapture: () async {
+          // Scroll Left TIER 3 down so TIER 1-2 collapsed + TIER 3 unified header/body framing are clear
+          final t3Frame = find.byKey(const ValueKey('golden81_tier3_frame'));
+          final t3Scroll = tester.state<ScrollableState>(
+            find.descendant(
+              of: find.descendant(
+                of: t3Frame,
+                matching: find.byKey(const ValueKey('dashboard_main_scroll_view')),
+              ),
+              matching: find.byType(Scrollable),
+            ).first,
+          );
+          t3Scroll.position.jumpTo(260.0);
+
+          // Scroll Right-Top TIER 4 to show flush header + pinned sticky table header + cyan left stripe
+          final t4Frame = find.byKey(const ValueKey('golden81_tier4_frame'));
+          final t4Scroll = tester.state<ScrollableState>(
+            find.descendant(
+              of: find.descendant(
+                of: t4Frame,
+                matching: find.byKey(const ValueKey('dashboard_main_scroll_view')),
+              ),
+              matching: find.byType(Scrollable),
+            ).first,
+          );
+          t4Scroll.position.jumpTo(525.0);
+
+          // Scroll Right-Bottom all-collapsed overview to maxScrollExtent showing TIER 1-4 + LLM footer
+          final cFrame = find.byKey(const ValueKey('golden81_collapsed_frame'));
+          final cScroll = tester.state<ScrollableState>(
+            find.descendant(
+              of: find.descendant(
+                of: cFrame,
+                matching: find.byKey(const ValueKey('dashboard_main_scroll_view')),
+              ),
+              matching: find.byType(Scrollable),
+            ).first,
+          );
+          cScroll.position.jumpTo(cScroll.position.maxScrollExtent);
+          await tester.pumpAndSettle();
+        },
+      );
+    });
   });
+}
+
+class _GoldenPendingPicker implements FilePickerAdapter {
+  final Future<PickedActivityFile?> Function(
+    void Function(String fileName)? onFileSelected,
+  ) _handler;
+
+  _GoldenPendingPicker(this._handler);
+
+  @override
+  Future<PickedActivityFile?> pickActivityFile({
+    void Function(String fileName)? onFileSelected,
+  }) =>
+      _handler(onFileSelected);
 }
 
 RawFitActivity _buildGoldenScreenshotMorphologyFit() {

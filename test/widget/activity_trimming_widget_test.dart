@@ -75,7 +75,9 @@ void main() {
       expect(find.textContaining('Analyzing 4/10 laps'), findsAtLeastNWidgets(1));
       expect(controller.activeRunType, equals(SessionRunType.tempoThreshold));
 
-      // Chart 5 Adaptive Gate & Work-Bout Pa:Hr badges
+      // Chart 5 Adaptive Gate & Work-Bout Pa:Hr badges (expand TIER 3 via accordion)
+      controller.setExpandedTier(DashboardTier.tier3);
+      await tester.pumpAndSettle();
       expect(find.text('Warm-Up Gate: 0 min (Warm-Up Lap Excluded)'), findsOneWidget);
       expect(find.text('Work-Bout Pa:Hr'), findsAtLeastNWidgets(1));
 
@@ -94,6 +96,8 @@ void main() {
       expect(controller.analyzedActivity!.isFiltered, isTrue);
 
       // Tier 4 unified table shows FIT Laps (4/10), Active bouts, raw spans & skipped separator rows
+      controller.setExpandedTier(DashboardTier.tier4);
+      await tester.pumpAndSettle();
       await tester.ensureVisible(
         find.byKey(const ValueKey('tier4_lap_source_pill'), skipOffstage: false),
       );
@@ -213,6 +217,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Scroll down until Tier 4 SPLIT header & discontinuity separator row are in view
+      controller.setExpandedTier(DashboardTier.tier4);
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('SPLIT', skipOffstage: false));
       await tester.pumpAndSettle();
       final splitHeaderFinder = find.text('SPLIT');
@@ -271,11 +277,15 @@ void main() {
       expect(find.text('4 / 10 lap'), findsOneWidget);
       expect(find.text('Target Passo'), findsOneWidget);
       expect(find.text('Tutti i Lap'), findsOneWidget);
+      controller.setExpandedTier(DashboardTier.tier3);
+      await tester.pumpAndSettle();
       expect(find.text('Soglia Riscaldamento: 0 min (Lap Riscaldamento Escluso)'), findsOneWidget);
       expect(find.text('Pa:Hr Frazioni Attive'), findsAtLeastNWidgets(1));
       expect(find.text('Parziale'), findsNothing);
       // Verify Italian summary uses "lap" (no hardcoded English "laps") and Tier 4 divider uses Roboto dash without tofu
       expect(find.textContaining('laps'), findsNothing);
+      controller.setExpandedTier(DashboardTier.tier4);
+      await tester.pumpAndSettle();
       await tester.ensureVisible(
         find.byKey(const ValueKey('tier4_discontinuity_row_2_4'), skipOffstage: false),
       );

@@ -177,6 +177,10 @@ void main() {
           );
 
           for (final prefix in ['chart1', 'chart2', 'chart3', 'chart4', 'chart5']) {
+            ctrl.setExpandedTier(
+              prefix == 'chart1' ? DashboardTier.tier2 : DashboardTier.tier3,
+            );
+            await tester.pumpAndSettle();
             final plusBtn = find.byKey(ValueKey('${prefix}_zoom_in_btn'));
             await tester.ensureVisible(plusBtn);
             await tester.pumpAndSettle();
@@ -212,11 +216,13 @@ void main() {
             reason: 'Modal overflow at $label (${locale.code}): $modalErrors',
           );
 
-          // Open Lap Inspector & verify unified Pace+GAP hint without overflow
+          // Open Lap Inspector & verify unified Pace+GAP hint without overflow (default is [pace, heartRate])
           final inspErrors = <FlutterErrorDetails>[];
           FlutterError.onError = inspErrors.add;
           try {
             ctrl.openLapInspector(1);
+            ctrl.toggleLapOverlay(LapOverlayMetric.heartRate);
+            ctrl.toggleLapOverlay(LapOverlayMetric.gap);
             await tester.pumpAndSettle();
             expect(
               find.byKey(const ValueKey('lap_inspector_unified_pace_axis_hint')),
@@ -259,15 +265,23 @@ void main() {
       // Verify all 5 zoom-enabled charts ignore unmodified wheel (bubbles to dashboard scroll)
       // and zoom smoothly on Ctrl + wheel WITHOUT scrolling dashboard.
       for (final prefix in ['chart1', 'chart2', 'chart3', 'chart4', 'chart5']) {
+        ctrl.setExpandedTier(
+          prefix == 'chart1' ? DashboardTier.tier2 : DashboardTier.tier3,
+        );
+        await tester.pumpAndSettle();
         final area = find.byKey(ValueKey('${prefix}_touch_scrub_area'));
         await tester.ensureVisible(area);
         await tester.pumpAndSettle();
 
         final center = tester.getCenter(area);
         final scrollBeforeRaw = mainScrollable.position.pixels;
+        final wheelDelta =
+            scrollBeforeRaw >= mainScrollable.position.maxScrollExtent - 5.0
+                ? const Offset(0, -120)
+                : const Offset(0, 120);
 
         await tester.sendEventToBinding(ptr.hover(center));
-        await tester.sendEventToBinding(ptr.scroll(const Offset(0, 120)));
+        await tester.sendEventToBinding(ptr.scroll(wheelDelta));
         await tester.pumpAndSettle();
         expect(
           mainScrollable.position.pixels,
@@ -372,6 +386,7 @@ void main() {
         fileName: '24915433799.zip',
         fixture: SampleFixtureId.longRun24915433799,
       );
+      ctrl.setExpandedTier(DashboardTier.tier4);
       final errors = await pumpDashboard(
         tester,
         viewport: const Size(1024, 768),
@@ -530,17 +545,23 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('lap_modal_cancel_btn')));
       await tester.pumpAndSettle();
 
-      // Open indoor Lap Inspector: defaults to [pace], GAP disabled (tap is a no-op)
+      // Open indoor Lap Inspector: defaults to [pace, heartRate], GAP disabled (tap is a no-op)
       indoorCtrl.openLapInspector(1);
       await tester.pumpAndSettle();
-      expect(indoorCtrl.activeLapOverlays, equals([LapOverlayMetric.pace]));
+      expect(
+        indoorCtrl.activeLapOverlays,
+        equals([LapOverlayMetric.pace, LapOverlayMetric.heartRate]),
+      );
       expect(
         find.byKey(const ValueKey('lap_inspector_unified_pace_axis_hint')),
         findsNothing,
       );
       await tester.tap(find.byKey(const ValueKey('lap_inspector_overlay_chip_gap')));
       await tester.pump();
-      expect(indoorCtrl.activeLapOverlays, equals([LapOverlayMetric.pace]));
+      expect(
+        indoorCtrl.activeLapOverlays,
+        equals([LapOverlayMetric.pace, LapOverlayMetric.heartRate]),
+      );
       expect(tester.takeException(), isNull);
     });
   });
